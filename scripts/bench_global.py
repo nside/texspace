@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Multi-Country & US-50-State Global Benchmark for texspace3 (`data/global`).
+Multi-Country & US-50-State Global Benchmark for texspace (`data/global`).
 Evaluates forward geocoding, international scripts (Kanji/German/French/UK/CA/AU/US),
 prominence disambiguation, typo routing across shards, Plus Codes, direct coordinates,
 and reverse geocoding using the in-process native Rust FFI Python SDK.
@@ -166,7 +166,7 @@ def main() -> None:
         cold_p95 = sorted(cold_lats)[min(len(cold_lats) - 1, int(0.95 * len(cold_lats)))] if cold_lats else 0.0
 
     lines = [
-        "# Global Multi-Country & Multi-Script Benchmark (`texspace3`)",
+        "# Global Multi-Country & Multi-Script Benchmark (`texspace`)",
         "",
         f"- **Index:** `{args.db}` | **Router:** v{meta.get('router_schema_version')} | **Shards:** {len(meta['shards'])} | **Entities:** {meta['total_entities']:,}",
         f"- **Top-1 Pass:** **{passed_t1}/{len(cases)} ({100*passed_t1/len(cases):.1f}%)** | **Top-3 Pass:** **{passed_t3}/{len(cases)} ({100*passed_t3/len(cases):.1f}%)**",

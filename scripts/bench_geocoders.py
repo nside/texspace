@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Head-to-head geocoder evaluation harness comparing `texspace3` against competing geocoders:
+Head-to-head geocoder evaluation harness comparing `texspace` against competing geocoders:
   - texspace   (local `texspace batch` stdin/stdout)
   - nominatim  (https://nominatim.openstreetmap.org/search — free OSM geocoder, 1.15s rate limit)
   - arcgis     (Esri World Geocoding Service `findAddressCandidates` — free commercial baseline)
@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 
-USER_AGENT = "texspace3-benchmark/0.1 (+https://github.com/local/texspace3)"
+USER_AGENT = "texspace-benchmark/0.1 (+https://github.com/local/texspace)"
 
 PROVIDER_ALIASES = {
     "google_maps": "google",
@@ -1026,7 +1026,7 @@ def run_parser_self_tests() -> None:
 def main() -> None:
     load_dotenv()
 
-    parser = argparse.ArgumentParser(description="Benchmark texspace3 against competing geocoders")
+    parser = argparse.ArgumentParser(description="Benchmark texspace against competing geocoders")
     parser.add_argument("--queries", type=Path, default=Path("eval/ca_hi_benchmark.json"))
     parser.add_argument(
         "--providers",

@@ -448,7 +448,7 @@ pub fn to_pelias_reverse_geojson(resp: &ReverseResponse) -> serde_json::Value {
         "geocoding": {
             "version": "0.2",
             "engine": {
-                "name": "texspace3",
+                "name": "texspace",
                 "version": "0.1.0"
             },
             "query": {

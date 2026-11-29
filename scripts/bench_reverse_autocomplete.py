@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Dedicated benchmark for texspace3 Reverse Geocoding & Incremental Autocomplete
+Dedicated benchmark for texspace Reverse Geocoding & Incremental Autocomplete
 using the in-process native Rust C FFI Python SDK (`python/texspace`).
 
 Measures:
@@ -203,7 +203,7 @@ def main() -> None:
         ac = bench_autocomplete(engine, cases)
 
     lines = [
-        "# Reverse Geocoding & Autocomplete Benchmark (`texspace3` Native FFI)",
+        "# Reverse Geocoding & Autocomplete Benchmark (`texspace` Native FFI)",
         "",
         f"Index: `{args.db}` | In-process native Rust FFI (`libtexspace_ffi` + `python/texspace`)",
         "",

@@ -543,7 +543,7 @@ pub fn to_pelias_nearby_geojson(resp: &NearbyResponse) -> serde_json::Value {
     serde_json::json!({
         "geocoding": {
             "version": "0.2",
-            "engine": { "name": "texspace3", "version": "0.1.0" },
+            "engine": { "name": "texspace", "version": "0.1.0" },
             "query": {
                 "what": resp.what,
                 "radius_m": resp.radius_m,

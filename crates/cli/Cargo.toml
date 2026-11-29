@@ -1,7 +1,15 @@
 [package]
-name = "texspace-cli"
+name = "texspace"
+description = "Pure-Rust planet-scale rooftop geocoding CLI, HTTP server, and native MCP server"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories = ["science::geo", "command-line-utilities"]
+readme = "../../README.md"
 
 [[bin]]
 name = "texspace"

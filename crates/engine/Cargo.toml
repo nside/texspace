@@ -1,7 +1,15 @@
 [package]
 name = "texspace-engine"
+description = "Embeddable pure-Rust sub-2ms planet-scale TEXSPACE geocoding, reverse, autocomplete, and nearby search engine"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 
 [dependencies]
 anyhow.workspace = true

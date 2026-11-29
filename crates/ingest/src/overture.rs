@@ -54,7 +54,7 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
             continue;
         }
 
-        let Some(layer) = keep_and_classify_overture_category(category, conf) else {
+        let Some(layer) = keep_and_classify_overture_category(category, name, conf) else {
             continue;
         };
 
@@ -181,6 +181,26 @@ pub fn read_overture_divisions_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         let mut attrs = Vec::new();
         let primary_norm = normalize_attribute(name);
         if !primary_norm.is_empty() && !is_junk_attribute(&primary_norm) {
+            // Also index bare 2+ char CJK city/prefecture stems (`台北市` -> `台北`, `東京都` -> `東京`,
+            // `北京市` -> `北京`, `上海市` -> `上海`, `大阪市` -> `大阪`) so informal queries like
+            // `台北101` or `東京タワー` route and resolve naturally.
+            if matches!(layer, Layer::Locality | Layer::Region)
+                && texspace_text::contains_cjk(&primary_norm)
+                && primary_norm.chars().count() >= 3
+            {
+                if let Some(stem) = primary_norm
+                    .strip_suffix('市')
+                    .or_else(|| primary_norm.strip_suffix('都'))
+                    .or_else(|| primary_norm.strip_suffix('府'))
+                    .or_else(|| primary_norm.strip_suffix('省'))
+                    .or_else(|| primary_norm.strip_suffix('県'))
+                    .or_else(|| primary_norm.strip_suffix('縣'))
+                {
+                    if stem.chars().count() >= 2 && !is_junk_attribute(stem) {
+                        attrs.push(stem.to_string());
+                    }
+                }
+            }
             attrs.push(primary_norm);
         }
         if !shortcode.is_empty() {
@@ -557,7 +577,7 @@ fn road_class_popularity(class: &str) -> f64 {
     }
 }
 
-fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
+fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Option<Layer> {
     let c = cat.to_ascii_lowercase();
     if c.contains("dental")
         || c.contains("medical_spa")
@@ -587,6 +607,18 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
         || c.contains("library")
         || c.contains("landmark")
         || c.contains("monument")
+        || c.contains("castle")
+        || c.contains("palace")
+        || c.contains("cathedral")
+        || c.contains("basilica")
+        || c.contains("temple")
+        || c.contains("shrine")
+        || c.contains("mosque")
+        || c.contains("opera")
+        || c.contains("observation")
+        || c.contains("memorial")
+        || c.contains("tower")
+        || c.contains("attraction")
         || c.contains("beach")
         || c.contains("stadium")
         || c.contains("arena")
@@ -602,6 +634,80 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
         || c.contains("ferry")
     {
         return Some(Layer::Landmark);
+    }
+    // Overture `historic_site` groups both iconic global towers/monuments (e.g. Sky Tower)
+    // and apartment/condo complexes. Retain high-confidence iconic landmarks while excluding
+    // residential complexes so landmark precision stays razor-sharp.
+    if c.contains("historic_site") && conf >= 0.90 {
+        let lower = name.to_lowercase();
+        let is_residential_noise = [
+            "apartment",
+            "condo",
+            "lofts",
+            "co-op",
+            "residenc",
+            "apartamento",
+            "condom",
+            "housing",
+            "living",
+        ]
+        .iter()
+        .any(|bad| lower.contains(bad));
+        if !is_residential_noise {
+            let is_iconic_landmark = [
+                "tower",
+                "palace",
+                "castle",
+                "bridge",
+                "fort",
+                "gate",
+                "memorial",
+                "monument",
+                "cathedral",
+                "temple",
+                "shrine",
+                "abbey",
+                "museum",
+                "opera",
+                "square",
+                "plaza",
+                "ruins",
+                "pier",
+                "lighthouse",
+                "arch",
+                "observatory",
+                "pyramid",
+                "pagoda",
+                "basilica",
+                "citadel",
+                "statue",
+                "wall",
+                "monastery",
+                "mosque",
+                "synagogue",
+                "chateau",
+                "schloss",
+                "burg",
+                "torre",
+                "palacio",
+                "castillo",
+                "ponte",
+                "pont",
+                "turm",
+                "塔",
+                "城",
+                "宮",
+                "寺",
+                "神社",
+                "橋",
+                "館",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw));
+            if is_iconic_landmark {
+                return Some(Layer::Landmark);
+            }
+        }
     }
     if conf >= 0.55
         && (c.contains("clinic")

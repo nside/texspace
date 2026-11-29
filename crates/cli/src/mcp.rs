@@ -73,10 +73,10 @@ pub fn handle_mcp_request(engine: &TexspaceEngine, req: &Value) -> Option<Value>
                 }
             },
             "serverInfo": {
-                "name": "texspace3",
+                "name": "texspace",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "texspace3 is a local sub-2ms spatial geocoding and location search engine. Use geocode_search for freeform addresses/APNs/intersections/POIs, geocode_structured for fielded forms, geocode_reverse for lat/lon lookup, geocode_autocomplete for partial prefixes, geocode_nearby for relational queries ('hospitals within 2km of SFO', '200m north of Market and Castro'), geocode_batch for multi-address lists, and index_info to inspect coverage. Always check `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens`."
+            "instructions": "texspace is a local sub-2ms spatial geocoding and location search engine. Use geocode_search for freeform addresses/APNs/intersections/POIs, geocode_structured for fielded forms, geocode_reverse for lat/lon lookup, geocode_autocomplete for partial prefixes, geocode_nearby for relational queries ('hospitals within 2km of SFO', '200m north of Market and Castro'), geocode_batch for multi-address lists, and index_info to inspect coverage. Always check `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens`."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": mcp_tool_catalog() })),
@@ -498,7 +498,7 @@ mod tests {
             &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
         )
         .unwrap();
-        assert_eq!(init["result"]["serverInfo"]["name"], "texspace3");
+        assert_eq!(init["result"]["serverInfo"]["name"], "texspace");
 
         // 2. notifications/initialized -> None
         assert!(handle_mcp_request(

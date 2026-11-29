@@ -44,6 +44,9 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
 
         let fclass = cols[6];
         let fcode = cols[7];
+        // Optional 16th column (`wiki_links`) populated by `extract_geonames_wiki_and_iata.py`
+        // from official GeoNames `alternateNamesV2.zip`.
+        let wiki_links: usize = cols.get(15).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
 
         // Count raw alternate names early as a Wikipedia-notoriety gate so famous cathedrals,
         // mosques, temples, capitols, ruins, forts, and skyscrapers (Kölner Dom, Notre-Dame de
@@ -54,31 +57,32 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         } else {
             alt_names.split(',').filter(|a| !a.trim().is_empty()).count()
         };
-        let is_notable_civic_or_monument = fclass == "S"
-            && ((matches!(
-                fcode,
-                "CH" | "CTHD"
-                    | "MSQE"
-                    | "TMPL"
-                    | "SHRN"
-                    | "CAPI"
-                    | "GOVL"
-                    | "RUIN"
-                    | "AMTH"
-                    | "PYR"
-                    | "BLDG"
-                    | "FT"
-                    | "HSTS"
-                    | "CTRCM"
-                    | "ADMF"
-            ) && raw_alt_count_pre >= 5)
-                || (matches!(fcode, "CTRCM" | "ADMF" | "CAPI") && {
-                    let nl = name.to_ascii_lowercase();
-                    nl.contains("reichstag")
-                        || nl.contains("parliament")
-                        || nl.contains("capitol")
-                        || nl.contains("bundestag")
-                }));
+        let is_notable_civic_or_monument = (wiki_links >= 2 && matches!(fclass, "S" | "L" | "T" | "H"))
+            || (fclass == "S"
+                && ((matches!(
+                    fcode,
+                    "CH" | "CTHD"
+                        | "MSQE"
+                        | "TMPL"
+                        | "SHRN"
+                        | "CAPI"
+                        | "GOVL"
+                        | "RUIN"
+                        | "AMTH"
+                        | "PYR"
+                        | "BLDG"
+                        | "FT"
+                        | "HSTS"
+                        | "CTRCM"
+                        | "ADMF"
+                ) && raw_alt_count_pre >= 5)
+                    || (matches!(fcode, "CTRCM" | "ADMF" | "CAPI") && {
+                        let nl = name.to_ascii_lowercase();
+                        nl.contains("reichstag")
+                            || nl.contains("parliament")
+                            || nl.contains("capitol")
+                            || nl.contains("bundestag")
+                    })));
 
         let keep = is_notable_civic_or_monument
             || match fclass {
@@ -196,13 +200,27 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         }
 
         let pop: f64 = cols[14].parse().unwrap_or(0.0);
+        let wiki_notoriety = if wiki_links >= 2 {
+            (0.42 + ((wiki_links as f64) + 1.0).ln() * 0.145).clamp(0.48, 0.96)
+        } else {
+            0.0
+        };
         let alt_notoriety = if raw_alt_count >= 2 {
             (0.32 + ((raw_alt_count as f64) + 1.0).ln() * 0.14).clamp(0.35, 0.95)
         } else {
             0.0
         };
+        let has_iata_code = fcode == "AIRP"
+            && alt_names
+                .split(',')
+                .any(|a| {
+                    let t = a.trim();
+                    t.len() == 3 && t.bytes().all(|b| b.is_ascii_uppercase())
+                });
         let base_pop = if pop > 0.0 {
             ((pop + 1.0).ln() / 18.0).clamp(0.25, 0.90)
+        } else if has_iata_code {
+            0.76
         } else if matches!(fcode, "CTRCM" | "ADMF" | "CAPI") && is_notable_civic_or_monument {
             0.78
         } else if matches!(
@@ -215,7 +233,7 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         } else {
             0.25
         };
-        let popularity = base_pop.max(alt_notoriety);
+        let popularity = base_pop.max(alt_notoriety).max(wiki_notoriety);
 
         // Landmarks like mountains, valleys, bays, universities get a slightly larger cap radius
         // so queries combining them with nearby cities/ZIPs intersect cleanly.
@@ -259,6 +277,7 @@ pub struct GeonamesCity {
     pub lat: f64,
     pub lon: f64,
     pub population: u64,
+    pub wiki_links: usize,
     pub is_national_capital: bool,
     pub is_admin1_capital: bool,
 }
@@ -329,6 +348,7 @@ pub fn read_geonames_cities_tsv(path: &Path, min_population: u64) -> Result<Vec<
             continue;
         }
         let fcode = cols[7];
+        let wiki_links: usize = cols.get(15).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
         let mut norm_names: Vec<String> = names.into_iter().collect();
         norm_names.sort();
         cities.push(GeonamesCity {
@@ -339,6 +359,7 @@ pub fn read_geonames_cities_tsv(path: &Path, min_population: u64) -> Result<Vec<
             lat,
             lon,
             population: pop,
+            wiki_links,
             is_national_capital: fcode == "PPLC",
             is_admin1_capital: fcode == "PPLA",
         });

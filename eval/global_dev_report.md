@@ -8,13 +8,13 @@
 
 | Provider | Queries | Top-1 Pass (95% CI) | Top-3 Pass | MRR | Miss | False Fallback (>2.5km) | p50 ms | p95 ms | Est. Cost / 1M |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace** | 449 | 98.4% (96.8–99.2%) | 98.9% | 0.986 | 0.2% | 0.3% | 15.7 | 91.2 | $0 (self-hosted) |
+| **texspace** | 449 | 98.4% (96.8–99.2%) | 98.7% | 0.986 | 0.0% | 0.6% | 17.7 | 78.8 | $0 (self-hosted) |
 
 ## Spatial Error Distribution — CDF & Quantiles (Top-1, Standard Queries)
 
 | Provider | ≤10m | ≤25m | ≤50m | ≤100m | ≤250m | ≤1km | ≤2.5km | Median (P50) | P75 | P90 | P95 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace** | 85.7% | 89.3% | 91.1% | 92.4% | 93.8% | 96.0% | 98.4% | 0.0m | 0.0m | 29.0m | 419.3m |
+| **texspace** | 85.7% | 89.3% | 90.9% | 92.0% | 93.3% | 95.8% | 98.2% | 0.0m | 0.0m | 29.0m | 604.2m |
 
 ## Per-Slice Top-1 Accuracy (Within Target Error)
 
@@ -25,11 +25,11 @@
 | `global_coordinate` | 10 | 100.0% |
 | `global_eu_rooftop` | 85 | 97.6% |
 | `global_landmark` | 39 | 100.0% |
-| `global_messy_typo` | 65 | 96.9% |
+| `global_messy_typo` | 65 | 95.4% |
 | `global_multilingual` | 12 | 91.7% |
 | `global_plus_code` | 14 | 100.0% |
 | `global_postal_conflict` | 25 | 100.0% |
-| `global_prominence` | 14 | 85.7% |
+| `global_prominence` | 14 | 92.9% |
 | `global_uk_postcode` | 35 | 100.0% |
 | `global_us_rooftop` | 70 | 100.0% |
 
@@ -41,12 +41,12 @@
 | `global_asia_oceania_rooftop` | 35 | 97.1% |
 | `global_coordinate` | 10 | 100.0% |
 | `global_eu_rooftop` | 85 | 97.6% |
-| `global_landmark` | 39 | 82.1% |
-| `global_messy_typo` | 65 | 96.9% |
+| `global_landmark` | 39 | 76.9% |
+| `global_messy_typo` | 65 | 95.4% |
 | `global_multilingual` | 12 | 41.7% |
 | `global_plus_code` | 14 | 100.0% |
 | `global_postal_conflict` | 25 | 100.0% |
-| `global_prominence` | 14 | 35.7% |
+| `global_prominence` | 14 | 42.9% |
 | `global_uk_postcode` | 35 | 100.0% |
 | `global_us_rooftop` | 70 | 100.0% |
 
@@ -54,7 +54,7 @@
 
 | Provider | House# Match | Locality Match | Postcode Match | ECE (↓ better) | Brier Score (↓ better) |
 |---|---:|---:|---:|---:|---:|
-| **texspace** | 99.6% | 64.3% | 97.3% | 0.059 | 0.029 |
+| **texspace** | 99.6% | 64.3% | 97.3% | 0.059 | 0.026 |
 
 ## Negative / Unmatchable Slice (Abstention & Anti-Hallucination)
 

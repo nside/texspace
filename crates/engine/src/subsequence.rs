@@ -19,7 +19,21 @@ pub fn map_subsequences(
     tokens: &[String],
     config: &SearchConfig,
 ) -> Result<Vec<Amr>> {
-    let subseqs = enumerate_subsequences(tokens, config.max_subseq_tokens);
+    map_subsequences_with_skip(reader, tokens, config, 0)
+}
+
+/// Two-tier batched subsequence mapping, excluding any subsequence overlapping `skip_mask`
+/// (e.g. extracted sub-premise tokens like `Apt 4B`, `Suite 300`, `#2B`, or `PO Box 1234`).
+pub fn map_subsequences_with_skip(
+    reader: &IndexReader,
+    tokens: &[String],
+    config: &SearchConfig,
+    skip_mask: u64,
+) -> Result<Vec<Amr>> {
+    let mut subseqs = enumerate_subsequences(tokens, config.max_subseq_tokens);
+    if skip_mask != 0 {
+        subseqs.retain(|s| (s.mask & skip_mask) == 0);
+    }
     if subseqs.is_empty() {
         return Ok(Vec::new());
     }

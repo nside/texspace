@@ -1,5 +1,5 @@
 """
-Zero-dependency Python SDK for texspace3 backed by the native Rust C FFI (`libtexspace_ffi`).
+Zero-dependency Python SDK for texspace backed by the native Rust C FFI (`libtexspace_ffi`).
 
 Usage:
     from texspace import TexspaceEngine

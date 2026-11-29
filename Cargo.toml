@@ -13,7 +13,12 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nside/texspace"
+homepage = "https://github.com/nside/texspace"
+authors = ["Denis Laprise <git@2ni.net>"]
+keywords = ["geocoding", "geospatial", "sqlite", "s2", "mcp"]
+categories = ["science::geo", "database-implementations"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -37,11 +42,11 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 
-texspace-spatial = { path = "crates/spatial" }
-texspace-text = { path = "crates/text" }
-texspace-ingest = { path = "crates/ingest" }
-texspace-index = { path = "crates/index" }
-texspace-engine = { path = "crates/engine" }
+texspace-spatial = { version = "0.1.0", path = "crates/spatial" }
+texspace-text = { version = "0.1.0", path = "crates/text" }
+texspace-ingest = { version = "0.1.0", path = "crates/ingest" }
+texspace-index = { version = "0.1.0", path = "crates/index" }
+texspace-engine = { version = "0.1.0", path = "crates/engine" }
 
 [profile.release]
 opt-level = 3

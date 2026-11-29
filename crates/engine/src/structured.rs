@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use texspace_text::{normalize_attribute, normalize_housenumber};
+use texspace_text::{canonicalize_structured_unit, normalize_attribute, normalize_housenumber};
 
 use crate::{
     ExplainTrace, QueryOptions, QueryTimingsMs, RankingProfile, SearchResult, TexspaceEngine,
@@ -122,7 +122,19 @@ pub fn execute_structured(
         .map(texspace_ingest::parcels::normalize_apn)
         .filter(|s| !s.is_empty());
 
+    let exp_unit = q
+        .unit
+        .as_deref()
+        .and_then(canonicalize_structured_unit);
+
     for cand in &mut resp.results {
+        if cand.unit.is_none() {
+            if let Some(u) = &exp_unit {
+                if cand.housenumber.is_some() || u.starts_with("PO Box") {
+                    cand.unit = Some(u.clone());
+                }
+            }
+        }
         let lbl_norm = normalize_attribute(&cand.label);
         if let Some(hn) = &exp_hn {
             if let Some(ch) = &cand.housenumber {

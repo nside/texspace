@@ -2,6 +2,7 @@ pub mod coords;
 pub mod normalize;
 pub mod phonetic;
 pub mod trigram;
+pub mod unit;
 
 pub use coords::{decode_full_plus_code, parse_direct_coordinate};
 pub use normalize::{
@@ -15,3 +16,4 @@ pub use phonetic::{double_metaphone, phonetic_match, phrase_phonetic_match};
 pub use trigram::{
     decode_roaring, encode_roaring, extract_trigrams, score_fuzzy_similarity, TrigramIndexBuilder,
 };
+pub use unit::{canonicalize_structured_unit, extract_sub_premise, SubPremise};

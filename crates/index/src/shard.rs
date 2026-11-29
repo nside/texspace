@@ -1036,12 +1036,39 @@ pub fn enrich_shard_with_geonames(
 
         for (eid, name, lat, lon, cur_pop) in &localities {
             let norm = normalize_attribute(name);
+            // Also expose bare 2+ char CJK city stems (`台北市` -> `台北`, `東京都` -> `東京`,
+            // `北京市` -> `北京`, `上海市` -> `上海`) as alias attributes on existing shards!
+            if texspace_text::contains_cjk(&norm) && norm.chars().count() >= 3 {
+                if let Some(stem) = norm
+                    .strip_suffix('市')
+                    .or_else(|| norm.strip_suffix('都'))
+                    .or_else(|| norm.strip_suffix('府'))
+                {
+                    if stem.chars().count() >= 2 {
+                        missing_major_cities.push(RawEntity {
+                            source: Source::Overture,
+                            layer: Layer::Locality,
+                            source_id: format!("cjk:stem:{eid}"),
+                            name: name.clone(),
+                            shortcode: String::new(),
+                            lat: *lat,
+                            lon: *lon,
+                            popularity: (*cur_pop).max(0.75),
+                            attributes: vec![stem.to_string()],
+                            parents: Vec::new(),
+                            geometry: Geometry::Point(Point::new(*lon, *lat)),
+                            point_radius_m: 14_000.0,
+                        });
+                    }
+                }
+            }
             let Some(cands) = city_by_name.get(norm.as_str()) else {
                 continue;
             };
-            // Pick the highest-population GeoNames city sharing this normalized name within 25 km.
-            let mut best_pop = *cur_pop;
+            // Pick the highest-prominence GeoNames city sharing this normalized name within 25 km.
+            let mut best_pop = 0.0f64;
             let mut best_city: Option<&GeonamesCity> = None;
+            let mut best_has_wiki = false;
             for &c in cands {
                 if haversine_meters(*lat, *lon, c.lat, c.lon) <= 25_000.0 {
                     matched_gn_city_ids.insert(c.gn_id.as_str());
@@ -1052,27 +1079,59 @@ pub fn enrich_shard_with_geonames(
                     } else {
                         0.0
                     };
-                    let p = (((c.population as f64) + 1.0).ln() / 17.5 + cap_bonus)
-                        .clamp(0.45, 0.98);
-                    if p >= best_pop {
+                    let pop_score =
+                        (((c.population as f64) + 1.0).ln() / 17.5).clamp(0.40, 0.94);
+                    let fused = if c.wiki_links > 0 {
+                        let wiki_score = (0.28 + ((c.wiki_links as f64) + 1.0).ln() * 0.145)
+                            .clamp(0.32, 0.96);
+                        0.48 * pop_score + 0.52 * wiki_score
+                    } else {
+                        pop_score
+                    };
+                    let p = (fused + cap_bonus).clamp(0.45, 0.98);
+                    if best_city.is_none() || p > best_pop {
                         best_pop = p;
                         best_city = Some(c);
-                    } else if best_city.is_none() {
-                        best_city = Some(c);
+                        best_has_wiki = c.wiki_links > 0;
                     }
                 }
             }
             if let Some(c) = best_city {
-                if best_pop > *cur_pop + 0.01 {
-                    upd_ent.execute(params![best_pop, eid])?;
+                let target_pop = if best_has_wiki {
+                    best_pop
+                } else {
+                    best_pop.max(*cur_pop)
+                };
+                if (target_pop - *cur_pop).abs() > 0.01 {
+                    upd_ent.execute(params![target_pop, eid])?;
                     stats.cities_updated += 1;
                 }
                 if norm.chars().count() >= 2 {
-                    upsert_admin.execute(params![norm, best_pop])?;
+                    if best_has_wiki {
+                        tx.execute(
+                            "INSERT INTO admin_attrs (norm, layer, pop) VALUES (?1, 3, ?2)
+                             ON CONFLICT(norm) DO UPDATE SET
+                               layer = CASE WHEN admin_attrs.layer > 3 THEN 3 ELSE admin_attrs.layer END,
+                               pop   = CASE WHEN admin_attrs.layer >= 3 THEN excluded.pop ELSE MAX(admin_attrs.pop, excluded.pop) END",
+                            params![norm, target_pop],
+                        )?;
+                    } else {
+                        upsert_admin.execute(params![norm, target_pop])?;
+                    }
                 }
                 for an in &c.norm_names {
                     if an.chars().count() >= 2 && an != &norm {
-                        upd_existing_admin.execute(params![best_pop, an])?;
+                        if best_has_wiki {
+                            tx.execute(
+                                "UPDATE admin_attrs
+                                 SET layer = CASE WHEN layer > 3 THEN 3 ELSE layer END,
+                                     pop   = CASE WHEN layer >= 3 THEN ?1 ELSE MAX(pop, ?1) END
+                                 WHERE norm = ?2",
+                                params![target_pop, an],
+                            )?;
+                        } else {
+                            upd_existing_admin.execute(params![target_pop, an])?;
+                        }
                     }
                 }
             }
@@ -1105,7 +1164,15 @@ pub fn enrich_shard_with_geonames(
             } else {
                 0.0
             };
-            let pop = (((c.population as f64) + 1.0).ln() / 17.5 + cap_bonus).clamp(0.55, 0.98);
+            let pop_score = (((c.population as f64) + 1.0).ln() / 17.5).clamp(0.45, 0.94);
+            let fused = if c.wiki_links > 0 {
+                let wiki_score =
+                    (0.28 + ((c.wiki_links as f64) + 1.0).ln() * 0.145).clamp(0.32, 0.96);
+                0.48 * pop_score + 0.52 * wiki_score
+            } else {
+                pop_score
+            };
+            let pop = (fused + cap_bonus).clamp(0.55, 0.98);
             let radius_m = if c.population >= 1_000_000 {
                 18_000.0
             } else if c.population >= 250_000 {
@@ -1131,25 +1198,34 @@ pub fn enrich_shard_with_geonames(
     }
 
     // ------------------------------------------------------------------
-    // Pass 2: Idempotently inject new notable GeoNames landmarks + missing major cities.
+    // Pass 2: Idempotently inject new notable landmarks/cities AND merge new multilingual
+    //         aliases & upgraded Wikipedia popularity onto existing `gn:*` / `ov:*` entities!
     // ------------------------------------------------------------------
     if !local_landmarks.is_empty() || !missing_major_cities.is_empty() {
-        let mut existing_gn: HashSet<String> = HashSet::new();
+        let mut existing_by_sid: HashMap<String, (i64, f64)> = HashMap::new();
         {
-            let mut stmt = tx.prepare("SELECT source_id FROM entities WHERE source = 3")?;
-            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            let mut stmt = tx.prepare(
+                "SELECT source_id, entity_id, popularity FROM entities WHERE source IN (3, 5)",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, f64>(2)?,
+                ))
+            })?;
             for r in rows {
-                existing_gn.insert(r?);
+                let (sid, eid, pop) = r?;
+                existing_by_sid.insert(sid, (eid, pop));
             }
         }
 
-        let to_add: Vec<&RawEntity> = local_landmarks
+        let all_candidates: Vec<&RawEntity> = local_landmarks
             .into_iter()
             .chain(missing_major_cities.iter())
-            .filter(|e| !existing_gn.contains(&e.source_id))
             .collect();
 
-        if !to_add.is_empty() {
+        if !all_candidates.is_empty() {
             let mut next_eid: i64 = tx
                 .query_row("SELECT COALESCE(MAX(entity_id), 0) FROM entities", [], |r| {
                     r.get::<_, i64>(0)
@@ -1160,9 +1236,9 @@ pub fn enrich_shard_with_geonames(
                     r.get::<_, i64>(0)
                 })? as u32
                 + 1;
-            let total_entities_f = (next_eid as f64 + to_add.len() as f64).max(1.0);
+            let total_entities_f = (next_eid as f64 + all_candidates.len() as f64).max(1.0);
 
-            // Cache existing attributes touched by the new landmarks.
+            // Cache existing attributes touched by the new/enriched landmarks.
             let mut attr_cache: HashMap<String, (u32, i64, S2Footprint, bool)> = HashMap::new();
             let mut new_attr_trigrams: HashMap<u32, Vec<u32>> = HashMap::new();
 
@@ -1173,6 +1249,11 @@ pub fn enrich_shard_with_geonames(
                 let mut ins_ent = tx.prepare(
                     "INSERT INTO entities (entity_id, source, layer, source_id, name, lat, lon, popularity, parents, geom_wkb)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )?;
+                let mut upd_ent_pop =
+                    tx.prepare("UPDATE entities SET popularity = ?1 WHERE entity_id = ?2")?;
+                let mut has_cell = tx.prepare(
+                    "SELECT 1 FROM attr_entity_cells WHERE attr_id = ?1 AND cell_id = ?2 AND entity_id = ?3 LIMIT 1",
                 )?;
                 let mut ins_cell = tx.prepare(
                     "INSERT OR IGNORE INTO attr_entity_cells (attr_id, cell_id, entity_id)
@@ -1185,23 +1266,37 @@ pub fn enrich_shard_with_geonames(
                        pop   = CASE WHEN excluded.layer = 3 AND admin_attrs.layer > 3 THEN excluded.pop ELSE MAX(admin_attrs.pop, excluded.pop) END",
                 )?;
 
-                for ent in &to_add {
-                    let eid = next_eid;
-                    next_eid += 1;
-                    let wkb = encode_wkb(&ent.geometry);
-                    let empty_parents: &[u8] = &[];
-                    ins_ent.execute(params![
-                        eid,
-                        Source::Geonames as u8 as i64,
-                        ent.layer as u8 as i64,
-                        &ent.source_id,
-                        &ent.name,
-                        ent.lat,
-                        ent.lon,
-                        ent.popularity,
-                        empty_parents,
-                        wkb,
-                    ])?;
+                for ent in &all_candidates {
+                    let (eid, is_existing) = match existing_by_sid.get(&ent.source_id) {
+                        Some(&(existing_eid, existing_pop)) => {
+                            if ent.popularity > existing_pop + 0.01 {
+                                upd_ent_pop.execute(params![ent.popularity, existing_eid])?;
+                            }
+                            (existing_eid, true)
+                        }
+                        None => {
+                            let new_eid = next_eid;
+                            next_eid += 1;
+                            let wkb = encode_wkb(&ent.geometry);
+                            let empty_parents: &[u8] = &[];
+                            ins_ent.execute(params![
+                                new_eid,
+                                ent.source as u8 as i64,
+                                ent.layer as u8 as i64,
+                                &ent.source_id,
+                                &ent.name,
+                                ent.lat,
+                                ent.lon,
+                                ent.popularity,
+                                empty_parents,
+                                wkb,
+                            ])?;
+                            existing_by_sid
+                                .insert(ent.source_id.clone(), (new_eid, ent.popularity));
+                            stats.landmarks_added += 1;
+                            (new_eid, false)
+                        }
+                    };
 
                     let fp = cover_point(ent.lat, ent.lon, ent.point_radius_m, 8);
                     for attr_norm in &ent.attributes {
@@ -1236,14 +1331,22 @@ pub fn enrich_shard_with_geonames(
                             }
                         }
 
-                        let (aid, ecnt, agg_fp, _is_new) =
+                        let (aid, ecnt, agg_fp, is_new_attr) =
                             attr_cache.get_mut(attr_norm).expect("attr cached");
-                        *ecnt += 1;
-                        *agg_fp = agg_fp.union(&fp);
-                        agg_fp.coarsen_to_max_cells(512);
                         let aid_i64 = *aid as i64;
-                        for &c in fp.cells() {
-                            ins_cell.execute(params![aid_i64, cell_to_sqlite_i64(c), eid])?;
+                        let first_cell_i64 = fp.cells().first().copied().map(cell_to_sqlite_i64);
+                        let already_linked = is_existing
+                            && !*is_new_attr
+                            && first_cell_i64.is_some_and(|fc| {
+                                has_cell.exists(params![aid_i64, fc, eid]).unwrap_or(false)
+                            });
+                        if !already_linked {
+                            *ecnt += 1;
+                            *agg_fp = agg_fp.union(&fp);
+                            agg_fp.coarsen_to_max_cells(512);
+                            for &c in fp.cells() {
+                                ins_cell.execute(params![aid_i64, cell_to_sqlite_i64(c), eid])?;
+                            }
                         }
                         if (ent.layer == Layer::Locality || ent.popularity >= 0.65)
                             && attr_norm.chars().count() >= 2
@@ -1255,7 +1358,6 @@ pub fn enrich_shard_with_geonames(
                             ])?;
                         }
                     }
-                    stats.landmarks_added += 1;
                 }
             }
 

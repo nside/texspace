@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use texspace_index::{IndexReader, RouterReader, ShardDescriptor};
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::haversine_meters;
-use texspace_text::{enumerate_subsequences, parse_direct_coordinate, tokenize};
+use texspace_text::{
+    enumerate_subsequences, extract_sub_premise, parse_direct_coordinate, tokenize,
+};
 
 use crate::{
     execute_autocomplete, execute_query, execute_reverse, extract_apn_candidates, ExplainTrace,
@@ -388,7 +390,7 @@ impl TexspaceEngine {
         let ov_entities: i64 = self.overlays.iter().map(|o| o.entities).sum();
         let ov_attrs: i64 = self.overlays.iter().map(|o| o.attributes).sum();
         EngineMetadata {
-            engine: "texspace3".to_string(),
+            engine: "texspace".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             mode,
             router_schema_version,
@@ -448,6 +450,7 @@ impl TexspaceEngine {
                     match_type: kind.to_string(),
                     match_level: kind.to_string(),
                     housenumber: None,
+                    unit: None,
                     apn,
                     parcel_geometry,
                     matched_attributes: vec![text.trim().to_string()],
@@ -814,6 +817,8 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
     //    South India literally named `"Taj Mahal, Agra."`) so genuine spatial joins always win!
     let mut grounded_word_tokens: std::collections::HashSet<String> =
         std::collections::HashSet::new();
+    let mut grounded_admin_tokens: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
     let mut max_spatial_join_tokens: usize = 0;
     for r in &all_results {
         if r.matched_attributes.len() >= 2 {
@@ -824,8 +829,21 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                 }
             }
         }
+        if matches!(
+            r.layer,
+            texspace_ingest::Layer::Locality
+                | texspace_ingest::Layer::Region
+                | texspace_ingest::Layer::Country
+        ) && r.confidence >= 0.30
+        {
+            for t in &r.matched_tokens {
+                if t.chars().count() >= 4 && !t.bytes().any(|b| b.is_ascii_digit()) {
+                    grounded_admin_tokens.insert(t.clone());
+                }
+            }
+        }
     }
-    if !grounded_word_tokens.is_empty() {
+    if !grounded_word_tokens.is_empty() || !grounded_admin_tokens.is_empty() {
         for r in &mut all_results {
             if r.matched_attributes.len() <= 1 && r.match_type == "interpolated" {
                 let dropped_grounded = r
@@ -836,17 +854,29 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                     r.score -= 2.4;
                 }
             } else if r.matched_attributes.len() == 1
-                && r.source == texspace_ingest::Source::Overture
                 && matches!(
                     r.layer,
                     texspace_ingest::Layer::Venue
                         | texspace_ingest::Layer::Landmark
                         | texspace_ingest::Layer::Campus
+                        | texspace_ingest::Layer::Street
                 )
-                && max_spatial_join_tokens >= r.matched_tokens.len()
-                && max_spatial_join_tokens >= 2
             {
-                r.score -= 1.2;
+                let dropped_admin = r
+                    .unmatched_tokens
+                    .iter()
+                    .any(|u| grounded_admin_tokens.contains(u));
+                if dropped_admin {
+                    // Penalize a remote 1-AMR POI/Street in another shard that silently drops a
+                    // real matched city/country from the query (e.g. San Diego `"Skytower"`
+                    // dropping `"auckland"` in `"Sky Tower, Auckland"`).
+                    r.score -= 2.0;
+                } else if r.source == texspace_ingest::Source::Overture
+                    && max_spatial_join_tokens >= r.matched_tokens.len()
+                    && max_spatial_join_tokens >= 2
+                {
+                    r.score -= 1.2;
+                }
             }
         }
     }
@@ -936,8 +966,15 @@ fn route_shards(
         }
     }
 
-    // 3. Attribute subsequence shard lookup (including compound split/merge variants).
-    let subseqs = enumerate_subsequences(tokens, opts.search_config.max_subseq_tokens);
+    // 3. Attribute subsequence shard lookup (including compound split/merge variants),
+    //    excluding extracted sub-premise / PO Box tokens (`Apt 4B`, `Suite 300`, `PO Box 1234`).
+    let unit_skip_mask = extract_sub_premise(raw_query, tokens)
+        .map(|u| u.token_mask)
+        .unwrap_or(0);
+    let mut subseqs = enumerate_subsequences(tokens, opts.search_config.max_subseq_tokens);
+    if unit_skip_mask != 0 {
+        subseqs.retain(|s| (s.mask & unit_skip_mask) == 0);
+    }
     let compounds: Vec<Vec<String>> = subseqs
         .iter()
         .map(crate::subsequence::generate_compound_variants)

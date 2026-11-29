@@ -1245,3 +1245,257 @@ fn global_multilingual_router_v3_prominence_typos_cjk_europe_and_plus_codes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sub_premise_units_po_box_and_condo_parcel_stack_determinism() {
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_sub_premise_condo_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("core.db");
+
+    // Create a 3-unit condo stack sharing exact situs `100 Mission St` (different parcel IDs & slight offsets)
+    let make_condo = |apn: &str, lat: f64, lon: f64| RawParcel {
+        apn_norm: apn.replace('-', ""),
+        apn_display: apn.to_string(),
+        street_norm: Some("mission st".to_string()),
+        street_display: Some("Mission Street".to_string()),
+        from_number: Some("100".to_string()),
+        to_number: Some("100".to_string()),
+        lat,
+        lon,
+        postcode: "94112".to_string(),
+        geometry: rect_poly(lat - 0.0001, lon - 0.0001, lat + 0.0001, lon + 0.0001),
+    };
+    let make_addr = |st: &str, hn: &str, lat: f64, lon: f64, pc: &str| RawAddress {
+        street_norm: normalize_attribute(st),
+        street_display: st.to_string(),
+        housenumber: hn.to_string(),
+        lat,
+        lon,
+        postcode: pc.to_string(),
+        city: "San Francisco".to_string(),
+    };
+
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db,
+            vec![
+                wof_poly(
+                    85922583,
+                    Layer::Locality,
+                    "San Francisco",
+                    "",
+                    &["SF"],
+                    37.76,
+                    -122.44,
+                    0.85,
+                    vec![],
+                    (37.70, -122.52, 37.82, -122.36),
+                ),
+                wof_poly(
+                    94112,
+                    Layer::PostalCode,
+                    "94112",
+                    "",
+                    &[],
+                    37.72,
+                    -122.44,
+                    0.50,
+                    vec![85922583],
+                    (37.705, -122.465, 37.740, -122.415),
+                ),
+                street_entity(
+                    "osm:mission_condo",
+                    "Mission Street",
+                    &["Mission St"],
+                    &[(37.7180, -122.4400), (37.7230, -122.4350)],
+                ),
+            ],
+            vec![
+                make_addr("Mission St", "4865", 37.72047, -122.43765, "94112"),
+                make_addr("Mission St", "100", 37.71900, -122.43900, "94112"),
+            ],
+            vec![
+                // Outlier offset unit + two tight central units — deterministic stack selector picks central unit!
+                make_condo("7261-010", 37.71950, -122.43850),
+                make_condo("7261-011", 37.71900, -122.43900),
+                make_condo("7261-012", 37.71902, -122.43898),
+            ],
+        )
+        .unwrap();
+
+    let engine = TexspaceEngine::open(&db).unwrap();
+
+    // 1. Standard Apt/Suite/Floor/# unit extraction (returned cleanly, zero unmatched noise!)
+    let r_apt = engine
+        .query("4865 Mission St Apt 4B, San Francisco, CA 94112", &QueryOptions::default())
+        .unwrap();
+    assert_eq!(r_apt.results[0].housenumber.as_deref(), Some("4865"));
+    assert_eq!(r_apt.results[0].unit.as_deref(), Some("Apt 4B"));
+    assert!(r_apt.results[0].unmatched_tokens.is_empty());
+
+    let r_hash = engine
+        .query("4865 Mission St #2B, San Francisco, CA 94112", &QueryOptions::default())
+        .unwrap();
+    assert_eq!(r_hash.results[0].housenumber.as_deref(), Some("4865"));
+    assert_eq!(r_hash.results[0].unit.as_deref(), Some("Unit 2B"));
+
+    let r_floor = engine
+        .query("4865 Mission St 3rd Floor, San Francisco, CA 94112", &QueryOptions::default())
+        .unwrap();
+    assert_eq!(r_floor.results[0].unit.as_deref(), Some("Floor 3"));
+
+    // 2. PO Box resolves cleanly to enclosing ZIP with explicit `match_level = "po_box"`
+    //    and NEVER falsely interpolates `"1234"` onto Mission Street!
+    let r_pob = engine
+        .query("P.O. Box 1234, San Francisco, CA 94112", &QueryOptions::default())
+        .unwrap();
+    assert_eq!(r_pob.results[0].match_level, "po_box");
+    assert_eq!(r_pob.results[0].unit.as_deref(), Some("PO Box 1234"));
+    assert!(r_pob.results[0].housenumber.is_none());
+
+    // 3. Multi-unit condo stack returns deterministic central parcel (not arbitrary first row `7261-010`)
+    let r_condo = engine
+        .query("100 Mission St Suite 300, San Francisco, CA 94112", &QueryOptions::default())
+        .unwrap();
+    assert_eq!(r_condo.results[0].match_level, "parcel");
+    assert_eq!(r_condo.results[0].unit.as_deref(), Some("Suite 300"));
+    assert_eq!(r_condo.results[0].apn.as_deref(), Some("7261-012"));
+
+    // 4. Structured search canonicalizes explicit `unit` field
+    let r_struct = engine
+        .structured(&StructuredQuery {
+            housenumber: Some("4865".into()),
+            street: Some("Mission St".into()),
+            unit: Some("ste 210".into()),
+            locality: Some("San Francisco".into()),
+            postalcode: Some("94112".into()),
+            ..StructuredQuery::default()
+        })
+        .unwrap();
+    assert_eq!(r_struct.results[0].unit.as_deref(), Some("Suite 210"));
+
+    // 5. Compact agent JSON exposes `unit` cleanly
+    let compact = to_compact_search_json(&r_apt);
+    assert_eq!(compact["results"][0]["unit"], "Apt 4B");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn iata_airport_prominence_and_locality_anchor_over_subneighbourhood() {
+    let dir = std::env::temp_dir().join("texspace_reg_iata_anchor");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("core.db");
+
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db,
+            vec![
+                // Major commercial airport with IATA code `sfo`
+                RawEntity {
+                    source: Source::Geonames,
+                    layer: Layer::Landmark,
+                    source_id: "gn:5391989".into(),
+                    name: "San Francisco International Airport".into(),
+                    shortcode: "SFO".into(),
+                    lat: 37.6188,
+                    lon: -122.3758,
+                    popularity: 0.90,
+                    attributes: vec![
+                        "san francisco international airport".into(),
+                        "sfo".into(),
+                    ],
+                    parents: vec![],
+                    geometry: Geometry::Point(Point::new(-122.3758, 37.6188)),
+                    point_radius_m: 1200.0,
+                },
+                // Obscure lower-popularity 3-letter region sharing code `sfo`
+                wof_poly(
+                    99001,
+                    Layer::Region,
+                    "San Fernando",
+                    "SFO",
+                    &["SFO"],
+                    10.2802,
+                    -61.4541,
+                    0.55,
+                    vec![],
+                    (10.23, -61.50, 10.33, -61.40),
+                ),
+                // Metropolis + prominent ward Locality vs distant homonym Locality+Neighbourhood pair
+                wof_poly(
+                    99002,
+                    Layer::Locality,
+                    "東京都",
+                    "",
+                    &["Tokyo"],
+                    35.6769,
+                    139.7639,
+                    0.95,
+                    vec![],
+                    (35.30, 139.35, 35.95, 140.05),
+                ),
+                wof_poly(
+                    99003,
+                    Layer::Locality,
+                    "新宿区",
+                    "",
+                    &["Shinjuku"],
+                    35.6938,
+                    139.7036,
+                    0.64,
+                    vec![99002],
+                    (35.67, 139.67, 35.72, 139.74),
+                ),
+                wof_poly(
+                    99004,
+                    Layer::Locality,
+                    "新宿",
+                    "",
+                    &["Shinjuku"],
+                    35.3869,
+                    139.9192,
+                    0.55,
+                    vec![99002],
+                    (35.37, 139.90, 35.40, 139.94),
+                ),
+                wof_poly(
+                    99005,
+                    Layer::Neighbourhood,
+                    "新宿",
+                    "",
+                    &["Shinjuku"],
+                    35.3869,
+                    139.9192,
+                    0.36,
+                    vec![99004],
+                    (35.38, 139.91, 35.39, 139.93),
+                ),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let engine = TexspaceEngine::open(&db).unwrap();
+
+    // 1. IATA airport code `SFO` resolves to San Francisco International Airport over obscure region
+    let r_sfo = engine.query("SFO", &QueryOptions::default()).unwrap();
+    assert!(!r_sfo.results.is_empty());
+    assert_eq!(r_sfo.results[0].name, "San Francisco International Airport");
+
+    // 2. `Shinjuku, Tokyo` resolves to prominent Shinjuku-ku (35.6938, 139.7036), NOT Chiba homonym
+    let r_shj = engine
+        .query("Shinjuku, Tokyo", &QueryOptions::default())
+        .unwrap();
+    assert!(!r_shj.results.is_empty());
+    assert_eq!(r_shj.results[0].name, "新宿区");
+    assert!((r_shj.results[0].lat - 35.6938).abs() < 0.01);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

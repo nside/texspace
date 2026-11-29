@@ -691,7 +691,7 @@ impl IndexReader {
 
         // 1. Descendant range scans
         let mut range_stmt = self.conn.prepare_cached(
-            "SELECT entity_id FROM attr_entity_cells
+            "SELECT DISTINCT entity_id FROM attr_entity_cells
              WHERE attr_id = ?1 AND cell_id BETWEEN ?2 AND ?3
              LIMIT ?4",
         )?;
@@ -724,7 +724,7 @@ impl IndexReader {
                 }
                 let ph = vec!["?"; chunk.len()].join(",");
                 let sql = format!(
-                    "SELECT entity_id FROM attr_entity_cells
+                    "SELECT DISTINCT entity_id FROM attr_entity_cells
                      WHERE attr_id = ?1 AND cell_id IN ({ph})
                      LIMIT {remaining}"
                 );
@@ -1026,37 +1026,52 @@ impl IndexReader {
             .as_deref()
             .is_some_and(|b| b != housenumber);
 
-        // Tier 1a: Exact parcel string match on `from_number` (exact, then alphanumeric base fallback)
+        // Tier 1a: Exact parcel string match on `from_number` (exact, then alphanumeric base fallback).
+        // For multi-unit condo parcel stacks sharing `(street_entity_id, from_number)`, deterministically
+        // select postcode-concordant parcels closest to the stack centroid (tie-broken by lowest `parcel_id`).
         {
             let mut stmt = self.parcels_db().prepare_cached(
                 "SELECT parcel_id, apn_display, lat, lon, postcode, geom_wkb
                  FROM parcels
                  WHERE street_entity_id = ?1 AND from_number = ?2
-                 LIMIT 1",
+                 ORDER BY parcel_id ASC
+                 LIMIT 64",
             )?;
-            for &sid in street_entity_ids {
-                if let Ok(res) = stmt.query_row(rusqlite::params![sid, housenumber], |r| {
-                    let wkb: Vec<u8> = r.get(5)?;
-                    Ok(HouseNumberResolution {
-                        kind: HouseMatchKind::ParcelExact,
-                        street_entity_id: sid,
-                        housenumber: housenumber.to_string(),
-                        lat: r.get(2)?,
-                        lon: r.get(3)?,
-                        postcode: r.get(4)?,
-                        parcel_id: Some(r.get(0)?),
-                        apn: Some(r.get(1)?),
-                        parcel_geom: decode_wkb(&wkb).ok(),
-                        building_snapped: false,
-                    })
-                }) {
-                    return Ok(Some(res));
+            let pick_parcel_stack = |rows: Vec<HouseNumberResolution>| -> Option<HouseNumberResolution> {
+                if rows.is_empty() {
+                    return None;
                 }
-            }
-            if try_base {
-                let bstr = base_num_str.as_deref().unwrap();
+                if rows.len() == 1 {
+                    return rows.into_iter().next();
+                }
+                let pool: Vec<HouseNumberResolution> = if !preferred_postcodes.is_empty() {
+                    let matched: Vec<_> = rows
+                        .iter()
+                        .filter(|r| postcode_matches_any(&r.postcode, preferred_postcodes))
+                        .cloned()
+                        .collect();
+                    if matched.is_empty() {
+                        rows
+                    } else {
+                        matched
+                    }
+                } else {
+                    rows
+                };
+                let n = pool.len() as f64;
+                let avg_lat = pool.iter().map(|r| r.lat).sum::<f64>() / n;
+                let avg_lon = pool.iter().map(|r| r.lon).sum::<f64>() / n;
+                pool.into_iter().min_by(|a, b| {
+                    let da = haversine_meters(a.lat, a.lon, avg_lat, avg_lon);
+                    let db = haversine_meters(b.lat, b.lon, avg_lat, avg_lon);
+                    da.total_cmp(&db)
+                        .then_with(|| a.parcel_id.cmp(&b.parcel_id))
+                })
+            };
+            let mut collect_exact = |hn_lookup: &str| -> Result<Option<HouseNumberResolution>> {
+                let mut wrong_pc_stack: Vec<HouseNumberResolution> = Vec::new();
                 for &sid in street_entity_ids {
-                    if let Ok(res) = stmt.query_row(rusqlite::params![sid, bstr], |r| {
+                    let mapped = stmt.query_map(rusqlite::params![sid, hn_lookup], |r| {
                         let wkb: Vec<u8> = r.get(5)?;
                         Ok(HouseNumberResolution {
                             kind: HouseMatchKind::ParcelExact,
@@ -1070,9 +1085,35 @@ impl IndexReader {
                             parcel_geom: decode_wkb(&wkb).ok(),
                             building_snapped: false,
                         })
-                    }) {
-                        return Ok(Some(res));
+                    })?;
+                    let mut stack = Vec::new();
+                    for r in mapped {
+                        stack.push(r?);
                     }
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    if preferred_postcodes.is_empty()
+                        || stack
+                            .iter()
+                            .any(|p| postcode_matches_any(&p.postcode, preferred_postcodes))
+                    {
+                        return Ok(pick_parcel_stack(stack));
+                    }
+                    if wrong_pc_stack.is_empty() {
+                        wrong_pc_stack = stack;
+                    }
+                }
+                Ok(pick_parcel_stack(wrong_pc_stack))
+            };
+
+            if let Some(res) = collect_exact(housenumber)? {
+                return Ok(Some(res));
+            }
+            if try_base {
+                let bstr = base_num_str.as_deref().unwrap();
+                if let Some(res) = collect_exact(bstr)? {
+                    return Ok(Some(res));
                 }
             }
         }

@@ -159,9 +159,60 @@ enum Commands {
         #[arg(long)]
         landmarks_tsv: Option<PathBuf>,
 
+        /// Optional Overture Places TSV of multilingual landmarks (`names.common` aliases)
+        #[arg(long)]
+        overture_places_tsv: Option<PathBuf>,
+
         /// Minimum GeoNames city population to backfill
         #[arg(long, default_value_t = 5000)]
         min_pop: u64,
+    },
+
+    /// Extract `addr:housenumber` + `addr:street` rooftop points from an OSM `.osm.pbf` extract
+    /// into an OpenAddresses-compatible CSV (`LON,LAT,NUMBER,STREET,CITY,POSTCODE`).
+    ExtractOsmAddresses {
+        /// Input OSM `.osm.pbf` file (e.g. Geofabrik `great-britain-latest.osm.pbf`)
+        #[arg(long)]
+        osm: PathBuf,
+
+        /// Output OpenAddresses-format CSV path
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+    },
+
+    /// Download pre-built regional or full-planet SQLite shards from Cloudflare R2 CDN.
+    Pull {
+        /// Preset (`us_ca`, `us_ny`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`) or
+        /// comma-separated shard IDs (e.g. `us_ca,gb_lon,jp_kanto`)
+        #[arg(default_value = "us_ca")]
+        target: String,
+
+        /// Output index directory (writes `<out>/shards/<id>/core.db` and `<out>/router.db`)
+        #[arg(long, short = 'o', default_value = "data/texspace")]
+        out: PathBuf,
+
+        /// Also download Tier-2.5 `buildings.db` rooftop sidecars where available
+        #[arg(long)]
+        with_buildings: bool,
+
+        /// List available presets and compressed download sizes without downloading
+        #[arg(long)]
+        list: bool,
+
+        /// Manifest URL (defaults to official Cloudflare R2 mirror)
+        #[arg(
+            long,
+            default_value = "https://pub-a77fad54bd804d27a39715948d787ba4.r2.dev/latest.json"
+        )]
+        manifest: String,
+
+        /// Number of parallel shard downloads
+        #[arg(long, short = 'j', default_value_t = 4)]
+        jobs: usize,
+
+        /// Re-download shards even if they already exist locally
+        #[arg(long)]
+        force: bool,
     },
 
     /// Inspect index size, source/layer breakdown, and highest-cardinality attributes.
@@ -736,6 +787,7 @@ async fn main() -> Result<()> {
             dir,
             cities_tsv,
             landmarks_tsv,
+            overture_places_tsv,
             min_pop,
         } => {
             let t0 = Instant::now();
@@ -743,10 +795,13 @@ async fn main() -> Result<()> {
                 Some(p) => geonames::read_geonames_cities_tsv(&p, min_pop)?,
                 None => Vec::new(),
             };
-            let landmarks = match landmarks_tsv {
+            let mut landmarks = match landmarks_tsv {
                 Some(p) => geonames::read_geonames_tsv(&p)?,
                 None => Vec::new(),
             };
+            if let Some(p) = overture_places_tsv {
+                landmarks.extend(overture::read_overture_places_tsv(&p)?);
+            }
             let shards_dir = dir.join("shards");
             let mut shard_cores: Vec<(String, PathBuf)> = Vec::new();
             if shards_dir.is_dir() {
@@ -792,6 +847,48 @@ async fn main() -> Result<()> {
                 total_landmarks,
                 total_new_attrs
             );
+        }
+
+        Commands::ExtractOsmAddresses { osm, out } => {
+            let t0 = Instant::now();
+            let parsed = osm::read_osm_pbf(&osm)?;
+            if let Some(parent) = out.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
+            }
+            let mut wtr = csv::Writer::from_path(&out)?;
+            wtr.write_record(["LON", "LAT", "NUMBER", "STREET", "CITY", "POSTCODE"])?;
+            for a in &parsed.addresses {
+                wtr.write_record([
+                    format!("{:.6}", a.lon),
+                    format!("{:.6}", a.lat),
+                    a.housenumber.clone(),
+                    a.street_display.clone(),
+                    a.city.clone(),
+                    a.postcode.clone(),
+                ])?;
+            }
+            wtr.flush()?;
+            println!(
+                "Extracted {} OSM rooftop addresses from {} -> {} in {:.2}s",
+                parsed.addresses.len(),
+                osm.display(),
+                out.display(),
+                t0.elapsed().as_secs_f64()
+            );
+        }
+
+        Commands::Pull {
+            target,
+            out,
+            with_buildings,
+            list,
+            manifest,
+            jobs,
+            force,
+        } => {
+            cmd_pull(&target, &out, with_buildings, list, &manifest, jobs, force)?;
         }
 
         Commands::Audit { db, top, check } => {
@@ -1540,4 +1637,288 @@ fn print_audit(r: &texspace_index::AuditReport) {
     for (norm, ec, cc) in &r.top_by_cell_count {
         println!("  {norm:<28} cells={cc:>4} entities={ec:>7}");
     }
+}
+
+#[derive(serde::Deserialize)]
+struct PullArtifact {
+    path: String,
+    raw_bytes: u64,
+    compressed_bytes: u64,
+    sha256: String,
+}
+
+#[derive(serde::Deserialize)]
+struct PullShardEntry {
+    core: PullArtifact,
+    buildings: Option<PullArtifact>,
+}
+
+#[derive(serde::Deserialize)]
+struct PullManifest {
+    release: String,
+    mirrors: Vec<String>,
+    presets: std::collections::BTreeMap<String, Vec<String>>,
+    router: Option<PullArtifact>,
+    shards: std::collections::BTreeMap<String, PullShardEntry>,
+}
+
+fn cmd_pull(
+    target: &str,
+    out_dir: &std::path::Path,
+    with_buildings: bool,
+    list_only: bool,
+    manifest_url: &str,
+    jobs: usize,
+    force: bool,
+) -> Result<()> {
+    let t0 = Instant::now();
+    let manifest_out = std::process::Command::new("curl")
+        .args(["-fsSL", manifest_url])
+        .output()
+        .context("failed to run `curl` (install curl to use `texspace pull`)")?;
+    anyhow::ensure!(
+        manifest_out.status.success(),
+        "failed to fetch manifest {}: {}",
+        manifest_url,
+        String::from_utf8_lossy(&manifest_out.stderr).trim()
+    );
+    let manifest: PullManifest =
+        serde_json::from_slice(&manifest_out.stdout).context("parsing remote manifest.json")?;
+    let base_url = manifest
+        .mirrors
+        .first()
+        .map(|m| m.trim_end_matches('/').to_string())
+        .unwrap_or_else(|| {
+            manifest_url
+                .rsplit_once('/')
+                .map(|(prefix, _)| format!("{prefix}/{}", manifest.release))
+                .unwrap_or_else(|| manifest_url.to_string())
+        });
+
+    if list_only {
+        println!(
+            "texspace release {} ({} shards available)\nMirror: {}\n",
+            manifest.release,
+            manifest.shards.len(),
+            base_url
+        );
+        println!("{:<12} {:>6} {:>12} {:>14}", "Preset", "Shards", "Core (zstd)", "+Buildings");
+        println!("{}", "-".repeat(48));
+        for (name, sids) in &manifest.presets {
+            let core_zst: u64 = sids
+                .iter()
+                .filter_map(|s| manifest.shards.get(s))
+                .map(|e| e.core.compressed_bytes)
+                .sum();
+            let bldg_zst: u64 = sids
+                .iter()
+                .filter_map(|s| manifest.shards.get(s))
+                .filter_map(|e| e.buildings.as_ref())
+                .map(|b| b.compressed_bytes)
+                .sum();
+            let router_add = if name == "planet" {
+                manifest.router.as_ref().map(|r| r.compressed_bytes).unwrap_or(0)
+            } else {
+                0
+            };
+            println!(
+                "{:<12} {:>6} {:>9.2} GB {:>11.2} GB",
+                name,
+                sids.len(),
+                (core_zst + router_add) as f64 / 1e9,
+                (core_zst + bldg_zst + router_add) as f64 / 1e9
+            );
+        }
+        return Ok(());
+    }
+
+    // Resolve presets + explicit shard IDs
+    let mut selected: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for piece in target.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Some(preset) = manifest.presets.get(piece) {
+            for sid in preset {
+                if seen.insert(sid.clone()) {
+                    selected.push(sid.clone());
+                }
+            }
+        } else if manifest.shards.contains_key(piece) {
+            if seen.insert(piece.to_string()) {
+                selected.push(piece.to_string());
+            }
+        } else {
+            bail!(
+                "unknown preset or shard `{piece}` — run `texspace pull --list` to inspect available targets"
+            );
+        }
+    }
+    anyhow::ensure!(!selected.is_empty(), "no shards selected");
+
+    // Verify zstd is installed before downloading
+    let zstd_ok = std::process::Command::new("zstd")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    anyhow::ensure!(
+        zstd_ok,
+        "`zstd` binary not found in PATH (install via `brew install zstd` or `apt install zstd`)"
+    );
+
+    let full_planet = selected.len() == manifest.shards.len() && manifest.router.is_some();
+    let mut downloads: Vec<(String, PathBuf, &PullArtifact)> = Vec::new();
+    if full_planet {
+        if let Some(router_art) = manifest.router.as_ref() {
+            downloads.push((
+                "router.db".to_string(),
+                out_dir.join("router.db"),
+                router_art,
+            ));
+        }
+    }
+    for sid in &selected {
+        let entry = &manifest.shards[sid];
+        downloads.push((
+            format!("{sid}/core.db"),
+            out_dir.join("shards").join(sid).join("core.db"),
+            &entry.core,
+        ));
+        if with_buildings {
+            if let Some(bldg) = entry.buildings.as_ref() {
+                downloads.push((
+                    format!("{sid}/buildings.db"),
+                    out_dir.join("shards").join(sid).join("buildings.db"),
+                    bldg,
+                ));
+            }
+        }
+    }
+
+    let total_zst: u64 = downloads.iter().map(|(_, _, a)| a.compressed_bytes).sum();
+    let total_raw: u64 = downloads.iter().map(|(_, _, a)| a.raw_bytes).sum();
+    println!(
+        "Pulling texspace {} ({} shards, {} files: {:.2} GB download -> {:.2} GB on disk) -> {}",
+        manifest.release,
+        selected.len(),
+        downloads.len(),
+        total_zst as f64 / 1e9,
+        total_raw as f64 / 1e9,
+        out_dir.display()
+    );
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.clamp(1, 16))
+        .build()?;
+    let results: Vec<Result<()>> = pool.install(|| {
+        downloads
+            .par_iter()
+            .map(|(label, dest, art)| {
+                if !force && dest.exists() && dest.metadata().map(|m| m.len()).unwrap_or(0) == art.raw_bytes {
+                    println!("  [cached] {label}");
+                    return Ok(());
+                }
+                if let Some(p) = dest.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                let url = format!("{base_url}/{}", art.path);
+                let tmp_zst = dest.with_extension("db.zst.part");
+                let tmp_db = dest.with_extension("db.part");
+                let st = std::process::Command::new("curl")
+                    .args(["-fsSL", "--retry", "3", "-o"])
+                    .arg(&tmp_zst)
+                    .arg(&url)
+                    .status()
+                    .with_context(|| format!("downloading {url}"))?;
+                anyhow::ensure!(st.success(), "curl failed for {url}");
+
+                verify_sha256(&tmp_zst, &art.sha256)?;
+
+                let st_dec = std::process::Command::new("zstd")
+                    .args(["-d", "-f", "-q"])
+                    .arg(&tmp_zst)
+                    .arg("-o")
+                    .arg(&tmp_db)
+                    .status()
+                    .context("running zstd decompress")?;
+                let _ = std::fs::remove_file(&tmp_zst);
+                anyhow::ensure!(st_dec.success(), "zstd decompression failed for {label}");
+                std::fs::rename(&tmp_db, dest)?;
+                println!(
+                    "  [ok] {:<28} ({:.1} MB -> {:.1} MB)",
+                    label,
+                    art.compressed_bytes as f64 / 1e6,
+                    art.raw_bytes as f64 / 1e6
+                );
+                Ok(())
+            })
+            .collect()
+    });
+    for r in results {
+        r?;
+    }
+
+    // For regional pulls, build a compact local router.db across all locally downloaded shards.
+    if !full_planet {
+        let shards_dir = out_dir.join("shards");
+        let mut inputs = Vec::new();
+        if shards_dir.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(&shards_dir)?
+                .filter_map(|e| e.ok())
+                .collect();
+            entries.sort_by_key(|e| e.file_name());
+            for entry in entries {
+                let sdir = entry.path();
+                let core = sdir.join("core.db");
+                if sdir.is_dir() && core.exists() {
+                    let parcels_db = sdir.join("parcels.db");
+                    inputs.push(ShardInput {
+                        name: entry.file_name().to_string_lossy().into_owned(),
+                        core_path: core,
+                        parcels_path: parcels_db.exists().then_some(parcels_db),
+                    });
+                }
+            }
+        }
+        let router_out = out_dir.join("router.db");
+        let rep = build_router_db(&inputs, &router_out)?;
+        println!(
+            "Built local router.db ({:.1} MB, {} shards) in {:.2}s",
+            rep.db_size_bytes as f64 / (1024.0 * 1024.0),
+            rep.shards,
+            rep.elapsed_secs
+        );
+    }
+
+    println!(
+        "\nReady in {:.1}s! Try:\n  texspace query --db {} \"4865 Mission St, San Francisco, CA 94112\"",
+        t0.elapsed().as_secs_f64(),
+        out_dir.display()
+    );
+    Ok(())
+}
+
+fn verify_sha256(path: &std::path::Path, expected_hex: &str) -> Result<()> {
+    if expected_hex.is_empty() {
+        return Ok(());
+    }
+    let out = std::process::Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(path)
+        .output()
+        .or_else(|_| std::process::Command::new("sha256sum").arg(path).output());
+    if let Ok(o) = out {
+        if o.status.success() {
+            let text = String::from_utf8_lossy(&o.stdout);
+            if let Some(actual) = text.split_whitespace().next() {
+                anyhow::ensure!(
+                    actual.eq_ignore_ascii_case(expected_hex),
+                    "SHA-256 mismatch for {}: expected {}, got {}",
+                    path.display(),
+                    expected_hex,
+                    actual
+                );
+            }
+        }
+    }
+    Ok(())
 }

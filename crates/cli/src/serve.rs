@@ -592,7 +592,7 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
     let meta = state.engine.metadata();
     let shard_names: Vec<&str> = meta.shards.iter().map(|s| s.name.as_str()).collect();
     let body = format!(
-        "# texspace3 — Local Sub-2ms Spatial Geocoding & Search Engine\n\
+        "# texspace — Local Sub-2ms Spatial Geocoding & Search Engine\n\
          \n\
          > Pure-Rust S2 + SQLite spatial location engine implementing TEXSPACE (ACMGIS '07).\n\
          > Active mode: {} | Shards: {:?} | Entities: {} | Parcels: {} | Overlays: {}\n\
@@ -638,7 +638,7 @@ async fn openapi_spec() -> Json<Value> {
     Json(json!({
         "openapi": "3.1.0",
         "info": {
-            "title": "texspace3 Spatial Geocoding API",
+            "title": "texspace Spatial Geocoding API",
             "version": env!("CARGO_PKG_VERSION"),
             "description": "Pure-Rust sub-2ms Pelias-compatible and AI-agent-friendly spatial location search engine powered by TEXSPACE S2 cell-union intersections, Cadastral Parcel PIP, Building-Snapped rooftops, and calibrated GBDT ranking."
         },

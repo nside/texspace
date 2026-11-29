@@ -1,4 +1,4 @@
-# texspace3 Roadmap: Building the World's Best Geocoder
+# texspace Roadmap: Building the World's Best Geocoder
 
 > **Thesis:** Traditional geocoders (Pelias/`libpostal`, Nominatim) parse noisy text into rigid fields *before* checking geography—so a single typo, swapped token, or conflicting city sends the query to the wrong state. **TEXSPACE** flips the pipeline: intersect hierarchical **S2 spatial footprints first**, resolve ambiguity through spatial coherence, then refine down to **exact parcel polygons → rooftop addresses → building-snapped interpolation**—all in pure Rust + partitioned SQLite with zero heavy runtime dependencies.
 
@@ -12,7 +12,7 @@ Built 100% locally covering **100% of inhabited Earth (`127` shards, `73,118,482
 
 Evaluated strictly blind across 30+ countries & all 6 continents with **zero country/region bias** (`--global-mode`, `eval/global_blind_shootout.md` and text-only `eval/global_blind_text_only.md`):
 
-| Metric | `texspace3` (127 shards) | Google Maps | ArcGIS World | Mapbox v6 |
+| Metric | `texspace` (127 shards) | Google Maps | ArcGIS World | Mapbox v6 |
 |---|---:|---:|---:|---:|
 | **Top-1 Pass — All 440q (95% CI)** | **96.8%** (94.7–98.1%) | 92.5% (89.7–94.6%) | 91.6% (88.6–93.8%) | 85.9% (82.3–88.9%) |
 | **Top-1 Pass — Text-Only 416q** | **96.6%** (94.4–98.0%) | 93.3% (90.4–95.3%) | 95.2% (92.7–96.9%) | 90.9% (87.7–93.3%) |
@@ -21,7 +21,7 @@ Evaluated strictly blind across 30+ countries & all 6 continents with **zero cou
 | **False Fallback (>2.5 km, ↓)** | **2.3%** | 5.7% | 4.0% | 4.8% |
 | **Calibration ECE / Brier (↓)** | **0.041 / 0.027 (#1)** | 0.193 / 0.120 | 0.040 / 0.048 | 0.285 / 0.224 |
 | **Hallucination FPR (30 neg, ↓)** | **0.0% (#1)** | **0.0%** | 30.0% | 6.7% |
-| **Head-to-Head vs `texspace3` (440q)** | — | **29–10** (`p=0.0034 **`) | **33–10** (`p=6.1e-4 ***`) | **56–8** (`p=5.6e-10 ***`) |
+| **Head-to-Head vs `texspace` (440q)** | — | **29–10** (`p=0.0034 **`) | **33–10** (`p=6.1e-4 ***`) | **56–8** (`p=5.6e-10 ***`) |
 | **Head-to-Head Text-Only (416q)** | — | **24–10** (`p=0.0243 *`) | **16–10** (`p=0.33`) | **32–8** (`p=1.8e-4 ***`) |
 | **Latency p50 / p95** | **11.3 / 54.8 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
 | **Cost / 1M Queries** | **$0 (self-hosted)** | $5,000 | $40–$500 | $750–$5,000 |
@@ -35,26 +35,26 @@ Measured on the vertically + horizontally partitioned California + Hawaii index 
 
 Sourced from 5 independent government GIS registries (CDE Schools, LA Building Permits, DataSF Businesses, HI DOH OHCA, HI HHFDC) + 30 adversarial unmatchables (`eval/blind_holdout_report.md`):
 
-| Metric | `texspace3` | ArcGIS (Esri) | Google Maps | Mapbox v6 | Pelias (Geocode Earth) |
+| Metric | `texspace` | ArcGIS (Esri) | Google Maps | Mapbox v6 | Pelias (Geocode Earth) |
 |---|---:|---:|---:|---:|---:|
 | **Top-1 Pass (95% CI)** | **94.4%** (91.0–96.6%) | 95.2% (91.9–97.2%) | 90.0% (85.8–93.0%) | 89.3% (85.0–92.4%) | 64.4% (58.6–69.9%) |
 | **Top-3 Pass / MRR** | **94.8% / 0.946** | 95.6% / 0.954 | 90.4% / 0.902 | 89.6% / 0.894 | 64.4% / 0.644 |
 | **Median / P90 / P95 Tail** | **21.8m / 161.6m / 360.4m (#1 P95)** | 7.7m / 90.2m / 404.9m | 27.3m / 247.6m / 2.05km | 18.3m / 396.3m / 4.28km | 66.3m / 135km / 753km |
 | **Calibration ECE / Brier (↓)** | **0.033 / 0.036 (#1)** | 0.029 / 0.037 | 0.128 / 0.072 | 0.199 / 0.125 | 0.217 / 0.169 |
 | **Hallucination FPR (30 neg, ↓)** | **0.0% (#1)** | 6.7% | 3.3% | 3.3% | 3.3% |
-| **Head-to-Head vs `texspace3`** | — | 5–7 (tie, `p=0.77`) | **19–7** (`p=0.029 *`) | **19–5** (`p=0.0066 **`) | **83–2** (`p=1.9e-22 ***`) |
+| **Head-to-Head vs `texspace`** | — | 5–7 (tie, `p=0.77`) | **19–7** (`p=0.029 *`) | **19–5** (`p=0.0066 **`) | **83–2** (`p=1.9e-22 ***`) |
 | **Latency p50 / p95** | **5.2 / 33.2 ms** | 196.5 / 1000.5 ms | 143.9 / 195.7 ms | 201.6 / 453.4 ms | 232.0 / 283.9 ms |
 | **Cost / 1M Queries** | **$0 (self-hosted)** | $40–$500 | $5,000 | $750–$5,000 | $500–$1,000 |
 
 ### 2. Seeded CA+HI Multi-Slice Benchmark (`eval/ca_hi_benchmark.json`, 480 queries — `eval/competitor_report_480.md`)
 
-| Metric | `texspace3` | ArcGIS (Esri) | Mapbox v6 | Google Maps | Pelias (Geocode Earth) |
+| Metric | `texspace` | ArcGIS (Esri) | Mapbox v6 | Google Maps | Pelias (Geocode Earth) |
 |---|---:|---:|---:|---:|---:|
 | **Top-1 / Top-3 Pass** (450 std) | **98.0% / 99.1%** | 96.4% / 97.8% | 94.2% / 95.3% | 92.4% / 92.4% | 62.9% / 63.3% |
 | **P90 / P95 Spatial Tail** | **39.2m / 103.9m** | 240m / 1.13km | 405m / 1.90km | 497m / 1.64km | 475km / 3752km |
 | **False Fallback (>2.5 km)** | **0.0%** | 1.0% | 1.0% | 1.5% | 28.5% |
 | **APN / TMK Parcel Lookup** (30q) | **100.0%** | 0.0% | 0.0% | 0.0% | 0.0% |
-| **Head-to-Head vs `texspace3`** | — | 14–7 (`p=0.19`) | **23–6** (`p=0.0023 **`) | **32–7** (`p=7.0e-5 ***`) | **161–3** (`p=6.3e-44 ***`) |
+| **Head-to-Head vs `texspace`** | — | 14–7 (`p=0.19`) | **23–6** (`p=0.0023 **`) | **32–7** (`p=7.0e-5 ***`) | **161–3** (`p=6.3e-44 ***`) |
 | **Latency p50 / p95** | **3.0–3.8 / 22.8 ms** | 233 / 1002 ms | 206 / 361 ms | 146 / 191 ms | 234 / 308 ms |
 
 ### 3. Reverse, Autocomplete & Bulk Throughput (`eval/reverse_autocomplete_report.md`)
@@ -184,7 +184,7 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 *Match and surpass Mapbox `address-evaluator`, Pelias `acceptance-tests`, USPS CASS component audits, and Goldberg/Zandbergen spatial-accuracy benchmarks—eliminating self-sampled data bias.*
 
 - [x] **7.1 Strictly Independent Blind Holdout Datasets (Zero Data Leakage)** *(CA+HI 300q [ca_hi_blind_holdout.json](eval/ca_hi_blind_holdout.json) + Global 6-Continent 470q [global_blind_holdout.json](eval/global_blind_holdout.json) shipped)*
-  - Built versioned, SHA-256 checksummed benchmark corpora from sources **never ingested into `texspace3`** (CA+HI) and disjoint strictly-blind global splits (`eval/global_dev.json` vs untouched `eval/global_blind_holdout.json`):
+  - Built versioned, SHA-256 checksummed benchmark corpora from sources **never ingested into `texspace`** (CA+HI) and disjoint strictly-blind global splits (`eval/global_dev.json` vs untouched `eval/global_blind_holdout.json`):
     1. **Authoritative Civic / Assessor Holdouts:** external county assessor situs rolls, MLS real-estate listings, municipal building permits, registered business/school/fire-station registries (tests true missing-data recall and rooftop accuracy without OSM/WOF sampling bias).
     2. **Urban / Suburban / Rural Stratification:** explicit slices for dense urban blocks, suburban tracts, and rural highways/long-block interpolation (where commercial geocoders diverge most).
     3. **911 / PSAP & Emergency Intersections:** real dispatch-style cross-streets (`and`, `&`, `/`, `@`, `corner of`, dropped directionals, highway mileposts/exits).
@@ -224,7 +224,7 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 | Milestone | Scope | Primary Proof Point |
 |---|---|---|
 | **M1 — Engine Polish & Speed** | Phase 1 (`1.1`–`1.4`) | CA+HI 480q hits `>99.6%` Top-1 and drops latency from `18.5 ms` → `<3 ms` p50 |
-| **M2 — Full API + Blind Eval** | Phase 2 (`2.1`, `2.2`, `2.4`) + Phase 7 (`7.1`) | Reverse + autocomplete live; beat Google/Mapbox on an *independent* CA/HI holdout CSV never ingested into `texspace3` |
+| **M2 — Full API + Blind Eval** | Phase 2 (`2.1`, `2.2`, `2.4`) + Phase 7 (`7.1`) | Reverse + autocomplete live; beat Google/Mapbox on an *independent* CA/HI holdout CSV never ingested into `texspace` |
 | **M3 — Overture + Rooftops** | Phase 3 (`3.1`–`3.3`) | US-wide multi-shard build with Overture Addresses/Buildings/Places + NAD + building-snapped interpolation |
 | **M4 — Learned Ranker & Calibration** | Phase 4 (`4.1`–`4.4`) | Pure-Rust GBDT beats linear weights on blind holdouts with calibrated confidence (`ECE < 0.03`) |
 | **M5 — Global Planet Index** | Phase 5 + Phase 6 (`6.1`–`6.3`) | 200+ regional shards, multi-script (EU + JP + CN + IN + LATAM + AU), daily incremental freshness |

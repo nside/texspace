@@ -11,7 +11,7 @@ use texspace_spatial::{cover_point, haversine_meters, Footprint};
 use texspace_text::{
     fuzzy_canonicalize_suffix_subseq, is_numeric_like, is_stopword, normalize_attribute,
     normalize_housenumber, phonetic_match, phrase_phonetic_match, score_fuzzy_similarity,
-    strip_directional_affix, strip_street_suffix,
+    strip_directional_affix, strip_street_suffix, SubPremise,
 };
 
 use crate::ranker::{score_and_calibrate, RankFeatures};
@@ -39,6 +39,9 @@ pub struct SearchResult {
     pub match_level: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub housenumber: Option<String>,
+    /// Canonical extracted secondary unit / sub-premise (`"Apt 4B"`, `"Suite 300"`, `"Floor 3"`, `"PO Box 1234"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apn: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,12 +74,46 @@ pub fn resolve_and_rank(
     include_features: bool,
     limit: usize,
 ) -> Result<Vec<SearchResult>> {
+    resolve_and_rank_with_unit(
+        reader,
+        tokens,
+        amrs,
+        interpretations,
+        focus_point,
+        profile,
+        include_features,
+        limit,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_and_rank_with_unit(
+    reader: &IndexReader,
+    tokens: &[String],
+    amrs: &[Amr],
+    interpretations: &[Interpretation],
+    focus_point: Option<(f64, f64)>,
+    profile: RankingProfile,
+    include_features: bool,
+    limit: usize,
+    sub_premise: Option<&SubPremise>,
+) -> Result<Vec<SearchResult>> {
     if interpretations.is_empty() {
         return Ok(Vec::new());
     }
 
+    let unit_mask = sub_premise.map(|u| u.token_mask).unwrap_or(0);
+    let is_po_box = sub_premise.is_some_and(|u| u.is_po_box);
+    let address_unit_display: Option<String> = sub_premise
+        .filter(|u| !u.is_po_box)
+        .map(|u| u.display.clone());
+    let po_box_display: Option<String> = sub_premise
+        .filter(|u| u.is_po_box)
+        .map(|u| u.display.clone());
+
     // Count meaningful (non-stopword, non-unit-designator/unit-value) query tokens for coverage.
-    let meaningful_token_count = count_meaningful_tokens(tokens).max(1) as f64;
+    let meaningful_token_count = count_meaningful_tokens(tokens, unit_mask).max(1) as f64;
 
     // Bitmask of all query tokens participating in at least one exact AMR (used to flag
     // spatially conflicting geographic tokens such as `"oakland"` in `"4865 Mission St 94112 Oakland"`).
@@ -101,14 +138,14 @@ pub fn resolve_and_rank(
         }
     }
     for (idx, tok) in tokens.iter().enumerate() {
-        if idx < 64 && is_likely_zip_token(tokens, idx, tok) {
+        if idx < 64 && (unit_mask & (1u64 << idx)) == 0 && is_likely_zip_token(tokens, idx, tok) {
             query_zip_mask |= 1u64 << idx;
         }
     }
     // Extract compact normalized international postal codes from the query (US/DE/FR 5-digit,
     // AU/CH/BE/AT/DK/NO 4-digit, UK/CA/NL alphanumeric, PL `47-330` / BR `33933-644` split pairs)
     // so rooftop lookup and ranking strictly prefer postcode-concordant addresses!
-    let query_postcodes = extract_query_postcodes(tokens);
+    let query_postcodes = extract_query_postcodes(tokens, unit_mask);
     let has_intersection_connector = tokens
         .iter()
         .any(|t| matches!(t.as_str(), "and" | "at" | "corner"));
@@ -150,8 +187,9 @@ pub fn resolve_and_rank(
             entities_per_amr.push(recs);
         }
 
-        // Identify unmapped candidate house-number tokens (skip numbers right after suite/apt/unit).
-        let unmapped_house_nums = extract_unmapped_house_numbers(tokens, interp.covered_mask);
+        // Identify unmapped candidate house-number tokens (skipping extracted sub-premise & PO Box tokens).
+        let unmapped_house_nums =
+            extract_unmapped_house_numbers(tokens, interp.covered_mask | unit_mask);
 
         // Collect all resolved entities across the AMRs of this interpretation.
         let all_ents: Vec<&EntityRecord> = entities_per_amr.iter().flatten().collect();
@@ -171,12 +209,16 @@ pub fn resolve_and_rank(
             .iter()
             .zip(entities_per_amr.iter())
             .filter(|(&amr_idx, _)| !attr_has_street_suffix(&amrs[amr_idx].attr.norm))
-            .flat_map(|(_, group)| group.iter())
-            .filter(|e| {
-                matches!(
-                    e.layer,
-                    Layer::PostalCode | Layer::Neighbourhood | Layer::Macrohood | Layer::Locality
-                )
+            .flat_map(|(_, group)| {
+                let group_has_locality = group
+                    .iter()
+                    .any(|e| matches!(e.layer, Layer::Locality | Layer::Macrohood));
+                group.iter().filter(move |e| {
+                    matches!(
+                        e.layer,
+                        Layer::PostalCode | Layer::Macrohood | Layer::Locality
+                    ) || (e.layer == Layer::Neighbourhood && !group_has_locality)
+                })
             })
             .max_by(|a, b| {
                 let rank = |l: Layer| match l {
@@ -298,7 +340,7 @@ pub fn resolve_and_rank(
                         false,
                     );
                     let (matched_tokens, unmatched_tokens, conflicting_tokens) =
-                        compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask);
+                        compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask, unit_mask);
                     let label = format!("{} & {}", s1.name, s2.name);
                     raw_results.push(SearchResult {
                         entity_id: s1.entity_id,
@@ -314,6 +356,7 @@ pub fn resolve_and_rank(
                         match_type: "intersection".to_string(),
                         match_level: "intersection".to_string(),
                         housenumber: None,
+                        unit: None,
                         apn: None,
                         parcel_geometry: None,
                         matched_attributes: matched_attrs.clone(),
@@ -693,6 +736,7 @@ pub fn resolve_and_rank(
                 tokens,
                 interp.covered_mask | extra_mask,
                 exact_amr_token_mask,
+                unit_mask,
             );
             let match_level = classify_match_level(
                 layer,
@@ -730,6 +774,7 @@ pub fn resolve_and_rank(
                 match_type: hit.kind.as_str().to_string(),
                 match_level,
                 housenumber: Some(hit.housenumber),
+                unit: address_unit_display.clone(),
                 apn: hit.apn,
                 parcel_geometry,
                 matched_attributes: matched_attrs.clone(),
@@ -752,8 +797,8 @@ pub fn resolve_and_rank(
         //             paired with an unmapped house number.
         //   - Path B: local POIs/Campuses/Landmarks/Venues when a compact container matched without
         //             an exact non-container POI/Street and descriptive place tokens remain.
-        if !has_strong_exact_hit && interp.focus.area_steradians() < 2.5e-5 {
-            if let Some(rescued) = try_focus_scoped_lazy_amr_rescue(
+        if !has_strong_exact_hit && !is_po_box && interp.focus.area_steradians() < 2.5e-5 {
+            if let Some(mut rescued) = try_focus_scoped_lazy_amr_rescue(
                 reader,
                 tokens,
                 interp,
@@ -769,7 +814,11 @@ pub fn resolve_and_rank(
                 dropped_zip_penalty,
                 include_features,
                 &matched_attrs,
+                unit_mask,
             )? {
+                if rescued.housenumber.is_some() && rescued.unit.is_none() {
+                    rescued.unit = address_unit_display.clone();
+                }
                 raw_results.push(rescued);
                 continue;
             }
@@ -789,16 +838,28 @@ pub fn resolve_and_rank(
         let is_overture_poi = primary.source == Source::Overture && !is_container_layer(primary.layer);
         let overture_tiebreak = if is_overture_poi { 0.25 } else { 0.0 };
         let is_single_admin = interp.amr_indices.len() == 1 && is_container_layer(primary.layer);
-        // For bare single-attribute admin queries (e.g. `"Paris"`, `"London"`), use a neutral
-        // compactness area and emphasize population prominence so a point hamlet ("Paris, CA")
-        // never outranks a major metropolis with a real city polygon ("Paris, France", 2.1M).
-        let eff_focus_area = if is_single_admin {
+        let is_single_prominent_poi = interp.amr_indices.len() == 1
+            && matches!(primary.layer, Layer::Landmark | Layer::Campus)
+            && primary.popularity >= 0.75;
+        let is_iata_airport_hit = is_single_prominent_poi
+            && tokens.len() == 1
+            && tokens[0].len() == 3
+            && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
+            && primary.popularity >= 0.80
+            && {
+                let ln = primary.name.to_ascii_lowercase();
+                ln.contains("airport") || ln.contains("aeroport") || ln.contains("flughafen")
+            };
+        // For bare single-attribute admin or major landmark/airport queries (e.g. `"Paris"`,
+        // `"London"`, `"SFO"`, `"LHR"`), use a neutral compactness area and emphasize prominence
+        // so tiny hamlets or obscure 3-letter regions never outrank global metropolises or hubs.
+        let eff_focus_area = if is_single_admin || is_single_prominent_poi {
             1e-6
         } else {
             interp.focus.area_steradians()
         };
-        let single_admin_pop_boost = if is_single_admin {
-            primary.popularity * 1.10
+        let single_admin_pop_boost = if is_single_admin || is_single_prominent_poi {
+            primary.popularity * 1.10 + if is_iata_airport_hit { 0.55 } else { 0.0 }
         } else {
             0.0
         };
@@ -849,14 +910,19 @@ pub fn resolve_and_rank(
             !unmapped_house_nums.is_empty(),
         );
         let (matched_tokens, unmatched_tokens, conflicting_tokens) =
-            compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask);
-        let match_level = classify_match_level(
+            compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask, unit_mask);
+        let mut match_level = classify_match_level(
             primary.layer,
             None,
             false,
             false,
             !unmatched_tokens.is_empty() || !unmapped_house_nums.is_empty(),
         );
+        let mut ent_unit: Option<String> = None;
+        if is_po_box && matches!(primary.layer, Layer::PostalCode | Layer::Locality) {
+            match_level = "po_box".to_string();
+            ent_unit = po_box_display.clone();
+        }
 
         let label = format_entity_label(reader, primary, &all_ents)?;
         raw_results.push(SearchResult {
@@ -873,6 +939,7 @@ pub fn resolve_and_rank(
             match_type: "entity".to_string(),
             match_level,
             housenumber: None,
+            unit: ent_unit,
             apn: None,
             parcel_geometry: None,
             matched_attributes: matched_attrs,
@@ -1051,10 +1118,14 @@ fn is_unit_designator(tok: &str) -> bool {
     )
 }
 
-fn count_meaningful_tokens(tokens: &[String]) -> usize {
+fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
     let mut count = 0usize;
     let mut skip_next = false;
-    for tok in tokens {
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && (unit_mask & (1u64 << idx)) != 0 {
+            skip_next = false;
+            continue;
+        }
         if skip_next {
             skip_next = false;
             continue;
@@ -1259,6 +1330,7 @@ fn try_focus_scoped_lazy_amr_rescue(
     dropped_zip_penalty: f64,
     include_features: bool,
     matched_attrs: &[String],
+    unit_mask: u64,
 ) -> Result<Option<SearchResult>> {
     let Some((fla, flo)) = focus_center else {
         return Ok(None);
@@ -1292,6 +1364,7 @@ fn try_focus_scoped_lazy_amr_rescue(
             dropped_zip_penalty,
             include_features,
             matched_attrs,
+            unit_mask,
         );
     }
 
@@ -1391,6 +1464,7 @@ fn try_focus_scoped_lazy_amr_rescue(
                 dropped_zip_penalty,
                 include_features,
                 matched_attrs,
+                unit_mask,
             );
         }
     }
@@ -1417,6 +1491,7 @@ fn try_focus_scoped_street_rescue(
     dropped_zip_penalty: f64,
     include_features: bool,
     matched_attrs: &[String],
+    unit_mask: u64,
 ) -> Result<Option<SearchResult>> {
     let (fla, flo) = focus_center;
 
@@ -1451,7 +1526,7 @@ fn try_focus_scoped_street_rescue(
         };
         let mut j = start_j;
         while j < tokens.len() && j < 64 && fwd.len() < 4 {
-            if (interp.covered_mask & (1u64 << j)) != 0
+            if ((interp.covered_mask | unit_mask) & (1u64 << j)) != 0
                 || is_unit_designator(&tokens[j])
                 || is_stopword(&tokens[j])
                 || (is_numeric_like(&tokens[j]) && tokens[j].len() >= 4)
@@ -1780,8 +1855,12 @@ fn try_focus_scoped_street_rescue(
         cov_ratio,
         false,
     );
-    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
-        compute_token_diagnostics(tokens, interp.covered_mask | win.span_mask, exact_amr_token_mask);
+    let (matched_tokens, unmatched_tokens, conflicting_tokens) = compute_token_diagnostics(
+        tokens,
+        interp.covered_mask | win.span_mask,
+        exact_amr_token_mask,
+        unit_mask,
+    );
     let match_level = classify_match_level(
         layer,
         Some(win.hit.kind),
@@ -1812,6 +1891,7 @@ fn try_focus_scoped_street_rescue(
         match_type: win.hit.kind.as_str().to_string(),
         match_level,
         housenumber: Some(win.hit.housenumber),
+        unit: None,
         apn: win.hit.apn,
         parcel_geometry,
         matched_attributes: attrs,
@@ -1927,6 +2007,7 @@ fn try_focus_scoped_poi_rescue(
     dropped_zip_penalty: f64,
     include_features: bool,
     matched_attrs: &[String],
+    unit_mask: u64,
 ) -> Result<Option<SearchResult>> {
     let (fla, flo) = focus_center;
 
@@ -1953,17 +2034,27 @@ fn try_focus_scoped_poi_rescue(
         }
     }
 
-    // Collect non-container meaningful alphabetic tokens (e.g. `["dewolf", "continuation", "high"]`
-    // when `"fresno"` + `"ca"` established the compact focus).
+    // Collect non-container meaningful tokens (Latin words, CJK place words, or numeric landmark
+    // qualifiers like `"101"` in `"台北101"` when paired with a CJK container).
+    let has_cjk_container = tokens.iter().enumerate().any(|(i, t)| {
+        i < 64 && (container_mask & (1u64 << i)) != 0 && texspace_text::contains_cjk(t)
+    });
     let mut uncovered: Vec<&str> = Vec::new();
     for (idx, tok) in tokens.iter().enumerate() {
-        if idx >= 64 || (container_mask & (1u64 << idx)) != 0 {
+        if idx >= 64 || ((container_mask | unit_mask) & (1u64 << idx)) != 0 {
             continue;
         }
-        if is_stopword(tok) || is_unit_designator(tok) || is_numeric_like(tok) || tok.len() < 2 {
+        if is_stopword(tok) || is_unit_designator(tok) {
             continue;
         }
-        if tok.chars().any(|c| c.is_ascii_alphabetic()) {
+        if has_cjk_container && is_numeric_like(tok) && (2..=4).contains(&tok.len()) {
+            uncovered.push(tok.as_str());
+            continue;
+        }
+        if is_numeric_like(tok) || tok.chars().count() < 2 {
+            continue;
+        }
+        if tok.chars().any(|c| c.is_alphabetic()) {
             uncovered.push(tok.as_str());
         }
     }
@@ -1974,10 +2065,10 @@ fn try_focus_scoped_poi_rescue(
     let distinctive_q: Vec<&str> = uncovered
         .iter()
         .copied()
-        .filter(|t| !is_generic_poi_word(t) && t.len() >= 3)
+        .filter(|t| !is_generic_poi_word(t) && (t.chars().count() >= 3 || texspace_text::contains_cjk(t)))
         .collect();
     let q_str = uncovered.join(" ");
-    if q_str.len() < 5 {
+    if !has_cjk_container && q_str.len() < 5 {
         return Ok(None);
     }
 
@@ -2206,7 +2297,7 @@ fn try_focus_scoped_poi_rescue(
         }
     }
     let (matched_tokens, unmatched_tokens, conflicting_tokens) =
-        compute_token_diagnostics(tokens, poi_cov_mask, exact_amr_token_mask);
+        compute_token_diagnostics(tokens, poi_cov_mask, exact_amr_token_mask, unit_mask);
     let match_level = classify_match_level(ent.layer, None, false, false, !unmatched_tokens.is_empty());
 
     let label = append_context_label(reader, &ent.name, all_ents)?;
@@ -2226,6 +2317,7 @@ fn try_focus_scoped_poi_rescue(
         match_type: "entity".to_string(),
         match_level,
         housenumber: None,
+        unit: None,
         apn: None,
         parcel_geometry: None,
         matched_attributes: attrs,
@@ -2326,12 +2418,17 @@ fn compute_token_diagnostics(
     tokens: &[String],
     covered_mask: u64,
     exact_amr_token_mask: u64,
+    unit_mask: u64,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut matched = Vec::new();
     let mut unmatched = Vec::new();
     let mut conflicting = Vec::new();
     let mut skip_unit_val = false;
     for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && (unit_mask & (1u64 << idx)) != 0 {
+            skip_unit_val = false;
+            continue;
+        }
         let is_cov = idx < 64 && (covered_mask & (1u64 << idx)) != 0;
         if is_cov {
             matched.push(tok.clone());
@@ -2780,7 +2877,7 @@ fn append_context_label(
 /// - Split numeric postcodes (`47-330` -> `47330`, `111 22` -> `11122`, `33933-644` -> `33933644`,
 ///   `100-0001` -> `1000001`, `1100-148` -> `1100148`)
 /// - Alphanumeric postcodes (`SW1A 2AA` -> `sw1a2aa`, `M5V 3L9` -> `m5v3l9`, `1012 LG` -> `1012lg`)
-fn extract_query_postcodes(tokens: &[String]) -> Vec<String> {
+fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push_unique = |s: String| {
         if s.len() >= 4 && !out.contains(&s) {
@@ -2790,10 +2887,18 @@ fn extract_query_postcodes(tokens: &[String]) -> Vec<String> {
 
     let numeric_tok_count = tokens
         .iter()
-        .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+        .enumerate()
+        .filter(|&(i, t)| {
+            (i >= 64 || (unit_mask & (1u64 << i)) == 0)
+                && !t.is_empty()
+                && t.chars().all(|c| c.is_ascii_digit())
+        })
         .count();
 
     for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && (unit_mask & (1u64 << idx)) != 0 {
+            continue;
+        }
         let len = tok.len();
         let all_digits = len > 0 && tok.bytes().all(|b| b.is_ascii_digit());
         let has_alpha = tok.bytes().any(|b| b.is_ascii_alphabetic());

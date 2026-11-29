@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-High-speed local & cloud resumable global index builder for texspace3.
+High-speed local & cloud resumable global index builder for texspace.
 
 Streams Overture Maps GeoParquet (`divisions`, `division_area`, `transportation/segment`,
 `addresses`, `places`, and optional `buildings`) straight from public S3 via DuckDB
@@ -468,11 +468,15 @@ def stage_shard_extracts(
                     ROUND(ST_Y(geometry), 6) AS lat,
                     ROUND(ST_X(geometry), 6) AS lon,
                     REPLACE(REPLACE(TRIM(
-                        CASE
-                            WHEN names.common['en'] IS NOT NULL AND names.common['en'] != names.primary
-                            THEN names.common['en']
-                            ELSE ''
-                        END
+                        ARRAY_TO_STRING(
+                            LIST_DISTINCT(
+                                LIST_FILTER(
+                                    COALESCE(MAP_VALUES(names.common), []),
+                                    x -> x IS NOT NULL AND TRIM(x) != '' AND TRIM(x) != TRIM(names.primary)
+                                )
+                            ),
+                            '|'
+                        )
                     ), CHR(9), ' '), CHR(10), ' ') AS alt_names
                 FROM read_parquet('{place_uri}', filename=false)
                 WHERE bbox.xmin >= {min_lon} AND bbox.xmax <= {max_lon}
@@ -664,7 +668,7 @@ def build_shard_sqlite(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build global multi-shard texspace3 index from Overture Maps")
+    parser = argparse.ArgumentParser(description="Build global multi-shard texspace index from Overture Maps")
     parser.add_argument("--manifest", default=str(MANIFEST_PATH))
     parser.add_argument("--scope", default="pilot", choices=["pilot", "us", "tier1", "planet"])
     parser.add_argument("--shards", default="", help="Optional comma-separated explicit shard IDs (overrides --scope)")

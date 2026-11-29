@@ -18,7 +18,9 @@ use texspace_index::IndexReader;
 use texspace_ingest::parcels::normalize_apn;
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::{cover_point, cover_rect, Footprint, S2Footprint};
-use texspace_text::{parse_direct_coordinate, tokenize};
+use texspace_text::{
+    extract_sub_premise, parse_direct_coordinate, tokenize,
+};
 
 pub use autocomplete::execute_autocomplete;
 pub use relational::{
@@ -186,6 +188,7 @@ pub fn execute_query(
                 match_type: kind.to_string(),
                 match_level: kind.to_string(),
                 housenumber: None,
+                unit: None,
                 apn,
                 parcel_geometry,
                 matched_attributes: vec![query.trim().to_string()],
@@ -219,9 +222,14 @@ pub fn execute_query(
         });
     }
 
-    // 1. Subsequence Mapping -> candidate AMRs
+    // 0b. Sub-premise & secondary unit extraction (`Apt 4B`, `Suite 300`, `#2B`, `Floor 3`, `PO Box 1234`).
+    let sub_premise = extract_sub_premise(query, &tokens);
+    let unit_skip_mask = sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0);
+
+    // 1. Subsequence Mapping -> candidate AMRs (skipping sub-premise tokens so units never pollute AMRs)
     let t1 = Instant::now();
-    let amrs = subsequence::map_subsequences(reader, &tokens, &opts.search_config)?;
+    let amrs =
+        subsequence::map_subsequences_with_skip(reader, &tokens, &opts.search_config, unit_skip_mask)?;
     let subsequence_ms = t1.elapsed().as_secs_f64() * 1000.0;
 
     // 2. In-RAM TEXSPACE DFS
@@ -235,7 +243,7 @@ pub fn execute_query(
 
     // 3. Entity resolution + geometric refinement + parcel/address/interpolation refiner + ranking
     let t3 = Instant::now();
-    let mut results = resolve::resolve_and_rank(
+    let mut results = resolve::resolve_and_rank_with_unit(
         reader,
         &tokens,
         &amrs,
@@ -244,6 +252,7 @@ pub fn execute_query(
         opts.profile,
         opts.include_features,
         limit,
+        sub_premise.as_ref(),
     )?;
 
     // 3b. Direct exact APN / Hawaii TMK lookup (e.g. "7261-001", "TMK 1-2-1-010:042 Honolulu").
@@ -310,6 +319,7 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
                 "match_type": r.match_type,
                 "match_level": r.match_level,
                 "housenumber": r.housenumber,
+                "unit": r.unit,
                 "apn": r.apn,
                 "matched_attributes": r.matched_attributes,
                 "matched_tokens": r.matched_tokens,
@@ -334,7 +344,7 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
         "geocoding": {
             "version": "0.2",
             "engine": {
-                "name": "texspace3",
+                "name": "texspace",
                 "version": "0.1.0"
             },
             "query": {
@@ -366,6 +376,9 @@ pub fn to_compact_search_json(resp: &SearchResponse) -> serde_json::Value {
             );
             if let Some(hn) = &r.housenumber {
                 obj.insert("housenumber".into(), serde_json::json!(hn));
+            }
+            if let Some(u) = &r.unit {
+                obj.insert("unit".into(), serde_json::json!(u));
             }
             if let Some(apn) = &r.apn {
                 obj.insert("apn".into(), serde_json::json!(apn));
@@ -478,6 +491,7 @@ fn resolve_direct_apn_queries(
                 } else {
                     Some(p.from_number)
                 },
+                unit: None,
                 apn: Some(p.apn_display),
                 parcel_geometry,
                 matched_attributes: vec![apn_norm.clone()],
