@@ -942,6 +942,115 @@ table.bench-table tr.winner td:first-child {
 }
 .honesty-note strong { color: var(--amber); }
 
+/* Performance & Hardware Requirements */
+.perf-grid {
+  display: grid;
+  grid-template-columns: 1.02fr 0.98fr;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.perf-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+.perf-kpi {
+  background: #070c14;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+.perf-kpi .val {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--emerald);
+  letter-spacing: -0.02em;
+}
+.perf-kpi .val.cy { color: var(--cyan); }
+.perf-kpi .val.am { color: var(--amber); }
+.perf-kpi .cap {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+.hw-tiers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.hw-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hw-card.featured {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.09), rgba(14, 22, 36, 0.96));
+}
+.hw-card .tier-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hw-card h4 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.hw-card .shards-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--cyan);
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.hw-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.hw-spec-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+}
+.hw-spec-row span:first-child { color: var(--muted); }
+.hw-spec-row strong { color: #f1f5f9; font-weight: 600; }
+.hw-spec-row strong.em { color: var(--emerald); }
+.hw-card .hw-foot {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+  margin-top: auto;
+}
+.ram-note {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.07);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.ram-note strong { color: var(--cyan); }
+
 /* Cost Calculator */
 .calc-card { padding: 26px; }
 .calc-top {
@@ -1150,16 +1259,16 @@ footer {
 
 /* Responsive */
 @media (max-width: 1020px) {
-  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid {
+  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid, .perf-grid {
     grid-template-columns: 1fr;
   }
-  .cost-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cost-bars, .hw-tiers, .perf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-links { display: none; }
 }
 @media (max-width: 640px) {
-  .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cost-bars, .eco-grid { grid-template-columns: 1fr; }
+  .hero-stats, .perf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cost-bars, .eco-grid, .hw-tiers { grid-template-columns: 1fr; }
   .atlas-bottom { grid-template-columns: 1fr; }
   .reticle-row { grid-template-columns: 1fr; }
   .coord-grid { grid-template-columns: 1fr; }

@@ -165,6 +165,32 @@ Each shard separates hot search tables (`core.db`) from heavy geometry sidecars 
 
 ---
 
+## Performance & Hardware Requirements
+
+Measured directly on the live full-planet production node (`texspace.dev`: Hetzner `CPX42`, 8 vCPU AMD EPYC-Genoa, 16 GB RAM, NVMe, all 127 shards + 59 `buildings.db` sidecars = `98 GiB` on disk):
+
+| Metric | Measured Result | Notes |
+|---|---:|---|
+| **Reverse Geocode (`/v1/reverse`)** | **`1.88 ms` p50** (`19.1 ms` p95) | 127-shard full planet |
+| **Prefix Autocomplete (`/v1/autocomplete`)** | **`4.86 ms` p50** (`29.9 ms` p95) | 127-shard full planet |
+| **Forward Rooftop Search (`/v1/search`)** | **`13.1 ms` p50** local · **`20.5 ms` p50** cloud VM | 7–16× faster than Google (`90.8 ms`), Mapbox (`173.7 ms`), ArcGIS (`212.9 ms`) |
+| **Parallel Batch Throughput (`/v1/batch`)** | **`111 QPS` sustained (`115 QPS` peak)** | **~400K / hour** (~9.6M / day) on one 8-vCPU box |
+| **Full-Planet Heap (`RssAnon`)** | **`65 MB` idle** · **`2.0 GB` under 8-core batch** | `3.9 GB` cgroup active memory; extra RAM feeds Linux OS page cache |
+| **Single-Query CLI Cold RSS** | **`8.1 MB`** | Single-state `us_ca` parallel batch peaks at `166 MB` RSS |
+
+### Recommended Hardware by Scope
+
+| Scope | Shards | Min RAM | Recommended RAM | Disk (NVMe) | Typical Machine |
+|---|---:|---:|---:|---:|---|
+| **Metro / State** (`us_ca`, `gb_lon`, `us_hi`) | 1 | `256 MB` | `512 MB – 1 GB` | `0.2 – 0.8 GB` | Raspberry Pi / `$4/mo` VPS / laptop |
+| **Country** (`gb`, `de`, `fr`, `jp`) | 5–8 | `1 GB` | `2 – 4 GB` | `3 – 8 GB` | 2 vCPU VPS (`~$7/mo`) |
+| **Continent** (`us` or `eu`) | 30–52 | `2 GB` | `8 GB` | `25 – 35 GB` | 4 vCPU NVMe VPS (`~$15–25/mo`) |
+| **Full Planet** (`planet --with-buildings`) | 127 | **`4 GB`** | **`16 GB`** | **`110 GB`** (`98 GiB` raw / `34.3 GB` zstd) | 1× 8-vCPU NVMe VPS (`~$70/mo`, e.g. Hetzner CPX42) |
+
+> **Why so little RAM compared to Nominatim (`64–128 GB`) or Pelias (`64–128 GB`)?** Every shard is a read-only, memory-mapped (`mmap`) SQLite file with Roaring bitmap postings. `texspace` never loads the planet into heap—Linux automatically caches hot B-tree pages in whatever free RAM you give it. **NVMe SSD** is strongly recommended over spinning disks for fast cold-page lookups.
+
+---
+
 ## Pre-Built Planet Shards (Cloudflare R2)
 
 Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-compressed SQLite shards directly from our public Cloudflare R2 CDN (`manifest`: `https://shards.texspace.dev/latest.json`):

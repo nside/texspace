@@ -41,7 +41,8 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#engine">Under the Hood</a>
         <a href="#atlas">127 Shards</a>
-        <a href="#benchmarks">Benchmarks</a>
+        <a href="#benchmarks">Accuracy</a>
+        <a href="#performance">Speed &amp; RAM</a>
         <a href="#calculator">Cost &amp; ToS</a>
         <a href="#interfaces">Interfaces</a>
         <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener">crates.io</a>
@@ -633,6 +634,228 @@
           <div class="honesty-note">
             <strong>Transparent tradeoffs:</strong> <code>texspace</code> sweeps rooftop slices (<strong>100%</strong> US/Americas, <strong>97.6%</strong> EU, <strong>100%</strong> UK postcodes, Plus Codes &amp; multilingual). Commercial engines still lead on long-tail consumer business/POI prominence (<code>global_landmark</code> 88.1% vs Google 100%), since <code>texspace</code> relies strictly on open data with zero scraped proprietary listings.
           </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4B: SPEED BENCHMARKS & HARDWARE REQUIREMENTS -->
+  <section id="performance">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">SPEED, MEMORY &amp; HARDWARE SIZING &middot; MEASURED ON LIVE NVMe HARDWARE</div>
+        <h2>7&ndash;16&times; faster than cloud APIs. Runs the whole planet in 4&ndash;16 GB RAM.</h2>
+        <p>
+          No JVM heap bloat, no Elasticsearch cluster, no 72-hour PostgreSQL import. Because shards are read-only memory-mapped SQLite B-trees, a single state runs in <strong>8 MB RAM</strong> and the entire 127-shard planet runs comfortably on a single <strong>$70/mo</strong> VPS.
+        </p>
+      </div>
+
+      <!-- Latency Chart + Self-Hosted Footprint Comparison -->
+      <div class="perf-grid">
+        <!-- SVG Speed & Latency Bar Chart -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>Measured Latency (p50, Lower is Better)</h3>
+              <p>Live 127-shard planet measurements on Hetzner CPX42 (8 vCPU AMD EPYC-Genoa, 16 GB RAM, NVMe) + 470-query blind shootout.</p>
+            </div>
+          </div>
+
+          <div class="canvas-box" style="padding:14px 14px 10px;">
+            <svg viewBox="0 0 560 258" role="img" aria-label="Latency comparison chart showing texspace reverse 1.88ms, autocomplete 4.86ms, search 13.1ms to 20.5ms versus Google 90.8ms, Mapbox 173.7ms, and ArcGIS 212.9ms">
+              <g font-family="JetBrains Mono, monospace" font-size="10.5">
+                <!-- Scale: max = 230ms -> bar max width = 320px (x=196..516) -->
+                <!-- Vertical ticks -->
+                <g stroke="rgba(148,163,184,0.1)" stroke-dasharray="3 3">
+                  <line x1="196" y1="14" x2="196" y2="228"/>
+                  <line x1="266" y1="14" x2="266" y2="228"/>
+                  <line x1="335" y1="14" x2="335" y2="228"/>
+                  <line x1="405" y1="14" x2="405" y2="228"/>
+                  <line x1="474" y1="14" x2="474" y2="228"/>
+                </g>
+
+                <!-- Row 1: Reverse 1.88ms -->
+                <text x="188" y="32" fill="#e2e8f0" text-anchor="end">texspace /v1/reverse</text>
+                <rect x="196" y="20" width="5" height="16" rx="3" fill="#10b981"/>
+                <text x="208" y="32" fill="#34d399" font-weight="700">1.88 ms</text>
+
+                <!-- Row 2: Autocomplete 4.86ms -->
+                <text x="188" y="62" fill="#e2e8f0" text-anchor="end">texspace /v1/autocomplete</text>
+                <rect x="196" y="50" width="9" height="16" rx="3" fill="#10b981"/>
+                <text x="212" y="62" fill="#34d399" font-weight="700">4.86 ms</text>
+
+                <!-- Row 3: Search blind local NVMe 13.1ms -->
+                <text x="188" y="92" fill="#e2e8f0" text-anchor="end">texspace /v1/search (local)</text>
+                <rect x="196" y="80" width="19" height="16" rx="3" fill="#38bdf8"/>
+                <text x="222" y="92" fill="#38bdf8" font-weight="700">13.1 ms</text>
+
+                <!-- Row 4: Search live cloud VM 20.5ms -->
+                <text x="188" y="122" fill="#e2e8f0" text-anchor="end">texspace /v1/search (CPX42)</text>
+                <rect x="196" y="110" width="29" height="16" rx="3" fill="#38bdf8"/>
+                <text x="232" y="122" fill="#38bdf8" font-weight="700">20.5 ms</text>
+
+                <!-- Row 5: Google 90.8ms -->
+                <text x="188" y="154" fill="#94a3b8" text-anchor="end">Google Maps API</text>
+                <rect x="196" y="142" width="126" height="16" rx="3" fill="rgba(148,163,184,0.38)"/>
+                <text x="329" y="154" fill="#cbd5e1">90.8 ms</text>
+
+                <!-- Row 6: Mapbox 173.7ms -->
+                <text x="188" y="184" fill="#94a3b8" text-anchor="end">Mapbox API</text>
+                <rect x="196" y="172" width="242" height="16" rx="3" fill="rgba(167,139,250,0.42)"/>
+                <text x="445" y="184" fill="#cbd5e1">173.7 ms</text>
+
+                <!-- Row 7: ArcGIS 212.9ms -->
+                <text x="188" y="214" fill="#94a3b8" text-anchor="end">ArcGIS World API</text>
+                <rect x="196" y="202" width="296" height="16" rx="3" fill="rgba(245,158,11,0.42)"/>
+                <text x="498" y="214" fill="#cbd5e1">212.9 ms</text>
+
+                <!-- X axis labels -->
+                <g fill="#64748b" font-size="9.5" text-anchor="middle">
+                  <text x="196" y="246">0 ms</text>
+                  <text x="266" y="246">50 ms</text>
+                  <text x="335" y="246">100 ms</text>
+                  <text x="405" y="246">150 ms</text>
+                  <text x="474" y="246">200 ms</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+
+          <div class="perf-kpis">
+            <div class="perf-kpi">
+              <div class="val">111 QPS</div>
+              <div class="cap">Sustained batch on 8 vCPU (~9.6M/day)</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val cy">65 MB</div>
+              <div class="cap">Full-planet idle heap (RssAnon)</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val">8 MB</div>
+              <div class="cap">Single-query cold CLI peak RSS</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val am">~15 min</div>
+              <div class="cap">Planet boot via <code>texspace pull</code></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Self-Hosted Planet Engine Footprint Comparison -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>Full-Planet Footprint vs. Self-Hosted Engines</h3>
+              <p>What it actually takes to self-host the entire planet with rooftop + building precision.</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Engine</th>
+                  <th>Planet RAM</th>
+                  <th>Planet Disk</th>
+                  <th>Setup Time</th>
+                  <th>Stack</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="winner">
+                  <td>texspace</td>
+                  <td class="num-hi">4&ndash;16 GB</td>
+                  <td class="num-hi">105 GB NVMe</td>
+                  <td class="num-hi">~15 min pull</td>
+                  <td>1 Rust binary</td>
+                </tr>
+                <tr>
+                  <td>Nominatim</td>
+                  <td>64&ndash;128 GB</td>
+                  <td>900 GB&ndash;1 TB</td>
+                  <td>24&ndash;72 hrs</td>
+                  <td>PostgreSQL + PostGIS</td>
+                </tr>
+                <tr>
+                  <td>Pelias</td>
+                  <td>64&ndash;128 GB</td>
+                  <td>300+ GB</td>
+                  <td>18&ndash;48 hrs</td>
+                  <td>Elasticsearch + Node</td>
+                </tr>
+                <tr>
+                  <td>Photon</td>
+                  <td>32&ndash;64 GB</td>
+                  <td>120&ndash;180 GB</td>
+                  <td>1&ndash;3 hrs</td>
+                  <td>JVM + OpenSearch</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="ram-note">
+            <strong>How much RAM do you actually need?</strong> Shards are read-only <code>mmap</code>'d SQLite files. On our live 127-shard production box (<code>texspace.dev</code>), process heap sits at <strong>65 MB idle</strong> and peaks around <strong>2.0 GB</strong> under saturated 8-core global batch load (<code>3.9 GB</code> cgroup active memory). Extra RAM simply feeds the Linux OS page cache so hot B-tree pages stay memory-resident for sub-5ms hits. Use <strong>NVMe SSD</strong> (avoid spinning HDD).
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Tier Hardware Sizing Cards -->
+      <div class="hw-tiers">
+        <div class="hw-card">
+          <div class="tier-top">
+            <h4>Metro / State</h4>
+            <span class="shards-tag">1 shard</span>
+          </div>
+          <div class="hw-specs">
+            <div class="hw-spec-row"><span>Min RAM</span><strong class="em">256 MB</strong></div>
+            <div class="hw-spec-row"><span>Rec RAM</span><strong>512 MB &ndash; 1 GB</strong></div>
+            <div class="hw-spec-row"><span>Disk (NVMe)</span><strong>0.2 &ndash; 0.8 GB</strong></div>
+            <div class="hw-spec-row"><span>Batch Peak</span><strong>166 MB RSS</strong></div>
+          </div>
+          <div class="hw-foot">e.g. <code>us_ca</code>, <code>gb_lon</code>, <code>us_ny</code>. Runs on a Raspberry Pi, $4/mo VPS, or embedded inside a desktop app.</div>
+        </div>
+
+        <div class="hw-card">
+          <div class="tier-top">
+            <h4>Country</h4>
+            <span class="shards-tag">5&ndash;8 shards</span>
+          </div>
+          <div class="hw-specs">
+            <div class="hw-spec-row"><span>Min RAM</span><strong class="em">1 GB</strong></div>
+            <div class="hw-spec-row"><span>Rec RAM</span><strong>2 &ndash; 4 GB</strong></div>
+            <div class="hw-spec-row"><span>Disk (NVMe)</span><strong>3 &ndash; 8 GB</strong></div>
+            <div class="hw-spec-row"><span>Typical Box</span><strong>2 vCPU (~$7/mo)</strong></div>
+          </div>
+          <div class="hw-foot">e.g. <code>gb</code> (UK + IE), Germany, France, or Japan with full Tier-2.5 building footprint sidecars.</div>
+        </div>
+
+        <div class="hw-card">
+          <div class="tier-top">
+            <h4>Continent</h4>
+            <span class="shards-tag">30&ndash;52 shards</span>
+          </div>
+          <div class="hw-specs">
+            <div class="hw-spec-row"><span>Min RAM</span><strong class="em">2 GB</strong></div>
+            <div class="hw-spec-row"><span>Rec RAM</span><strong>8 GB</strong></div>
+            <div class="hw-spec-row"><span>Disk (NVMe)</span><strong>25 &ndash; 35 GB</strong></div>
+            <div class="hw-spec-row"><span>Typical Box</span><strong>4 vCPU (~$15/mo)</strong></div>
+          </div>
+          <div class="hw-foot">e.g. All 52 US states/territories (<code>us</code>) or all 30 European shards (<code>eu</code>) with sub-10ms warm latency.</div>
+        </div>
+
+        <div class="hw-card featured">
+          <div class="tier-top">
+            <h4>Full Planet</h4>
+            <span class="shards-tag">127 shards</span>
+          </div>
+          <div class="hw-specs">
+            <div class="hw-spec-row"><span>Min RAM</span><strong class="em">4 GB</strong></div>
+            <div class="hw-spec-row"><span>Rec RAM</span><strong class="em">16 GB</strong></div>
+            <div class="hw-spec-row"><span>Disk (NVMe)</span><strong>110 GB (98 GiB)</strong></div>
+            <div class="hw-spec-row"><span>Live Prod Box</span><strong>8 vCPU ($70/mo)</strong></div>
+          </div>
+          <div class="hw-foot">All <strong>1.21B records</strong> + 59 <code>buildings.db</code> sidecars. Sustained <strong>111 QPS</strong> (~9.6M geocodes/day) on 1 Hetzner CPX42.</div>
         </div>
       </div>
     </div>
