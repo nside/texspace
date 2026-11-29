@@ -518,6 +518,18 @@ enum Commands {
 
         #[arg(long, default_value_t = 4000)]
         port: u16,
+
+        /// Maximum number of queries accepted per POST /v1/batch request (falls back to TEXSPACE_MAX_BATCH_SIZE, default 10000)
+        #[arg(long)]
+        max_batch_size: Option<usize>,
+
+        /// Maximum concurrent POST /v1/batch requests before returning HTTP 429 (falls back to TEXSPACE_MAX_CONCURRENT_BATCHES, default 4)
+        #[arg(long)]
+        max_concurrent_batches: Option<usize>,
+
+        /// Cache-Control max-age seconds for idempotent GET endpoints & CDN edge caching (0 = disabled; falls back to TEXSPACE_CACHE_SECONDS, default 300)
+        #[arg(long)]
+        cache_seconds: Option<u64>,
     },
 
     /// Start a native pure-Rust MCP (Model Context Protocol) JSON-RPC 2.0 server over stdin/stdout.
@@ -1264,8 +1276,36 @@ async fn main() -> Result<()> {
             overlay: overlays,
             host,
             port,
+            max_batch_size,
+            max_concurrent_batches,
+            cache_seconds,
         } => {
-            serve::run_server(db, overlays, &host, port).await?;
+            let max_batch_size = max_batch_size
+                .or_else(|| std::env::var("TEXSPACE_MAX_BATCH_SIZE").ok()?.parse().ok())
+                .unwrap_or(10_000);
+            let max_concurrent_batches = max_concurrent_batches
+                .or_else(|| {
+                    std::env::var("TEXSPACE_MAX_CONCURRENT_BATCHES")
+                        .ok()?
+                        .parse()
+                        .ok()
+                })
+                .unwrap_or(4);
+            let cache_seconds = cache_seconds
+                .or_else(|| std::env::var("TEXSPACE_CACHE_SECONDS").ok()?.parse().ok())
+                .unwrap_or(300);
+            serve::run_server(
+                db,
+                overlays,
+                &host,
+                port,
+                serve::ServerConfig {
+                    max_batch_size,
+                    max_concurrent_batches,
+                    cache_seconds,
+                },
+            )
+            .await?;
         }
 
         Commands::Mcp {

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use axum::extract::{Query, Request, State};
@@ -20,11 +20,22 @@ use texspace_engine::{
     CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
     TexspaceEngine,
 };
+use tokio::sync::Semaphore;
 use tracing::info;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ServerConfig {
+    pub max_batch_size: usize,
+    pub max_concurrent_batches: usize,
+    pub cache_seconds: u64,
+}
 
 #[derive(Clone)]
 struct AppState {
     engine: Arc<TexspaceEngine>,
+    max_batch_size: usize,
+    batch_sem: Arc<Semaphore>,
+    cache_seconds: u64,
 }
 
 type ApiError = (StatusCode, Json<Value>);
@@ -178,10 +189,16 @@ pub async fn run_server(
     overlays: Vec<PathBuf>,
     host: &str,
     port: u16,
+    cfg: ServerConfig,
 ) -> Result<()> {
     let engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
+    let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
+    let max_concurrent_batches = cfg.max_concurrent_batches.clamp(1, 64);
     let state = AppState {
         engine: Arc::new(engine),
+        max_batch_size,
+        batch_sem: Arc::new(Semaphore::new(max_concurrent_batches)),
+        cache_seconds: cfg.cache_seconds,
     };
 
     let app = Router::new()
@@ -199,13 +216,16 @@ pub async fn run_server(
         .route("/v1/reverse", get(v1_reverse))
         .route("/v1/nearby", get(v1_nearby_get).post(v1_nearby_post))
         .route("/v1/batch", post(v1_batch))
-        .layer(middleware::from_fn(cors_layer))
+        .layer(middleware::from_fn_with_state(state.clone(), cors_and_cache_layer))
         .with_state(state);
 
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     info!(
         %addr,
+        max_batch_size,
+        max_concurrent_batches,
+        cache_seconds = cfg.cache_seconds,
         "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/meta, /openapi.json, /llms.txt)"
     );
     axum::serve(listener, app).await?;
@@ -219,12 +239,15 @@ async fn demo_ui() -> Html<String> {
     Html(html)
 }
 
-async fn cors_layer(req: Request, next: Next) -> Response {
+async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let is_get = req.method() == Method::GET;
+    let is_health = req.uri().path() == "/health";
     let mut resp = if req.method() == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
     } else {
         next.run(req).await
     };
+    let is_ok = resp.status().is_success();
     let h = resp.headers_mut();
     h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     h.insert(
@@ -235,6 +258,14 @@ async fn cors_layer(req: Request, next: Next) -> Response {
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
+    if is_get && !is_health && state.cache_seconds > 0 && is_ok {
+        if let Ok(val) = HeaderValue::from_str(&format!(
+            "public, max-age={}, stale-while-revalidate=60",
+            state.cache_seconds
+        )) {
+            h.entry(header::CACHE_CONTROL).or_insert(val);
+        }
+    }
     resp
 }
 
@@ -247,6 +278,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "mode": meta.mode,
         "shards": meta.shards.len(),
         "overlays": meta.overlays.len(),
+        "max_batch_size": state.max_batch_size,
         "endpoints": [
             "/v1/search",
             "/v1/search/structured",
@@ -265,6 +297,7 @@ async fn v1_meta(State(state): State<AppState>) -> Json<Value> {
     let meta = state.engine.metadata();
     Json(json!({
         "metadata": meta,
+        "max_batch_size": state.max_batch_size,
         "formats": ["pelias", "compact", "raw"],
         "match_levels": [
             "parcel_apn",
@@ -541,14 +574,39 @@ async fn v1_batch(
             "Send {\"queries\": [\"4865 Mission St, SF\", \"Pearl Harbor, HI\"], \"format\": \"compact\"}",
         ));
     }
-    if req.queries.len() > 10_000 {
+    if req.queries.len() > state.max_batch_size {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
             "batch_too_large",
-            format!("batch contains {} queries (max 10,000 per HTTP request)", req.queries.len()),
-            "Split into chunks <= 10,000 or use the CLI `texspace batch --threads 8` for unlimited bulk CSV/NDJSON",
+            format!(
+                "batch contains {} queries (max {} per HTTP request)",
+                req.queries.len(),
+                state.max_batch_size
+            ),
+            "Split into smaller chunks or use the CLI `texspace batch --threads 0` for unlimited local bulk CSV/NDJSON",
         ));
     }
+    let _batch_permit = tokio::time::timeout(
+        Duration::from_secs(5),
+        state.batch_sem.clone().acquire_owned(),
+    )
+    .await
+    .map_err(|_| {
+        err_json(
+            StatusCode::TOO_MANY_REQUESTS,
+            "batch_busy",
+            "server batch concurrency limit reached; retry in a moment",
+            "Retry after 2 seconds or self-host locally with `texspace pull` for unlimited throughput",
+        )
+    })?
+    .map_err(|_| {
+        err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "batch_closed",
+            "batch scheduler unavailable",
+            "Retry request",
+        )
+    })?;
     let profile = parse_profile_param(req.profile.as_deref())?;
     let limit = req.limit.clamp(1, 20);
     let fmt = req.format.unwrap_or_else(|| "compact".to_string());

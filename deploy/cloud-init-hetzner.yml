@@ -1,0 +1,69 @@
+#cloud-config
+# Zero-touch Hetzner Cloud provisioning for a full-planet texspace demo node (CPX32 / CPX42 / CAX41)
+# Pulls all 127 shards + 750.7M building rooftops (~34.3 GB zstd) straight from Cloudflare R2,
+# tunes Linux page-cache sysctls for mmap SQLite, and exposes HTTP/HTTPS behind Caddy.
+#
+# Usage:
+#   1. Replace STADIA_API_KEY / DEMO_DOMAIN (optional; leave `:80` for IP/Cloudflare Tunnel)
+#   2. Paste into Hetzner Cloud -> Create Server -> Cloud config (Ubuntu 24.04)
+
+package_update: true
+packages:
+  - curl
+  - zstd
+  - ca-certificates
+  - gnupg
+  - caddy
+
+write_files:
+  - path: /etc/sysctl.d/99-texspace.conf
+    content: |
+      vm.swappiness=1
+      vm.dirty_ratio=15
+      net.core.somaxconn=65535
+      net.ipv4.tcp_tw_reuse=1
+
+  - path: /etc/texspace.env
+    permissions: "0600"
+    content: |
+      TEXSPACE_DB=/var/lib/texspace
+      TEXSPACE_HOST=127.0.0.1
+      TEXSPACE_PORT=4000
+      TEXSPACE_MAX_BATCH_SIZE=500
+      TEXSPACE_MAX_CONCURRENT_BATCHES=4
+      TEXSPACE_CACHE_SECONDS=300
+      # Optional: set your Stadia Maps API key for Alidade Smooth Dark WebGL vector tiles
+      STADIA_API_KEY=
+
+  - path: /etc/systemd/system/texspace.service
+    content: |
+      [Unit]
+      Description=texspace Planet-Scale Geocoding Server
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      EnvironmentFile=/etc/texspace.env
+      ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000
+      Restart=always
+      RestartSec=2
+      LimitNOFILE=1048576
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/caddy/Caddyfile
+    content: |
+      :80 {
+          encode zstd gzip
+          reverse_proxy 127.0.0.1:4000
+      }
+
+runcmd:
+  - sysctl --system
+  - mkdir -p /var/lib/texspace
+  - systemctl enable --now caddy
+  # Install pre-built texspace binary (or build from source) and pull planet shards from R2:
+  #   texspace pull planet --with-buildings --jobs 8 --out /var/lib/texspace
+  #   systemctl enable --now texspace
