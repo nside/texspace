@@ -1082,6 +1082,166 @@ fn compact_agent_json_and_metadata_surface() {
 
     let meta = engine().metadata();
     assert_eq!(meta.mode, "partitioned");
-    assert_eq!(meta.router_schema_version.as_deref(), Some("2"));
+    assert_eq!(meta.router_schema_version.as_deref(), Some("3"));
     assert_eq!(meta.shards.len(), 2);
+}
+
+#[test]
+fn global_multilingual_router_v3_prominence_typos_cjk_europe_and_plus_codes() {
+    let dir = std::env::temp_dir().join(format!("texspace3_global_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fr_dir = dir.join("shards/fr_idf");
+    let tx_dir = dir.join("shards/us_tx");
+    let de_dir = dir.join("shards/de_be");
+    let gb_dir = dir.join("shards/gb_lon");
+    let jp_dir = dir.join("shards/jp_kanto");
+    for d in [&fr_dir, &tx_dir, &de_dir, &gb_dir, &jp_dir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    // 1. Paris, France (high popularity) vs Paris, Texas (lower popularity) -> tests Router v3 top_shards prominence!
+    let fr_core = fr_dir.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &fr_core,
+            vec![
+                wof_poly(1001, Layer::Country, "France", "FR", &[], 46.2, 2.2, 0.92, vec![], (41.0, -5.0, 51.5, 9.5)),
+                wof_poly(1002, Layer::Locality, "Paris", "", &[], 48.8566, 2.3522, 0.96, vec![1001], (48.81, 2.22, 48.91, 2.47)),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let tx_core = tx_dir.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &tx_core,
+            vec![
+                wof_poly(2001, Layer::Region, "Texas", "TX", &[], 31.0, -100.0, 0.85, vec![], (25.8, -106.7, 36.5, -93.5)),
+                wof_poly(2002, Layer::Locality, "Paris", "", &[], 33.6609, -95.5555, 0.35, vec![2001], (33.60, -95.62, 33.72, -95.48)),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    // 2. Germany (Berlin + Friedrichstraße trailing house number + compound decompounding)
+    let de_core = de_dir.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &de_core,
+            vec![
+                wof_poly(3001, Layer::Country, "Germany", "DE", &["Deutschland"], 51.1, 10.4, 0.92, vec![], (47.2, 5.8, 55.1, 15.1)),
+                wof_poly(3002, Layer::Locality, "Berlin", "", &[], 52.5200, 13.4050, 0.94, vec![3001], (52.34, 13.09, 52.68, 13.76)),
+                wof_poly(3003, Layer::PostalCode, "10117", "", &[], 52.5170, 13.3889, 0.45, vec![3002], (52.50, 13.36, 52.53, 13.41)),
+                street_entity("de:friedrich", "Friedrichstraße", &["friedrich str"], &[(52.5060, 13.3895), (52.5260, 13.3885)]),
+            ],
+            vec![RawAddress {
+                street_norm: "friedrichstrasse".into(),
+                street_display: "Friedrichstraße".into(),
+                housenumber: "43".into(),
+                lat: 52.5125,
+                lon: 13.3892,
+                postcode: "10117".into(),
+                city: "Berlin".into(),
+            }],
+            vec![],
+        )
+        .unwrap();
+
+    // 3. UK (London + SW1A 2AA + Downing Street)
+    let gb_core = gb_dir.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &gb_core,
+            vec![
+                wof_poly(4001, Layer::Country, "United Kingdom", "GB", &["UK"], 55.3, -3.4, 0.92, vec![], (49.8, -8.2, 60.9, 1.8)),
+                wof_poly(4002, Layer::Locality, "London", "", &[], 51.5074, -0.1278, 0.97, vec![4001], (51.28, -0.51, 51.70, 0.33)),
+                wof_poly(4003, Layer::PostalCode, "SW1A 2AA", "", &["sw1a2aa", "sw1a"], 51.5034, -0.1276, 0.45, vec![4002], (51.500, -0.132, 51.507, -0.122)),
+                street_entity("gb:downing", "Downing Street", &[], &[(51.5032, -0.1282), (51.5035, -0.1268)]),
+            ],
+            vec![RawAddress {
+                street_norm: "downing st".into(),
+                street_display: "Downing Street".into(),
+                housenumber: "10".into(),
+                lat: 51.50336,
+                lon: -0.12762,
+                postcode: "SW1A 2AA".into(),
+                city: "London".into(),
+            }],
+            vec![],
+        )
+        .unwrap();
+
+    // 4. Japan (dual-script Tokyo + Shibuya + Dogenzaka + Tokyo Station)
+    let jp_core = jp_dir.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &jp_core,
+            vec![
+                wof_poly(5001, Layer::Region, "東京都", "JP-13", &["Tokyo"], 35.6762, 139.6503, 0.96, vec![], (35.50, 139.20, 35.90, 139.95)),
+                wof_poly(5002, Layer::Locality, "渋谷区", "", &["Shibuya"], 35.6595, 139.7004, 0.80, vec![5001], (35.64, 139.66, 35.69, 139.72)),
+                landmark_point("jp:dogen", "道玄坂", &["Dogenzaka"], 35.6585, 139.6975),
+                landmark_point("jp:tokyo_st", "東京駅", &["Tokyo Station"], 35.6812, 139.7671),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let router_path = dir.join("router.db");
+    let report = build_router_db(
+        &[
+            ShardInput { name: "fr_idf".into(), core_path: fr_core, parcels_path: None },
+            ShardInput { name: "us_tx".into(), core_path: tx_core, parcels_path: None },
+            ShardInput { name: "de_be".into(), core_path: de_core, parcels_path: None },
+            ShardInput { name: "gb_lon".into(), core_path: gb_core, parcels_path: None },
+            ShardInput { name: "jp_kanto".into(), core_path: jp_core, parcels_path: None },
+        ],
+        &router_path,
+    )
+    .unwrap();
+    assert!(report.admin_places >= 8);
+    assert!(report.admin_trigrams > 0);
+
+    let g = TexspaceEngine::open(&dir).unwrap();
+
+    // A. Prominence routing: bare "Paris" returns Paris, France (not Paris, TX)
+    let r_paris = g.query("Paris", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(r_paris.results[0].lat, r_paris.results[0].lon, 48.8566, 2.3522) < 500.0);
+
+    // B. Trailing European house number + German compound street ("Friedrichstraße 43" AND "Friedrich Str 43")
+    let r_de1 = g.query("Friedrichstraße 43, 10117 Berlin", &QueryOptions::default()).unwrap();
+    assert_eq!(r_de1.results[0].match_level, "rooftop");
+    assert_eq!(r_de1.results[0].housenumber.as_deref(), Some("43"));
+    let r_de2 = g.query("Friedrich Str 43 Berlin", &QueryOptions::default()).unwrap();
+    assert_eq!(r_de2.results[0].match_level, "rooftop");
+
+    // C. UK address with alphanumeric postcode AND misspelled city routed via global admin trigrams!
+    let r_uk = g.query("10 Downing Street SW1A 2AA Londn", &QueryOptions::default()).unwrap();
+    assert_eq!(r_uk.results[0].match_level, "rooftop");
+    assert!(haversine_meters(r_uk.results[0].lat, r_uk.results[0].lon, 51.50336, -0.12762) < 30.0);
+
+    // D. Japanese unspaced Kanji AND English/Romanized dual-script lookup!
+    let r_jp_kanji = g.query("東京都渋谷区道玄坂", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(r_jp_kanji.results[0].lat, r_jp_kanji.results[0].lon, 35.6585, 139.6975) < 50.0);
+    let r_jp_en = g.query("Dogenzaka Shibuya Tokyo", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(r_jp_en.results[0].lat, r_jp_en.results[0].lon, 35.6585, 139.6975) < 50.0);
+
+    // E. 100%-typo query routed via embedded Router v3 global admin trigrams ("Berlnn" -> Berlin!)
+    let r_typo = g.query("Berlnn", &QueryOptions { explain: true, ..QueryOptions::default() }).unwrap();
+    assert_eq!(r_typo.results[0].name, "Berlin");
+    assert!(r_typo.explain.unwrap().routed_shards.contains(&"de_be".to_string()));
+
+    // F. Direct Plus Code ("8Q7XMQJ9+X7" -> Tokyo Station!) & WGS84 coordinates
+    let r_olc = g.query("8Q7XMQJ9+X7", &QueryOptions::default()).unwrap();
+    assert_eq!(r_olc.results[0].match_level, "plus_code");
+    assert!(haversine_meters(r_olc.results[0].lat, r_olc.results[0].lon, 35.6812, 139.7671) < 500.0);
+
+    let r_coord = g.query("51.50336, -0.12762", &QueryOptions::default()).unwrap();
+    assert_eq!(r_coord.results[0].match_level, "coordinate");
+    assert!(r_coord.results[0].label.contains("Downing Street"));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

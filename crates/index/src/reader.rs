@@ -14,7 +14,7 @@ use texspace_spatial::{cell_to_sqlite_i64, haversine_meters, Footprint, S2Footpr
 use texspace_text::decode_roaring;
 
 use crate::builder::{decode_i64_vec, parse_leading_int};
-use crate::schema::apply_read_pragmas;
+use crate::schema::{apply_read_pragmas, apply_read_pragmas_with_budget};
 
 #[derive(Clone, Debug)]
 pub struct AttributeRow {
@@ -169,17 +169,58 @@ impl IndexReader {
         Self::open_with_sidecars(core_path, parcels_path, sibling_buildings.as_deref())
     }
 
+    /// Open a shard index with an explicit memory budget (`mmap_bytes`, `cache_kb`) for
+    /// planet-scale multi-shard LRU pools (prevents 300+ shards from over-committing RAM).
+    pub fn open_with_budget(
+        core_path: &Path,
+        parcels_path: Option<&Path>,
+        mmap_bytes: i64,
+        cache_kb: i64,
+    ) -> Result<Self> {
+        let sibling_buildings = core_path
+            .parent()
+            .map(|d| d.join("buildings.db"))
+            .filter(|p| p.exists());
+        Self::open_with_sidecars_budget(
+            core_path,
+            parcels_path,
+            sibling_buildings.as_deref(),
+            mmap_bytes,
+            cache_kb,
+        )
+    }
+
     pub fn open_with_sidecars(
         core_path: &Path,
         parcels_path: Option<&Path>,
         buildings_path: Option<&Path>,
+    ) -> Result<Self> {
+        Self::open_with_sidecars_budget(
+            core_path,
+            parcels_path,
+            buildings_path,
+            4_294_967_296,
+            131_072,
+        )
+    }
+
+    fn open_with_sidecars_budget(
+        core_path: &Path,
+        parcels_path: Option<&Path>,
+        buildings_path: Option<&Path>,
+        mmap_bytes: i64,
+        cache_kb: i64,
     ) -> Result<Self> {
         let conn = Connection::open_with_flags(
             core_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .with_context(|| format!("opening TEXSPACE index {}", core_path.display()))?;
-        apply_read_pragmas(&conn)?;
+        if mmap_bytes == 4_294_967_296 && cache_kb == 131_072 {
+            apply_read_pragmas(&conn)?;
+        } else {
+            apply_read_pragmas_with_budget(&conn, mmap_bytes, cache_kb)?;
+        }
 
         let parcels_conn = match parcels_path {
             Some(pp) if pp.exists() => {
@@ -798,6 +839,81 @@ impl IndexReader {
         Ok(out)
     }
 
+    /// Check whether an exact `attr_id` maps to at least one `Layer::PostalCode` (layer = 7) entity.
+    /// Used to safely admit 4-digit global postal codes (CH/AT/AU/BE/DK/NO/ZA/NZ) without letting
+    /// random 4-digit numbered US forest roads hijack house-number parsing.
+    pub fn attr_has_postalcode(&self, attr_id: u32) -> Result<bool> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT 1 FROM attr_entity_cells x
+             JOIN entities e ON x.entity_id = e.entity_id
+             WHERE x.attr_id = ?1 AND e.layer = 7
+             LIMIT 1",
+        )?;
+        Ok(stmt.exists(rusqlite::params![attr_id as i64])?)
+    }
+
+    /// Expand a matched street `attr_id` to sibling `Layer::Street` entities within `±radius_deg`
+    /// of `(center_lat, center_lon)` — rescues rural/suburban addresses whose postal code is a
+    /// single GeoNames point centroid several km away from the actual house number on a long road.
+    pub fn lookup_street_entities_for_attr_near(
+        &self,
+        attr_id: u32,
+        center_lat: f64,
+        center_lon: f64,
+        radius_deg: f64,
+        limit: usize,
+    ) -> Result<Vec<EntityRecord>> {
+        let min_lat = center_lat - radius_deg;
+        let max_lat = center_lat + radius_deg;
+        let cos_lat = center_lat.to_radians().cos().abs().max(0.2);
+        let dlon = radius_deg / cos_lat;
+        let min_lon = center_lon - dlon;
+        let max_lon = center_lon + dlon;
+
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT e.entity_id, e.source, e.layer, e.source_id, e.name, e.lat, e.lon,
+                    e.popularity, e.parents, e.geom_wkb
+             FROM attr_entity_cells x
+             JOIN entities e ON x.entity_id = e.entity_id
+             WHERE x.attr_id = ?1
+               AND e.layer = 9
+               AND e.lat BETWEEN ?2 AND ?3
+               AND e.lon BETWEEN ?4 AND ?5
+             LIMIT ?6",
+        )?;
+        let rows = stmt.query_map(
+            rusqlite::params![
+                attr_id as i64,
+                min_lat,
+                max_lat,
+                min_lon,
+                max_lon,
+                limit as i64
+            ],
+            |r| {
+                let parents_blob: Vec<u8> = r.get(8)?;
+                let wkb_blob: Vec<u8> = r.get(9)?;
+                Ok(EntityRecord {
+                    entity_id: r.get(0)?,
+                    source: Source::from_u8(r.get::<_, i64>(1)? as u8),
+                    layer: Layer::from_u8(r.get::<_, i64>(2)? as u8),
+                    source_id: r.get(3)?,
+                    name: r.get(4)?,
+                    lat: r.get(5)?,
+                    lon: r.get(6)?,
+                    popularity: r.get(7)?,
+                    parents: decode_i64_vec(&parents_blob),
+                    geometry: decode_wkb(&wkb_blob).ok(),
+                })
+            },
+        )?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     /// Fetch full entity records (including WKB geometry & WOF parents) for final resolved IDs.
     pub fn fetch_entities_by_ids(&self, ids: &[i64]) -> Result<Vec<EntityRecord>> {
         let mut out = Vec::new();
@@ -883,6 +999,23 @@ impl IndexReader {
         housenumber: &str,
         street_geoms: &[&Geometry<f64>],
         focus_center: Option<(f64, f64)>,
+    ) -> Result<Option<HouseNumberResolution>> {
+        self.resolve_house_number_pooled_with_postcodes(
+            street_entity_ids,
+            housenumber,
+            street_geoms,
+            focus_center,
+            &[],
+        )
+    }
+
+    pub fn resolve_house_number_pooled_with_postcodes(
+        &self,
+        street_entity_ids: &[i64],
+        housenumber: &str,
+        street_geoms: &[&Geometry<f64>],
+        focus_center: Option<(f64, f64)>,
+        preferred_postcodes: &[String],
     ) -> Result<Option<HouseNumberResolution>> {
         if street_entity_ids.is_empty() {
             return Ok(None);
@@ -997,7 +1130,11 @@ impl IndexReader {
             }
         }
 
-        // Tier 2: Exact address-point match (`addresses` table: exact, then alphanumeric base fallback)
+        // Tier 2: Exact address-point match (`addresses` table: exact, then alphanumeric base fallback).
+        // When `preferred_postcodes` is non-empty, strictly prefer the exact rooftop whose stored
+        // postcode matches the query postcode; if ONLY a conflicting-postcode exact address exists,
+        // hold it as a fallback and let Tier 3 attempt postcode-concordant interpolation first!
+        let mut wrong_pc_exact_fallback: Option<HouseNumberResolution> = None;
         {
             let mut stmt = self.conn.prepare_cached(
                 "SELECT lat, lon, postcode FROM addresses
@@ -1018,7 +1155,14 @@ impl IndexReader {
                         building_snapped: false,
                     })
                 }) {
-                    return Ok(Some(res));
+                    if preferred_postcodes.is_empty()
+                        || postcode_matches_any(&res.postcode, preferred_postcodes)
+                    {
+                        return Ok(Some(res));
+                    }
+                    if wrong_pc_exact_fallback.is_none() {
+                        wrong_pc_exact_fallback = Some(res);
+                    }
                 }
             }
             if try_base {
@@ -1038,7 +1182,14 @@ impl IndexReader {
                             building_snapped: false,
                         })
                     }) {
-                        return Ok(Some(res));
+                        if preferred_postcodes.is_empty()
+                            || postcode_matches_any(&res.postcode, preferred_postcodes)
+                        {
+                            return Ok(Some(res));
+                        }
+                        if wrong_pc_exact_fallback.is_none() {
+                            wrong_pc_exact_fallback = Some(res);
+                        }
                     }
                 }
             }
@@ -1046,7 +1197,7 @@ impl IndexReader {
 
         // Tier 3: Outlier-filtered along-polyline interpolation across pooled sibling street anchors
         let Some(tnum) = target_num.filter(|&n| n > 0 && n <= 99_999) else {
-            return Ok(None);
+            return Ok(wrong_pc_exact_fallback);
         };
 
         let mut anchors: Vec<(i64, f64, f64, String)> = Vec::new();
@@ -1094,12 +1245,32 @@ impl IndexReader {
         }
 
         if anchors.len() < 2 {
-            return Ok(None);
+            return Ok(wrong_pc_exact_fallback);
         }
+
+        // If the query included explicit postcodes and >= 2 anchors share one, interpolate strictly
+        // on the postcode-concordant anchors so distant sibling streets never skew interpolation.
+        let pc_anchors: Vec<(i64, f64, f64, String)> = if !preferred_postcodes.is_empty() {
+            anchors
+                .iter()
+                .filter(|(_, _, _, pc)| postcode_matches_any(pc, preferred_postcodes))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if pc_anchors.len() < 2 && wrong_pc_exact_fallback.is_some() {
+            return Ok(wrong_pc_exact_fallback);
+        }
+        let eff_anchors = if pc_anchors.len() >= 2 {
+            &pc_anchors
+        } else {
+            &anchors
+        };
 
         // Bracketing interpolation always beats endpoint extrapolation; prefer same-parity
         // bracketing unless mixed-parity offers a much tighter bracket across the street.
-        let interp = resolve_interpolated_from_anchors(&anchors, tnum, street_geoms, focus_center);
+        let interp = resolve_interpolated_from_anchors(eff_anchors, tnum, street_geoms, focus_center);
 
         if let Some((mut lat, mut lon, postcode)) = interp {
             // Tier 2.5: Building-Snapped Rooftop Precision — if `buildings.db` is attached, snap
@@ -1123,7 +1294,7 @@ impl IndexReader {
                 building_snapped,
             }));
         }
-        Ok(None)
+        Ok(wrong_pc_exact_fallback)
     }
 
     /// Backwards-compatible wrapper over `resolve_house_number`.
@@ -1652,4 +1823,22 @@ fn prefix_upper_bound(prefix: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Compact alphanumeric postcode comparison (`"47-330"` == `"47330"`, `"1012 LG"` == `"1012lg"`,
+/// `"2160"` == `"2160"`, `"94112-1234"` matches `"94112"`).
+fn postcode_matches_any(stored_pc: &str, preferred: &[String]) -> bool {
+    let compact: String = stored_pc
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if compact.len() < 4 {
+        return false;
+    }
+    preferred.iter().any(|p| {
+        compact == *p
+            || (p.len() == 5 && compact.len() > 5 && compact.starts_with(p.as_str()))
+            || (compact.len() == 5 && p.len() > 5 && p.starts_with(compact.as_str()))
+    })
 }

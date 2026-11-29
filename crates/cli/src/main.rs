@@ -18,7 +18,7 @@ use texspace_engine::{
     CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
     TexspaceEngine,
 };
-use texspace_index::shard::build_router_db;
+use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
 use texspace_index::{BuildConfig, IndexBuilder, IndexReader, RouterReader, ShardInput};
 use texspace_ingest::{
     buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
@@ -66,12 +66,24 @@ enum Commands {
         #[arg(long)]
         geonames: Option<PathBuf>,
 
-        /// Overture Maps Places TSV file(s) (exported via `scripts/fetch_overture_ca_hi.py`)
+        /// Overture Maps Places TSV file(s) (exported via `scripts/fetch_overture_ca_hi.py` or `scripts/build_global.py`)
         #[arg(long)]
         overture_places: Vec<PathBuf>,
 
-        /// Optional bounding box filter (min_lat,min_lon,max_lat,max_lon) for building a regional shard
+        /// Overture Maps Divisions TSV file(s) (`id\tsubtype\tname\talt_names\tshortcode\tcountry\tregion\tpopulation\tlat\tlon\twkt`)
         #[arg(long)]
+        overture_divisions: Vec<PathBuf>,
+
+        /// Overture Maps Roads TSV file(s) (`name\talt_names\tclass\tlat\tlon\twkt`)
+        #[arg(long)]
+        overture_roads: Vec<PathBuf>,
+
+        /// Overture-synthesized PostalCodes TSV file(s)
+        #[arg(long)]
+        overture_postcodes: Vec<PathBuf>,
+
+        /// Optional bounding box filter (min_lat,min_lon,max_lat,max_lon) for building a regional shard
+        #[arg(long, allow_hyphen_values = true)]
         bbox: Option<String>,
 
         /// Maximum S2 cells per attribute footprint before adaptive coarsening
@@ -129,6 +141,27 @@ enum Commands {
         /// Optional custom output path for router.db (defaults to `<dir>/router.db`)
         #[arg(long, short = 'o')]
         out: Option<PathBuf>,
+    },
+
+    /// In-place parallel planet enrichment across all shards: backfill GeoNames city populations
+    /// and idempotently inject Wikipedia-notable global landmarks (cathedrals, mosques, temples,
+    /// capitols, monuments, ruins).
+    EnrichPlanet {
+        /// Partitioned index directory containing `shards/*/core.db`
+        #[arg(long)]
+        dir: PathBuf,
+
+        /// Optional GeoNames TSV of populated cities (`feature_class = 'P'`) for population backfill
+        #[arg(long)]
+        cities_tsv: Option<PathBuf>,
+
+        /// Optional GeoNames TSV of notable landmarks (`feature_class = 'S'/'L'/'T'/'H'`)
+        #[arg(long)]
+        landmarks_tsv: Option<PathBuf>,
+
+        /// Minimum GeoNames city population to backfill
+        #[arg(long, default_value_t = 5000)]
+        min_pop: u64,
     },
 
     /// Inspect index size, source/layer breakdown, and highest-cardinality attributes.
@@ -517,6 +550,9 @@ async fn main() -> Result<()> {
             parcels: parcel_paths,
             geonames: gn_path,
             overture_places,
+            overture_divisions,
+            overture_roads,
+            overture_postcodes,
             bbox,
             max_attr_cells,
             no_audit,
@@ -545,6 +581,15 @@ async fn main() -> Result<()> {
             }
             for p in overture_places {
                 entities.extend(overture::read_overture_places_tsv(&p)?);
+            }
+            for p in overture_divisions {
+                entities.extend(overture::read_overture_divisions_tsv(&p)?);
+            }
+            for p in overture_roads {
+                entities.extend(overture::read_overture_roads_tsv(&p)?);
+            }
+            for p in overture_postcodes {
+                entities.extend(overture::read_overture_postcodes_tsv(&p)?);
             }
 
             if let Some((min_la, min_lo, max_la, max_lo)) = bbox_filter {
@@ -672,14 +717,80 @@ async fn main() -> Result<()> {
             let out_path = out.unwrap_or_else(|| dir.join("router.db"));
             let report = build_router_db(&inputs, &out_path)?;
             println!(
-                "\nBuilt router v2 (RoaringBitmap) {} in {:.2}s ({:.2} MB)",
+                "\nBuilt router v3 (RoaringBitmap + prominence + admin trigrams) {} in {:.2}s ({:.2} MB)",
                 out_path.display(),
                 report.elapsed_secs,
                 report.db_size_bytes as f64 / (1024.0 * 1024.0)
             );
             println!(
-                "  shards={}  distinct_attributes={}  distinct_apns={}",
-                report.shards, report.distinct_attributes, report.distinct_apns
+                "  shards={}  distinct_attributes={}  distinct_apns={}  admin_places={}  admin_trigrams={}",
+                report.shards,
+                report.distinct_attributes,
+                report.distinct_apns,
+                report.admin_places,
+                report.admin_trigrams
+            );
+        }
+
+        Commands::EnrichPlanet {
+            dir,
+            cities_tsv,
+            landmarks_tsv,
+            min_pop,
+        } => {
+            let t0 = Instant::now();
+            let cities = match cities_tsv {
+                Some(p) => geonames::read_geonames_cities_tsv(&p, min_pop)?,
+                None => Vec::new(),
+            };
+            let landmarks = match landmarks_tsv {
+                Some(p) => geonames::read_geonames_tsv(&p)?,
+                None => Vec::new(),
+            };
+            let shards_dir = dir.join("shards");
+            let mut shard_cores: Vec<(String, PathBuf)> = Vec::new();
+            if shards_dir.is_dir() {
+                let mut entries: Vec<_> = std::fs::read_dir(&shards_dir)?
+                    .filter_map(|e| e.ok())
+                    .collect();
+                entries.sort_by_key(|e| e.file_name());
+                for entry in entries {
+                    let sdir = entry.path();
+                    let core = sdir.join("core.db");
+                    if sdir.is_dir() && core.exists() {
+                        shard_cores.push((entry.file_name().to_string_lossy().into_owned(), core));
+                    }
+                }
+            }
+            if shard_cores.is_empty() {
+                bail!("no shards found under {}", shards_dir.display());
+            }
+            let results: Vec<(String, Result<texspace_index::ShardEnrichStats>)> = shard_cores
+                .par_iter()
+                .map(|(name, core)| {
+                    (
+                        name.clone(),
+                        enrich_shard_with_geonames(core, &cities, &landmarks),
+                    )
+                })
+                .collect();
+
+            let mut total_cities = 0usize;
+            let mut total_landmarks = 0usize;
+            let mut total_new_attrs = 0usize;
+            for (name, res) in results {
+                let st = res.with_context(|| format!("enriching shard {name}"))?;
+                total_cities += st.cities_updated;
+                total_landmarks += st.landmarks_added;
+                total_new_attrs += st.new_attributes;
+            }
+            println!(
+                "\nEnriched {} shards in {:.2}s — cities_updated={}  landmarks_added={}  new_attributes={}",
+                shard_cores.len(),
+                t0.elapsed().as_secs_f64(),
+                total_cities,
+                total_landmarks,
+                total_new_attrs
             );
         }
 

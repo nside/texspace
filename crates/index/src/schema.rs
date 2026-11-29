@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 pub const SCHEMA_VERSION: &str = "1";
-pub const ROUTER_SCHEMA_VERSION: &str = "2";
+pub const ROUTER_SCHEMA_VERSION: &str = "3";
 
 pub fn apply_build_pragmas(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -90,6 +90,12 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             shortcode TEXT NOT NULL,
             layer     INTEGER NOT NULL
         );
+
+        CREATE TABLE admin_attrs (
+            norm  TEXT PRIMARY KEY,
+            layer INTEGER NOT NULL,
+            pop   REAL NOT NULL
+        ) WITHOUT ROWID;
         ",
     )?;
     Ok(())
@@ -209,13 +215,26 @@ pub fn create_router_tables(conn: &Connection) -> Result<()> {
 
         CREATE TABLE attr_shards (
             norm       TEXT PRIMARY KEY,
-            shard_mask BLOB NOT NULL
+            shard_mask BLOB NOT NULL,
+            top_shards BLOB NOT NULL DEFAULT X''
         ) WITHOUT ROWID;
 
         CREATE TABLE apn_shards (
             apn_norm   TEXT PRIMARY KEY,
             shard_mask BLOB NOT NULL
         ) WITHOUT ROWID;
+
+        CREATE TABLE admin_places (
+            place_id INTEGER PRIMARY KEY,
+            norm     TEXT NOT NULL,
+            shard_id INTEGER NOT NULL,
+            pop      REAL NOT NULL
+        );
+
+        CREATE TABLE admin_trigrams (
+            gram     INTEGER PRIMARY KEY,
+            postings BLOB NOT NULL
+        );
         ",
     )?;
     Ok(())
@@ -233,13 +252,21 @@ pub fn finalize_router_build(conn: &Connection) -> Result<()> {
 }
 
 pub fn apply_read_pragmas(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
+    apply_read_pragmas_with_budget(conn, 4_294_967_296, 131_072)
+}
+
+pub fn apply_read_pragmas_with_budget(
+    conn: &Connection,
+    mmap_bytes: i64,
+    cache_kb: i64,
+) -> Result<()> {
+    conn.execute_batch(&format!(
         "
         PRAGMA query_only = ON;
         PRAGMA temp_store = MEMORY;
-        PRAGMA mmap_size = 4294967296;
-        PRAGMA cache_size = -131072;
-        ",
-    )?;
+        PRAGMA mmap_size = {mmap_bytes};
+        PRAGMA cache_size = -{cache_kb};
+        "
+    ))?;
     Ok(())
 }

@@ -8,4 +8,7 @@ pub use reader::{
     AddressMatch, AttributeRow, AuditReport, EntityRecord, HouseMatchKind, HouseNumberResolution,
     IndexReader, LocalEntityLite, ParcelMatch,
 };
-pub use shard::{RouterBuildReport, RouterReader, ShardDescriptor, ShardInput};
+pub use shard::{
+    enrich_shard_with_geonames, RouterBuildReport, RouterReader, ShardDescriptor,
+    ShardEnrichStats, ShardInput,
+};

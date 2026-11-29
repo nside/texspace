@@ -202,7 +202,7 @@ def run_texspace_batch(
                 "confidence": float(r.get("confidence", 0.5)),
                 "precision": (
                     "address"
-                    if r.get("match_type") in ("parcel", "parcel_apn", "address", "interpolated")
+                    if r.get("match_type") in ("parcel", "parcel_apn", "address", "interpolated", "plus_code", "coordinate")
                     else "street"
                     if r.get("match_type") == "intersection" or r.get("layer") == "street"
                     else "poi"
@@ -238,10 +238,15 @@ def query_photon(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
     return results, ms
 
 
+# When True (auto-enabled on global benchmarks or via `--global-mode`), all external providers
+# run strictly worldwide with ZERO `country=us` / `region=us` / `sourceCountry=USA` bias!
+GLOBAL_MODE = False
+
+
 def query_nominatim(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
     url = (
         f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(q)}"
-        f"&format=jsonv2&limit={limit}&countrycodes=us"
+        f"&format=jsonv2&limit={limit}" + ("" if GLOBAL_MODE else "&countrycodes=us")
     )
     data, ms = http_get_json(url)
     results = []
@@ -295,7 +300,9 @@ def query_pelias(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
         )
     if not base.endswith("/v1/search"):
         base += "/v1/search"
-    params = {"text": q, "size": str(limit), "boundary.country": "US"}
+    params = {"text": q, "size": str(limit)}
+    if not GLOBAL_MODE:
+        params["boundary.country"] = "US"
     if api_key:
         params["api_key"] = api_key
     url = f"{base}?{urllib.parse.urlencode(params)}"
@@ -305,7 +312,7 @@ def query_pelias(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
 
 def parse_google_response(data: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     status = data.get("status", "")
-    if status == "ZERO_RESULTS":
+    if status == "ZERO_RESULTS" or (status == "INVALID_REQUEST" and not data.get("error_message")):
         return []
     if status in ("OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT", "UNKNOWN_ERROR"):
         raise RetryableApiError(f"Google Maps API {status}: {data.get('error_message', '')}")
@@ -352,10 +359,10 @@ def query_google(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
     api_key = os.environ.get("GOOGLE_MAPS_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         raise FatalProviderError("GOOGLE_MAPS_API_KEY env var required for google provider")
-    url = (
-        "https://maps.googleapis.com/maps/api/geocode/json?"
-        + urllib.parse.urlencode({"address": q, "region": "us", "key": api_key})
-    )
+    params = {"address": q, "key": api_key}
+    if not GLOBAL_MODE:
+        params["region"] = "us"
+    url = "https://maps.googleapis.com/maps/api/geocode/json?" + urllib.parse.urlencode(params)
     data, ms = http_get_json(url)
     return parse_google_response(data, limit), ms
 
@@ -398,12 +405,10 @@ def query_mapbox(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
     token = os.environ.get("MAPBOX_ACCESS_TOKEN") or os.environ.get("MAPBOX_TOKEN")
     if not token:
         raise FatalProviderError("MAPBOX_ACCESS_TOKEN env var required for mapbox provider")
-    url = (
-        "https://api.mapbox.com/search/geocode/v6/forward?"
-        + urllib.parse.urlencode(
-            {"q": q, "limit": str(limit), "country": "us", "access_token": token}
-        )
-    )
+    params = {"q": q, "limit": str(limit), "access_token": token}
+    if not GLOBAL_MODE:
+        params["country"] = "us"
+    url = "https://api.mapbox.com/search/geocode/v6/forward?" + urllib.parse.urlencode(params)
     data, ms = http_get_json(url)
     return parse_mapbox_response(data, limit), ms
 
@@ -442,12 +447,10 @@ def query_here(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
     api_key = os.environ.get("HERE_API_KEY")
     if not api_key:
         raise FatalProviderError("HERE_API_KEY env var required for here provider")
-    url = (
-        "https://geocode.search.hereapi.com/v1/geocode?"
-        + urllib.parse.urlencode(
-            {"q": q, "limit": str(limit), "in": "countryCode:USA", "apiKey": api_key}
-        )
-    )
+    params = {"q": q, "limit": str(limit), "apiKey": api_key}
+    if not GLOBAL_MODE:
+        params["in"] = "countryCode:USA"
+    url = "https://geocode.search.hereapi.com/v1/geocode?" + urllib.parse.urlencode(params)
     data, ms = http_get_json(url)
     return parse_here_response(data, limit), ms
 
@@ -460,7 +463,7 @@ def query_arcgis(q: str, limit: int = 5) -> tuple[list[dict[str, Any]], float]:
                 "SingleLine": q,
                 "f": "json",
                 "maxLocations": str(limit),
-                "sourceCountry": "USA",
+                **({} if GLOBAL_MODE else {"sourceCountry": "USA"}),
                 "outFields": "Match_addr,Addr_type,AddNum",
             }
         )
@@ -659,6 +662,13 @@ def evaluate_provider(
         "blind_multi_unit",
         "blind_noisy_messy",
         "blind_conflicting",
+        "global_us_rooftop",
+        "global_eu_rooftop",
+        "global_americas_rooftop",
+        "global_asia_oceania_rooftop",
+        "global_uk_postcode",
+        "global_messy_typo",
+        "global_postal_conflict",
     }
 
     def empty_bucket() -> dict[str, Any]:
@@ -1033,6 +1043,11 @@ def main() -> None:
     parser.add_argument("--report", type=Path, default=Path("eval/competitor_report.md"))
     parser.add_argument("--no-cache", action="store_true", help="Ignore cached responses for external providers")
     parser.add_argument(
+        "--global-mode",
+        action="store_true",
+        help="Disable US country/region filters on external providers (auto-enabled for global benchmarks)",
+    )
+    parser.add_argument(
         "--skip-unconfigured",
         action="store_true",
         help="Skip providers whose API key / URL is not configured instead of exiting",
@@ -1045,6 +1060,14 @@ def main() -> None:
         return
 
     fixture = json.loads(args.queries.read_text())
+    global GLOBAL_MODE
+    GLOBAL_MODE = bool(
+        args.global_mode
+        or "global" in args.queries.name.lower()
+        or "global" in str(fixture.get("description", "")).lower()
+    )
+    if GLOBAL_MODE:
+        print("[bench] GLOBAL_MODE active: external providers run worldwide with ZERO country/region bias", file=sys.stderr)
     exclude = {c.strip() for c in args.exclude.split(",") if c.strip()}
     queries = select_stratified(fixture["queries"], args.per_category, exclude)
     raw_providers = [p.strip().lower() for p in args.providers.split(",") if p.strip()]

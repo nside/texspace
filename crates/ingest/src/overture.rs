@@ -1,20 +1,25 @@
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use geo::{Geometry, Point};
-use texspace_text::{is_bare_street_affix, is_junk_attribute, normalize_attribute};
+use geo::{Coord, Geometry, LineString, MultiLineString, Point, Polygon};
+use s2rst::s2::{CellId, LatLng, Level};
+use texspace_spatial::wkt::parse_wkt;
+use texspace_text::{
+    decompound_street_variants, is_bare_street_affix, is_junk_attribute, normalize_attribute,
+    strip_directional_affix,
+};
 use tracing::info;
 
 use crate::model::{Layer, RawEntity, Source};
 
 /// Stream high-confidence Overture Maps Places exported as TSV:
-/// `id \t name \t category \t confidence \t lat \t lon`
+/// `id \t name \t category \t confidence \t lat \t lon [\t alt_names]`
 ///
-/// Enforces strict TEXSPACE data hygiene: keeps high-value education, healthcare, civic,
-/// transit, airport, park, landmark, museum, library, stadium, and major hotel/resort POIs
-/// so global attributes stay compact and fast while dramatically boosting named-POI recall.
+/// Supports optional 7th column `alt_names` (`|`-separated, e.g. English/Romanized names
+/// alongside native CJK/Cyrillic `names.primary`) for dual-script global indexing.
 pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
     let file = File::open(path)
         .with_context(|| format!("opening Overture places TSV {}", path.display()))?;
@@ -54,7 +59,11 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         };
 
         let norm = normalize_attribute(name);
-        if norm.len() < 4 || is_junk_attribute(&norm) || is_bare_street_affix(&norm) {
+        if norm.chars().count() < 2
+            || (norm.is_ascii() && norm.len() < 4)
+            || is_junk_attribute(&norm)
+            || is_bare_street_affix(&norm)
+        {
             continue;
         }
         if norm.chars().all(|c| c.is_ascii_digit() || c == ' ') {
@@ -70,6 +79,7 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
             " health center",
             " airport",
             " international airport",
+            " station",
         ] {
             if let Some(stem) = norm.strip_suffix(suffix) {
                 let stem = stem.trim();
@@ -78,10 +88,22 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                 }
             }
         }
+        // Optional dual-script / alternate names column (`|`-separated).
+        if let Some(alt_raw) = cols.get(6) {
+            for piece in alt_raw.split('|') {
+                let an = normalize_attribute(piece);
+                if an.chars().count() >= 2
+                    && (!an.is_ascii() || an.len() >= 4)
+                    && !is_junk_attribute(&an)
+                    && !is_bare_street_affix(&an)
+                {
+                    attrs.push(an);
+                }
+            }
+        }
         attrs.sort();
         attrs.dedup();
 
-        // Popularity prior derived from Overture confidence + category prominence.
         let cat_boost = match layer {
             Layer::Campus => 0.25,
             Layer::Landmark => 0.15,
@@ -109,9 +131,434 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
     Ok(out)
 }
 
+/// Stream Overture Maps Divisions (`theme=divisions` joined with `division_area`) exported as TSV:
+/// `id \t subtype \t name \t alt_names \t shortcode \t country \t region \t population \t lat \t lon \t wkt`
+///
+/// Produces global `Country` / `Region` / `County` / `Locality` / `Macrohood` / `Neighbourhood`
+/// entities with dual-script attributes (native + English/common names + ISO shortcodes) and
+/// polygon footprints.
+pub fn read_overture_divisions_tsv(path: &Path) -> Result<Vec<RawEntity>> {
+    let file = File::open(path)
+        .with_context(|| format!("opening Overture divisions TSV {}", path.display()))?;
+    let reader = BufReader::new(file);
+
+    let mut out = Vec::new();
+    for (idx, line) in reader.lines().enumerate() {
+        let line = line?;
+        if idx == 0 && line.starts_with("id\t") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let id = cols[0].trim();
+        let subtype = cols[1].trim().to_ascii_lowercase();
+        let name = cols[2].trim();
+        let alt_raw = cols[3].trim();
+        let shortcode = cols[4].trim();
+        let _country = cols[5].trim();
+        let _region = cols[6].trim();
+        let pop_raw: f64 = cols[7].trim().parse().unwrap_or(0.0);
+        let lat: f64 = match cols[8].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let lon: f64 = match cols[9].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let wkt_raw = cols.get(10).copied().unwrap_or("").trim();
+
+        if name.is_empty() || !lat.is_finite() || !lon.is_finite() {
+            continue;
+        }
+
+        let Some(layer) = map_overture_division_subtype(&subtype) else {
+            continue;
+        };
+
+        let mut attrs = Vec::new();
+        let primary_norm = normalize_attribute(name);
+        if !primary_norm.is_empty() && !is_junk_attribute(&primary_norm) {
+            attrs.push(primary_norm);
+        }
+        if !shortcode.is_empty() {
+            let sc_norm = normalize_attribute(shortcode);
+            if sc_norm.len() >= 2 && !is_bare_street_affix(&sc_norm) {
+                attrs.push(sc_norm);
+            }
+            if layer == Layer::Country {
+                for extra in country_extra_aliases(shortcode) {
+                    attrs.push(normalize_attribute(extra));
+                }
+            }
+        }
+        for piece in alt_raw.split('|') {
+            let an = normalize_attribute(piece);
+            if an.chars().count() >= 2
+                && !is_junk_attribute(&an)
+                && !is_bare_street_affix(&an)
+            {
+                attrs.push(an);
+            }
+        }
+        attrs.sort();
+        attrs.dedup();
+        if attrs.is_empty() {
+            continue;
+        }
+
+        let geometry = if !wkt_raw.is_empty() {
+            parse_wkt(wkt_raw).unwrap_or_else(|| Geometry::Point(Point::new(lon, lat)))
+        } else {
+            Geometry::Point(Point::new(lon, lat))
+        };
+
+        let base_pop = match layer {
+            Layer::Country => 0.92,
+            Layer::Region => 0.80,
+            Layer::County => 0.55,
+            Layer::Locality => 0.55,
+            Layer::Macrohood => 0.42,
+            Layer::Neighbourhood => 0.36,
+            Layer::Microhood => 0.30,
+            _ => 0.40,
+        };
+        let popularity = if pop_raw > 0.0 {
+            ((pop_raw + 1.0).ln() / 17.5).clamp(base_pop * 0.65, 0.98)
+        } else {
+            base_pop
+        };
+
+        let point_radius_m = if wkt_raw.is_empty() {
+            // Megacities whose Overture `locality` row lacks a `division_area` polygon (e.g.
+            // London 8.9M, Tokyo 13.6M, Berlin locality 3.8M) need population-scaled S2 radii
+            // so inner wards, landmarks, and streets intersect their enclosing metropolis cleanly.
+            if pop_raw >= 5_000_000.0 {
+                25_000.0
+            } else if pop_raw >= 1_000_000.0 {
+                18_000.0
+            } else if pop_raw >= 250_000.0 {
+                12_000.0
+            } else if pop_raw >= 50_000.0 {
+                7_500.0
+            } else {
+                layer.default_point_radius_m()
+            }
+        } else {
+            layer.default_point_radius_m()
+        };
+
+        out.push(RawEntity {
+            source: Source::Overture,
+            layer,
+            source_id: format!("ovdiv:{id}"),
+            name: name.to_string(),
+            shortcode: shortcode.to_string(),
+            lat,
+            lon,
+            popularity,
+            attributes: attrs,
+            parents: Vec::new(),
+            geometry,
+            point_radius_m,
+        });
+    }
+
+    info!(count = out.len(), path = %path.display(), "ingested Overture Maps divisions");
+    Ok(out)
+}
+
+/// Stream Overture-synthesized global PostalCode polygons exported as TSV:
+/// `postcode \t city \t country \t lat \t lon \t min_lat \t min_lon \t max_lat \t max_lon \t count`
+///
+/// Gives every country (UK `SW1A 1AA` + outward `SW1A`, Germany `10115`, France `75001`,
+/// Japan `150-0002`, Canada `M5V 3L9` + `M5V`, Australia `2000`, US ZIPs) accurate S2 polygons.
+pub fn read_overture_postcodes_tsv(path: &Path) -> Result<Vec<RawEntity>> {
+    let file = File::open(path)
+        .with_context(|| format!("opening Overture postcodes TSV {}", path.display()))?;
+    let reader = BufReader::new(file);
+
+    let mut out = Vec::new();
+    for (idx, line) in reader.lines().enumerate() {
+        let line = line?;
+        if idx == 0 && line.starts_with("postcode\t") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let pc = cols[0].trim();
+        let country = cols[2].trim();
+        let lat: f64 = match cols[3].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let lon: f64 = match cols[4].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let min_la: f64 = cols[5].trim().parse().unwrap_or(lat);
+        let min_lo: f64 = cols[6].trim().parse().unwrap_or(lon);
+        let max_la: f64 = cols[7].trim().parse().unwrap_or(lat);
+        let max_lo: f64 = cols[8].trim().parse().unwrap_or(lon);
+        let cnt: f64 = cols[9].trim().parse().unwrap_or(1.0);
+
+        let pc_norm = normalize_attribute(pc);
+        if pc_norm.len() < 3 || pc_norm.len() > 12 {
+            continue;
+        }
+        // Skip absurdly wide bogus postcodes (> 2.5 deg span)
+        if (max_la - min_la) > 2.5 || (max_lo - min_lo) > 2.5 {
+            continue;
+        }
+
+        let mut attrs = vec![pc_norm.clone()];
+        // Index compact spaceless form (`"sw1a 1aa"` -> `"sw1a1aa"`, `"m5v 3l9"` -> `"m5v3l9"`, `"150 0002"` -> `"1500002"`).
+        if pc_norm.contains(' ') {
+            let compact: String = pc_norm.chars().filter(|&c| c != ' ').collect();
+            if compact.len() >= 4 {
+                attrs.push(compact);
+            }
+        }
+        attrs.sort();
+        attrs.dedup();
+
+        // Choose smart padding when a postal code is represented by a single centroid point
+        // (e.g. GeoNames ZIP/PLZ/PIN vs granular UK/CA/NL street-block full postcodes):
+        //   - Existing multi-address polygon (`span > 0`): tight 0.003° (~330 m) pad.
+        //   - Granular street-block full postcode (UK `sw1a 2aa`, CA `m5v 3l9`, NL `1012 lg`): 0.0025° (~280 m).
+        //   - Single-point district/ZIP centroid (US `89109`/`19106`, DE `10117`, JP `100-0005`, IN `110001`): 0.018° (~2 km).
+        let is_single_point = (max_la - min_la).abs() < 1e-6 && (max_lo - min_lo).abs() < 1e-6;
+        let is_granular_block_pc = pc_norm.len() >= 6
+            && pc_norm.bytes().any(|b| b.is_ascii_alphabetic())
+            && pc_norm.bytes().any(|b| b.is_ascii_digit());
+        let pad = if !is_single_point {
+            0.003
+        } else if is_granular_block_pc {
+            0.0025
+        } else {
+            0.018
+        };
+        let la0 = min_la - pad;
+        let lo0 = min_lo - pad;
+        let la1 = max_la + pad;
+        let lo1 = max_lo + pad;
+        let poly = Geometry::Polygon(Polygon::new(
+            LineString::from(vec![
+                (lo0, la0),
+                (lo1, la0),
+                (lo1, la1),
+                (lo0, la1),
+                (lo0, la0),
+            ]),
+            vec![],
+        ));
+
+        let popularity = (0.30 + (cnt + 1.0).ln() * 0.04).clamp(0.30, 0.58);
+        out.push(RawEntity {
+            source: Source::Overture,
+            layer: Layer::PostalCode,
+            source_id: format!("ovpc:{country}:{pc_norm}"),
+            name: pc.to_string(),
+            shortcode: String::new(),
+            lat,
+            lon,
+            popularity,
+            attributes: attrs,
+            parents: Vec::new(),
+            geometry: poly,
+            point_radius_m: Layer::PostalCode.default_point_radius_m(),
+        });
+    }
+
+    info!(count = out.len(), path = %path.display(), "ingested Overture-synthesized postcodes");
+    Ok(out)
+}
+
+/// Stream Overture Maps Transportation Road Segments (`theme=transportation/type=segment`)
+/// exported as TSV:
+/// `name \t alt_names \t class \t lat \t lon \t wkt`
+///
+/// Merges sibling road segments sharing `(normalized_name, S2_Level_10_cell)` into compact
+/// `MultiLineString` street entities (identical to `osm.rs`), indexing primary names, dual-script
+/// English/Romanized aliases, directional-stripped aliases, and Germanic/European decompounded aliases.
+pub fn read_overture_roads_tsv(path: &Path) -> Result<Vec<RawEntity>> {
+    let file = File::open(path)
+        .with_context(|| format!("opening Overture roads TSV {}", path.display()))?;
+    let reader = BufReader::new(file);
+
+    struct StreetAccum {
+        display_name: String,
+        class_pop: f64,
+        attrs: Vec<String>,
+        lines: Vec<LineString<f64>>,
+        sum_lat: f64,
+        sum_lon: f64,
+        count: usize,
+    }
+
+    let mut groups: HashMap<(String, u64), StreetAccum> = HashMap::new();
+
+    for (idx, line) in reader.lines().enumerate() {
+        let line = line?;
+        if idx == 0 && line.starts_with("name\t") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let name = cols[0].trim();
+        let alt_raw = cols[1].trim();
+        let class = cols[2].trim();
+        let lat: f64 = match cols[3].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let lon: f64 = match cols[4].trim().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let wkt = cols[5].trim();
+        if name.is_empty() || !lat.is_finite() || !lon.is_finite() {
+            continue;
+        }
+        let norm = normalize_attribute(name);
+        if norm.is_empty() || is_junk_attribute(&norm) || is_bare_street_affix(&norm) {
+            continue;
+        }
+
+        let cell10 = CellId::from_lat_lng(&LatLng::from_degrees(lat, lon))
+            .parent_at_level(Level::new(10))
+            .0;
+        let pop = road_class_popularity(class);
+
+        let entry = groups.entry((norm.clone(), cell10)).or_insert_with(|| {
+            let mut attrs = vec![norm.clone()];
+            if let Some(nodir) = strip_directional_affix(&norm) {
+                if !is_bare_street_affix(&nodir) {
+                    attrs.push(nodir);
+                }
+            }
+            for v in decompound_street_variants(&norm) {
+                if !is_bare_street_affix(&v) {
+                    attrs.push(v);
+                }
+            }
+            StreetAccum {
+                display_name: name.to_string(),
+                class_pop: pop,
+                attrs,
+                lines: Vec::new(),
+                sum_lat: 0.0,
+                sum_lon: 0.0,
+                count: 0,
+            }
+        });
+
+        if pop > entry.class_pop {
+            entry.class_pop = pop;
+        }
+        if !alt_raw.is_empty() {
+            for piece in alt_raw.split('|') {
+                let an = normalize_attribute(piece);
+                if an.chars().count() >= 2
+                    && !is_junk_attribute(&an)
+                    && !is_bare_street_affix(&an)
+                    && !entry.attrs.contains(&an)
+                {
+                    entry.attrs.push(an.clone());
+                    for v in decompound_street_variants(&an) {
+                        if !entry.attrs.contains(&v) {
+                            entry.attrs.push(v);
+                        }
+                    }
+                }
+            }
+        }
+        if !wkt.is_empty() {
+            if let Some(geom) = parse_wkt(wkt) {
+                match geom {
+                    Geometry::LineString(ls) if ls.0.len() >= 2 => entry.lines.push(ls),
+                    Geometry::MultiLineString(mls) => {
+                        for ls in mls.0 {
+                            if ls.0.len() >= 2 {
+                                entry.lines.push(ls);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        entry.sum_lat += lat;
+        entry.sum_lon += lon;
+        entry.count += 1;
+    }
+
+    let mut out = Vec::with_capacity(groups.len());
+    for ((norm, cell10), mut acc) in groups {
+        acc.attrs.sort();
+        acc.attrs.dedup();
+        let lat = acc.sum_lat / (acc.count.max(1) as f64);
+        let lon = acc.sum_lon / (acc.count.max(1) as f64);
+        let geometry = if acc.lines.len() == 1 {
+            Geometry::LineString(acc.lines.pop().unwrap())
+        } else if acc.lines.len() > 1 {
+            Geometry::MultiLineString(MultiLineString::new(acc.lines))
+        } else {
+            Geometry::LineString(LineString::new(vec![Coord { x: lon, y: lat }]))
+        };
+        out.push(RawEntity {
+            source: Source::Osm,
+            layer: Layer::Street,
+            source_id: format!("ovrd:{cell10:x}:{norm}"),
+            name: acc.display_name,
+            shortcode: String::new(),
+            lat,
+            lon,
+            popularity: acc.class_pop,
+            attributes: acc.attrs,
+            parents: Vec::new(),
+            geometry,
+            point_radius_m: 150.0,
+        });
+    }
+
+    info!(merged_streets = out.len(), path = %path.display(), "ingested merged Overture Maps roads");
+    Ok(out)
+}
+
+fn map_overture_division_subtype(subtype: &str) -> Option<Layer> {
+    match subtype {
+        "country" => Some(Layer::Country),
+        "region" | "dependency" => Some(Layer::Region),
+        "county" => Some(Layer::County),
+        "locality" | "localadmin" => Some(Layer::Locality),
+        "macrohood" => Some(Layer::Macrohood),
+        "neighborhood" | "neighbourhood" => Some(Layer::Neighbourhood),
+        "microhood" => Some(Layer::Microhood),
+        "postalcode" => Some(Layer::PostalCode),
+        _ => None,
+    }
+}
+
+fn road_class_popularity(class: &str) -> f64 {
+    match class {
+        "motorway" | "trunk" => 0.62,
+        "primary" => 0.56,
+        "secondary" => 0.50,
+        "tertiary" => 0.44,
+        "residential" | "living_street" | "pedestrian" => 0.36,
+        _ => 0.32,
+    }
+}
+
 fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
     let c = cat.to_ascii_lowercase();
-    // Skip high-cardinality small-business noise categories
     if c.contains("dental")
         || c.contains("medical_spa")
         || c.contains("gas_station")
@@ -156,7 +603,6 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
     {
         return Some(Layer::Landmark);
     }
-    // Keep clinics, healthcare facilities, and community centers down to conf >= 0.55
     if conf >= 0.55
         && (c.contains("clinic")
             || c.contains("health_care")
@@ -169,7 +615,6 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
     {
         return Some(Layer::Venue);
     }
-    // Keep high-confidence hotels, resorts, shopping malls, theaters, cafes, pharmacies, groceries
     if conf >= 0.85
         && (c.contains("hotel")
             || c.contains("resort")
@@ -188,4 +633,31 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
         return Some(Layer::Venue);
     }
     None
+}
+
+fn country_extra_aliases(iso2: &str) -> &'static [&'static str] {
+    match iso2.to_ascii_uppercase().as_str() {
+        "GB" => &["uk", "united kingdom", "great britain", "britain", "gbr"],
+        "US" => &["usa", "united states", "united states of america"],
+        "DE" => &["germany", "deutschland", "deu"],
+        "FR" => &["france", "fra"],
+        "JP" => &["japan", "日本", "jpn"],
+        "CN" => &["china", "中国", "chn"],
+        "KR" => &["south korea", "korea", "대한민국", "한국", "kor"],
+        "ES" => &["spain", "espana", "esp"],
+        "IT" => &["italy", "italia", "ita"],
+        "NL" => &["netherlands", "holland", "nederland", "nld"],
+        "CH" => &["switzerland", "schweiz", "suisse", "svizzera", "che"],
+        "AT" => &["austria", "osterreich", "aut"],
+        "BR" => &["brazil", "brasil", "bra"],
+        "MX" => &["mexico", "mex"],
+        "CA" => &["canada", "can"],
+        "AU" => &["australia", "aus"],
+        "NZ" => &["new zealand", "nzl"],
+        "RU" => &["russia", "россия", "rus"],
+        "IN" => &["india", "ind"],
+        "AE" => &["uae", "united arab emirates"],
+        "ZA" => &["south africa", "zaf"],
+        _ => &[],
+    }
 }

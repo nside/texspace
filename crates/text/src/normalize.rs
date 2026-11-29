@@ -22,8 +22,32 @@ pub fn normalize_attribute(input: &str) -> String {
     tokens.join(" ")
 }
 
-/// Tokenize and canonicalize a query or attribute string.
+/// Returns true if `ch` is a CJK Unified Ideograph, Hiragana, Katakana, or Hangul syllable.
+#[inline]
+pub fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3040..=0x309F // Hiragana
+            | 0x30A0..=0x30FF // Katakana
+            | 0x3400..=0x4DBF // CJK Ext A
+            | 0x4E00..=0x9FFF // CJK Unified
+            | 0xAC00..=0xD7AF // Hangul Syllables
+            | 0xF900..=0xFAFF // CJK Compatibility
+    )
+}
+
+/// Returns true if `input` contains any CJK / Japanese Kana / Korean Hangul character.
+pub fn contains_cjk(input: &str) -> bool {
+    input.chars().any(is_cjk_char)
+}
+
+/// Tokenize and canonicalize a query or attribute string across Latin, Hawaiian, European,
+/// and non-space-delimited CJK/Japanese/Chinese/Korean scripts.
 pub fn tokenize(input: &str) -> Vec<String> {
+    if contains_cjk(input) {
+        return tokenize_multilingual_cjk(input);
+    }
+
     // Step 1 & 2: NFKC + strip apostrophes/okina so Hawaiian words stay intact.
     let mut cleaned = String::with_capacity(input.len());
     for ch in input.nfkc() {
@@ -33,7 +57,8 @@ pub fn tokenize(input: &str) -> Vec<String> {
         }
     }
 
-    // Step 3: ASCII folding (handles Hawaiian kahakō āēīōū, Spanish ñ/á, French accents, etc.)
+    // Step 3: ASCII folding (handles Hawaiian kahakō āēīōū, Spanish ñ/á, German ß->ss/ü->u,
+    // French accents, Cyrillic/Greek/Arabic romanization via deunicode).
     let ascii = deunicode(&cleaned);
 
     // Step 4: split on non-ASCII-alphanumeric, lowercase, canonicalize abbreviations.
@@ -68,7 +93,310 @@ pub fn tokenize(input: &str) -> Vec<String> {
     if !cur.is_empty() {
         tokens.push(canonicalize_token(&cur).to_string());
     }
+    canonicalize_bare_street_ordinals(&mut tokens);
     tokens
+}
+
+/// Canonicalize NYC/US bare cardinal street ordinals (`"5 ave"` -> `"5th ave"`,
+/// `"50 st"` -> `"50th st"`, `"e 42 st"` -> `"e 42nd st"`) without ever touching
+/// highway routes (`"rt 5"`) or house numbers before Saint-named streets (`"5 st charles ave"`).
+fn canonicalize_bare_street_ordinals(tokens: &mut [String]) {
+    let n = tokens.len();
+    if n < 2 {
+        return;
+    }
+    for i in 0..(n - 1) {
+        let tok = tokens[i].as_str();
+        if tok.is_empty() || tok.len() > 3 || !tok.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(num) = tok.parse::<u16>() else {
+            continue;
+        };
+        if num == 0 || num > 250 {
+            continue;
+        }
+        let next = tokens[i + 1].as_str();
+        let is_street_type = matches!(
+            next,
+            "st" | "ave" | "blvd" | "pl" | "rd" | "dr" | "ln" | "ct" | "ter" | "way" | "pkwy"
+        );
+        if !is_street_type {
+            continue;
+        }
+        if i > 0
+            && matches!(
+                tokens[i - 1].as_str(),
+                "hwy" | "rt" | "sr" | "cr" | "us" | "i" | "state" | "county" | "fm" | "rm" | "unit"
+            )
+        {
+            continue;
+        }
+        // Only convert bare cardinal numbers into ordinals (`"5 ave"` -> `"5th ave"`,
+        // `"e 42 st"` -> `"e 42nd st"`) when disambiguated from a leading house number!
+        // Protects global prefix-type addresses (`"98 Avenue Aristide Briand"`, `"15 Road 4029"`,
+        // `"5 St Charles Ave"`, `"12 Boulevard Haussmann"`).
+        if i == 0 {
+            let allow_leading = n == 2
+                || (n >= 3 && matches!(tokens[2].as_str(), "and" | "at" | "corner"));
+            if !allow_leading {
+                continue;
+            }
+        } else {
+            let prev = tokens[i - 1].as_str();
+            let prev_is_hn = prev.bytes().any(|b| b.is_ascii_digit());
+            let prev_is_dir_or_conn = matches!(
+                prev,
+                "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw" | "and" | "at" | "corner"
+            );
+            if !prev_is_hn && !prev_is_dir_or_conn {
+                continue;
+            }
+        }
+        let suffix = match num % 100 {
+            11..=13 => "th",
+            _ => match num % 10 {
+                1 => "st",
+                2 => "nd",
+                3 => "rd",
+                _ => "th",
+            },
+        };
+        tokens[i] = format!("{num}{suffix}");
+    }
+}
+
+/// Native CJK/Japanese/Chinese/Korean hierarchy-aware tokenizer:
+/// preserves native Unicode tokens while splitting continuous CJK runs at administrative
+/// and address boundaries (`東京都渋谷区道玄坂1-2-3` -> `["東京都", "渋谷区", "道玄坂", "1", "2", "3"]`).
+fn tokenize_multilingual_cjk(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    // Fold Traditional `臺` -> `台` (unifies `臺北101`/`台北101`, `臺北市`/`台北市`, `臺灣`/`台灣`
+    // with zero impact on Japanese Kanji `東京`/`渋谷区`/`京都府`).
+    let chars: Vec<char> = input
+        .nfkc()
+        .map(|c| if c == '臺' { '台' } else { c })
+        .collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if is_cjk_char(ch) {
+            let start = i;
+            while i < chars.len() && is_cjk_char(chars[i]) {
+                i += 1;
+            }
+            segment_cjk_run(&chars[start..i], &mut tokens);
+        } else if ch.is_ascii_alphanumeric() {
+            let start = i;
+            while i < chars.len() && chars[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            let word: String = chars[start..i]
+                .iter()
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            tokens.push(canonicalize_token(&word).to_string());
+        } else if ch.is_alphabetic() {
+            let start = i;
+            while i < chars.len() && chars[i].is_alphabetic() && !is_cjk_char(chars[i]) {
+                i += 1;
+            }
+            let chunk: String = chars[start..i].iter().collect();
+            let folded = deunicode(&chunk).to_ascii_lowercase();
+            for part in folded.split(|c: char| !c.is_ascii_alphanumeric()) {
+                if !part.is_empty() {
+                    tokens.push(canonicalize_token(part).to_string());
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    tokens
+}
+
+fn segment_cjk_run(run: &[char], out: &mut Vec<String>) {
+    if run.len() <= 3 {
+        out.push(run.iter().collect());
+        return;
+    }
+    let mut start = 0usize;
+    let mut idx = 0usize;
+    while idx < run.len() {
+        // Two-character Japanese/Chinese address unit markers (`丁目`, `番地`, `通り`).
+        // Also normalize a Kanji numeral right before `丁目` (`道玄坂二丁目` -> `["道玄坂", "2"]`)
+        // so Overture's Kanji chome names match numeric user queries (`道玄坂2丁目`, `道玄坂2-21-1`).
+        if idx + 1 < run.len() {
+            let pair = (run[idx], run[idx + 1]);
+            if matches!(pair, ('丁', '目') | ('番', '地') | ('通', 'り')) {
+                if idx > start {
+                    if pair == ('丁', '目') && idx > start + 1 {
+                        if let Some(d) = kanji_digit_to_ascii(run[idx - 1]) {
+                            out.push(run[start..(idx - 1)].iter().collect());
+                            out.push(d.to_string());
+                        } else {
+                            out.push(run[start..idx].iter().collect());
+                        }
+                    } else {
+                        out.push(run[start..idx].iter().collect());
+                    }
+                }
+                start = idx + 2;
+                idx += 2;
+                continue;
+            }
+        }
+        let ch = run[idx];
+        let seg_len = idx - start + 1;
+        // Split after Japanese/Chinese administrative hierarchy suffixes when segment >= 2 chars
+        // and more CJK text follows (e.g. `東京都|渋谷区|道玄坂`, `大阪府|大阪市|北区`).
+        let is_admin_boundary = matches!(
+            ch,
+            '都' | '道' | '府' | '県' | '省' | '市' | '区' | '區' | '郡' | '町' | '村' | '街' | '路' | '通'
+        );
+        let is_station_or_poi_end = matches!(ch, '駅' | '港' | '園');
+        if (is_admin_boundary || is_station_or_poi_end) && seg_len >= 2 && idx + 1 < run.len() {
+            // Avoid splitting `京都` inside `京都府` (`京` + `都` followed by `府`).
+            let next_is_higher_admin = matches!(run[idx + 1], '府' | '県' | '市' | '区' | '町' | '村');
+            if !next_is_higher_admin {
+                out.push(run[start..=idx].iter().collect());
+                start = idx + 1;
+            }
+        }
+        idx += 1;
+    }
+    if start < run.len() {
+        let tail: String = run[start..].iter().collect();
+        if !matches!(tail.as_str(), "番" | "号") {
+            out.push(tail);
+        }
+    }
+}
+
+#[inline]
+fn kanji_digit_to_ascii(ch: char) -> Option<&'static str> {
+    match ch {
+        '一' => Some("1"),
+        '二' => Some("2"),
+        '三' => Some("3"),
+        '四' => Some("4"),
+        '五' => Some("5"),
+        '六' => Some("6"),
+        '七' => Some("7"),
+        '八' => Some("8"),
+        '九' => Some("9"),
+        _ => None,
+    }
+}
+
+/// Generate Germanic / Nordic / Dutch compound street split & merge variants
+/// (e.g. `"friedrichstrasse"` -> `["friedrich str", "friedrich strasse"]`,
+/// `"alexanderplatz"` -> `["alexander pl", "alexander platz"]`,
+/// `"kalverstraat"` -> `["kalver straat"]`, `"kungsgatan"` -> `["kungs gatan"]`).
+pub fn decompound_street_variants(norm: &str) -> Vec<String> {
+    const COMPOUND_SUFFIXES: &[(&str, &str)] = &[
+        ("strasse", "str"),
+        ("strase", "str"),
+        ("platz", "pl"),
+        ("allee", "allee"),
+        ("gasse", "gasse"),
+        ("chaussee", "chaussee"),
+        ("straat", "straat"),
+        ("gracht", "gracht"),
+        ("plein", "plein"),
+        ("laan", "laan"),
+        ("gatan", "gatan"),
+        ("vagen", "vagen"),
+        ("veien", "veien"),
+        ("gata", "gata"),
+        ("gade", "gade"),
+        ("vej", "vej"),
+        ("damm", "damm"),
+        ("ring", "ring"),
+        ("weg", "weg"),
+        ("ufer", "ufer"),
+        ("gatan", "gatan"),
+        ("vagen", "vagen"),
+        ("straat", "straat"),
+        ("laan", "laan"),
+        ("plein", "plein"),
+    ];
+    let mut out = Vec::new();
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    if toks.len() == 1 {
+        let w = toks[0];
+        for &(full_suf, canon_suf) in COMPOUND_SUFFIXES {
+            if let Some(stem) = w.strip_suffix(full_suf) {
+                if stem.len() >= 3 {
+                    let split_canon = format!("{stem} {canon_suf}");
+                    if !out.contains(&split_canon) {
+                        out.push(split_canon);
+                    }
+                    if canon_suf != full_suf {
+                        let split_full = format!("{stem} {full_suf}");
+                        if !out.contains(&split_full) {
+                            out.push(split_full);
+                        }
+                    }
+                }
+            }
+        }
+    } else if toks.len() == 2 {
+        let (a, b) = (toks[0], toks[1]);
+        if a.len() >= 3 {
+            if b == "str" || b == "strasse" {
+                out.push(format!("{a}strasse"));
+            } else if b == "pl" || b == "platz" {
+                out.push(format!("{a}platz"));
+            } else if COMPOUND_SUFFIXES.iter().any(|&(s, _)| s == b) {
+                out.push(format!("{a}{b}"));
+            }
+        }
+    }
+    out
+}
+
+/// Recognize common international postal-code token patterns:
+/// US/DE/FR/IT/ES 5-digit (`94112`, `10115`, `75001`), UK outward/full (`sw1a`, `ec1a`, `sw1a1aa`),
+/// Canada (`m5v`, `m5v3l9`), Japan (`1500002`), AU/CH/AT/BE 4-digit (handled contextually).
+pub fn is_international_postal_token(tok: &str) -> bool {
+    let b = tok.as_bytes();
+    let n = b.len();
+    if n == 5 && b.iter().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    // UK outward codes: A9, A99, A9A, AA9, AA99, AA9A (e.g. "sw1a", "ec1a", "w1a", "e1", "m1")
+    if (3..=4).contains(&n)
+        && b[0].is_ascii_alphabetic()
+        && b.iter().any(|c| c.is_ascii_digit())
+        && b.iter().all(|c| c.is_ascii_alphanumeric())
+    {
+        // Canadian FSA (`A9A`, e.g. `m5v`, `h3b`)
+        if n == 3
+            && b[0].is_ascii_alphabetic()
+            && b[1].is_ascii_digit()
+            && b[2].is_ascii_alphabetic()
+        {
+            return true;
+        }
+        // UK outward (`aa9a`, `a9a`, `aa99`)
+        if n == 4
+            && b[0].is_ascii_alphabetic()
+            && b[1].is_ascii_alphabetic()
+            && b[2].is_ascii_digit()
+        {
+            return true;
+        }
+    }
+    // Merged UK/CA/NL 6-7 char alphanumeric postcodes (`sw1a1aa`, `m5v3l9`, `1012js`)
+    if (6..=7).contains(&n)
+        && b.iter().any(|c| c.is_ascii_alphabetic())
+        && b.iter().any(|c| c.is_ascii_digit())
+        && b.iter().all(|c| c.is_ascii_alphanumeric())
+    {
+        return true;
+    }
+    false
 }
 
 /// Normalize a house number (`"15400"`, `"12-B"` -> `"12b"`).
@@ -85,14 +413,15 @@ pub fn normalize_housenumber(input: &str) -> String {
 /// exact same attribute key (`"market st"`), avoiding duplicate footprints.
 pub fn canonicalize_token(tok: &str) -> &str {
     match tok {
-        // Street suffixes
-        "street" | "str" | "saint" => "st",
-        "avenue" | "av" => "ave",
-        "boulevard" | "boul" | "boulv" => "blvd",
+        // Street suffixes (US + International: DE/FR/ES/PT/IT/NL/PL/TR)
+        "street" | "saint" => "st",
+        "strasse" | "strase" => "str",
+        "avenue" | "av" | "avenida" | "avda" => "ave",
+        "boulevard" | "boul" | "boulv" | "bd" => "blvd",
         "drive" | "drv" => "dr",
         "road" => "rd",
         "lane" => "ln",
-        "place" => "pl",
+        "place" | "platz" => "pl",
         "court" => "ct",
         "circle" | "circ" => "cir",
         "terrace" | "terr" => "ter",
@@ -104,7 +433,16 @@ pub fn canonicalize_token(tok: &str) -> &str {
         "square" => "sq",
         "way" => "way",
         "alley" | "aly" => "aly",
-        "plaza" | "plz" => "plz",
+        "plaza" | "plz" | "piazza" | "pza" => "plz",
+        "viale" | "vle" => "viale",
+        "corso" | "cso" => "corso",
+        "calle" | "cl" => "calle",
+        "paseo" | "pso" => "paseo",
+        "travessa" | "tv" => "travessa",
+        "ulica" => "ul",
+        "aleja" => "al",
+        "caddesi" => "cad",
+        "sokak" | "sokagi" => "sok",
         "mount" | "mountain" => "mt",
         "fort" => "ft",
         // Spelled-out ordinals -> numeric ordinals (matches OSM/Overture street naming:
@@ -152,7 +490,7 @@ pub fn canonicalize_token(tok: &str) -> &str {
 pub fn is_bare_street_affix(tok: &str) -> bool {
     matches!(
         tok,
-        "st" | "ave"
+        "st" | "str" | "ave"
             | "blvd"
             | "dr"
             | "rd"
@@ -283,7 +621,7 @@ pub fn strip_street_suffix(norm: &str) -> Option<String> {
     let (prefix, last) = norm.rsplit_once(' ')?;
     if matches!(
         last,
-        "st" | "ave"
+        "st" | "str" | "ave"
             | "blvd"
             | "dr"
             | "rd"
@@ -389,22 +727,29 @@ pub fn is_numeric_like(tok: &str) -> bool {
 /// Short tokens (<= 2 chars like `"ca"`, `"hi"`, `"sf"`) and pure numbers (ZIP codes like
 /// `"94112"` or house numbers) must match **exact only** to avoid noisy false-positive AMRs.
 pub fn is_eligible_for_fuzzy(norm: &str) -> bool {
-    if norm.len() < 4 {
-        return false;
+    let char_count = norm.chars().count();
+    if norm.is_ascii() {
+        if char_count < 4 {
+            return false;
+        }
+        if norm.chars().all(|c| c.is_ascii_digit() || c == ' ') {
+            return false;
+        }
+        true
+    } else {
+        // Non-ASCII scripts (e.g. CJK): require >= 3 characters so 2-char cities (`東京` vs `京都`)
+        // never cross-match fuzzily.
+        char_count >= 3
     }
-    if norm.chars().all(|c| c.is_ascii_digit() || c == ' ') {
-        return false;
-    }
-    true
 }
 
 /// Filter out low-signal / junk OSM or GIS names that pollute TEXSPACE's global attribute space.
 pub fn is_junk_attribute(norm: &str) -> bool {
-    if norm.is_empty() || norm.len() > 80 {
+    if norm.is_empty() || norm.chars().count() > 80 {
         return true;
     }
     // Single characters are never useful standalone attributes.
-    if norm.len() == 1 {
+    if norm.chars().count() <= 1 {
         return true;
     }
     matches!(
@@ -606,5 +951,48 @@ mod tests {
             fuzzy_canonicalize_suffix_subseq("e tenth st"),
             None
         );
+    }
+
+    #[test]
+    fn cjk_and_european_multilingual_normalization() {
+        // Japanese hierarchy-aware segmentation (without whitespace!)
+        assert_eq!(
+            tokenize("東京都渋谷区道玄坂1-2-3"),
+            vec!["東京都", "渋谷区", "道玄坂", "1", "2", "3"]
+        );
+        assert_eq!(tokenize("東京駅"), vec!["東京駅"]);
+        // Kyoto Prefecture (`京都府`) must stay intact (`京都府`, not split at `都`)
+        assert_eq!(
+            tokenize("京都府京都市中京区"),
+            vec!["京都府", "京都市", "中京区"]
+        );
+
+        // German compound street decompounding & ß -> ss folding
+        assert_eq!(normalize_attribute("Friedrichstraße"), "friedrichstrasse");
+        let vars = decompound_street_variants("friedrichstrasse");
+        assert!(vars.contains(&"friedrich str".to_string()));
+        assert!(vars.contains(&"friedrich strasse".to_string()));
+        assert_eq!(
+            decompound_street_variants("friedrich str"),
+            vec!["friedrichstrasse".to_string()]
+        );
+
+        // International postal patterns
+        assert!(is_international_postal_token("94112"));
+        assert!(is_international_postal_token("10115"));
+        assert!(is_international_postal_token("sw1a"));
+        assert!(is_international_postal_token("sw1a1aa"));
+        assert!(is_international_postal_token("m5v"));
+        assert!(is_international_postal_token("m5v3l9"));
+        assert!(!is_international_postal_token("london"));
+
+        // NYC/US bare cardinal street ordinals (without corrupting Saint streets or highways)
+        assert_eq!(normalize_attribute("5 AVE"), "5th ave");
+        assert_eq!(normalize_attribute("50 ST"), "50th st");
+        assert_eq!(normalize_attribute("E 42 ST"), "e 42nd st");
+        assert_eq!(normalize_attribute("350 5 Ave, New York"), "350 5th ave new york");
+        assert_eq!(normalize_attribute("350 Fifth Avenue"), "350 5th ave");
+        assert_eq!(normalize_attribute("5 St Charles Ave"), "5 st charles ave");
+        assert_eq!(normalize_attribute("Route 5 Ave"), "rt 5 ave");
     }
 }

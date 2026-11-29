@@ -1,10 +1,30 @@
 # texspace3
 
-A pure-Rust, sub-2ms spatial location search & geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) with **S2 hierarchical cell-union footprints**, **exact parcel polygon PIP & APN/TMK indexing**, **Tier-2.5 building-snapped rooftop precision**, **compiled pure-Rust GBDT ranking + calibrated confidence**, **pluggable private overlay shards**, **C FFI + zero-dependency Python SDK**, and a **first-class AI-agent API surface** (native stdio **MCP server**, OpenAPI 3.1, `/llms.txt`, `?format=compact`, explicit `match_level` & token diagnostics)—with zero Pelias runtime dependencies (no Elasticsearch, Node.js, `libpostal`, or C++ S2).
+A pure-Rust, planet-scale spatial location search & geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) with **S2 hierarchical cell-union footprints**, **127-shard global coverage (`73.1M` entities, `33.4M` attributes, `2.83M` authoritative global postcodes, `53.8 GB` SQLite core + `1.76 GB` Planet Router v3)**, **exact parcel polygon PIP & APN/TMK indexing**, **Tier-2.5 building-snapped rooftop precision**, **compiled pure-Rust GBDT ranking + calibrated confidence**, **native CJK/European/multilingual grammars**, **Plus Codes & direct coordinates**, **pluggable private overlay shards**, **C FFI + zero-dependency Python SDK**, and a **first-class AI-agent API surface** (native stdio **MCP server**, OpenAPI 3.1, `/llms.txt`, `?format=compact`, explicit `match_level` & token diagnostics)—with zero Pelias runtime dependencies (no Elasticsearch, Node.js, `libpostal`, or C++ S2).
 
-See [ROADMAP.md](ROADMAP.md) for verified benchmark tables and the global planet roadmap.
+See [ROADMAP.md](ROADMAP.md) for full benchmark tables and global architecture details.
 
-## Verified 5-Way Strictly Blind Holdout (`eval/ca_hi_blind_holdout.json`, 300 queries — zero leakage)
+## Verified 4-Way Strictly Blind 6-Continent Global Shootout (`eval/global_blind_holdout.json`, 470 queries — 30+ countries, zero country/region bias)
+
+All providers evaluated worldwide with zero country/region filters (`--global-mode`, `eval/global_blind_shootout.md`; 440 standard queries + 30 adversarial traps):
+
+| Metric | `texspace3` (127 shards) | Google Maps | ArcGIS World | Mapbox v6 |
+|---|---:|---:|---:|---:|
+| **Top-1 Pass — All 440q (95% CI)** | **96.8%** (94.7–98.1%) | 92.5% (89.7–94.6%) | 91.6% (88.6–93.8%) | 85.9% (82.3–88.9%) |
+| **Top-1 Pass — Text-Only 416q*** | **96.6%** (94.4–98.0%) | 93.3% (90.4–95.3%) | 95.2% (92.7–96.9%) | 90.9% (87.7–93.3%) |
+| **Top-3 Pass / MRR (440q)** | **97.3% / 0.970** | 93.2% / 0.928 | 94.3% / 0.928 | 88.2% / 0.870 |
+| **Spatial Error P50 / P75 / P90 / P95** | **0.0m / 0.0m / 135m / 1.09km** | 4.7m / 18.4m / 346m / 2.97km | 0.4m / 19.8m / 779m / 3.24km | 1.5m / 42.2m / 5.39km / 858km |
+| **False Fallback (>2.5 km, ↓)** | **2.3%** | 5.7% | 4.0% | 4.8% |
+| **Brier Score / ECE (↓)** | **0.027 (#1) / 0.041** | 0.120 / 0.193 | 0.048 / 0.040 | 0.224 / 0.285 |
+| **Hallucination FPR (30 traps, ↓)** | **0.0% (#1)** | **0.0%** | 30.0% (75% gibberish) | 6.7% |
+| **Head-to-Head vs `texspace3` (440q)** | — | **29–10** (`p=0.0034 **`) | **33–10** (`p=6.1e-4 ***`) | **56–8** (`p=5.6e-10 ***`) |
+| **Head-to-Head Text-Only (416q)*** | — | **24–10** (`p=0.0243 *`) | **16–10** (`p=0.33`) | **32–8** (`p=1.8e-4 ***`) |
+| **Latency p50 / p95** | **11.3 / 54.8 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
+| **Cost / 1M Queries** | **$0 (self-hosted)** | $5,000 | $40–$500 | $750–$5,000 |
+
+*\*Text-Only 416q (`eval/global_blind_text_only.md`) excludes Plus Codes and direct lat/lon coordinates so providers without native Plus Code / DMS parsing are compared strictly apples-to-apples.*
+
+## Verified 5-Way Strictly Blind CA+HI Third-Party Holdout (`eval/ca_hi_blind_holdout.json`, 300 queries — zero leakage)
 
 | Metric | `texspace3` | ArcGIS (Esri) | Google Maps | Mapbox v6 | Pelias (Geocode Earth) |
 |---|---:|---:|---:|---:|---:|
@@ -20,12 +40,12 @@ Reverse geocoding (200 blind coords, native FFI): **`0.74 ms` p50 / `1.32 ms` p9
 
 ## Workspace Layout
 
-- `crates/spatial` — `Footprint` trait, S2 `CellId`/`CellUnion` galloping intersection, conservative coarsening, signed-bit SQLite Hilbert keys, WKB codec, pure-Rust WKT parser.
-- `crates/text` — Unicode NFKC + Hawaiian ʻokina/kahakō normalization, USPS street/directional/ordinal canonicalization, Double Metaphone phonetics, `u64`-bitmask subsequence enumeration, Roaring-bitmap trigram matching.
-- `crates/ingest` — Streaming importers for WOF SQLite, parallel OSM PBF, OpenAddresses/county GIS CSVs, CSV/GeoJSON parcels, Overture Places/Buildings TSVs, GeoNames TSV, and custom private overlay CSV/TSV (`overlay.rs`).
-- `crates/index` — Vertically + horizontally partitioned SQLite schema (`core.db`, `parcels.db`, `buildings.db`, `router.db` v2 with **unlimited-shard `RoaringBitmap` BLOBs**), bounded in-memory hot caches (`attributes`, `trigram_postings`, `wof_labels`), parallel bulk builders, and `audit`.
-- `crates/engine` — Persistent thread-local reader pool (`Clone + Send + Sync` `TexspaceEngine`), batched two-tier subsequence mapping, in-RAM TEXSPACE DFS, Focus-Scoped Lazy AMR Expansion, 3-tier + Tier-2.5 building-snapped rooftop resolution, compiled pure-Rust 48-tree GBDT ranker + Platt calibration, explicit `match_level` & token diagnostics, `RankingProfile` (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`), structured search, relational `nearby` engine (Paper Sec. 7), 4-tier reverse geocoding, sub-2ms autocomplete, and pluggable private overlay shards.
-- `crates/cli` — `texspace` binary (`build`, `build-parcels`, `build-buildings`, `build-overlay`, `build-router`, `audit`, `query`, `structured`, `nearby`, `reverse`, `autocomplete`, `batch`, `repl`, `eval`, `serve`, `mcp`).
+- `crates/spatial` — `Footprint` trait, S2 `CellId`/`CellUnion` galloping intersection, hole-free Prime-Meridian megacity covers, conservative coarsening, signed-bit SQLite Hilbert keys, WKB codec, pure-Rust WKT parser.
+- `crates/text` — Unicode NFKC + CJK hierarchy segmentation (`東京都渋谷区道玄坂二丁目`) + Traditional `臺`→`台` folding + Hawaiian ʻokina/kahakō normalization, global European/LatAm/US street canonicalization & decompounding (`Bahnhofstraße` ↔ `Bahnhof Strasse`), Plus Codes (OLC) & direct decimal/DMS coordinate parsing, Double Metaphone phonetics, `u64`-bitmask subsequence enumeration, Roaring-bitmap trigram matching.
+- `crates/ingest` — Streaming importers for Overture Maps (`divisions`, `transportation`, `addresses`, `places`, `buildings`), WOF SQLite, parallel OSM PBF, OpenAddresses/county GIS CSVs, CSV/GeoJSON parcels, GeoNames global cities & Wikipedia-notable landmarks, and custom private overlay CSV/TSV (`overlay.rs`).
+- `crates/index` — Vertically + horizontally partitioned SQLite schema (`core.db`, `parcels.db`, `buildings.db`, **Planet Router v3** `router.db` with unlimited-shard `RoaringBitmap` BLOBs, `top_shards` prominence hints, and 3.78M-place global admin/landmark trigram index), parallel bulk builders, parallel in-place `enrich-planet`, and `audit`.
+- `crates/engine` — Persistent LRU-bounded thread-local reader pool (`Clone + Send + Sync` `TexspaceEngine`), batched two-tier subsequence mapping (with 4-digit international postal recognition), in-RAM TEXSPACE DFS, Focus-Scoped Lazy AMR Expansion, postcode-concordant 3-tier + sibling-segment + Tier-2.5 building-snapped rooftop resolution, compiled pure-Rust 48-tree GBDT ranker + Platt calibration, explicit `match_level` & token diagnostics, `RankingProfile` (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`), structured search, relational `nearby` engine (Paper Sec. 7), 4-tier reverse geocoding, sub-2ms autocomplete, and pluggable private overlay shards.
+- `crates/cli` — `texspace` binary (`build`, `build-parcels`, `build-buildings`, `build-overlay`, `build-router`, `enrich-planet`, `audit`, `query`, `structured`, `nearby`, `reverse`, `autocomplete`, `batch`, `repl`, `eval`, `serve`, `mcp`).
 - `crates/ffi` + `python/texspace` — Pure-Rust C ABI shared library (`libtexspace_ffi.dylib`/`.so`, `crates/ffi/include/texspace.h`) and zero-dependency `ctypes` Python SDK.
 
 ## Quickstart

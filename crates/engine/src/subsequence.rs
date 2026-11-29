@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 use texspace_index::{AttributeRow, IndexReader};
 use texspace_text::{
-    enumerate_subsequences, extract_trigrams, fuzzy_canonicalize_suffix_subseq,
-    is_bare_street_affix, is_eligible_for_fuzzy, score_fuzzy_similarity, Subsequence,
+    decompound_street_variants, enumerate_subsequences, extract_trigrams,
+    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, is_eligible_for_fuzzy,
+    score_fuzzy_similarity, Subsequence,
 };
 
 use crate::search::{Amr, SearchConfig};
@@ -73,14 +74,28 @@ pub fn map_subsequences(
         .zip(suffix_fixed.iter())
         .zip(compound_variants.iter())
     {
-        // Standalone 1-4 digit pure numbers are house numbers, never standalone geographic
-        // attributes (prevents random OSM nodes/milestones named "11" or "163" from hijacking
-        // house-number extraction or routing to unrelated shards).
-        if sub.len == 1
-            && sub.text.len() <= 4
-            && sub.text.chars().all(|c| c.is_ascii_digit())
-        {
-            continue;
+        // Standalone 1–3 digit pure numbers are house numbers, never standalone geographic
+        // attributes. Standalone 4-digit pure numbers are admitted ONLY when they match a real
+        // `Layer::PostalCode` entity in this shard (Switzerland, Austria, Australia, Denmark,
+        // Belgium, Norway, South Africa, New Zealand) and aren't a lone leading US house number.
+        if sub.len == 1 && sub.text.chars().all(|c| c.is_ascii_digit()) {
+            if sub.text.len() <= 3 {
+                continue;
+            }
+            if sub.text.len() == 4 {
+                let has_other_num = tokens.iter().enumerate().any(|(ti, t)| {
+                    ti != sub.start && !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+                });
+                let could_be_postal =
+                    sub.start > 0 || tokens.len() <= 2 || has_other_num;
+                let is_real_postal = could_be_postal
+                    && exact_map
+                        .get(&sub.text)
+                        .is_some_and(|attr| reader.attr_has_postalcode(attr.attr_id).unwrap_or(false));
+                if !is_real_postal {
+                    continue;
+                }
+            }
         }
         if let Some(attr) = exact_map.get(&sub.text) {
             exact_covered_mask |= sub.mask;
@@ -244,7 +259,7 @@ pub fn map_subsequences(
                 .then_with(|| b.2.total_cmp(&a.2))
                 .then_with(|| a.0.cmp(&b.0))
         });
-        scored.truncate(250);
+        scored.truncate(600);
 
         let ids: Vec<u32> = scored.into_iter().map(|(id, _, _)| id).collect();
         for &id in &ids {
@@ -362,20 +377,23 @@ fn mixes_long_number_and_words(norm: &str) -> bool {
 ///     `"losangeles"` -> `"los angeles"`, `"lajolla"` -> `"la jolla"`).
 ///   - Multi-token split compound (`"de woody"` -> `"dewoody"`, `"de la vina"` -> `"delavina"`).
 pub(crate) fn generate_compound_variants(sub: &Subsequence) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out = decompound_street_variants(&sub.text);
     if sub.len == 1
         && sub.text.len() >= 7
         && sub.text.len() <= 24
         && sub.text.bytes().all(|b| b.is_ascii_alphabetic())
     {
         for cut in 2..=(sub.text.len() - 3) {
-            out.push(format!("{} {}", &sub.text[..cut], &sub.text[cut..]));
+            let v = format!("{} {}", &sub.text[..cut], &sub.text[cut..]);
+            if !out.contains(&v) {
+                out.push(v);
+            }
         }
     } else if (sub.len == 2 || sub.len == 3)
         && sub.text.bytes().all(|b| b.is_ascii_alphabetic() || b == b' ')
     {
         let merged: String = sub.text.chars().filter(|&c| c != ' ').collect();
-        if merged.len() >= 6 && merged.len() <= 24 {
+        if merged.len() >= 6 && merged.len() <= 24 && !out.contains(&merged) {
             out.push(merged);
         }
     }

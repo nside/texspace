@@ -1,0 +1,5677 @@
+{
+  "description": "Global 6-continent benchmark (gblind, seed=20261201, 470 queries across 30+ countries)",
+  "seed": 20261201,
+  "queries": [
+    {
+      "id": "gblind_global_us_rooftop_001",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "433 South SCHOOL HOUSE Road, SARATOGA SPRINGS, UT 84045",
+      "max_error_m": 250.0,
+      "expected_lat": 40.354226,
+      "expected_lon": -111.908661,
+      "expected_components": {
+        "housenumber": "433",
+        "locality": "SARATOGA SPRINGS",
+        "postcode": "84045"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_002",
+      "category": "global_us_rooftop",
+      "region": "US-KY",
+      "source_dataset": "overture_addr_us_ky",
+      "query": "403 COACHLIGHT Drive, FT MITCHELL KY, KY 41017",
+      "max_error_m": 250.0,
+      "expected_lat": 39.00282,
+      "expected_lon": -84.556816,
+      "expected_components": {
+        "housenumber": "403",
+        "locality": "FT MITCHELL KY",
+        "postcode": "41017"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_003",
+      "category": "global_us_rooftop",
+      "region": "US-MO",
+      "source_dataset": "overture_addr_us_mo",
+      "query": "1241 ROCKRIDGE Place, SAINT LOUIS, MO 63122",
+      "max_error_m": 250.0,
+      "expected_lat": 38.562628,
+      "expected_lon": -90.398555,
+      "expected_components": {
+        "housenumber": "1241",
+        "locality": "SAINT LOUIS",
+        "postcode": "63122"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_004",
+      "category": "global_us_rooftop",
+      "region": "US-CO",
+      "source_dataset": "overture_addr_us_co",
+      "query": "26 ROAD 4045, IGNACIO, CO 81137",
+      "max_error_m": 250.0,
+      "expected_lat": 36.996571,
+      "expected_lon": -107.441501,
+      "expected_components": {
+        "housenumber": "26",
+        "locality": "IGNACIO",
+        "postcode": "81137"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_005",
+      "category": "global_us_rooftop",
+      "region": "US-NJ",
+      "source_dataset": "overture_addr_us_nj",
+      "query": "906 Baltic Avenue, Atlantic City, NJ 08401",
+      "max_error_m": 250.0,
+      "expected_lat": 39.367264,
+      "expected_lon": -74.42389,
+      "expected_components": {
+        "housenumber": "906",
+        "locality": "Atlantic City",
+        "postcode": "08401"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_006",
+      "category": "global_us_rooftop",
+      "region": "US-VA",
+      "source_dataset": "overture_addr_us_va",
+      "query": "4267 Westpoint Stevens Road, Drakes Branch, VA 23937",
+      "max_error_m": 250.0,
+      "expected_lat": 36.964832,
+      "expected_lon": -78.540309,
+      "expected_components": {
+        "housenumber": "4267",
+        "locality": "Drakes Branch",
+        "postcode": "23937"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_007",
+      "category": "global_us_rooftop",
+      "region": "US-KY",
+      "source_dataset": "overture_addr_us_ky",
+      "query": "1110 PANORAMA Drive, COVINGTON KY, KY 41011",
+      "max_error_m": 250.0,
+      "expected_lat": 39.086117,
+      "expected_lon": -84.529612,
+      "expected_components": {
+        "housenumber": "1110",
+        "locality": "COVINGTON KY",
+        "postcode": "41011"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_008",
+      "category": "global_us_rooftop",
+      "region": "US-TN",
+      "source_dataset": "overture_addr_us_tn",
+      "query": "203 SAVELY Drive, HENDERSONVILLE, TN 37075",
+      "max_error_m": 250.0,
+      "expected_lat": 36.312854,
+      "expected_lon": -86.630255,
+      "expected_components": {
+        "housenumber": "203",
+        "locality": "HENDERSONVILLE",
+        "postcode": "37075"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_009",
+      "category": "global_us_rooftop",
+      "region": "US-LA",
+      "source_dataset": "overture_addr_us_la",
+      "query": "720 MIRE Street, HOUMA, LA 70364",
+      "max_error_m": 250.0,
+      "expected_lat": 29.633635,
+      "expected_lon": -90.744956,
+      "expected_components": {
+        "housenumber": "720",
+        "locality": "HOUMA",
+        "postcode": "70364"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_010",
+      "category": "global_us_rooftop",
+      "region": "US-NY",
+      "source_dataset": "overture_addr_us_ny",
+      "query": "3843 Pearl Street Road, Batavia, NY 14020",
+      "max_error_m": 250.0,
+      "expected_lat": 42.992699,
+      "expected_lon": -78.227033,
+      "expected_components": {
+        "housenumber": "3843",
+        "locality": "Batavia",
+        "postcode": "14020"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_011",
+      "category": "global_us_rooftop",
+      "region": "US-OH",
+      "source_dataset": "overture_addr_us_oh",
+      "query": "655 WICK Avenue, YOUNGSTOWN, OH 44502",
+      "max_error_m": 250.0,
+      "expected_lat": 41.107087,
+      "expected_lon": -80.64354,
+      "expected_components": {
+        "housenumber": "655",
+        "locality": "YOUNGSTOWN",
+        "postcode": "44502"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_012",
+      "category": "global_us_rooftop",
+      "region": "US-NY",
+      "source_dataset": "overture_addr_us_ny",
+      "query": "134 Foote Hill Road, Sherburne, NY 13460",
+      "max_error_m": 250.0,
+      "expected_lat": 42.696886,
+      "expected_lon": -75.511591,
+      "expected_components": {
+        "housenumber": "134",
+        "locality": "Sherburne",
+        "postcode": "13460"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_013",
+      "category": "global_us_rooftop",
+      "region": "US-WA",
+      "source_dataset": "overture_addr_us_wa",
+      "query": "5221 128TH Street East, Tacoma, WA 98446",
+      "max_error_m": 250.0,
+      "expected_lat": 47.140159,
+      "expected_lon": -122.358953,
+      "expected_components": {
+        "housenumber": "5221",
+        "locality": "Tacoma",
+        "postcode": "98446"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_014",
+      "category": "global_us_rooftop",
+      "region": "US-TX",
+      "source_dataset": "overture_addr_us_tx",
+      "query": "806 East 39TH Street, HOUSTON, TX 77022",
+      "max_error_m": 250.0,
+      "expected_lat": 29.821424,
+      "expected_lon": -95.388653,
+      "expected_components": {
+        "housenumber": "806",
+        "locality": "HOUSTON",
+        "postcode": "77022"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_015",
+      "category": "global_us_rooftop",
+      "region": "US-IN",
+      "source_dataset": "overture_addr_us_in",
+      "query": "6778 Mercedes Avenue, PORTAGE, IN 46368",
+      "max_error_m": 250.0,
+      "expected_lat": 41.593648,
+      "expected_lon": -87.152629,
+      "expected_components": {
+        "housenumber": "6778",
+        "locality": "PORTAGE",
+        "postcode": "46368"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_016",
+      "category": "global_us_rooftop",
+      "region": "US-MO",
+      "source_dataset": "overture_addr_us_mo",
+      "query": "600 COUGAR Drive, COLUMBIA, MO 65201",
+      "max_error_m": 250.0,
+      "expected_lat": 38.957631,
+      "expected_lon": -92.32632,
+      "expected_components": {
+        "housenumber": "600",
+        "locality": "COLUMBIA",
+        "postcode": "65201"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_017",
+      "category": "global_us_rooftop",
+      "region": "US-KY",
+      "source_dataset": "overture_addr_us_ky",
+      "query": "3909 NACHAND LN, LOUISVILLE, KY 40218",
+      "max_error_m": 250.0,
+      "expected_lat": 38.189731,
+      "expected_lon": -85.613966,
+      "expected_components": {
+        "housenumber": "3909",
+        "locality": "LOUISVILLE",
+        "postcode": "40218"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_018",
+      "category": "global_us_rooftop",
+      "region": "US-OK",
+      "source_dataset": "overture_addr_us_ok",
+      "query": "1717 East 11TH Street South, TULSA, OK 74104",
+      "max_error_m": 250.0,
+      "expected_lat": 36.148144,
+      "expected_lon": -95.966294,
+      "expected_components": {
+        "housenumber": "1717",
+        "locality": "TULSA",
+        "postcode": "74104"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_019",
+      "category": "global_us_rooftop",
+      "region": "US-AZ",
+      "source_dataset": "overture_addr_us_az",
+      "query": "141 Iris Drive, Morenci, AZ 85540",
+      "max_error_m": 250.0,
+      "expected_lat": 33.043407,
+      "expected_lon": -109.327222,
+      "expected_components": {
+        "housenumber": "141",
+        "locality": "Morenci",
+        "postcode": "85540"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_020",
+      "category": "global_us_rooftop",
+      "region": "US-OK",
+      "source_dataset": "overture_addr_us_ok",
+      "query": "4392 East 133RD Street South, MUSKOGEE, OK 74403",
+      "max_error_m": 250.0,
+      "expected_lat": 35.566778,
+      "expected_lon": -95.306311,
+      "expected_components": {
+        "housenumber": "4392",
+        "locality": "MUSKOGEE",
+        "postcode": "74403"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_021",
+      "category": "global_us_rooftop",
+      "region": "US-NJ",
+      "source_dataset": "overture_addr_us_nj",
+      "query": "9 Liberty Court, Howell, NJ 07731",
+      "max_error_m": 250.0,
+      "expected_lat": 40.151109,
+      "expected_lon": -74.236179,
+      "expected_components": {
+        "housenumber": "9",
+        "locality": "Howell",
+        "postcode": "07731"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_022",
+      "category": "global_us_rooftop",
+      "region": "US-WA",
+      "source_dataset": "overture_addr_us_wa",
+      "query": "121 HARBOR VIEW Drive, Bellingham, WA 98229",
+      "max_error_m": 250.0,
+      "expected_lat": 48.727524,
+      "expected_lon": -122.341118,
+      "expected_components": {
+        "housenumber": "121",
+        "locality": "Bellingham",
+        "postcode": "98229"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_023",
+      "category": "global_us_rooftop",
+      "region": "US-IL",
+      "source_dataset": "overture_addr_us_il",
+      "query": "2041 West WALNUT Street, Chicago, IL 60612",
+      "max_error_m": 250.0,
+      "expected_lat": 41.885579,
+      "expected_lon": -87.678375,
+      "expected_components": {
+        "housenumber": "2041",
+        "locality": "Chicago",
+        "postcode": "60612"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_024",
+      "category": "global_us_rooftop",
+      "region": "US-WI",
+      "source_dataset": "overture_addr_us_wi",
+      "query": "9137 Pickerel Lake Road, Town of Nashville, WI 54465",
+      "max_error_m": 250.0,
+      "expected_lat": 45.401932,
+      "expected_lon": -88.89784,
+      "expected_components": {
+        "housenumber": "9137",
+        "locality": "Town of Nashville",
+        "postcode": "54465"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_025",
+      "category": "global_us_rooftop",
+      "region": "US-NJ",
+      "source_dataset": "overture_addr_us_nj",
+      "query": "1839 Jacksonville Jobstown Road, Bordentown, NJ 08505",
+      "max_error_m": 250.0,
+      "expected_lat": 40.049368,
+      "expected_lon": -74.753688,
+      "expected_components": {
+        "housenumber": "1839",
+        "locality": "Bordentown",
+        "postcode": "08505"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_026",
+      "category": "global_us_rooftop",
+      "region": "US-OH",
+      "source_dataset": "overture_addr_us_oh",
+      "query": "5929 ROUNDING RIVER Lane, TOLEDO, OH 43611",
+      "max_error_m": 250.0,
+      "expected_lat": 41.72585,
+      "expected_lon": -83.486914,
+      "expected_components": {
+        "housenumber": "5929",
+        "locality": "TOLEDO",
+        "postcode": "43611"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_027",
+      "category": "global_us_rooftop",
+      "region": "US-MO",
+      "source_dataset": "overture_addr_us_mo",
+      "query": "1923 SUNS UP Court, FLORISSANT, MO 63031",
+      "max_error_m": 250.0,
+      "expected_lat": 38.820972,
+      "expected_lon": -90.345585,
+      "expected_components": {
+        "housenumber": "1923",
+        "locality": "FLORISSANT",
+        "postcode": "63031"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_028",
+      "category": "global_us_rooftop",
+      "region": "US-LA",
+      "source_dataset": "overture_addr_us_la",
+      "query": "2369 WISTERIA Street, BATON ROUGE, LA 70806",
+      "max_error_m": 250.0,
+      "expected_lat": 30.443319,
+      "expected_lon": -91.16266,
+      "expected_components": {
+        "housenumber": "2369",
+        "locality": "BATON ROUGE",
+        "postcode": "70806"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_029",
+      "category": "global_us_rooftop",
+      "region": "US-MD",
+      "source_dataset": "overture_addr_us_md",
+      "query": "2118 Brigadier Boulevard, Odenton, MD 21113",
+      "max_error_m": 250.0,
+      "expected_lat": 39.108585,
+      "expected_lon": -76.719786,
+      "expected_components": {
+        "housenumber": "2118",
+        "locality": "Odenton",
+        "postcode": "21113"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_030",
+      "category": "global_us_rooftop",
+      "region": "US-WI",
+      "source_dataset": "overture_addr_us_wi",
+      "query": "425 Church Street, Holmen, WI 54636",
+      "max_error_m": 250.0,
+      "expected_lat": 43.968056,
+      "expected_lon": -91.260306,
+      "expected_components": {
+        "housenumber": "425",
+        "locality": "Holmen",
+        "postcode": "54636"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_031",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "119 Ashley Drive, FAIRHOPE, AL 36532",
+      "max_error_m": 250.0,
+      "expected_lat": 30.528633,
+      "expected_lon": -87.895318,
+      "expected_components": {
+        "housenumber": "119",
+        "locality": "FAIRHOPE",
+        "postcode": "36532"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_032",
+      "category": "global_us_rooftop",
+      "region": "US-CA",
+      "source_dataset": "overture_addr_us_ca",
+      "query": "2364 North Toby Place, Simi Valley, CA 93065",
+      "max_error_m": 250.0,
+      "expected_lat": 34.27819,
+      "expected_lon": -118.751484,
+      "expected_components": {
+        "housenumber": "2364",
+        "locality": "Simi Valley",
+        "postcode": "93065"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_033",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "214 North EDEN BROOK Way, EAGLE MOUNTAIN, UT 84005",
+      "max_error_m": 250.0,
+      "expected_lat": 40.365961,
+      "expected_lon": -111.955838,
+      "expected_components": {
+        "housenumber": "214",
+        "locality": "EAGLE MOUNTAIN",
+        "postcode": "84005"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_034",
+      "category": "global_us_rooftop",
+      "region": "US-KY",
+      "source_dataset": "overture_addr_us_ky",
+      "query": "11 CLAREMORE CT, LOUISVILLE, KY 40214",
+      "max_error_m": 250.0,
+      "expected_lat": 38.130823,
+      "expected_lon": -85.758009,
+      "expected_components": {
+        "housenumber": "11",
+        "locality": "LOUISVILLE",
+        "postcode": "40214"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_035",
+      "category": "global_us_rooftop",
+      "region": "US-LA",
+      "source_dataset": "overture_addr_us_la",
+      "query": "12311 SHIREBURK Avenue, BATON ROUGE, LA 70810",
+      "max_error_m": 250.0,
+      "expected_lat": 30.366751,
+      "expected_lon": -91.083135,
+      "expected_components": {
+        "housenumber": "12311",
+        "locality": "BATON ROUGE",
+        "postcode": "70810"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_036",
+      "category": "global_us_rooftop",
+      "region": "US-PA",
+      "source_dataset": "overture_addr_us_pa",
+      "query": "433 Tennis Avenue, Ambler, PA 19002",
+      "max_error_m": 250.0,
+      "expected_lat": 40.164133,
+      "expected_lon": -75.220198,
+      "expected_components": {
+        "housenumber": "433",
+        "locality": "Ambler",
+        "postcode": "19002"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_037",
+      "category": "global_us_rooftop",
+      "region": "US-AZ",
+      "source_dataset": "overture_addr_us_az",
+      "query": "3411 North 47th Street, Arcadia, AZ 85018",
+      "max_error_m": 250.0,
+      "expected_lat": 33.48799,
+      "expected_lon": -111.980811,
+      "expected_components": {
+        "housenumber": "3411",
+        "locality": "Arcadia",
+        "postcode": "85018"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_038",
+      "category": "global_us_rooftop",
+      "region": "US-AZ",
+      "source_dataset": "overture_addr_us_az",
+      "query": "22105 East Arcus Place, Red Rock, AZ 85145",
+      "max_error_m": 250.0,
+      "expected_lat": 32.568347,
+      "expected_lon": -111.331746,
+      "expected_components": {
+        "housenumber": "22105",
+        "locality": "Red Rock",
+        "postcode": "85145"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_039",
+      "category": "global_us_rooftop",
+      "region": "US-CA",
+      "source_dataset": "overture_addr_us_ca",
+      "query": "1333 South N Street, Oxnard, CA 93033",
+      "max_error_m": 250.0,
+      "expected_lat": 34.185739,
+      "expected_lon": -119.194074,
+      "expected_components": {
+        "housenumber": "1333",
+        "locality": "Oxnard",
+        "postcode": "93033"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_040",
+      "category": "global_us_rooftop",
+      "region": "US-TX",
+      "source_dataset": "overture_addr_us_tx",
+      "query": "619 Rosalie Street, Falls City, TX 78113",
+      "max_error_m": 250.0,
+      "expected_lat": 28.980663,
+      "expected_lon": -98.030057,
+      "expected_components": {
+        "housenumber": "619",
+        "locality": "Falls City",
+        "postcode": "78113"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_041",
+      "category": "global_us_rooftop",
+      "region": "US-FL",
+      "source_dataset": "overture_addr_us_fl",
+      "query": "3171 College Street, Marianna, FL 32446",
+      "max_error_m": 250.0,
+      "expected_lat": 30.7959,
+      "expected_lon": -85.233405,
+      "expected_components": {
+        "housenumber": "3171",
+        "locality": "Marianna",
+        "postcode": "32446"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_042",
+      "category": "global_us_rooftop",
+      "region": "US-NC",
+      "source_dataset": "overture_addr_us_nc",
+      "query": "91 East SPENCER Avenue, GASTONIA, NC 28054",
+      "max_error_m": 250.0,
+      "expected_lat": 35.290566,
+      "expected_lon": -81.131813,
+      "expected_components": {
+        "housenumber": "91",
+        "locality": "GASTONIA",
+        "postcode": "28054"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_043",
+      "category": "global_us_rooftop",
+      "region": "US-NY",
+      "source_dataset": "overture_addr_us_ny",
+      "query": "908 Anne Lane, Endicott, NY 13760",
+      "max_error_m": 250.0,
+      "expected_lat": 42.123165,
+      "expected_lon": -76.045134,
+      "expected_components": {
+        "housenumber": "908",
+        "locality": "Endicott",
+        "postcode": "13760"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_044",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "318 North Oak Street, Dadeville, AL 36853",
+      "max_error_m": 250.0,
+      "expected_lat": 32.833221,
+      "expected_lon": -85.752669,
+      "expected_components": {
+        "housenumber": "318",
+        "locality": "Dadeville",
+        "postcode": "36853"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_045",
+      "category": "global_us_rooftop",
+      "region": "US-OK",
+      "source_dataset": "overture_addr_us_ok",
+      "query": "45 North MAHOGANY Lane, STIGLER, OK 74462",
+      "max_error_m": 250.0,
+      "expected_lat": 35.267085,
+      "expected_lon": -95.502505,
+      "expected_components": {
+        "housenumber": "45",
+        "locality": "STIGLER",
+        "postcode": "74462"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_046",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "10933 South 3420 West, SOUTH JORDAN, UT 84095",
+      "max_error_m": 250.0,
+      "expected_lat": 40.552373,
+      "expected_lon": -111.972208,
+      "expected_components": {
+        "housenumber": "10933",
+        "locality": "SOUTH JORDAN",
+        "postcode": "84095"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_047",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "700 County Road 750, Enterprise, AL 36330",
+      "max_error_m": 250.0,
+      "expected_lat": 31.371322,
+      "expected_lon": -85.808206,
+      "expected_components": {
+        "housenumber": "700",
+        "locality": "Enterprise",
+        "postcode": "36330"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_048",
+      "category": "global_us_rooftop",
+      "region": "US-AZ",
+      "source_dataset": "overture_addr_us_az",
+      "query": "728 East Garden Basket Drive, Queen Creek, AZ 85140",
+      "max_error_m": 250.0,
+      "expected_lat": 33.202955,
+      "expected_lon": -111.558008,
+      "expected_components": {
+        "housenumber": "728",
+        "locality": "Queen Creek",
+        "postcode": "85140"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_049",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "3195 South 1300 West, BRIGHAM CITY, UT 84302",
+      "max_error_m": 250.0,
+      "expected_lat": 41.452554,
+      "expected_lon": -112.046995,
+      "expected_components": {
+        "housenumber": "3195",
+        "locality": "BRIGHAM CITY",
+        "postcode": "84302"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_050",
+      "category": "global_us_rooftop",
+      "region": "US-IL",
+      "source_dataset": "overture_addr_us_il",
+      "query": "709 CLENDENIN Street, BEARDSTOWN, IL 62618",
+      "max_error_m": 250.0,
+      "expected_lat": 40.009825,
+      "expected_lon": -90.438851,
+      "expected_components": {
+        "housenumber": "709",
+        "locality": "BEARDSTOWN",
+        "postcode": "62618"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_051",
+      "category": "global_us_rooftop",
+      "region": "US-WA",
+      "source_dataset": "overture_addr_us_wa",
+      "query": "126 South MAIN Street, COLFAX, WA 99111",
+      "max_error_m": 250.0,
+      "expected_lat": 46.880011,
+      "expected_lon": -117.365037,
+      "expected_components": {
+        "housenumber": "126",
+        "locality": "COLFAX",
+        "postcode": "99111"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_052",
+      "category": "global_us_rooftop",
+      "region": "US-VA",
+      "source_dataset": "overture_addr_us_va",
+      "query": "2073 Back Valley Road, Cleveland, VA 24225",
+      "max_error_m": 250.0,
+      "expected_lat": 36.976591,
+      "expected_lon": -82.138369,
+      "expected_components": {
+        "housenumber": "2073",
+        "locality": "Cleveland",
+        "postcode": "24225"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_053",
+      "category": "global_us_rooftop",
+      "region": "US-TN",
+      "source_dataset": "overture_addr_us_tn",
+      "query": "110 RICHLAND Avenue, WATERTOWN, TN 37184",
+      "max_error_m": 250.0,
+      "expected_lat": 36.100545,
+      "expected_lon": -86.130086,
+      "expected_components": {
+        "housenumber": "110",
+        "locality": "WATERTOWN",
+        "postcode": "37184"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_054",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "3532 Hillabee Road, Alexander City, AL 35010",
+      "max_error_m": 250.0,
+      "expected_lat": 32.964235,
+      "expected_lon": -85.906564,
+      "expected_components": {
+        "housenumber": "3532",
+        "locality": "Alexander City",
+        "postcode": "35010"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_055",
+      "category": "global_us_rooftop",
+      "region": "US-TN",
+      "source_dataset": "overture_addr_us_tn",
+      "query": "102 BURNING TREE Drive, HERMITAGE, TN 37076",
+      "max_error_m": 250.0,
+      "expected_lat": 36.173786,
+      "expected_lon": -86.600076,
+      "expected_components": {
+        "housenumber": "102",
+        "locality": "HERMITAGE",
+        "postcode": "37076"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_056",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "16201 Silverhill Avenue, SILVERHILL, AL 36576",
+      "max_error_m": 250.0,
+      "expected_lat": 30.545762,
+      "expected_lon": -87.747445,
+      "expected_components": {
+        "housenumber": "16201",
+        "locality": "SILVERHILL",
+        "postcode": "36576"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_057",
+      "category": "global_us_rooftop",
+      "region": "US-MO",
+      "source_dataset": "overture_addr_us_mo",
+      "query": "10777 CATHY Drive, SAINT LOUIS, MO 63123",
+      "max_error_m": 250.0,
+      "expected_lat": 38.533504,
+      "expected_lon": -90.354526,
+      "expected_components": {
+        "housenumber": "10777",
+        "locality": "SAINT LOUIS",
+        "postcode": "63123"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_058",
+      "category": "global_us_rooftop",
+      "region": "US-IN",
+      "source_dataset": "overture_addr_us_in",
+      "query": "104 South Rural Street, INDIANAPOLIS, IN 46201",
+      "max_error_m": 250.0,
+      "expected_lat": 39.766486,
+      "expected_lon": -86.116792,
+      "expected_components": {
+        "housenumber": "104",
+        "locality": "INDIANAPOLIS",
+        "postcode": "46201"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_059",
+      "category": "global_us_rooftop",
+      "region": "US-TX",
+      "source_dataset": "overture_addr_us_tx",
+      "query": "3909 OAKMONT Drive, THE COLONY, TX 75056",
+      "max_error_m": 250.0,
+      "expected_lat": 33.090122,
+      "expected_lon": -96.912574,
+      "expected_components": {
+        "housenumber": "3909",
+        "locality": "THE COLONY",
+        "postcode": "75056"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_060",
+      "category": "global_us_rooftop",
+      "region": "US-OH",
+      "source_dataset": "overture_addr_us_oh",
+      "query": "237 FIFIELD Avenue, CONNEAUT, OH 44030",
+      "max_error_m": 250.0,
+      "expected_lat": 41.938973,
+      "expected_lon": -80.580251,
+      "expected_components": {
+        "housenumber": "237",
+        "locality": "CONNEAUT",
+        "postcode": "44030"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_061",
+      "category": "global_us_rooftop",
+      "region": "US-WA",
+      "source_dataset": "overture_addr_us_wa",
+      "query": "21296 80TH Avenue West, EDMONDS, WA 98026",
+      "max_error_m": 250.0,
+      "expected_lat": 47.806306,
+      "expected_lon": -122.341732,
+      "expected_components": {
+        "housenumber": "21296",
+        "locality": "EDMONDS",
+        "postcode": "98026"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_062",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "821 East 270 North, SALEM, UT 84653",
+      "max_error_m": 250.0,
+      "expected_lat": 40.058836,
+      "expected_lon": -111.65696,
+      "expected_components": {
+        "housenumber": "821",
+        "locality": "SALEM",
+        "postcode": "84653"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_063",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "1493 West 1960 North, LAYTON, UT 84041",
+      "max_error_m": 250.0,
+      "expected_lat": 41.088388,
+      "expected_lon": -111.992524,
+      "expected_components": {
+        "housenumber": "1493",
+        "locality": "LAYTON",
+        "postcode": "84041"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_064",
+      "category": "global_us_rooftop",
+      "region": "US-AL",
+      "source_dataset": "overture_addr_us_al",
+      "query": "125 D'Estrehan Road, FAIRHOPE, AL 36532",
+      "max_error_m": 250.0,
+      "expected_lat": 30.507067,
+      "expected_lon": -87.880888,
+      "expected_components": {
+        "housenumber": "125",
+        "locality": "FAIRHOPE",
+        "postcode": "36532"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_065",
+      "category": "global_us_rooftop",
+      "region": "US-NC",
+      "source_dataset": "overture_addr_us_nc",
+      "query": "670 CEDAR CREEK Road, LAKE LURE, NC 28746",
+      "max_error_m": 250.0,
+      "expected_lat": 35.490618,
+      "expected_lon": -82.134784,
+      "expected_components": {
+        "housenumber": "670",
+        "locality": "LAKE LURE",
+        "postcode": "28746"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_066",
+      "category": "global_us_rooftop",
+      "region": "US-TN",
+      "source_dataset": "overture_addr_us_tn",
+      "query": "59 LIVINGSTON Way, JACKSON, TN 38305",
+      "max_error_m": 250.0,
+      "expected_lat": 35.714363,
+      "expected_lon": -88.870648,
+      "expected_components": {
+        "housenumber": "59",
+        "locality": "JACKSON",
+        "postcode": "38305"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_067",
+      "category": "global_us_rooftop",
+      "region": "US-OK",
+      "source_dataset": "overture_addr_us_ok",
+      "query": "2517 West SOUTH Street, COLLINSVILLE, OK 74021",
+      "max_error_m": 250.0,
+      "expected_lat": 36.362182,
+      "expected_lon": -95.857449,
+      "expected_components": {
+        "housenumber": "2517",
+        "locality": "COLLINSVILLE",
+        "postcode": "74021"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_068",
+      "category": "global_us_rooftop",
+      "region": "US-IL",
+      "source_dataset": "overture_addr_us_il",
+      "query": "504 South SAFFORD Street, CHRISTOPHER, IL 62822",
+      "max_error_m": 250.0,
+      "expected_lat": 37.96775,
+      "expected_lon": -89.043989,
+      "expected_components": {
+        "housenumber": "504",
+        "locality": "CHRISTOPHER",
+        "postcode": "62822"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_069",
+      "category": "global_us_rooftop",
+      "region": "US-TN",
+      "source_dataset": "overture_addr_us_tn",
+      "query": "1057 BOYDS CREEK Highway, SEYMOUR, TN 37865",
+      "max_error_m": 250.0,
+      "expected_lat": 35.887096,
+      "expected_lon": -83.730197,
+      "expected_components": {
+        "housenumber": "1057",
+        "locality": "SEYMOUR",
+        "postcode": "37865"
+      }
+    },
+    {
+      "id": "gblind_global_us_rooftop_070",
+      "category": "global_us_rooftop",
+      "region": "US-UT",
+      "source_dataset": "overture_addr_us_ut",
+      "query": "249 East 1475 South, KAYSVILLE, UT 84037",
+      "max_error_m": 250.0,
+      "expected_lat": 41.011436,
+      "expected_lon": -111.933179,
+      "expected_components": {
+        "housenumber": "249",
+        "locality": "KAYSVILLE",
+        "postcode": "84037"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_071",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE ANDRE GIDE 64, 29004 Málaga, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 36.691892,
+      "expected_lon": -4.476874,
+      "expected_components": {
+        "housenumber": "64",
+        "postcode": "29004"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_072",
+      "category": "global_eu_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_at_at",
+      "query": "Seewalchen 21, 5201 Seekirchen am Wallersee, Austria",
+      "max_error_m": 300.0,
+      "expected_lat": 47.919361,
+      "expected_lon": 13.139083,
+      "expected_components": {
+        "housenumber": "21",
+        "postcode": "5201"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_073",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "An den Kiefern 7, 15806 Zossen, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.143147,
+      "expected_lon": 13.464132,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "15806"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_074",
+      "category": "global_eu_rooftop",
+      "region": "PO",
+      "source_dataset": "overture_addr_pl_pl",
+      "query": "Za Groń 23, 34-331 Jeleśnia, Poland",
+      "max_error_m": 300.0,
+      "expected_lat": 49.629423,
+      "expected_lon": 19.263997,
+      "expected_components": {
+        "housenumber": "23",
+        "postcode": "34-331"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_075",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_ch_li",
+      "query": "Forlisrain 331, 4142 Münchenstein, Switzerland",
+      "max_error_m": 300.0,
+      "expected_lat": 47.521506,
+      "expected_lon": 7.601476,
+      "expected_components": {
+        "housenumber": "331",
+        "postcode": "4142"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_076",
+      "category": "global_eu_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_at_at",
+      "query": "Preinsbacher Straße 31, 3300 Amstetten, Austria",
+      "max_error_m": 300.0,
+      "expected_lat": 48.125297,
+      "expected_lon": 14.879773,
+      "expected_components": {
+        "housenumber": "31",
+        "postcode": "3300"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_077",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Oetztaler Straße 19, 16341 Panketal, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.646721,
+      "expected_lon": 13.535217,
+      "expected_components": {
+        "housenumber": "19",
+        "postcode": "16341"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_078",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE SEVILLA 38, 08860 Castelldefels, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 41.272341,
+      "expected_lon": 1.977995,
+      "expected_components": {
+        "housenumber": "38",
+        "postcode": "08860"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_079",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_north",
+      "query": "Spanische Allee 17, 14129 Steglitz-Zehlendorf, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.430706,
+      "expected_lon": 13.222598,
+      "expected_components": {
+        "housenumber": "17",
+        "postcode": "14129"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_080",
+      "category": "global_eu_rooftop",
+      "region": "CZ",
+      "source_dataset": "overture_addr_cz_sk_hu",
+      "query": "Na špitálce 362, 69681 Bzenec, Czechia",
+      "max_error_m": 300.0,
+      "expected_lat": 48.973297,
+      "expected_lon": 17.286926,
+      "expected_components": {
+        "housenumber": "362",
+        "postcode": "69681"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_081",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Gl Kirkevej 14, 8961 Randers, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 56.468024,
+      "expected_lon": 10.337888,
+      "expected_components": {
+        "housenumber": "14",
+        "postcode": "8961"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_082",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "12 Rue du Vieux Moulin, 93130 Bondy, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.89761,
+      "expected_lon": 2.474194,
+      "expected_components": {
+        "housenumber": "12",
+        "postcode": "93130"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_083",
+      "category": "global_eu_rooftop",
+      "region": "BE",
+      "source_dataset": "overture_addr_be_lu",
+      "query": "46 Rue Rimière, 4120 Flémalle, Belgium",
+      "max_error_m": 300.0,
+      "expected_lat": 50.5361,
+      "expected_lon": 5.46395,
+      "expected_components": {
+        "housenumber": "46",
+        "postcode": "4120"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_084",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_north",
+      "query": "Pinneberger Straße 59, 25474 Quickborn, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 53.695858,
+      "expected_lon": 9.897583,
+      "expected_components": {
+        "housenumber": "59",
+        "postcode": "25474"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_085",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_south",
+      "query": "23 Rue Amédée Saint-Germain, 33130 Bègles, France",
+      "max_error_m": 300.0,
+      "expected_lat": 44.808504,
+      "expected_lon": -0.555746,
+      "expected_components": {
+        "housenumber": "23",
+        "postcode": "33130"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_086",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_by",
+      "query": "Im Winkel 3, 08606 Oelsnitz/Vogtland, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 50.350099,
+      "expected_lon": 12.08873,
+      "expected_components": {
+        "housenumber": "3",
+        "postcode": "08606"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_087",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_by",
+      "query": "Beerheider Straße 9, 08209 Auerbach/Vogtland, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 50.490243,
+      "expected_lon": 12.41985,
+      "expected_components": {
+        "housenumber": "9",
+        "postcode": "08209"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_088",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Van der Neerstraat 172, 2525CW Den Haag, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 52.067626,
+      "expected_lon": 4.30154,
+      "expected_components": {
+        "housenumber": "172",
+        "postcode": "2525CW"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_089",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_south",
+      "query": "1541 route de Madeleine, 47350 Marmande, France",
+      "max_error_m": 300.0,
+      "expected_lat": 44.539421,
+      "expected_lon": 0.222992,
+      "expected_components": {
+        "housenumber": "1541",
+        "postcode": "47350"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_090",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_west",
+      "query": "8 Impasse Fontaines Gicquel, 22520 Plérin, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.612361,
+      "expected_lon": -2.833225,
+      "expected_components": {
+        "housenumber": "8",
+        "postcode": "22520"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_091",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Midtre Javnlie 63, 2950 SKAMMESTEIN, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 61.23526,
+      "expected_lon": 9.020922,
+      "expected_components": {
+        "housenumber": "63",
+        "postcode": "2950"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_092",
+      "category": "global_eu_rooftop",
+      "region": "PO",
+      "source_dataset": "overture_addr_pl_pl",
+      "query": "Przylesie 19, 62-085 Rogoźno, Poland",
+      "max_error_m": 300.0,
+      "expected_lat": 52.670071,
+      "expected_lon": 17.138819,
+      "expected_components": {
+        "housenumber": "19",
+        "postcode": "62-085"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_093",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Andekæret 178, 5300 Odense, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 55.457107,
+      "expected_lon": 10.639911,
+      "expected_components": {
+        "housenumber": "178",
+        "postcode": "5300"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_094",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Irenelaan 26, 6042HZ Roermond, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.198301,
+      "expected_lon": 6.009315,
+      "expected_components": {
+        "housenumber": "26",
+        "postcode": "6042HZ"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_095",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_by",
+      "query": "Neupertstraße 12, 08523 Plauen, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 50.497823,
+      "expected_lon": 12.114856,
+      "expected_components": {
+        "housenumber": "12",
+        "postcode": "08523"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_096",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Varpet 13, 1794 SPONVIKA, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 59.109398,
+      "expected_lon": 11.211597,
+      "expected_components": {
+        "housenumber": "13",
+        "postcode": "1794"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_097",
+      "category": "global_eu_rooftop",
+      "region": "CZ",
+      "source_dataset": "overture_addr_cz_sk_hu",
+      "query": "Lípová 301, 73562 Mosty, Czechia",
+      "max_error_m": 300.0,
+      "expected_lat": 49.737526,
+      "expected_lon": 18.59091,
+      "expected_components": {
+        "housenumber": "301",
+        "postcode": "73562"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_098",
+      "category": "global_eu_rooftop",
+      "region": "CZ",
+      "source_dataset": "overture_addr_cz_sk_hu",
+      "query": "Na Spravedlnosti 1007, 27101 Nové Strašecí, Czechia",
+      "max_error_m": 300.0,
+      "expected_lat": 50.147048,
+      "expected_lon": 13.900317,
+      "expected_components": {
+        "housenumber": "1007",
+        "postcode": "27101"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_099",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Arent Krijtsstraat 65, 1111AJ Diemen, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 52.342664,
+      "expected_lon": 4.957428,
+      "expected_components": {
+        "housenumber": "65",
+        "postcode": "1111AJ"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_100",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Hauptstraße 18, 04928 Lauchhammer, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 51.445596,
+      "expected_lon": 13.659309,
+      "expected_components": {
+        "housenumber": "18",
+        "postcode": "04928"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_101",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_ch_li",
+      "query": "Via San Giovan 9, 6525 Bellinzona, Switzerland",
+      "max_error_m": 300.0,
+      "expected_lat": 46.231492,
+      "expected_lon": 9.020773,
+      "expected_components": {
+        "housenumber": "9",
+        "postcode": "6525"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_102",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Gunsteins vei 30, 8403 SORTLAND, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 68.683786,
+      "expected_lon": 15.395034,
+      "expected_components": {
+        "housenumber": "30",
+        "postcode": "8403"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_103",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "31 Rue Jean Moulin, 95140 Garges-lès-Gonesse, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.963907,
+      "expected_lon": 2.409493,
+      "expected_components": {
+        "housenumber": "31",
+        "postcode": "95140"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_104",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "131 Avenue du Général Leclerc, 91120 Villebon-sur-Yvette, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.703749,
+      "expected_lon": 2.228603,
+      "expected_components": {
+        "housenumber": "131",
+        "postcode": "91120"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_105",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_west",
+      "query": "7 Impasse Des Vendanges, 79180 Niort, France",
+      "max_error_m": 300.0,
+      "expected_lat": 46.362427,
+      "expected_lon": -0.38325,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "79180"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_106",
+      "category": "global_eu_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_at_at",
+      "query": "Untere Hauptstraße 5, 2292 Gänserndorf, Austria",
+      "max_error_m": 300.0,
+      "expected_lat": 48.182242,
+      "expected_lon": 16.881796,
+      "expected_components": {
+        "housenumber": "5",
+        "postcode": "2292"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_107",
+      "category": "global_eu_rooftop",
+      "region": "PO",
+      "source_dataset": "overture_addr_pl_pl",
+      "query": "Słoneczna 17, 39-400 Tarnobrzeg, Poland",
+      "max_error_m": 300.0,
+      "expected_lat": 50.570899,
+      "expected_lon": 21.682766,
+      "expected_components": {
+        "housenumber": "17",
+        "postcode": "39-400"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_108",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Kureweg 2, 4474AN Goes, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.522837,
+      "expected_lon": 3.946077,
+      "expected_components": {
+        "housenumber": "2",
+        "postcode": "4474AN"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_109",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Ohjastajantie 26, 38300 Sastamala, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 61.368729,
+      "expected_lon": 22.72215,
+      "expected_components": {
+        "housenumber": "26",
+        "postcode": "38300"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_110",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_ch_li",
+      "query": "Husen 6, 6485 Altdorf UR, Switzerland",
+      "max_error_m": 300.0,
+      "expected_lat": 46.718339,
+      "expected_lon": 8.573535,
+      "expected_components": {
+        "housenumber": "6",
+        "postcode": "6485"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_111",
+      "category": "global_eu_rooftop",
+      "region": "BE",
+      "source_dataset": "overture_addr_be_lu",
+      "query": "211 Oude Heirbaan, 9800 Waregem, Belgium",
+      "max_error_m": 300.0,
+      "expected_lat": 50.95492,
+      "expected_lon": 3.45336,
+      "expected_components": {
+        "housenumber": "211",
+        "postcode": "9800"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_112",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "BC CRUZEIRO 1, 2580-405 Alenquer (Santo Estêvão e Triana), Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 39.118831,
+      "expected_lon": -9.073488,
+      "expected_components": {
+        "housenumber": "1",
+        "postcode": "2580-405"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_113",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE LES BALEARS 17, 08921 Santa Coloma de Gramenet, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 41.456748,
+      "expected_lon": 2.208832,
+      "expected_components": {
+        "housenumber": "17",
+        "postcode": "08921"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_114",
+      "category": "global_eu_rooftop",
+      "region": "BE",
+      "source_dataset": "overture_addr_be_lu",
+      "query": "13 Rue de la Royale Harmonie, 1420 Waterloo, Belgium",
+      "max_error_m": 300.0,
+      "expected_lat": 50.70395,
+      "expected_lon": 4.37908,
+      "expected_components": {
+        "housenumber": "13",
+        "postcode": "1420"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_115",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Thorbeckelaan 3, 5463BM Veghel, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.612423,
+      "expected_lon": 5.546994,
+      "expected_components": {
+        "housenumber": "3",
+        "postcode": "5463BM"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_116",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_south",
+      "query": "47 Place de la Plagette, 34200 Sète, France",
+      "max_error_m": 300.0,
+      "expected_lat": 43.412814,
+      "expected_lon": 3.688117,
+      "expected_components": {
+        "housenumber": "47",
+        "postcode": "34200"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_117",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_north",
+      "query": "Minnastraße 24, 24148 Kiel, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 54.323923,
+      "expected_lon": 10.166807,
+      "expected_components": {
+        "housenumber": "24",
+        "postcode": "24148"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_118",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Bahnhofstraße 4, 14929 Beelitz, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.092685,
+      "expected_lon": 12.858909,
+      "expected_components": {
+        "housenumber": "4",
+        "postcode": "14929"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_119",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "5 Rue Caboulot, 28300 Mainvilliers, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.532747,
+      "expected_lon": 1.448852,
+      "expected_components": {
+        "housenumber": "5",
+        "postcode": "28300"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_120",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Keplerstraat 13, 6533DA Malden, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.811053,
+      "expected_lon": 5.833919,
+      "expected_components": {
+        "housenumber": "13",
+        "postcode": "6533DA"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_121",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Kalkkitie 17, 53650 Lappeenranta, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 61.019849,
+      "expected_lon": 28.161653,
+      "expected_components": {
+        "housenumber": "17",
+        "postcode": "53650"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_122",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Skeiet 29, 7200 KYRKSÆTERØRA, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 63.286259,
+      "expected_lon": 9.071736,
+      "expected_components": {
+        "housenumber": "29",
+        "postcode": "7200"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_123",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Am Wald 13, 04932 Großenhain, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 51.40187,
+      "expected_lon": 13.562143,
+      "expected_components": {
+        "housenumber": "13",
+        "postcode": "04932"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_124",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE HURACAN 7, 41927 Mairena del Aljarafe, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 37.348898,
+      "expected_lon": -6.046286,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "41927"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_125",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Seimsvegen 31, 6885 ÅRDALSTANGEN, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 61.245406,
+      "expected_lon": 7.646912,
+      "expected_components": {
+        "housenumber": "31",
+        "postcode": "6885"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_126",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_west",
+      "query": "1 Route des Bas Doués, 22400 Lamballe-Armor, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.54925,
+      "expected_lon": -2.439534,
+      "expected_components": {
+        "housenumber": "1",
+        "postcode": "22400"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_127",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Thorbeckelaan 21, 5631AS Eindhoven, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.452988,
+      "expected_lon": 5.50866,
+      "expected_components": {
+        "housenumber": "21",
+        "postcode": "5631AS"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_128",
+      "category": "global_eu_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_at_at",
+      "query": "Pottendorfer Straße 70, 2486 Bad Vöslau, Austria",
+      "max_error_m": 300.0,
+      "expected_lat": 47.903382,
+      "expected_lon": 16.353301,
+      "expected_components": {
+        "housenumber": "70",
+        "postcode": "2486"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_129",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_by",
+      "query": "Schönheider Straße 92, 08328 Auerbach/Vogtland, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 50.523489,
+      "expected_lon": 12.515981,
+      "expected_components": {
+        "housenumber": "92",
+        "postcode": "08328"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_130",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE MATALAUVA 10, 41840 Pilas, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 37.296277,
+      "expected_lon": -6.299666,
+      "expected_components": {
+        "housenumber": "10",
+        "postcode": "41840"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_131",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "43 Rue Paul Vaillant Couturier, 94140 Charenton-le-Pont, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.812739,
+      "expected_lon": 2.416063,
+      "expected_components": {
+        "housenumber": "43",
+        "postcode": "94140"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_132",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_north",
+      "query": "Köhlen 16, 24232 Schwentinental, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 54.342049,
+      "expected_lon": 10.223245,
+      "expected_components": {
+        "housenumber": "16",
+        "postcode": "24232"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_133",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_ch_li",
+      "query": "Chemin de la Chaumény 8, 1806 La Tour-de-Peilz, Switzerland",
+      "max_error_m": 300.0,
+      "expected_lat": 46.470645,
+      "expected_lon": 6.870183,
+      "expected_components": {
+        "housenumber": "8",
+        "postcode": "1806"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_134",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_se_no",
+      "query": "Linaroveien 31, 1459 NESODDEN, Sweden",
+      "max_error_m": 300.0,
+      "expected_lat": 59.781874,
+      "expected_lon": 10.708308,
+      "expected_components": {
+        "housenumber": "31",
+        "postcode": "1459"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_135",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Raschdorffstraße 91, 13409 Pankow, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.572652,
+      "expected_lon": 13.372671,
+      "expected_components": {
+        "housenumber": "91",
+        "postcode": "13409"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_136",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_south",
+      "query": "11 Impasse des Bergers, 34400 Lunel, France",
+      "max_error_m": 300.0,
+      "expected_lat": 43.674823,
+      "expected_lon": 4.135847,
+      "expected_components": {
+        "housenumber": "11",
+        "postcode": "34400"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_137",
+      "category": "global_eu_rooftop",
+      "region": "PO",
+      "source_dataset": "overture_addr_pl_pl",
+      "query": "Szkolna 104, 43-332 Kozy, Poland",
+      "max_error_m": 300.0,
+      "expected_lat": 49.86813,
+      "expected_lon": 19.138264,
+      "expected_components": {
+        "housenumber": "104",
+        "postcode": "43-332"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_138",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Solgårdsvej 50, 5210 Odense, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 55.410471,
+      "expected_lon": 10.332781,
+      "expected_components": {
+        "housenumber": "50",
+        "postcode": "5210"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_139",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "7 Rue du Pont, 77515 Coulommiers, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.805371,
+      "expected_lon": 3.020427,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "77515"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_140",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_by",
+      "query": "Lindenstraße 7, 08321 Aue, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 50.552425,
+      "expected_lon": 12.661318,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "08321"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_141",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_south",
+      "query": "13 Mas de Sainte Marguerite, 12200 Villefranche-de-Rouergue, France",
+      "max_error_m": 300.0,
+      "expected_lat": 44.3607,
+      "expected_lon": 2.03582,
+      "expected_components": {
+        "housenumber": "13",
+        "postcode": "12200"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_142",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Jonkershof 1, 7671HZ Vriezenveen, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 52.41019,
+      "expected_lon": 6.62341,
+      "expected_components": {
+        "housenumber": "1",
+        "postcode": "7671HZ"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_143",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_north",
+      "query": "Lindenstraße 2, 23623 Scharbeutz, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 54.010988,
+      "expected_lon": 10.57227,
+      "expected_components": {
+        "housenumber": "2",
+        "postcode": "23623"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_144",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_west",
+      "query": "44 Rue du Port, 29840 Plouzané, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.484963,
+      "expected_lon": -4.770949,
+      "expected_components": {
+        "housenumber": "44",
+        "postcode": "29840"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_145",
+      "category": "global_eu_rooftop",
+      "region": "SW",
+      "source_dataset": "overture_addr_ch_li",
+      "query": "Hendschikerstrasse 26, 5605 Lenzburg, Switzerland",
+      "max_error_m": 300.0,
+      "expected_lat": 47.383135,
+      "expected_lon": 8.235003,
+      "expected_components": {
+        "housenumber": "26",
+        "postcode": "5605"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_146",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "R HELIODORO SALGADO 77, 2150-194 Entroncamento, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 39.401216,
+      "expected_lon": -8.480342,
+      "expected_components": {
+        "housenumber": "77",
+        "postcode": "2150-194"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_147",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Stokroosstraat 141, 2565BL Den Haag, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 52.075151,
+      "expected_lon": 4.256233,
+      "expected_components": {
+        "housenumber": "141",
+        "postcode": "2565BL"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_148",
+      "category": "global_eu_rooftop",
+      "region": "NE",
+      "source_dataset": "overture_addr_nl_nl",
+      "query": "Zilverdragerstraat 1, 4871LX Etten-Leur, Netherlands",
+      "max_error_m": 300.0,
+      "expected_lat": 51.592017,
+      "expected_lon": 4.665172,
+      "expected_components": {
+        "housenumber": "1",
+        "postcode": "4871LX"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_149",
+      "category": "global_eu_rooftop",
+      "region": "DE",
+      "source_dataset": "overture_addr_dk_fi_is",
+      "query": "Jäälinraitti 2, 90940 Kiiminki, Denmark",
+      "max_error_m": 300.0,
+      "expected_lat": 65.092037,
+      "expected_lon": 25.690412,
+      "expected_components": {
+        "housenumber": "2",
+        "postcode": "90940"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_150",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "50 Rue de l’Eglise, 95280 Jouy-le-Moutier, France",
+      "max_error_m": 300.0,
+      "expected_lat": 49.012814,
+      "expected_lon": 2.047319,
+      "expected_components": {
+        "housenumber": "50",
+        "postcode": "95280"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_151",
+      "category": "global_eu_rooftop",
+      "region": "SP",
+      "source_dataset": "overture_addr_es_pt",
+      "query": "CALLE SEGLE XX 52, 08850 Gavà, Spain",
+      "max_error_m": 300.0,
+      "expected_lat": 41.308496,
+      "expected_lon": 1.995119,
+      "expected_components": {
+        "housenumber": "52",
+        "postcode": "08850"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_152",
+      "category": "global_eu_rooftop",
+      "region": "FR",
+      "source_dataset": "overture_addr_fr_idf",
+      "query": "19 Rue de la Bourdonnais, 78960 Voisins-le-Bretonneux, France",
+      "max_error_m": 300.0,
+      "expected_lat": 48.764505,
+      "expected_lon": 2.052434,
+      "expected_components": {
+        "housenumber": "19",
+        "postcode": "78960"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_153",
+      "category": "global_eu_rooftop",
+      "region": "BE",
+      "source_dataset": "overture_addr_be_lu",
+      "query": "3 Rue Docteur Fleming, 4431 Montegnée, Belgium",
+      "max_error_m": 300.0,
+      "expected_lat": 50.67167,
+      "expected_lon": 5.49006,
+      "expected_components": {
+        "housenumber": "3",
+        "postcode": "4431"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_154",
+      "category": "global_eu_rooftop",
+      "region": "GE",
+      "source_dataset": "overture_addr_de_be",
+      "query": "Glambecker Straße 15, 16247 Schorfheide, Germany",
+      "max_error_m": 300.0,
+      "expected_lat": 52.988059,
+      "expected_lon": 13.741885,
+      "expected_components": {
+        "housenumber": "15",
+        "postcode": "16247"
+      }
+    },
+    {
+      "id": "gblind_global_eu_rooftop_155",
+      "category": "global_eu_rooftop",
+      "region": "CZ",
+      "source_dataset": "overture_addr_cz_sk_hu",
+      "query": "K Olympii 99, 46312 Minkovice, Czechia",
+      "max_error_m": 300.0,
+      "expected_lat": 50.709508,
+      "expected_lon": 15.050932,
+      "expected_components": {
+        "housenumber": "99",
+        "postcode": "46312"
+      }
+    },
+    {
+      "id": "gblind_global_uk_postcode_156",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "CB24 9ZU, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 52.248681,
+      "expected_lon": 0.118092
+    },
+    {
+      "id": "gblind_global_uk_postcode_157",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "NR30 9ZZ, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 52.612536,
+      "expected_lon": 1.724583
+    },
+    {
+      "id": "gblind_global_uk_postcode_158",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "NE4 5SR, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 54.971677,
+      "expected_lon": -1.622076
+    },
+    {
+      "id": "gblind_global_uk_postcode_159",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "HU12 8XQ, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 53.741691,
+      "expected_lon": -0.209669
+    },
+    {
+      "id": "gblind_global_uk_postcode_160",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "LA6 2AB, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 54.202086,
+      "expected_lon": -2.599736
+    },
+    {
+      "id": "gblind_global_uk_postcode_161",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "KT8 2HZ, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 51.402057,
+      "expected_lon": -0.362375
+    },
+    {
+      "id": "gblind_global_uk_postcode_162",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "PL5 2RY, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 50.416519,
+      "expected_lon": -4.181089
+    },
+    {
+      "id": "gblind_global_uk_postcode_163",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "NN12 7NN, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 52.103069,
+      "expected_lon": -0.942282
+    },
+    {
+      "id": "gblind_global_uk_postcode_164",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "IG8 8DN, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 51.606393,
+      "expected_lon": 0.051596
+    },
+    {
+      "id": "gblind_global_uk_postcode_165",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "W2 1LR, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 51.522002,
+      "expected_lon": -0.174507
+    },
+    {
+      "id": "gblind_global_uk_postcode_166",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "OX16 1AY, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 52.068019,
+      "expected_lon": -1.358478
+    },
+    {
+      "id": "gblind_global_uk_postcode_167",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "PR2 8NY, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 53.777034,
+      "expected_lon": -2.691593
+    },
+    {
+      "id": "gblind_global_uk_postcode_168",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "OL16 3QE, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 53.603126,
+      "expected_lon": -2.088774
+    },
+    {
+      "id": "gblind_global_uk_postcode_169",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "YO25 5BF, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 54.005847,
+      "expected_lon": -0.424829
+    },
+    {
+      "id": "gblind_global_uk_postcode_170",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "BN14 0US, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 50.863097,
+      "expected_lon": -0.405032
+    },
+    {
+      "id": "gblind_global_uk_postcode_171",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "NP19 8BU, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 51.592845,
+      "expected_lon": -2.980032
+    },
+    {
+      "id": "gblind_global_uk_postcode_172",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "BH23 2LQ, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 50.749632,
+      "expected_lon": -1.794019
+    },
+    {
+      "id": "gblind_global_uk_postcode_173",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "TR27 6NJ, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 50.172298,
+      "expected_lon": -5.473518
+    },
+    {
+      "id": "gblind_global_uk_postcode_174",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "B9 5EE, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 52.475927,
+      "expected_lon": -1.85504
+    },
+    {
+      "id": "gblind_global_uk_postcode_175",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "WV12 4RY, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 52.605388,
+      "expected_lon": -2.048877
+    },
+    {
+      "id": "gblind_global_uk_postcode_176",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "NE24 2RJ, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 55.126573,
+      "expected_lon": -1.518072
+    },
+    {
+      "id": "gblind_global_uk_postcode_177",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "SM6 0AY, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 51.363264,
+      "expected_lon": -0.154911
+    },
+    {
+      "id": "gblind_global_uk_postcode_178",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "BR1 4BF, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 51.416073,
+      "expected_lon": 0.016773
+    },
+    {
+      "id": "gblind_global_uk_postcode_179",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "CH2 4RH, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 53.274887,
+      "expected_lon": -2.810221
+    },
+    {
+      "id": "gblind_global_uk_postcode_180",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "CV11 4EZ, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 52.523613,
+      "expected_lon": -1.466783
+    },
+    {
+      "id": "gblind_global_uk_postcode_181",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "DD4 9DS, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 56.488129,
+      "expected_lon": -2.947848
+    },
+    {
+      "id": "gblind_global_uk_postcode_182",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "DE1 1RX, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 52.919344,
+      "expected_lon": -1.477925
+    },
+    {
+      "id": "gblind_global_uk_postcode_183",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "DH3 3ND, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 54.848101,
+      "expected_lon": -1.566761
+    },
+    {
+      "id": "gblind_global_uk_postcode_184",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "HP11 1JU, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 51.611257,
+      "expected_lon": -0.704654
+    },
+    {
+      "id": "gblind_global_uk_postcode_185",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "LN12 1PQ, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 53.384127,
+      "expected_lon": 0.219225
+    },
+    {
+      "id": "gblind_global_uk_postcode_186",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "CM23 2DP, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 51.869216,
+      "expected_lon": 0.165437
+    },
+    {
+      "id": "gblind_global_uk_postcode_187",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "L39 2BS, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 53.567803,
+      "expected_lon": -2.880347
+    },
+    {
+      "id": "gblind_global_uk_postcode_188",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "ML5 3LS, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 55.864665,
+      "expected_lon": -4.01582
+    },
+    {
+      "id": "gblind_global_uk_postcode_189",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "SW15 6DA, UK",
+      "max_error_m": 350.0,
+      "expected_lat": 51.457244,
+      "expected_lon": -0.223528
+    },
+    {
+      "id": "gblind_global_uk_postcode_190",
+      "category": "global_uk_postcode",
+      "region": "GB",
+      "source_dataset": "uk_os_codepoint_open",
+      "query": "SK15 1RA, United Kingdom",
+      "max_error_m": 350.0,
+      "expected_lat": 53.486013,
+      "expected_lon": -2.06841
+    },
+    {
+      "id": "gblind_global_americas_rooftop_191",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE AGUA AZUL 3023, 45234 La Tijera, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 20.597613,
+      "expected_lon": -103.428058,
+      "expected_components": {
+        "housenumber": "3023",
+        "postcode": "45234"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_192",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "242 rue Cadillac, Val-d'Or J9P3K3, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 48.09999,
+      "expected_lon": -77.782628,
+      "expected_components": {
+        "housenumber": "242",
+        "postcode": "J9P3K3"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_193",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE GENERAL ÁLVARO OBREGÓN 315, 79560 Santa María del Río, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 21.7978,
+      "expected_lon": -100.747984,
+      "expected_components": {
+        "housenumber": "315",
+        "postcode": "79560"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_194",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "1324 Rainbow CRES, Ottawa K1J8E2, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.435316,
+      "expected_lon": -75.620829,
+      "expected_components": {
+        "housenumber": "1324",
+        "postcode": "K1J8E2"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_195",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE APOLONIO PÉREZ GARCÍA 222, 47254 Villa Hidalgo, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 21.665983,
+      "expected_lon": -102.595403,
+      "expected_components": {
+        "housenumber": "222",
+        "postcode": "47254"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_196",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE AMOLES 272, 37417 León, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 21.109077,
+      "expected_lon": -101.710755,
+      "expected_components": {
+        "housenumber": "272",
+        "postcode": "37417"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_197",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE ROMA 502, 27100 Torreón, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 25.56503,
+      "expected_lon": -103.434627,
+      "expected_components": {
+        "housenumber": "502",
+        "postcode": "27100"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_198",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE VESUBIO 6107, 31107 Chihuahua, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 28.672778,
+      "expected_lon": -106.114791,
+      "expected_components": {
+        "housenumber": "6107",
+        "postcode": "31107"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_199",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_bc",
+      "query": "779 Municipal AVE, Penticton V2A2R7, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 49.486754,
+      "expected_lon": -119.575435,
+      "expected_components": {
+        "housenumber": "779",
+        "postcode": "V2A2R7"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_200",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "161 Wettlaufer ST, Stratford N0B2R0, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 43.315563,
+      "expected_lon": -80.839806,
+      "expected_components": {
+        "housenumber": "161",
+        "postcode": "N0B2R0"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_201",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA JOSE LEANDRO DE SOUZA 1180, 16920-000 Castilho, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -20.866226,
+      "expected_lon": -51.494825,
+      "expected_components": {
+        "housenumber": "1180",
+        "postcode": "16920-000"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_202",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA PRESBITERO VALDEMAR BEZERRA DE LIMA 28, 13212-478 Itupeva, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -23.148467,
+      "expected_lon": -47.01224,
+      "expected_components": {
+        "housenumber": "28",
+        "postcode": "13212-478"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_203",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "LA PAZ 1867, 11800 Montevideo, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -34.894793,
+      "expected_lon": -56.178869,
+      "expected_components": {
+        "housenumber": "1867",
+        "postcode": "11800"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_204",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "3135 rue Esther, Boisbriand H7P2G6, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.576177,
+      "expected_lon": -73.794334,
+      "expected_components": {
+        "housenumber": "3135",
+        "postcode": "H7P2G6"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_205",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "1011 Larin AVE, Cornwall K6H4C5, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.033564,
+      "expected_lon": -74.725526,
+      "expected_components": {
+        "housenumber": "1011",
+        "postcode": "K6H4C5"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_206",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "444 Lawson RD, London N6G1X8, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 43.002562,
+      "expected_lon": -81.296655,
+      "expected_components": {
+        "housenumber": "444",
+        "postcode": "N6G1X8"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_207",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA MANAUS 98, 92340-100 Canoas, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -29.906782,
+      "expected_lon": -51.183804,
+      "expected_components": {
+        "housenumber": "98",
+        "postcode": "92340-100"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_208",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "5748 rue Thibault, Sainte-Thérèse H7K2Y2, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.62568,
+      "expected_lon": -73.757778,
+      "expected_components": {
+        "housenumber": "5748",
+        "postcode": "H7K2Y2"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_209",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "DIEGO LAMAS 1586, 40000 Rivera, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -30.909884,
+      "expected_lon": -55.535642,
+      "expected_components": {
+        "housenumber": "1586",
+        "postcode": "40000"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_210",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "VILARDEBO 1303, 11800 Montevideo, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -34.876985,
+      "expected_lon": -56.190739,
+      "expected_components": {
+        "housenumber": "1303",
+        "postcode": "11800"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_211",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "32 rue des Rapides, Sainte-Marie G0S3G0, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 46.495288,
+      "expected_lon": -71.074814,
+      "expected_components": {
+        "housenumber": "32",
+        "postcode": "G0S3G0"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_212",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RODOVIA ANTONIO ARMANI 44, 29905-142 Rio Bananal, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -19.375765,
+      "expected_lon": -40.243687,
+      "expected_components": {
+        "housenumber": "44",
+        "postcode": "29905-142"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_213",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "285 rue du Prince-Edward, Mont-Saint-Hilaire J3H1V9, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.5439,
+      "expected_lon": -73.196101,
+      "expected_components": {
+        "housenumber": "285",
+        "postcode": "J3H1V9"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_214",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "LUCIO RODRIGUEZ 5036, 12800 Montevideo, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -34.859854,
+      "expected_lon": -56.258568,
+      "expected_components": {
+        "housenumber": "5036",
+        "postcode": "12800"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_215",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "104 Wilson ST, Carleton Place K7C4J2, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.132988,
+      "expected_lon": -76.143177,
+      "expected_components": {
+        "housenumber": "104",
+        "postcode": "K7C4J2"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_216",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA OSCAR FABRIS 485, 14056-673 Ribeirão Preto, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -21.146961,
+      "expected_lon": -47.854965,
+      "expected_components": {
+        "housenumber": "485",
+        "postcode": "14056-673"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_217",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA RADIALISTA PAULO MIRANDA 901, 27330-220 Barra Mansa, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -22.5546,
+      "expected_lon": -44.168453,
+      "expected_components": {
+        "housenumber": "901",
+        "postcode": "27330-220"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_218",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA JESUS GUIMARAES 258, 38970-000 Campos Altos, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -19.70187,
+      "expected_lon": -46.178795,
+      "expected_components": {
+        "housenumber": "258",
+        "postcode": "38970-000"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_219",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "CALLE CAPILLA DE SAN JUAN 116, 45870 San José del Castillo, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 20.436036,
+      "expected_lon": -103.211372,
+      "expected_components": {
+        "housenumber": "116",
+        "postcode": "45870"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_220",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA MARCELINO BICAS 375, 35240-000 Conselheiro Pena, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -19.072485,
+      "expected_lon": -41.53022,
+      "expected_components": {
+        "housenumber": "375",
+        "postcode": "35240-000"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_221",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "WASHINGTON 9, 15900 Las Piedras, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -34.719665,
+      "expected_lon": -56.195536,
+      "expected_components": {
+        "housenumber": "9",
+        "postcode": "15900"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_222",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA FRANCISCO LUIZ DE OLIVEIRA 590, 13877-074 São João da Boa Vista, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -22.007494,
+      "expected_lon": -46.766712,
+      "expected_components": {
+        "housenumber": "590",
+        "postcode": "13877-074"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_223",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_qc",
+      "query": "55 rue du Flottage, Lévis G6Z8L4, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 46.653855,
+      "expected_lon": -71.246631,
+      "expected_components": {
+        "housenumber": "55",
+        "postcode": "G6Z8L4"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_224",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "325 Hill ST E, Centre Wellington N1M1H5, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 43.710525,
+      "expected_lon": -80.376663,
+      "expected_components": {
+        "housenumber": "325",
+        "postcode": "N1M1H5"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_225",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA GRAMADO 800, 93415-200 Novo Hamburgo, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -29.704737,
+      "expected_lon": -51.125015,
+      "expected_components": {
+        "housenumber": "800",
+        "postcode": "93415-200"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_226",
+      "category": "global_americas_rooftop",
+      "region": "ME",
+      "source_dataset": "overture_addr_mx_mx",
+      "query": "PRIVADA GRANADAS 03, 68288 Santa Lucía del Camino, Mexico",
+      "max_error_m": 350.0,
+      "expected_lat": 17.088688,
+      "expected_lon": -96.687727,
+      "expected_components": {
+        "housenumber": "03",
+        "postcode": "68288"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_227",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "195 Lakeview DR, Lakeshore N8L0M3, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 42.297062,
+      "expected_lon": -82.691715,
+      "expected_components": {
+        "housenumber": "195",
+        "postcode": "N8L0M3"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_228",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "66 Diffin DR, Welland L3C2K1, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 42.991967,
+      "expected_lon": -79.264819,
+      "expected_components": {
+        "housenumber": "66",
+        "postcode": "L3C2K1"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_229",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "LUIS BATLLE BERRES 691, 97000 Durazno, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -33.383334,
+      "expected_lon": -56.519965,
+      "expected_components": {
+        "housenumber": "691",
+        "postcode": "97000"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_230",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "1589 Duplante AVE, Clarence-Rockland K4A4A1, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 45.478948,
+      "expected_lon": -75.471138,
+      "expected_components": {
+        "housenumber": "1589",
+        "postcode": "K4A4A1"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_231",
+      "category": "global_americas_rooftop",
+      "region": "AR",
+      "source_dataset": "overture_addr_ar_uy_cl",
+      "query": "ANDRES PEREZ VILA 942, 37100 Río Branco, Argentina",
+      "max_error_m": 350.0,
+      "expected_lat": -32.588171,
+      "expected_lon": -53.38138,
+      "expected_components": {
+        "housenumber": "942",
+        "postcode": "37100"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_232",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA VICTORIO GARBIM 275, 17273-042 Itapuí, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -22.193031,
+      "expected_lon": -48.786114,
+      "expected_components": {
+        "housenumber": "275",
+        "postcode": "17273-042"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_233",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "226 Alderbrae AVE, Mississauga M8W4K7, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 43.607385,
+      "expected_lon": -79.543315,
+      "expected_components": {
+        "housenumber": "226",
+        "postcode": "M8W4K7"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_234",
+      "category": "global_americas_rooftop",
+      "region": "CA",
+      "source_dataset": "overture_addr_ca_on",
+      "query": "67 Woodgate DR, Welland L3C3H5, Canada",
+      "max_error_m": 350.0,
+      "expected_lat": 43.016089,
+      "expected_lon": -79.259659,
+      "expected_components": {
+        "housenumber": "67",
+        "postcode": "L3C3H5"
+      }
+    },
+    {
+      "id": "gblind_global_americas_rooftop_235",
+      "category": "global_americas_rooftop",
+      "region": "BR",
+      "source_dataset": "overture_addr_br_se",
+      "query": "RUA SERGIPE 351, 85892-000 Santa Helena, Brazil",
+      "max_error_m": 350.0,
+      "expected_lat": -24.851252,
+      "expected_lon": -54.330017,
+      "expected_components": {
+        "housenumber": "351",
+        "postcode": "85892-000"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_236",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "83 HIDDEN VALLEY LANE, Port Lincoln 5607, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -34.678248,
+      "expected_lon": 135.82924,
+      "expected_components": {
+        "housenumber": "83",
+        "postcode": "5607"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_237",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "4 CAULFIELD COURT, Wantirna 3152, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -37.857884,
+      "expected_lon": 145.216687,
+      "expected_components": {
+        "housenumber": "4",
+        "postcode": "3152"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_238",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "8 BORLACE COURT, Adelaide 5095, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -34.819161,
+      "expected_lon": 138.623547,
+      "expected_components": {
+        "housenumber": "8",
+        "postcode": "5095"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_239",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "17 VAN PRAAG PLACE, District of Tuggeranong 2906, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -35.462951,
+      "expected_lon": 149.077037,
+      "expected_components": {
+        "housenumber": "17",
+        "postcode": "2906"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_240",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_nsw",
+      "query": "12 DRYSDALE PLACE, Sydney 2232, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -34.019936,
+      "expected_lon": 151.083531,
+      "expected_components": {
+        "housenumber": "12",
+        "postcode": "2232"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_241",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_nsw",
+      "query": "433 ULAN ROAD, Mudgee 2850, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -32.560734,
+      "expected_lon": 149.622178,
+      "expected_components": {
+        "housenumber": "433",
+        "postcode": "2850"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_242",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "5 LYNDA COURT, Mentone 3195, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -38.020093,
+      "expected_lon": 145.112446,
+      "expected_components": {
+        "housenumber": "5",
+        "postcode": "3195"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_243",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "42 MAGNOLIA AVENUE, Mildura 3500, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -34.18834,
+      "expected_lon": 142.167362,
+      "expected_components": {
+        "housenumber": "42",
+        "postcode": "3500"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_244",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "1 MAYFLOWER STREET, Warner 4500, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -27.330543,
+      "expected_lon": 152.952541,
+      "expected_components": {
+        "housenumber": "1",
+        "postcode": "4500"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_245",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "120 HURCOMBE CRESCENT, Port Augusta 5700, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -32.470816,
+      "expected_lon": 137.750001,
+      "expected_components": {
+        "housenumber": "120",
+        "postcode": "5700"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_246",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "53 GOLDEN WATTLE DRIVE, Geelong 3217, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -38.225562,
+      "expected_lon": 144.332579,
+      "expected_components": {
+        "housenumber": "53",
+        "postcode": "3217"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_247",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_vic",
+      "query": "6 TRENERRY CRESCENT, Queanbeyan 2620, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -35.423488,
+      "expected_lon": 149.222235,
+      "expected_components": {
+        "housenumber": "6",
+        "postcode": "2620"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_248",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "14 CHAFFERS STREET, Kalgoorlie 6432, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -30.79326,
+      "expected_lon": 121.5001,
+      "expected_components": {
+        "housenumber": "14",
+        "postcode": "6432"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_249",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "20 FULLER STREET, Townsville 4814, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -19.292928,
+      "expected_lon": 146.754983,
+      "expected_components": {
+        "housenumber": "20",
+        "postcode": "4814"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_250",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "861 BOOIE CRAWFORD ROAD, Kingaroy 4610, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -26.493725,
+      "expected_lon": 151.914877,
+      "expected_components": {
+        "housenumber": "861",
+        "postcode": "4610"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_251",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_nsw",
+      "query": "3 REDBANK PLACE, Kiama 2527, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -34.590676,
+      "expected_lon": 150.786031,
+      "expected_components": {
+        "housenumber": "3",
+        "postcode": "2527"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_252",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "88 SKYVIEW AVENUE, Wishart 4123, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -27.576584,
+      "expected_lon": 153.119843,
+      "expected_components": {
+        "housenumber": "88",
+        "postcode": "4123"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_253",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_nsw",
+      "query": "19 AUGUSTA STREET, Gosford 2257, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -33.523391,
+      "expected_lon": 151.323647,
+      "expected_components": {
+        "housenumber": "19",
+        "postcode": "2257"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_254",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "7 BRONTE PLACE, Parkinson 4115, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -27.637084,
+      "expected_lon": 153.027004,
+      "expected_components": {
+        "housenumber": "7",
+        "postcode": "4115"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_255",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "6 LEHMANNS ROAD, Bargara 4670, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -24.844925,
+      "expected_lon": 152.30275,
+      "expected_components": {
+        "housenumber": "6",
+        "postcode": "4670"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_256",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "23 COMBS STREET, Yarrabilba 4207, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -27.805176,
+      "expected_lon": 153.108369,
+      "expected_components": {
+        "housenumber": "23",
+        "postcode": "4207"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_257",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_nsw",
+      "query": "28 IRVINE STREET, Sydney 2200, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -33.931,
+      "expected_lon": 151.026092,
+      "expected_components": {
+        "housenumber": "28",
+        "postcode": "2200"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_258",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "29 ESPERANCE STREET, Perth 6101, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -31.986692,
+      "expected_lon": 115.898965,
+      "expected_components": {
+        "housenumber": "29",
+        "postcode": "6101"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_259",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_west",
+      "query": "112 MATILDA STREET, Seville Grove 6110, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -32.0786,
+      "expected_lon": 115.97576,
+      "expected_components": {
+        "housenumber": "112",
+        "postcode": "6110"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_260",
+      "category": "global_asia_oceania_rooftop",
+      "region": "AU",
+      "source_dataset": "overture_addr_au_qld",
+      "query": "35 MEIERS ROAD, West End 4068, Australia",
+      "max_error_m": 300.0,
+      "expected_lat": -27.509294,
+      "expected_lon": 152.994489,
+      "expected_components": {
+        "housenumber": "35",
+        "postcode": "4068"
+      }
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_261",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Jodoji Kamibambacho 606-8416, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 35.0191,
+      "expected_lon": 135.7944
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_262",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Eirakudai 277-0086, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 35.8446,
+      "expected_lon": 139.97
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_263",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Kujima 856-8686, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 32.9398,
+      "expected_lon": 129.993
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_264",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Koganedori 453-8512, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 35.1688,
+      "expected_lon": 136.8729
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_265",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Beppu 898-0032, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 31.2894,
+      "expected_lon": 130.3527
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_266",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Asakusabashi 111-8531, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 35.7126,
+      "expected_lon": 139.78
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_267",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Miyagi 120-0047, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 35.7597,
+      "expected_lon": 139.7553
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_268",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Ayazono 592-0014, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 34.5176,
+      "expected_lon": 135.4336
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_269",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Yamate 675-0002, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 34.7805,
+      "expected_lon": 134.89
+    },
+    {
+      "id": "gblind_global_asia_oceania_rooftop_270",
+      "category": "global_asia_oceania_rooftop",
+      "region": "JP",
+      "source_dataset": "geonames_jp_postal",
+      "query": "Sanwaku Hokkeiji 943-0234, Japan",
+      "max_error_m": 2500.0,
+      "expected_lat": 37.1383,
+      "expected_lon": 138.3154
+    },
+    {
+      "id": "gblind_global_messy_typo_271",
+      "category": "global_messy_typo",
+      "region": "SW",
+      "source_dataset": "messy_ch_li",
+      "query": "13 Chemin Bourg-Dessus, Pully, Switzerland",
+      "max_error_m": 400.0,
+      "expected_lat": 46.623053,
+      "expected_lon": 6.796585
+    },
+    {
+      "id": "gblind_global_messy_typo_272",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_wi",
+      "query": "310 Grand Avenue, Thiensvlle 53092, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 43.23736,
+      "expected_lon": -87.977094
+    },
+    {
+      "id": "gblind_global_messy_typo_273",
+      "category": "global_messy_typo",
+      "region": "GE",
+      "source_dataset": "messy_de_be",
+      "query": "3 Moränenwge, Reinickendorf 13509, Germany",
+      "max_error_m": 400.0,
+      "expected_lat": 52.599232,
+      "expected_lon": 13.301184
+    },
+    {
+      "id": "gblind_global_messy_typo_274",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_nc",
+      "query": "27527 clayton 197 sweet olive street",
+      "max_error_m": 400.0,
+      "expected_lat": 35.653823,
+      "expected_lon": -78.332765
+    },
+    {
+      "id": "gblind_global_messy_typo_275",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_nsw",
+      "query": "24 HUTCHESON STREET, Kempsey, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -31.050729,
+      "expected_lon": 153.044658
+    },
+    {
+      "id": "gblind_global_messy_typo_276",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_ny",
+      "query": "31 Soundview Street, Port Chester 10573, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 41.002907,
+      "expected_lon": -73.670694
+    },
+    {
+      "id": "gblind_global_messy_typo_277",
+      "category": "global_messy_typo",
+      "region": "PO",
+      "source_dataset": "messy_pl_pl",
+      "query": "3 Bukoaw, Mikołów 43-190, Poland",
+      "max_error_m": 400.0,
+      "expected_lat": 50.201586,
+      "expected_lon": 18.865857
+    },
+    {
+      "id": "gblind_global_messy_typo_278",
+      "category": "global_messy_typo",
+      "region": "FR",
+      "source_dataset": "messy_fr_south",
+      "query": "04190 manosque 73 impasse le jardin de virginie",
+      "max_error_m": 400.0,
+      "expected_lat": 43.976395,
+      "expected_lon": 5.926015
+    },
+    {
+      "id": "gblind_global_messy_typo_279",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_ky",
+      "query": "156 Battery Lane, Fisherville, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 38.132577,
+      "expected_lon": -85.398267
+    },
+    {
+      "id": "gblind_global_messy_typo_280",
+      "category": "global_messy_typo",
+      "region": "BR",
+      "source_dataset": "messy_br_se",
+      "query": "92 RUA RIO GRANDE DO SUL, Mogi Guaçu 13845-231, Brazil",
+      "max_error_m": 400.0,
+      "expected_lat": -22.36461,
+      "expected_lon": -46.946474
+    },
+    {
+      "id": "gblind_global_messy_typo_281",
+      "category": "global_messy_typo",
+      "region": "GE",
+      "source_dataset": "messy_de_by",
+      "query": "89 Moitzstraße, Plauen 08523, Germany",
+      "max_error_m": 400.0,
+      "expected_lat": 50.492072,
+      "expected_lon": 12.119551
+    },
+    {
+      "id": "gblind_global_messy_typo_282",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_mo",
+      "query": "63123 saint louis 6907 courtney lee court",
+      "max_error_m": 400.0,
+      "expected_lat": 38.559519,
+      "expected_lon": -90.335299
+    },
+    {
+      "id": "gblind_global_messy_typo_283",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_al",
+      "query": "391 County Road 852, Beauregard, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 32.524129,
+      "expected_lon": -85.385576
+    },
+    {
+      "id": "gblind_global_messy_typo_284",
+      "category": "global_messy_typo",
+      "region": "CA",
+      "source_dataset": "messy_ca_on",
+      "query": "405 Frances ST, Witby L1N5H3, Canada",
+      "max_error_m": 400.0,
+      "expected_lat": 43.874784,
+      "expected_lon": -78.946669
+    },
+    {
+      "id": "gblind_global_messy_typo_285",
+      "category": "global_messy_typo",
+      "region": "FR",
+      "source_dataset": "messy_fr_idf",
+      "query": "49 Acienne Voie Romaine, Provins 77480, France",
+      "max_error_m": 400.0,
+      "expected_lat": 48.432574,
+      "expected_lon": 3.251657
+    },
+    {
+      "id": "gblind_global_messy_typo_286",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_nj",
+      "query": "08701 lakewood 1886 lanes mill road",
+      "max_error_m": 400.0,
+      "expected_lat": 40.087917,
+      "expected_lon": -74.156289
+    },
+    {
+      "id": "gblind_global_messy_typo_287",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_va",
+      "query": "282 Corsia Lane, Midlothian, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 37.499782,
+      "expected_lon": -77.653814
+    },
+    {
+      "id": "gblind_global_messy_typo_288",
+      "category": "global_messy_typo",
+      "region": "ME",
+      "source_dataset": "messy_mx_mx",
+      "query": "483 CALLE VICENTE VENEGAS RINCÓN, Villa de Álvarez 28979, Mexico",
+      "max_error_m": 400.0,
+      "expected_lat": 19.290155,
+      "expected_lon": -103.744527
+    },
+    {
+      "id": "gblind_global_messy_typo_289",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_va",
+      "query": "1520 North 20Th Steret, Richmond 23223, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 37.546142,
+      "expected_lon": -77.412565
+    },
+    {
+      "id": "gblind_global_messy_typo_290",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_nj",
+      "query": "08029 glendora 211 austin avenue",
+      "max_error_m": 400.0,
+      "expected_lat": 39.839973,
+      "expected_lon": -75.072359
+    },
+    {
+      "id": "gblind_global_messy_typo_291",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_nj",
+      "query": "157 East Pacific Avenue, Villas, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 39.028414,
+      "expected_lon": -74.928001
+    },
+    {
+      "id": "gblind_global_messy_typo_292",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_nj",
+      "query": "39 Grant Street, Mount Holly 08060, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 39.996671,
+      "expected_lon": -74.79102
+    },
+    {
+      "id": "gblind_global_messy_typo_293",
+      "category": "global_messy_typo",
+      "region": "BE",
+      "source_dataset": "messy_be_lu",
+      "query": "1 Rode Kruissraat, Sint-Gillis-Waas 9100, Belgium",
+      "max_error_m": 400.0,
+      "expected_lat": 51.17422,
+      "expected_lon": 4.14414
+    },
+    {
+      "id": "gblind_global_messy_typo_294",
+      "category": "global_messy_typo",
+      "region": "FR",
+      "source_dataset": "messy_fr_south",
+      "query": "20144 porto-vecchio 150 cavu supranu",
+      "max_error_m": 400.0,
+      "expected_lat": 41.710131,
+      "expected_lon": 9.379514
+    },
+    {
+      "id": "gblind_global_messy_typo_295",
+      "category": "global_messy_typo",
+      "region": "GE",
+      "source_dataset": "messy_de_by",
+      "query": "19 Reiboldsgrüner Straße, Auerbach/Vogtland, Germany",
+      "max_error_m": 400.0,
+      "expected_lat": 50.498309,
+      "expected_lon": 12.452057
+    },
+    {
+      "id": "gblind_global_messy_typo_296",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_la",
+      "query": "17077 FLORIDA Boulevard, BATON ROUGE 70819, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 30.467848,
+      "expected_lon": -90.999114
+    },
+    {
+      "id": "gblind_global_messy_typo_297",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_oh",
+      "query": "5046 TAARACK Boulevard, COLUMBUS 43229, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 40.099291,
+      "expected_lon": -82.971442
+    },
+    {
+      "id": "gblind_global_messy_typo_298",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_il",
+      "query": "60652 chicago 3545 west 83rd place",
+      "max_error_m": 400.0,
+      "expected_lat": 41.741217,
+      "expected_lon": -87.711283
+    },
+    {
+      "id": "gblind_global_messy_typo_299",
+      "category": "global_messy_typo",
+      "region": "CZ",
+      "source_dataset": "messy_cz_sk_hu",
+      "query": "1111 U váhy, Dolní Chabry, Czechia",
+      "max_error_m": 400.0,
+      "expected_lat": 50.143945,
+      "expected_lon": 14.450379
+    },
+    {
+      "id": "gblind_global_messy_typo_300",
+      "category": "global_messy_typo",
+      "region": "ME",
+      "source_dataset": "messy_mx_mx",
+      "query": "4 CALLE ROSENDO MÁRQUEZ, Santa María Moyotzingo 74129, Mexico",
+      "max_error_m": 400.0,
+      "expected_lat": 19.243085,
+      "expected_lon": -98.407778
+    },
+    {
+      "id": "gblind_global_messy_typo_301",
+      "category": "global_messy_typo",
+      "region": "ME",
+      "source_dataset": "messy_mx_mx",
+      "query": "2906 CALLE 21 SUR, Cholula 72764, Mexico",
+      "max_error_m": 400.0,
+      "expected_lat": 19.056133,
+      "expected_lon": -98.328077
+    },
+    {
+      "id": "gblind_global_messy_typo_302",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_il",
+      "query": "60015 riverwoods 2265 saunders road",
+      "max_error_m": 400.0,
+      "expected_lat": 42.189024,
+      "expected_lon": -87.882544
+    },
+    {
+      "id": "gblind_global_messy_typo_303",
+      "category": "global_messy_typo",
+      "region": "PO",
+      "source_dataset": "messy_pl_pl",
+      "query": "25 Słowackiego, Skarżysko-Kamienna, Poland",
+      "max_error_m": 400.0,
+      "expected_lat": 51.114217,
+      "expected_lon": 20.865526
+    },
+    {
+      "id": "gblind_global_messy_typo_304",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_az",
+      "query": "5001 North 62nd Drive, Gllendale 85301, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 33.50981,
+      "expected_lon": -112.192978
+    },
+    {
+      "id": "gblind_global_messy_typo_305",
+      "category": "global_messy_typo",
+      "region": "BR",
+      "source_dataset": "messy_br_se",
+      "query": "136 RUA JOAQUM BATISTA DUARTE, Linhares 29907-540, Brazil",
+      "max_error_m": 400.0,
+      "expected_lat": -19.336694,
+      "expected_lon": -40.068619
+    },
+    {
+      "id": "gblind_global_messy_typo_306",
+      "category": "global_messy_typo",
+      "region": "CA",
+      "source_dataset": "messy_ca_bc",
+      "query": "t2x1k2 calgary 228 midvalley way se",
+      "max_error_m": 400.0,
+      "expected_lat": 50.913764,
+      "expected_lon": -114.046093
+    },
+    {
+      "id": "gblind_global_messy_typo_307",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_wa",
+      "query": "5600 MOSQUITO LAKE Road, Deming, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 48.837923,
+      "expected_lon": -122.154485
+    },
+    {
+      "id": "gblind_global_messy_typo_308",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_ga",
+      "query": "1843 West WESLEY Road Northwest, ATL 30327, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 33.84082,
+      "expected_lon": -84.448
+    },
+    {
+      "id": "gblind_global_messy_typo_309",
+      "category": "global_messy_typo",
+      "region": "SW",
+      "source_dataset": "messy_se_no",
+      "query": "17 Esberggata, STAVANGER 4026, Sweden",
+      "max_error_m": 400.0,
+      "expected_lat": 58.977264,
+      "expected_lon": 5.70993
+    },
+    {
+      "id": "gblind_global_messy_typo_310",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_nsw",
+      "query": "3550 bendigo 10 charleston road",
+      "max_error_m": 400.0,
+      "expected_lat": -36.756822,
+      "expected_lon": 144.290986
+    },
+    {
+      "id": "gblind_global_messy_typo_311",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_la",
+      "query": "723 North 16TH Street, BATON ROUGE, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 30.454545,
+      "expected_lon": -91.173676
+    },
+    {
+      "id": "gblind_global_messy_typo_312",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_tn",
+      "query": "6144 ROBIN HILL Road, NASHIVLLE 37205, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 36.10804,
+      "expected_lon": -86.879951
+    },
+    {
+      "id": "gblind_global_messy_typo_313",
+      "category": "global_messy_typo",
+      "region": "FR",
+      "source_dataset": "messy_fr_idf",
+      "query": "2 Chhemin des Meuniers, Moret-Loing-et-Orvanne 77670, France",
+      "max_error_m": 400.0,
+      "expected_lat": 48.387921,
+      "expected_lon": 2.841535
+    },
+    {
+      "id": "gblind_global_messy_typo_314",
+      "category": "global_messy_typo",
+      "region": "CZ",
+      "source_dataset": "messy_cz_sk_hu",
+      "query": "26203 sudovice 107 pod zámkem",
+      "max_error_m": 400.0,
+      "expected_lat": 49.78498,
+      "expected_lon": 14.30448
+    },
+    {
+      "id": "gblind_global_messy_typo_315",
+      "category": "global_messy_typo",
+      "region": "SW",
+      "source_dataset": "messy_ch_li",
+      "query": "1 Ar Paiaröö, Lugano, Switzerland",
+      "max_error_m": 400.0,
+      "expected_lat": 46.01905,
+      "expected_lon": 8.871674
+    },
+    {
+      "id": "gblind_global_messy_typo_316",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_wi",
+      "query": "1920 Anita Court, Apppleton 54913, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 44.278148,
+      "expected_lon": -88.485124
+    },
+    {
+      "id": "gblind_global_messy_typo_317",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_qld",
+      "query": "5 IVORY STREEET, Forest Lake 4304, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -27.616146,
+      "expected_lon": 152.78808
+    },
+    {
+      "id": "gblind_global_messy_typo_318",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_ok",
+      "query": "74008 bixby 9903 east 117th place south",
+      "max_error_m": 400.0,
+      "expected_lat": 35.993391,
+      "expected_lon": -95.866465
+    },
+    {
+      "id": "gblind_global_messy_typo_319",
+      "category": "global_messy_typo",
+      "region": "SP",
+      "source_dataset": "messy_es_pt",
+      "query": "4 TRAVESIA TOLEDO, Torrijos, Spain",
+      "max_error_m": 400.0,
+      "expected_lat": 39.899645,
+      "expected_lon": -4.294449
+    },
+    {
+      "id": "gblind_global_messy_typo_320",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_wi",
+      "query": "119 Sheridan Street, Black River Falls 54615, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 44.288663,
+      "expected_lon": -90.843547
+    },
+    {
+      "id": "gblind_global_messy_typo_321",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_nsw",
+      "query": "29 BUUNGAY ROAD, Taree 2429, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -31.874625,
+      "expected_lon": 152.368442
+    },
+    {
+      "id": "gblind_global_messy_typo_322",
+      "category": "global_messy_typo",
+      "region": "BE",
+      "source_dataset": "messy_be_lu",
+      "query": "4300 waremme 1 place de hesbaye",
+      "max_error_m": 400.0,
+      "expected_lat": 50.68898,
+      "expected_lon": 5.25353
+    },
+    {
+      "id": "gblind_global_messy_typo_323",
+      "category": "global_messy_typo",
+      "region": "PO",
+      "source_dataset": "messy_pl_pl",
+      "query": "41 Liliowa, Olsztyn, Poland",
+      "max_error_m": 400.0,
+      "expected_lat": 53.802855,
+      "expected_lon": 20.445327
+    },
+    {
+      "id": "gblind_global_messy_typo_324",
+      "category": "global_messy_typo",
+      "region": "AR",
+      "source_dataset": "messy_ar_uy_cl",
+      "query": "392 JOSE BATLLE Y ORDOÑEZ, Melo 37000, Argentina",
+      "max_error_m": 400.0,
+      "expected_lat": -32.370067,
+      "expected_lon": -54.175457
+    },
+    {
+      "id": "gblind_global_messy_typo_325",
+      "category": "global_messy_typo",
+      "region": "GE",
+      "source_dataset": "messy_de_by",
+      "query": "29 Feldstrße, Auerbach/Vogtland 08233, Germany",
+      "max_error_m": 400.0,
+      "expected_lat": 50.539508,
+      "expected_lon": 12.303636
+    },
+    {
+      "id": "gblind_global_messy_typo_326",
+      "category": "global_messy_typo",
+      "region": "CA",
+      "source_dataset": "messy_ca_bc",
+      "query": "v2x0l6 maple ridge 22480 kemi pl",
+      "max_error_m": 400.0,
+      "expected_lat": 49.227891,
+      "expected_lon": -122.59892
+    },
+    {
+      "id": "gblind_global_messy_typo_327",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_vic",
+      "query": "6 RIVER MINT GROVE, Melbourne, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -37.833166,
+      "expected_lon": 144.926186
+    },
+    {
+      "id": "gblind_global_messy_typo_328",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_in",
+      "query": "1711 East Winslow Road, BLOMINGTON 47401, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 39.13635,
+      "expected_lon": -86.511952
+    },
+    {
+      "id": "gblind_global_messy_typo_329",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_vic",
+      "query": "25 INDUSTRRY PLACE, Wantirna 3153, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -37.841981,
+      "expected_lon": 145.27429
+    },
+    {
+      "id": "gblind_global_messy_typo_330",
+      "category": "global_messy_typo",
+      "region": "GE",
+      "source_dataset": "messy_de_north",
+      "query": "24229 kronshagen 22 scharnhagener straße",
+      "max_error_m": 400.0,
+      "expected_lat": 54.429513,
+      "expected_lon": 10.131443
+    },
+    {
+      "id": "gblind_global_messy_typo_331",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_au_qld",
+      "query": "29 ZEITOUN STREET, Albany Creek, Australia",
+      "max_error_m": 400.0,
+      "expected_lat": -27.415065,
+      "expected_lon": 152.975713
+    },
+    {
+      "id": "gblind_global_messy_typo_332",
+      "category": "global_messy_typo",
+      "region": "CA",
+      "source_dataset": "messy_ca_bc",
+      "query": "3875 204a ST, Langley City V3A4X3, Canada",
+      "max_error_m": 400.0,
+      "expected_lat": 49.072426,
+      "expected_lon": -122.657146
+    },
+    {
+      "id": "gblind_global_messy_typo_333",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_la",
+      "query": "701 LAEKLAND Drive, BATON ROUGE 70802, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 30.45593,
+      "expected_lon": -91.18351
+    },
+    {
+      "id": "gblind_global_messy_typo_334",
+      "category": "global_messy_typo",
+      "region": "AU",
+      "source_dataset": "messy_at_at",
+      "query": "2640 ternitz 4 sandgasse",
+      "max_error_m": 400.0,
+      "expected_lat": 47.680932,
+      "expected_lon": 15.96418
+    },
+    {
+      "id": "gblind_global_messy_typo_335",
+      "category": "global_messy_typo",
+      "region": "UN",
+      "source_dataset": "messy_us_wi",
+      "query": "12185 West Crooked Lake Lane, Crivitz, United States",
+      "max_error_m": 400.0,
+      "expected_lat": 45.242684,
+      "expected_lon": -88.360658
+    },
+    {
+      "id": "gblind_global_postal_conflict_336",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_fl",
+      "query": "5702 Prairieview Road 32443 Atlanta",
+      "max_error_m": 350.0,
+      "expected_lat": 30.884805,
+      "expected_lon": -85.119
+    },
+    {
+      "id": "gblind_global_postal_conflict_337",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_co",
+      "query": "100 ROAD 4025 81137 Atlanta",
+      "max_error_m": 350.0,
+      "expected_lat": 36.991822,
+      "expected_lon": -107.483273
+    },
+    {
+      "id": "gblind_global_postal_conflict_338",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_pa",
+      "query": "610 Norway Drive 19446 Miami",
+      "max_error_m": 350.0,
+      "expected_lat": 40.235635,
+      "expected_lon": -75.26164
+    },
+    {
+      "id": "gblind_global_postal_conflict_339",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_ok",
+      "query": "4518 North FRANKFORT Avenue 74106 Oakland",
+      "max_error_m": 350.0,
+      "expected_lat": 36.219171,
+      "expected_lon": -95.989306
+    },
+    {
+      "id": "gblind_global_postal_conflict_340",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_wa",
+      "query": "15312 Northeast 13TH Circle 98684 Atlanta",
+      "max_error_m": 350.0,
+      "expected_lat": 45.631743,
+      "expected_lon": -122.514913
+    },
+    {
+      "id": "gblind_global_postal_conflict_341",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_il",
+      "query": "9530 CHAMPION Court 60081 Dallas",
+      "max_error_m": 350.0,
+      "expected_lat": 42.465104,
+      "expected_lon": -88.252302
+    },
+    {
+      "id": "gblind_global_postal_conflict_342",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_ok",
+      "query": "1000 East MEMPHIS Street 74012 Dallas",
+      "max_error_m": 350.0,
+      "expected_lat": 36.042442,
+      "expected_lon": -95.779178
+    },
+    {
+      "id": "gblind_global_postal_conflict_343",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_in",
+      "query": "894 West 72nd Place 46410 Oakland",
+      "max_error_m": 350.0,
+      "expected_lat": 41.487961,
+      "expected_lon": -87.347749
+    },
+    {
+      "id": "gblind_global_postal_conflict_344",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_fl",
+      "query": "1652 CLEMMONS Road 32425 Phoenix",
+      "max_error_m": 350.0,
+      "expected_lat": 30.89859,
+      "expected_lon": -85.835402
+    },
+    {
+      "id": "gblind_global_postal_conflict_345",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_fl",
+      "query": "6610 Rainbow Road 32442 Oakland",
+      "max_error_m": 350.0,
+      "expected_lat": 30.649983,
+      "expected_lon": -85.045947
+    },
+    {
+      "id": "gblind_global_postal_conflict_346",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_wa",
+      "query": "192 FOSSIL CREEK Road 98621 Denver",
+      "max_error_m": 350.0,
+      "expected_lat": 46.367117,
+      "expected_lon": -123.549502
+    },
+    {
+      "id": "gblind_global_postal_conflict_347",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_ca",
+      "query": "4398 Dean Drive 93003 Dallas",
+      "max_error_m": 350.0,
+      "expected_lat": 34.2709,
+      "expected_lon": -119.234868
+    },
+    {
+      "id": "gblind_global_postal_conflict_348",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_tx",
+      "query": "1048 MILLER Street 77701 Denver",
+      "max_error_m": 350.0,
+      "expected_lat": 30.092541,
+      "expected_lon": -94.105423
+    },
+    {
+      "id": "gblind_global_postal_conflict_349",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_tx",
+      "query": "4314 SEEDLING Lane 75150 Boston",
+      "max_error_m": 350.0,
+      "expected_lat": 32.823572,
+      "expected_lon": -96.615728
+    },
+    {
+      "id": "gblind_global_postal_conflict_350",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_va",
+      "query": "6009 Treyburn Place 23059 Atlanta",
+      "max_error_m": 350.0,
+      "expected_lat": 37.702382,
+      "expected_lon": -77.60237
+    },
+    {
+      "id": "gblind_global_postal_conflict_351",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_wi",
+      "query": "1525 Hidden Acres Lane 54956 Atlanta",
+      "max_error_m": 350.0,
+      "expected_lat": 44.15393,
+      "expected_lon": -88.45214
+    },
+    {
+      "id": "gblind_global_postal_conflict_352",
+      "category": "global_postal_conflict",
+      "region": "UN",
+      "source_dataset": "conflict_us_co",
+      "query": "11 ROAD 4028 81137 Seattle",
+      "max_error_m": 350.0,
+      "expected_lat": 36.994391,
+      "expected_lon": -107.484413
+    },
+    {
+      "id": "gblind_global_landmark_353",
+      "category": "global_landmark",
+      "region": "GB",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Buckingham Palace, London",
+      "max_error_m": 600.0,
+      "expected_lat": 51.5014,
+      "expected_lon": -0.1419
+    },
+    {
+      "id": "gblind_global_landmark_354",
+      "category": "global_landmark",
+      "region": "GB",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Big Ben, London",
+      "max_error_m": 600.0,
+      "expected_lat": 51.5007,
+      "expected_lon": -0.1246
+    },
+    {
+      "id": "gblind_global_landmark_355",
+      "category": "global_landmark",
+      "region": "GB",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Heathrow Airport, London",
+      "max_error_m": 2500.0,
+      "expected_lat": 51.47,
+      "expected_lon": -0.4543
+    },
+    {
+      "id": "gblind_global_landmark_356",
+      "category": "global_landmark",
+      "region": "DE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Alexanderplatz, Berlin",
+      "max_error_m": 800.0,
+      "expected_lat": 52.5219,
+      "expected_lon": 13.4132
+    },
+    {
+      "id": "gblind_global_landmark_357",
+      "category": "global_landmark",
+      "region": "DE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Marienplatz, München",
+      "max_error_m": 600.0,
+      "expected_lat": 48.1374,
+      "expected_lon": 11.5755
+    },
+    {
+      "id": "gblind_global_landmark_358",
+      "category": "global_landmark",
+      "region": "DE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Elbphilharmonie, Hamburg",
+      "max_error_m": 600.0,
+      "expected_lat": 53.5413,
+      "expected_lon": 9.9841
+    },
+    {
+      "id": "gblind_global_landmark_359",
+      "category": "global_landmark",
+      "region": "FR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Arc de Triomphe, Paris",
+      "max_error_m": 600.0,
+      "expected_lat": 48.8738,
+      "expected_lon": 2.295
+    },
+    {
+      "id": "gblind_global_landmark_360",
+      "category": "global_landmark",
+      "region": "FR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Musée du Louvre, Paris",
+      "max_error_m": 600.0,
+      "expected_lat": 48.8606,
+      "expected_lon": 2.3376
+    },
+    {
+      "id": "gblind_global_landmark_361",
+      "category": "global_landmark",
+      "region": "FR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Château de Versailles, Versailles",
+      "max_error_m": 1000.0,
+      "expected_lat": 48.8049,
+      "expected_lon": 2.1204
+    },
+    {
+      "id": "gblind_global_landmark_362",
+      "category": "global_landmark",
+      "region": "IT",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Fontana di Trevi, Roma",
+      "max_error_m": 600.0,
+      "expected_lat": 41.9009,
+      "expected_lon": 12.4833
+    },
+    {
+      "id": "gblind_global_landmark_363",
+      "category": "global_landmark",
+      "region": "IT",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Ponte di Rialto, Venezia",
+      "max_error_m": 600.0,
+      "expected_lat": 45.438,
+      "expected_lon": 12.3359
+    },
+    {
+      "id": "gblind_global_landmark_364",
+      "category": "global_landmark",
+      "region": "ES",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Sagrada Família, Barcelona",
+      "max_error_m": 600.0,
+      "expected_lat": 41.4036,
+      "expected_lon": 2.1744
+    },
+    {
+      "id": "gblind_global_landmark_365",
+      "category": "global_landmark",
+      "region": "ES",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Alhambra, Granada",
+      "max_error_m": 1000.0,
+      "expected_lat": 37.1761,
+      "expected_lon": -3.5881
+    },
+    {
+      "id": "gblind_global_landmark_366",
+      "category": "global_landmark",
+      "region": "NL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Amsterdam Centraal, Amsterdam",
+      "max_error_m": 600.0,
+      "expected_lat": 52.3791,
+      "expected_lon": 4.9003
+    },
+    {
+      "id": "gblind_global_landmark_367",
+      "category": "global_landmark",
+      "region": "AT",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Stephansdom, Wien",
+      "max_error_m": 600.0,
+      "expected_lat": 48.2085,
+      "expected_lon": 16.3738
+    },
+    {
+      "id": "gblind_global_landmark_368",
+      "category": "global_landmark",
+      "region": "PL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Zamek Królewski, Warszawa",
+      "max_error_m": 800.0,
+      "expected_lat": 52.2479,
+      "expected_lon": 21.0144
+    },
+    {
+      "id": "gblind_global_landmark_369",
+      "category": "global_landmark",
+      "region": "GR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Acropolis, Athens",
+      "max_error_m": 800.0,
+      "expected_lat": 37.9715,
+      "expected_lon": 23.7257
+    },
+    {
+      "id": "gblind_global_landmark_370",
+      "category": "global_landmark",
+      "region": "RU",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Red Square, Moscow",
+      "max_error_m": 800.0,
+      "expected_lat": 55.7539,
+      "expected_lon": 37.6208
+    },
+    {
+      "id": "gblind_global_landmark_371",
+      "category": "global_landmark",
+      "region": "JP",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Tokyo Station, Tokyo",
+      "max_error_m": 600.0,
+      "expected_lat": 35.6812,
+      "expected_lon": 139.7671
+    },
+    {
+      "id": "gblind_global_multilingual_372",
+      "category": "global_multilingual",
+      "region": "JP",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "東京タワー",
+      "max_error_m": 600.0,
+      "expected_lat": 35.6586,
+      "expected_lon": 139.7454
+    },
+    {
+      "id": "gblind_global_multilingual_373",
+      "category": "global_multilingual",
+      "region": "JP",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "大阪城",
+      "max_error_m": 800.0,
+      "expected_lat": 34.6873,
+      "expected_lon": 135.5262
+    },
+    {
+      "id": "gblind_global_multilingual_374",
+      "category": "global_multilingual",
+      "region": "JP",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "清水寺, 京都市",
+      "max_error_m": 800.0,
+      "expected_lat": 34.9949,
+      "expected_lon": 135.785
+    },
+    {
+      "id": "gblind_global_multilingual_375",
+      "category": "global_multilingual",
+      "region": "KR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "부산광역시",
+      "max_error_m": 15000.0,
+      "expected_lat": 35.1796,
+      "expected_lon": 129.0756
+    },
+    {
+      "id": "gblind_global_landmark_376",
+      "category": "global_landmark",
+      "region": "KR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Gyeongbokgung, Seoul",
+      "max_error_m": 800.0,
+      "expected_lat": 37.5796,
+      "expected_lon": 126.977
+    },
+    {
+      "id": "gblind_global_landmark_377",
+      "category": "global_landmark",
+      "region": "HK",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Victoria Peak, Hong Kong",
+      "max_error_m": 1200.0,
+      "expected_lat": 22.2759,
+      "expected_lon": 114.1455
+    },
+    {
+      "id": "gblind_global_multilingual_378",
+      "category": "global_multilingual",
+      "region": "CN",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "上海市",
+      "max_error_m": 15000.0,
+      "expected_lat": 31.2304,
+      "expected_lon": 121.4737
+    },
+    {
+      "id": "gblind_global_multilingual_379",
+      "category": "global_multilingual",
+      "region": "CN",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "深圳市",
+      "max_error_m": 15000.0,
+      "expected_lat": 22.5431,
+      "expected_lon": 114.0579
+    },
+    {
+      "id": "gblind_global_landmark_380",
+      "category": "global_landmark",
+      "region": "SG",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Changi Airport, Singapore",
+      "max_error_m": 2500.0,
+      "expected_lat": 1.3644,
+      "expected_lon": 103.9915
+    },
+    {
+      "id": "gblind_global_landmark_381",
+      "category": "global_landmark",
+      "region": "IN",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Gateway of India, Mumbai",
+      "max_error_m": 600.0,
+      "expected_lat": 18.922,
+      "expected_lon": 72.8347
+    },
+    {
+      "id": "gblind_global_landmark_382",
+      "category": "global_landmark",
+      "region": "IN",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Bengaluru, India",
+      "max_error_m": 15000.0,
+      "expected_lat": 12.9716,
+      "expected_lon": 77.5946
+    },
+    {
+      "id": "gblind_global_landmark_383",
+      "category": "global_landmark",
+      "region": "ID",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Jakarta",
+      "max_error_m": 15000.0,
+      "expected_lat": -6.2088,
+      "expected_lon": 106.8456
+    },
+    {
+      "id": "gblind_global_landmark_384",
+      "category": "global_landmark",
+      "region": "PH",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Manila",
+      "max_error_m": 15000.0,
+      "expected_lat": 14.5995,
+      "expected_lon": 120.9842
+    },
+    {
+      "id": "gblind_global_landmark_385",
+      "category": "global_landmark",
+      "region": "US",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Golden Gate Bridge, San Francisco, CA",
+      "max_error_m": 1000.0,
+      "expected_lat": 37.8199,
+      "expected_lon": -122.4783
+    },
+    {
+      "id": "gblind_global_landmark_386",
+      "category": "global_landmark",
+      "region": "US",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Space Needle, Seattle, WA",
+      "max_error_m": 600.0,
+      "expected_lat": 47.6205,
+      "expected_lon": -122.3493
+    },
+    {
+      "id": "gblind_global_landmark_387",
+      "category": "global_landmark",
+      "region": "US",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Fenway Park, Boston, MA",
+      "max_error_m": 600.0,
+      "expected_lat": 42.3467,
+      "expected_lon": -71.0972
+    },
+    {
+      "id": "gblind_global_landmark_388",
+      "category": "global_landmark",
+      "region": "US",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Pearl Harbor, Honolulu, HI",
+      "max_error_m": 4000.0,
+      "expected_lat": 21.3445,
+      "expected_lon": -157.9749
+    },
+    {
+      "id": "gblind_global_landmark_389",
+      "category": "global_landmark",
+      "region": "CA",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Stanley Park, Vancouver",
+      "max_error_m": 2000.0,
+      "expected_lat": 49.3043,
+      "expected_lon": -123.1443
+    },
+    {
+      "id": "gblind_global_landmark_390",
+      "category": "global_landmark",
+      "region": "CA",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Parliament Hill, Ottawa",
+      "max_error_m": 600.0,
+      "expected_lat": 45.4236,
+      "expected_lon": -75.7009
+    },
+    {
+      "id": "gblind_global_landmark_391",
+      "category": "global_landmark",
+      "region": "MX",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Guadalajara, Mexico",
+      "max_error_m": 15000.0,
+      "expected_lat": 20.6597,
+      "expected_lon": -103.3496
+    },
+    {
+      "id": "gblind_global_multilingual_392",
+      "category": "global_multilingual",
+      "region": "BR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Avenida Paulista, São Paulo",
+      "max_error_m": 1500.0,
+      "expected_lat": -23.5614,
+      "expected_lon": -46.6559
+    },
+    {
+      "id": "gblind_global_landmark_393",
+      "category": "global_landmark",
+      "region": "CL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Santiago, Chile",
+      "max_error_m": 15000.0,
+      "expected_lat": -33.4489,
+      "expected_lon": -70.6693
+    },
+    {
+      "id": "gblind_global_landmark_394",
+      "category": "global_landmark",
+      "region": "PE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Lima, Peru",
+      "max_error_m": 15000.0,
+      "expected_lat": -12.0464,
+      "expected_lon": -77.0428
+    },
+    {
+      "id": "gblind_global_landmark_395",
+      "category": "global_landmark",
+      "region": "AU",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Sydney Harbour Bridge, Sydney",
+      "max_error_m": 800.0,
+      "expected_lat": -33.8523,
+      "expected_lon": 151.2108
+    },
+    {
+      "id": "gblind_global_landmark_396",
+      "category": "global_landmark",
+      "region": "AU",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Brisbane, Australia",
+      "max_error_m": 15000.0,
+      "expected_lat": -27.4698,
+      "expected_lon": 153.0251
+    },
+    {
+      "id": "gblind_global_landmark_397",
+      "category": "global_landmark",
+      "region": "NZ",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Christchurch, New Zealand",
+      "max_error_m": 12000.0,
+      "expected_lat": -43.5321,
+      "expected_lon": 172.6362
+    },
+    {
+      "id": "gblind_global_landmark_398",
+      "category": "global_landmark",
+      "region": "AE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Abu Dhabi",
+      "max_error_m": 15000.0,
+      "expected_lat": 24.4539,
+      "expected_lon": 54.3773
+    },
+    {
+      "id": "gblind_global_landmark_399",
+      "category": "global_landmark",
+      "region": "IL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Tel Aviv",
+      "max_error_m": 12000.0,
+      "expected_lat": 32.0853,
+      "expected_lon": 34.7818
+    },
+    {
+      "id": "gblind_global_landmark_400",
+      "category": "global_landmark",
+      "region": "ZA",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Johannesburg",
+      "max_error_m": 15000.0,
+      "expected_lat": -26.2041,
+      "expected_lon": 28.0473
+    },
+    {
+      "id": "gblind_global_multilingual_401",
+      "category": "global_multilingual",
+      "region": "EG",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "القاهرة",
+      "max_error_m": 15000.0,
+      "expected_lat": 30.0444,
+      "expected_lon": 31.2357
+    },
+    {
+      "id": "gblind_global_landmark_402",
+      "category": "global_landmark",
+      "region": "NG",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Lagos",
+      "max_error_m": 15000.0,
+      "expected_lat": 6.5244,
+      "expected_lon": 3.3792
+    },
+    {
+      "id": "gblind_global_prominence_403",
+      "category": "global_prominence",
+      "region": "FR",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Paris",
+      "max_error_m": 15000.0,
+      "expected_lat": 48.8566,
+      "expected_lon": 2.3522
+    },
+    {
+      "id": "gblind_global_prominence_404",
+      "category": "global_prominence",
+      "region": "DE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Berlin",
+      "max_error_m": 15000.0,
+      "expected_lat": 52.52,
+      "expected_lon": 13.405
+    },
+    {
+      "id": "gblind_global_prominence_405",
+      "category": "global_prominence",
+      "region": "ES",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Madrid",
+      "max_error_m": 15000.0,
+      "expected_lat": 40.4168,
+      "expected_lon": -3.7038
+    },
+    {
+      "id": "gblind_global_prominence_406",
+      "category": "global_prominence",
+      "region": "IE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Dublin",
+      "max_error_m": 15000.0,
+      "expected_lat": 53.3498,
+      "expected_lon": -6.2603
+    },
+    {
+      "id": "gblind_global_multilingual_407",
+      "category": "global_multilingual",
+      "region": "RU",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Москва",
+      "max_error_m": 15000.0,
+      "expected_lat": 55.7558,
+      "expected_lon": 37.6173
+    },
+    {
+      "id": "gblind_global_prominence_408",
+      "category": "global_prominence",
+      "region": "AU",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Sydney",
+      "max_error_m": 15000.0,
+      "expected_lat": -33.8688,
+      "expected_lon": 151.2093
+    },
+    {
+      "id": "gblind_global_prominence_409",
+      "category": "global_prominence",
+      "region": "JP",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Tokyo",
+      "max_error_m": 15000.0,
+      "expected_lat": 35.6762,
+      "expected_lon": 139.6503
+    },
+    {
+      "id": "gblind_global_prominence_410",
+      "category": "global_prominence",
+      "region": "PL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Warsaw",
+      "max_error_m": 15000.0,
+      "expected_lat": 52.2297,
+      "expected_lon": 21.0122
+    },
+    {
+      "id": "gblind_global_prominence_411",
+      "category": "global_prominence",
+      "region": "SE",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Stockholm",
+      "max_error_m": 15000.0,
+      "expected_lat": 59.3293,
+      "expected_lon": 18.0686
+    },
+    {
+      "id": "gblind_global_prominence_412",
+      "category": "global_prominence",
+      "region": "FI",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Helsinki",
+      "max_error_m": 15000.0,
+      "expected_lat": 60.1699,
+      "expected_lon": 24.9384
+    },
+    {
+      "id": "gblind_global_prominence_413",
+      "category": "global_prominence",
+      "region": "NL",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Amsterdam",
+      "max_error_m": 15000.0,
+      "expected_lat": 52.3676,
+      "expected_lon": 4.9041
+    },
+    {
+      "id": "gblind_global_prominence_414",
+      "category": "global_prominence",
+      "region": "CH",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Zurich",
+      "max_error_m": 15000.0,
+      "expected_lat": 47.3769,
+      "expected_lon": 8.5417
+    },
+    {
+      "id": "gblind_global_prominence_415",
+      "category": "global_prominence",
+      "region": "EG",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Alexandria",
+      "max_error_m": 15000.0,
+      "expected_lat": 31.2001,
+      "expected_lon": 29.9187
+    },
+    {
+      "id": "gblind_global_prominence_416",
+      "category": "global_prominence",
+      "region": "GB",
+      "source_dataset": "curated_global_gazetteer",
+      "query": "Cambridge",
+      "max_error_m": 12000.0,
+      "expected_lat": 52.2053,
+      "expected_lon": 0.1218
+    },
+    {
+      "id": "gblind_global_plus_code_417",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "8783XF85+3Q",
+      "max_error_m": 250.0,
+      "expected_lat": 36.965132,
+      "expected_lon": -78.540609
+    },
+    {
+      "id": "gblind_global_plus_code_418",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "86FQ2C2V+XC",
+      "max_error_m": 250.0,
+      "expected_lat": 39.00242,
+      "expected_lon": -84.556416
+    },
+    {
+      "id": "gblind_global_plus_code_419",
+      "category": "global_plus_code",
+      "region": "AU",
+      "source_dataset": "olc_global",
+      "query": "8FWP4VGH+6Q",
+      "max_error_m": 250.0,
+      "expected_lat": 48.125597,
+      "expected_lon": 14.879473
+    },
+    {
+      "id": "gblind_global_plus_code_420",
+      "category": "global_plus_code",
+      "region": "FR",
+      "source_dataset": "olc_global",
+      "query": "8FW4VFWF+VR",
+      "max_error_m": 250.0,
+      "expected_lat": 48.89721,
+      "expected_lon": 2.474594
+    },
+    {
+      "id": "gblind_global_plus_code_421",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "86HX4944+XF",
+      "max_error_m": 250.0,
+      "expected_lat": 41.107387,
+      "expected_lon": -80.64384
+    },
+    {
+      "id": "gblind_global_plus_code_422",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "76X6RJC6+CM",
+      "max_error_m": 250.0,
+      "expected_lat": 29.821024,
+      "expected_lon": -95.388253
+    },
+    {
+      "id": "gblind_global_plus_code_423",
+      "category": "global_plus_code",
+      "region": "SP",
+      "source_dataset": "olc_global",
+      "query": "8FH37XFH+33",
+      "max_error_m": 250.0,
+      "expected_lat": 41.272641,
+      "expected_lon": 1.977695
+    },
+    {
+      "id": "gblind_global_plus_code_424",
+      "category": "global_plus_code",
+      "region": "CA",
+      "source_dataset": "olc_global",
+      "query": "85X2FCPF+GX",
+      "max_error_m": 250.0,
+      "expected_lat": 49.486354,
+      "expected_lon": -119.575035
+    },
+    {
+      "id": "gblind_global_plus_code_425",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "868M8979+7Q",
+      "max_error_m": 250.0,
+      "expected_lat": 36.313154,
+      "expected_lon": -86.630555
+    },
+    {
+      "id": "gblind_global_plus_code_426",
+      "category": "global_plus_code",
+      "region": "AU",
+      "source_dataset": "olc_global",
+      "query": "8FVMW49Q+HQ",
+      "max_error_m": 250.0,
+      "expected_lat": 47.918961,
+      "expected_lon": 13.139483
+    },
+    {
+      "id": "gblind_global_plus_code_427",
+      "category": "global_plus_code",
+      "region": "PO",
+      "source_dataset": "olc_global",
+      "query": "8FXXJ7H7+VF",
+      "max_error_m": 250.0,
+      "expected_lat": 49.629723,
+      "expected_lon": 19.263697
+    },
+    {
+      "id": "gblind_global_plus_code_428",
+      "category": "global_plus_code",
+      "region": "GE",
+      "source_dataset": "olc_global",
+      "query": "9F4M4FV7+3R",
+      "max_error_m": 250.0,
+      "expected_lat": 52.142747,
+      "expected_lon": 13.464532
+    },
+    {
+      "id": "gblind_global_plus_code_429",
+      "category": "global_plus_code",
+      "region": "UN",
+      "source_dataset": "olc_global",
+      "query": "86CFHJ72+5F",
+      "max_error_m": 250.0,
+      "expected_lat": 38.562928,
+      "expected_lon": -90.398855
+    },
+    {
+      "id": "gblind_global_plus_code_430",
+      "category": "global_plus_code",
+      "region": "DE",
+      "source_dataset": "olc_global",
+      "query": "9F8GF89Q+28",
+      "max_error_m": 250.0,
+      "expected_lat": 56.467624,
+      "expected_lon": 10.338288
+    },
+    {
+      "id": "gblind_global_coordinate_431",
+      "category": "global_coordinate",
+      "region": "ME",
+      "source_dataset": "wgs84_coord",
+      "query": "28.67308, -106.11509",
+      "max_error_m": 50.0,
+      "expected_lat": 28.673078,
+      "expected_lon": -106.115091
+    },
+    {
+      "id": "gblind_global_coordinate_432",
+      "category": "global_coordinate",
+      "region": "UN",
+      "source_dataset": "wgs84_coord",
+      "query": "42.69649°N, 75.51119°W",
+      "max_error_m": 50.0,
+      "expected_lat": 42.696486,
+      "expected_lon": -75.511191
+    },
+    {
+      "id": "gblind_global_coordinate_433",
+      "category": "global_coordinate",
+      "region": "SW",
+      "source_dataset": "wgs84_coord",
+      "query": "47.52181, 7.60118",
+      "max_error_m": 50.0,
+      "expected_lat": 47.521806,
+      "expected_lon": 7.601176
+    },
+    {
+      "id": "gblind_global_coordinate_434",
+      "category": "global_coordinate",
+      "region": "FR",
+      "source_dataset": "wgs84_coord",
+      "query": "44.80810°N, 0.55535°W",
+      "max_error_m": 50.0,
+      "expected_lat": 44.808104,
+      "expected_lon": -0.555346
+    },
+    {
+      "id": "gblind_global_coordinate_435",
+      "category": "global_coordinate",
+      "region": "BE",
+      "source_dataset": "wgs84_coord",
+      "query": "50.53640, 5.46365",
+      "max_error_m": 50.0,
+      "expected_lat": 50.5364,
+      "expected_lon": 5.46365
+    },
+    {
+      "id": "gblind_global_coordinate_436",
+      "category": "global_coordinate",
+      "region": "UN",
+      "source_dataset": "wgs84_coord",
+      "query": "41.59325°N, 87.15223°W",
+      "max_error_m": 50.0,
+      "expected_lat": 41.593248,
+      "expected_lon": -87.152229
+    },
+    {
+      "id": "gblind_global_coordinate_437",
+      "category": "global_coordinate",
+      "region": "UN",
+      "source_dataset": "wgs84_coord",
+      "query": "29.63394, -90.74526",
+      "max_error_m": 50.0,
+      "expected_lat": 29.633935,
+      "expected_lon": -90.745256
+    },
+    {
+      "id": "gblind_global_coordinate_438",
+      "category": "global_coordinate",
+      "region": "UN",
+      "source_dataset": "wgs84_coord",
+      "query": "42.99230°N, 78.22663°W",
+      "max_error_m": 50.0,
+      "expected_lat": 42.992299,
+      "expected_lon": -78.226633
+    },
+    {
+      "id": "gblind_global_coordinate_439",
+      "category": "global_coordinate",
+      "region": "CA",
+      "source_dataset": "wgs84_coord",
+      "query": "43.31586, -80.84011",
+      "max_error_m": 50.0,
+      "expected_lat": 43.315863,
+      "expected_lon": -80.840106
+    },
+    {
+      "id": "gblind_global_coordinate_440",
+      "category": "global_coordinate",
+      "region": "UN",
+      "source_dataset": "wgs84_coord",
+      "query": "36.99617°N, 107.44110°W",
+      "max_error_m": 50.0,
+      "expected_lat": 36.996171,
+      "expected_lon": -107.441101
+    },
+    {
+      "id": "gblind_unmatchable_441",
+      "category": "unmatchable",
+      "region": "US",
+      "source_dataset": "adversarial_global_fake",
+      "query": "93712 Plmoknijb Ave, Boston, MA 02116",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_442",
+      "category": "unmatchable",
+      "region": "US",
+      "source_dataset": "adversarial_global_fake",
+      "query": "82641 Qazwsxed Rd, Austin, TX 78701",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_443",
+      "category": "unmatchable",
+      "region": "US",
+      "source_dataset": "adversarial_global_fake",
+      "query": "76432 Vfrtgbnhy St, Denver, CO 80202",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_444",
+      "category": "unmatchable",
+      "region": "GB",
+      "source_dataset": "adversarial_global_fake",
+      "query": "64821 Mnbvcxz Rd, London EC2R 8EJ, UK",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_445",
+      "category": "unmatchable",
+      "region": "GB",
+      "source_dataset": "adversarial_global_fake",
+      "query": "53192 Asdfghjkl Ln, Edinburgh EH1 2NG, UK",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_446",
+      "category": "unmatchable",
+      "region": "DE",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Plmoknijbstrasse 8391, 10115 Berlin, Germany",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_447",
+      "category": "unmatchable",
+      "region": "DE",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Qazwsxedweg 6612, 20095 Hamburg, Germany",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_448",
+      "category": "unmatchable",
+      "region": "FR",
+      "source_dataset": "adversarial_global_fake",
+      "query": "83712 Rue de Mnbvcxz, 75008 Paris, France",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_449",
+      "category": "unmatchable",
+      "region": "FR",
+      "source_dataset": "adversarial_global_fake",
+      "query": "62410 Boulevard Asdfghj, 13001 Marseille, France",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_450",
+      "category": "unmatchable",
+      "region": "NL",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Plmokngracht 7712, 1017 Amsterdam, Netherlands",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_451",
+      "category": "unmatchable",
+      "region": "CH",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Mnbvcxzstrasse 8214, 1204 Geneva, Switzerland",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_452",
+      "category": "unmatchable",
+      "region": "ES",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Calle Plmoknijb 6345, 08001 Barcelona, Spain",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_453",
+      "category": "unmatchable",
+      "region": "IT",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Via Asdfghjkl 7219, 20121 Milano, Italy",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_454",
+      "category": "unmatchable",
+      "region": "CA",
+      "source_dataset": "adversarial_global_fake",
+      "query": "90716 Qazwsxed Ave, Vancouver V6B 1A1, Canada",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_455",
+      "category": "unmatchable",
+      "region": "AU",
+      "source_dataset": "adversarial_global_fake",
+      "query": "73819 Mnbvcxz Rd, Melbourne VIC 3000, Australia",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_456",
+      "category": "unmatchable",
+      "region": "JP",
+      "source_dataset": "adversarial_global_fake",
+      "query": "87321 Plmoknijb St, Shinjuku, Tokyo, Japan",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_457",
+      "category": "unmatchable",
+      "region": "BR",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Rua Asdfghjkl 9712, Rio de Janeiro, Brazil",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_458",
+      "category": "unmatchable",
+      "region": "MX",
+      "source_dataset": "adversarial_global_fake",
+      "query": "Avenida Mnbvcxz 6432, Guadalajara, Mexico",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "fake_street"
+    },
+    {
+      "id": "gblind_unmatchable_459",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "plmoknijb 88321 uhvyg",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_460",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "trfgvbhyu 22194 nmklp",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_461",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "asdfqwerz 55109 xcvbn",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_462",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "hjkluiopm 99412 nbvcx",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_463",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "zaqxswcdev 77621 frbgt",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_464",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "mjuynhbgv 33812 fcdxs",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_465",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "lkmnjibhu 66412 vgycf",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_466",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "qwerzxcva 11298 sdfgh",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_467",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "yhnujmikl 44812 opqwe",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_468",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "edcrfvtgb 77912 yhnuj",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_469",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "rfvtgbyhn 55312 ujmik",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    },
+    {
+      "id": "gblind_unmatchable_470",
+      "category": "unmatchable",
+      "region": "GLOBAL",
+      "source_dataset": "adversarial_gibberish",
+      "query": "tgbyhnujm 88214 ikolp",
+      "max_error_m": 0.0,
+      "unmatchable": true,
+      "subtype": "gibberish"
+    }
+  ],
+  "sha256": "381706c3b00aed8e5704d9338e7672ea8e774be7635f74a4baf515625a6eaf0c"
+}

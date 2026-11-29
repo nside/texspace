@@ -314,9 +314,11 @@ impl IndexBuilder {
             }
         }
 
-        // Assign deterministic sorted attr_ids (1..=M).
+        // Assign deterministic length-first sorted attr_ids (1..=M) so short canonical names
+        // ("berlin", "london", "tokyo") always precede long multi-word POI phrases inside
+        // trigram posting lists and never get crowded out during fuzzy candidate truncation.
         let mut attr_list: Vec<(String, Vec<usize>)> = attr_to_entities.into_iter().collect();
-        attr_list.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        attr_list.sort_unstable_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
 
         info!(
             distinct_attributes = attr_list.len(),
@@ -510,6 +512,60 @@ impl IndexBuilder {
                         &p.postcode,
                         &p.geom_wkb,
                     ])?;
+                }
+            }
+
+            {
+                // Populate compact `admin_attrs` table (~50 KB/shard) with ALL primary + dual-script
+                // attributes of administrative divisions and major landmarks so Router v3 captures
+                // global prominence & multilingual aliases (`"tokyo"` for `"東京都"`) in milliseconds.
+                let mut admin_map: HashMap<&str, (u8, f64)> = HashMap::new();
+                for ent in &entities {
+                    let keep = matches!(
+                        ent.layer,
+                        Layer::Country
+                            | Layer::Region
+                            | Layer::County
+                            | Layer::Locality
+                            | Layer::Macrohood
+                    ) || (matches!(ent.layer, Layer::Landmark | Layer::Campus)
+                        && ent.popularity >= 0.70);
+                    if !keep {
+                        continue;
+                    }
+                    let lyr = ent.layer as u8;
+                    let rank_key = |l: u8, p: f64| -> f64 {
+                        match l {
+                            0 => (p * 0.5 + 0.50).min(1.0),
+                            1 => (p * 0.55 + 0.42).min(1.0),
+                            3 => (p * 0.70 + 0.25).min(1.0),
+                            2 | 4 => (p * 0.65 + 0.15).min(1.0),
+                            _ => (p * 0.75).min(0.90),
+                        }
+                    };
+                    let new_score = rank_key(lyr, ent.popularity);
+                    for attr in &ent.attributes {
+                        if attr.chars().count() < 2 {
+                            continue;
+                        }
+                        admin_map
+                            .entry(attr.as_str())
+                            .and_modify(|cur| {
+                                if new_score > rank_key(cur.0, cur.1) {
+                                    *cur = (lyr, ent.popularity);
+                                }
+                            })
+                            .or_insert((lyr, ent.popularity));
+                    }
+                }
+                let mut admin_rows: Vec<(&str, u8, f64)> =
+                    admin_map.into_iter().map(|(k, (l, p))| (k, l, p)).collect();
+                admin_rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
+                let mut stmt = tx.prepare(
+                    "INSERT INTO admin_attrs (norm, layer, pop) VALUES (?1, ?2, ?3)",
+                )?;
+                for (norm, lyr, pop) in admin_rows {
+                    stmt.execute(params![norm, lyr as i64, pop])?;
                 }
             }
 

@@ -36,29 +36,79 @@ impl PointKind {
     }
 }
 
-/// Cover a `(lat, lon)` point with a spherical cap of `radius_m` meters.
+/// Cover a `(lat, lon)` point with a conservative, hole-free spherical disk of `radius_m` meters.
+/// Combines S2 `Cap` covering with an explicit interior lat/lon cell grid at the cap's target S2
+/// level so disks straddling S2 face boundaries or the Prime Meridian (e.g. London at `0°` lon)
+/// can NEVER leave interior holes.
 pub fn cover_point(lat: f64, lon: f64, radius_m: f64, max_cells: usize) -> S2Footprint {
     if !is_valid_lat_lon(lat, lon) {
         return S2Footprint::default();
     }
+    let eff_radius = radius_m.max(10.0);
     let center = LatLng::from_degrees(lat, lon).to_point();
-    let angle = Angle::from_radians((radius_m.max(10.0)) / EARTH_RADIUS_M);
+    let angle = Angle::from_radians(eff_radius / EARTH_RADIUS_M);
     let cap = Cap::from_center_angle(center, angle);
-    let max_level = if radius_m >= 10_000.0 {
+    let max_level = if eff_radius >= 10_000.0 {
         11
-    } else if radius_m >= 2_000.0 {
+    } else if eff_radius >= 2_000.0 {
         13
-    } else if radius_m >= 500.0 {
+    } else if eff_radius >= 500.0 {
         14
     } else {
         16
     };
+    let eff_max_cells = if eff_radius >= 5_000.0 {
+        max_cells.max(12)
+    } else {
+        max_cells.max(1)
+    };
     let coverer = RegionCoverer::new()
         .min_level(Level::new(4))
         .max_level(Level::new(max_level))
-        .max_cells(max_cells.max(1));
+        .max_cells(eff_max_cells);
     let union = coverer.covering(&cap);
-    S2Footprint::from_cell_union(&union)
+    let mut raw: Vec<u64> = S2Footprint::from_cell_union(&union).cells().to_vec();
+
+    // For multi-kilometer point radii (polygon-less localities/megacities like London/Tokyo/Berlin),
+    // also sample a dense interior grid at `grid_level` inside the radius disk so every interior
+    // point is guaranteed covered even across S2 face/Prime-Meridian boundaries.
+    if eff_radius >= 1_500.0 {
+        let grid_level = Level::new(if eff_radius >= 15_000.0 {
+            10
+        } else if eff_radius >= 5_000.0 {
+            11
+        } else {
+            12
+        });
+        let dlat = eff_radius / 111_320.0;
+        let cos_lat = lat.to_radians().cos().abs().max(0.15);
+        let dlon = dlat / cos_lat;
+        let steps: i32 = 8;
+        for iy in -steps..=steps {
+            let fy = (iy as f64) / (steps as f64);
+            let p_lat = (lat + fy * dlat).clamp(-89.9, 89.9);
+            for ix in -steps..=steps {
+                let fx = (ix as f64) / (steps as f64);
+                if fx * fx + fy * fy > 1.08 {
+                    continue;
+                }
+                let mut p_lon = lon + fx * dlon;
+                if p_lon > 180.0 {
+                    p_lon -= 360.0;
+                } else if p_lon < -180.0 {
+                    p_lon += 360.0;
+                }
+                let cid = s2rst::s2::CellId::from_lat_lng(&LatLng::from_degrees(p_lat, p_lon))
+                    .parent_at_level(grid_level)
+                    .0;
+                raw.push(cid);
+            }
+        }
+    }
+
+    let mut fp = S2Footprint::from_raw_cells(raw);
+    fp.coarsen_to_max_cells(eff_max_cells.max(16));
+    fp
 }
 
 /// Cover a geographic bounding box `(min_lat, min_lon, max_lat, max_lon)`.
@@ -284,4 +334,30 @@ pub fn is_valid_lat_lon(lat: f64, lon: f64) -> bool {
         && (-90.0..=90.0).contains(&lat)
         && (-180.0..=180.0).contains(&lon)
         && !(lat == 0.0 && lon == 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Footprint;
+
+    #[test]
+    fn megacity_point_cover_is_hole_free_across_prime_meridian() {
+        let london = cover_point(51.507446, -0.127765, 25_000.0, 4);
+        // Marylebone Baker St, Downing St, Tower Bridge, Canary Wharf, Paddington — all inside 25 km
+        for (la, lo) in [
+            (51.5215, -0.1573),
+            (51.5034, -0.1276),
+            (51.5055, -0.0754),
+            (51.5054, -0.0235),
+            (51.5154, -0.1755),
+            (51.5007, 0.0032),
+        ] {
+            let pt = cover_point(la, lo, 100.0, 4);
+            assert!(
+                !london.intersect(&pt).is_empty(),
+                "London 25km footprint missed interior point ({la}, {lo})"
+            );
+        }
+    }
 }

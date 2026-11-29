@@ -1,7 +1,68 @@
 //! Lightweight pure-Rust WKT parser for POLYGON and MULTIPOLYGON geometries
 //! (used to ingest parcel CSVs like DataSF's Parcels export with zero extra dependencies).
 
-use geo::{Coord, Geometry, LineString, MultiPolygon, Polygon};
+use geo::{Coord, Geometry, LineString, MultiLineString, MultiPolygon, Point, Polygon};
+
+/// Parse any WKT `POINT`, `LINESTRING`, `MULTILINESTRING`, `POLYGON`, or `MULTIPOLYGON`
+/// string into `geo::Geometry<f64>`.
+pub fn parse_wkt(raw: &str) -> Option<Geometry<f64>> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let upper = s.to_ascii_uppercase();
+    if upper.starts_with("POLYGON") || upper.starts_with("MULTIPOLYGON") {
+        return parse_wkt_polygon(s);
+    }
+    if let Some(rest) = strip_prefix_ci(s, &upper, "MULTILINESTRING") {
+        let inner = strip_outer_parens(rest.trim())?;
+        let mut lines = Vec::new();
+        for g in split_top_level_groups(inner) {
+            if let Some(ls) = parse_coord_line(g) {
+                lines.push(ls);
+            }
+        }
+        if lines.is_empty() {
+            None
+        } else if lines.len() == 1 {
+            Some(Geometry::LineString(lines.into_iter().next().unwrap()))
+        } else {
+            Some(Geometry::MultiLineString(MultiLineString::new(lines)))
+        }
+    } else if let Some(rest) = strip_prefix_ci(s, &upper, "LINESTRING") {
+        let inner = strip_outer_parens(rest.trim())?;
+        Some(Geometry::LineString(parse_coord_line(inner)?))
+    } else if let Some(rest) = strip_prefix_ci(s, &upper, "POINT") {
+        let inner = strip_outer_parens(rest.trim())?;
+        let mut nums = inner.split_whitespace();
+        let x: f64 = nums.next()?.parse().ok()?;
+        let y: f64 = nums.next()?.parse().ok()?;
+        if x.is_finite() && y.is_finite() {
+            Some(Geometry::Point(Point::new(x, y)))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+fn parse_coord_line(s: &str) -> Option<LineString<f64>> {
+    let mut coords = Vec::new();
+    for pt_str in s.split(',') {
+        let mut nums = pt_str.split_whitespace();
+        let x: f64 = nums.next()?.parse().ok()?;
+        let y: f64 = nums.next()?.parse().ok()?;
+        if x.is_finite() && y.is_finite() {
+            coords.push(Coord { x, y });
+        }
+    }
+    if coords.len() >= 2 {
+        Some(LineString::new(coords))
+    } else {
+        None
+    }
+}
 
 /// Parse a WKT `POLYGON (...)` or `MULTIPOLYGON (...)` string into `geo::Geometry<f64>`.
 pub fn parse_wkt_polygon(raw: &str) -> Option<Geometry<f64>> {

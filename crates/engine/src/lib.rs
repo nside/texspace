@@ -18,7 +18,7 @@ use texspace_index::IndexReader;
 use texspace_ingest::parcels::normalize_apn;
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::{cover_point, cover_rect, Footprint, S2Footprint};
-use texspace_text::tokenize;
+use texspace_text::{parse_direct_coordinate, tokenize};
 
 pub use autocomplete::execute_autocomplete;
 pub use relational::{
@@ -146,6 +146,63 @@ pub fn execute_query(
 ) -> Result<SearchResponse> {
     let t_total = Instant::now();
     let limit = if opts.limit == 0 { 5 } else { opts.limit };
+
+    // 0. Fast-path direct WGS84 coordinates (`"37.7749, -122.4194"`) & Open Location Codes
+    //    (Plus Codes like `"849VCWC8+R9"`, `"8Q7XMQJ9+X7"`), enriched with reverse context.
+    if let Some((lat, lon, kind)) = parse_direct_coordinate(query) {
+        let rev = execute_reverse(
+            reader,
+            lat,
+            lon,
+            &ReverseOptions {
+                limit: 1,
+                max_radius_m: 500.0,
+            },
+        )
+        .ok();
+        let top_rev = rev.and_then(|r| r.results.into_iter().next());
+        let (label, apn, parcel_geometry) = match top_rev {
+            Some(r) => (
+                format!("{} ({lat:.5}, {lon:.5})", r.label),
+                r.apn,
+                r.parcel_geometry,
+            ),
+            None => (format!("{lat:.6}, {lon:.6}"), None, None),
+        };
+        let ms = t_total.elapsed().as_secs_f64() * 1000.0;
+        return Ok(SearchResponse {
+            query: query.to_string(),
+            results: vec![SearchResult {
+                entity_id: 0,
+                source: Source::Osm,
+                layer: Layer::Address,
+                source_id: format!("{kind}:{lat:.6}:{lon:.6}"),
+                name: query.trim().to_string(),
+                label,
+                lat,
+                lon,
+                score: 10.5,
+                confidence: 0.99,
+                match_type: kind.to_string(),
+                match_level: kind.to_string(),
+                housenumber: None,
+                apn,
+                parcel_geometry,
+                matched_attributes: vec![query.trim().to_string()],
+                matched_tokens: vec![query.trim().to_string()],
+                unmatched_tokens: Vec::new(),
+                conflicting_tokens: Vec::new(),
+                rank_features: None,
+            }],
+            timings: QueryTimingsMs {
+                subsequence_ms: 0.0,
+                texspace_dfs_ms: 0.0,
+                resolve_rank_ms: ms,
+                total_ms: ms,
+            },
+            explain: None,
+        });
+    }
 
     let tokens = tokenize(query);
     if tokens.is_empty() {

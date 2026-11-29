@@ -8,8 +8,9 @@ use rayon::prelude::*;
 use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
 use texspace_index::{IndexReader, RouterReader, ShardDescriptor};
+use texspace_ingest::{Layer, Source};
 use texspace_spatial::haversine_meters;
-use texspace_text::{enumerate_subsequences, tokenize};
+use texspace_text::{enumerate_subsequences, parse_direct_coordinate, tokenize};
 
 use crate::{
     execute_autocomplete, execute_query, execute_reverse, extract_apn_candidates, ExplainTrace,
@@ -42,6 +43,9 @@ struct ReaderCacheKey {
     parcels_path: Option<PathBuf>,
 }
 
+/// Maximum open shard handles kept warm per worker thread (bounds FD & RSS usage at 300+ global shards).
+const MAX_OPEN_SHARDS_PER_THREAD: usize = 24;
+
 struct CachedRouter {
     fp: FileFingerprint,
     reader: RouterReader,
@@ -50,12 +54,14 @@ struct CachedRouter {
 struct CachedReader {
     core_fp: FileFingerprint,
     parcels_fp: Option<FileFingerprint>,
+    last_used: u64,
     reader: IndexReader,
 }
 
 thread_local! {
     static THREAD_ROUTERS: RefCell<HashMap<PathBuf, CachedRouter>> = RefCell::new(HashMap::new());
-    static THREAD_READERS: RefCell<HashMap<ReaderCacheKey, CachedReader>> = RefCell::new(HashMap::new());
+    static THREAD_READERS: RefCell<(u64, HashMap<ReaderCacheKey, CachedReader>)> =
+        RefCell::new((0, HashMap::new()));
 }
 
 /// Borrow a warm, thread-local persistent `RouterReader` (auto-reopening if the underlying file changed).
@@ -79,11 +85,20 @@ pub(crate) fn with_cached_router<T>(
     })
 }
 
-/// Borrow a warm, thread-local persistent `IndexReader` (with its mmap, prepared statements,
+/// Borrow a warm, thread-local LRU-bounded `IndexReader` (with its mmap, prepared statements,
 /// and in-memory attribute/trigram/WOF caches preserved across queries on this thread).
 pub(crate) fn with_cached_reader<T>(
     core_path: &Path,
     parcels_path: Option<&Path>,
+    f: impl FnOnce(&IndexReader) -> Result<T>,
+) -> Result<T> {
+    with_cached_reader_budget(core_path, parcels_path, false, f)
+}
+
+pub(crate) fn with_cached_reader_budget<T>(
+    core_path: &Path,
+    parcels_path: Option<&Path>,
+    compact_budget: bool,
     f: impl FnOnce(&IndexReader) -> Result<T>,
 ) -> Result<T> {
     let key = ReaderCacheKey {
@@ -93,21 +108,43 @@ pub(crate) fn with_cached_reader<T>(
     let core_fp = file_fingerprint(core_path);
     let parcels_fp = parcels_path.map(file_fingerprint);
     THREAD_READERS.with(|cell| {
-        let mut map = cell.borrow_mut();
+        let mut guard = cell.borrow_mut();
+        guard.0 = guard.0.wrapping_add(1);
+        let tick = guard.0;
+        let map = &mut guard.1;
+
         let needs_open = match map.get(&key) {
             Some(entry) => entry.core_fp != core_fp || entry.parcels_fp != parcels_fp,
             None => true,
         };
         if needs_open {
-            let reader = IndexReader::open_with_parcels(core_path, parcels_path)?;
+            // Bounded LRU eviction: never exceed `MAX_OPEN_SHARDS_PER_THREAD` open SQLite handles.
+            if !map.contains_key(&key) && map.len() >= MAX_OPEN_SHARDS_PER_THREAD {
+                if let Some(evict_key) = map
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    map.remove(&evict_key);
+                }
+            }
+            let reader = if compact_budget {
+                // Planet-scale budget: 512 MB mmap + 16 MB cache per shard keeps 24 open shards compact.
+                IndexReader::open_with_budget(core_path, parcels_path, 536_870_912, 16_384)?
+            } else {
+                IndexReader::open_with_parcels(core_path, parcels_path)?
+            };
             map.insert(
                 key.clone(),
                 CachedReader {
                     core_fp,
                     parcels_fp,
+                    last_used: tick,
                     reader,
                 },
             );
+        } else if let Some(entry) = map.get_mut(&key) {
+            entry.last_used = tick;
         }
         let entry = map.get(&key).expect("reader just inserted");
         f(&entry.reader)
@@ -371,6 +408,64 @@ impl TexspaceEngine {
     }
 
     pub fn query(&self, text: &str, opts: &QueryOptions) -> Result<SearchResponse> {
+        // Fast-path direct WGS84 coordinates (`"37.7749, -122.4194"`) & Plus Codes (`"8Q7XMQJ9+X7"`)
+        // across all partitioned shards & overlays via direct reverse enrichment (`< 1 ms`).
+        if let Some((lat, lon, kind)) = parse_direct_coordinate(text) {
+            let t0 = Instant::now();
+            let rev = self
+                .reverse(
+                    lat,
+                    lon,
+                    &ReverseOptions {
+                        limit: 1,
+                        max_radius_m: 500.0,
+                    },
+                )
+                .ok();
+            let top_rev = rev.and_then(|r| r.results.into_iter().next());
+            let (label, apn, parcel_geometry) = match top_rev {
+                Some(r) => (
+                    format!("{} ({lat:.5}, {lon:.5})", r.label),
+                    r.apn,
+                    r.parcel_geometry,
+                ),
+                None => (format!("{lat:.6}, {lon:.6}"), None, None),
+            };
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return Ok(SearchResponse {
+                query: text.to_string(),
+                results: vec![SearchResult {
+                    entity_id: 0,
+                    source: Source::Osm,
+                    layer: Layer::Address,
+                    source_id: format!("{kind}:{lat:.6}:{lon:.6}"),
+                    name: text.trim().to_string(),
+                    label,
+                    lat,
+                    lon,
+                    score: 10.5,
+                    confidence: 0.99,
+                    match_type: kind.to_string(),
+                    match_level: kind.to_string(),
+                    housenumber: None,
+                    apn,
+                    parcel_geometry,
+                    matched_attributes: vec![text.trim().to_string()],
+                    matched_tokens: vec![text.trim().to_string()],
+                    unmatched_tokens: Vec::new(),
+                    conflicting_tokens: Vec::new(),
+                    rank_features: None,
+                }],
+                timings: QueryTimingsMs {
+                    subsequence_ms: 0.0,
+                    texspace_dfs_ms: 0.0,
+                    resolve_rank_ms: ms,
+                    total_ms: ms,
+                },
+                explain: None,
+            });
+        }
+
         let mut base = match &self.inner {
             EngineInner::Single {
                 core_path,
@@ -641,11 +736,13 @@ fn execute_partitioned_query(
         .collect();
 
     // Execute query in parallel across routed shards (fast-path single shard avoids rayon dispatch overhead).
+    let compact_budget = shards.len() > 8;
     let shard_responses: Vec<Result<SearchResponse>> = if selected_indices.len() == 1 {
         let sd = &shards[selected_indices[0]];
-        vec![with_cached_reader(
+        vec![with_cached_reader_budget(
             &sd.core_path,
             sd.parcels_path.as_deref(),
+            compact_budget,
             |reader| execute_query(reader, query, opts),
         )]
     } else {
@@ -653,9 +750,12 @@ fn execute_partitioned_query(
             .par_iter()
             .map(|&idx| {
                 let sd = &shards[idx];
-                with_cached_reader(&sd.core_path, sd.parcels_path.as_deref(), |reader| {
-                    execute_query(reader, query, opts)
-                })
+                with_cached_reader_budget(
+                    &sd.core_path,
+                    sd.parcels_path.as_deref(),
+                    compact_budget,
+                    |reader| execute_query(reader, query, opts),
+                )
             })
             .collect()
     };
@@ -704,6 +804,53 @@ fn execute_partitioned_query(
 }
 
 fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) -> Vec<SearchResult> {
+    // Cross-shard geographic-grounding & spatial-join guard:
+    // 1. If any routed shard explained a query with >= 2 geographic attributes (e.g. `gb_lon` matching
+    //    `["baker st", "london"]`) covering a non-numeric geographic token (`"london"`), penalize
+    //    ungrounded single-attribute street interpolations from other shards that dropped it.
+    // 2. If any routed shard resolved a true multi-attribute spatial join (`matched_attributes.len() >= 2`,
+    //    e.g. `in_north` matching `["taj mahal", "agra"]`) covering the exact same token count, penalize
+    //    a noisy single-attribute Overture commercial POI from another shard (e.g. a restaurant in
+    //    South India literally named `"Taj Mahal, Agra."`) so genuine spatial joins always win!
+    let mut grounded_word_tokens: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
+    let mut max_spatial_join_tokens: usize = 0;
+    for r in &all_results {
+        if r.matched_attributes.len() >= 2 {
+            max_spatial_join_tokens = max_spatial_join_tokens.max(r.matched_tokens.len());
+            for t in &r.matched_tokens {
+                if t.chars().count() >= 3 && !t.bytes().any(|b| b.is_ascii_digit()) {
+                    grounded_word_tokens.insert(t.clone());
+                }
+            }
+        }
+    }
+    if !grounded_word_tokens.is_empty() {
+        for r in &mut all_results {
+            if r.matched_attributes.len() <= 1 && r.match_type == "interpolated" {
+                let dropped_grounded = r
+                    .unmatched_tokens
+                    .iter()
+                    .any(|u| grounded_word_tokens.contains(u));
+                if dropped_grounded {
+                    r.score -= 2.4;
+                }
+            } else if r.matched_attributes.len() == 1
+                && r.source == texspace_ingest::Source::Overture
+                && matches!(
+                    r.layer,
+                    texspace_ingest::Layer::Venue
+                        | texspace_ingest::Layer::Landmark
+                        | texspace_ingest::Layer::Campus
+                )
+                && max_spatial_join_tokens >= r.matched_tokens.len()
+                && max_spatial_join_tokens >= 2
+            {
+                r.score -= 1.2;
+            }
+        }
+    }
+
     all_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
     let mut deduped: Vec<SearchResult> = Vec::with_capacity(limit);
     for cand in all_results {
@@ -802,29 +949,165 @@ fn route_shards(
     }
     unique_texts.sort();
     unique_texts.dedup();
-    let attr_shards = router.lookup_attr_shards(&unique_texts)?;
+    let attr_entries = router.lookup_attr_entries(&unique_texts)?;
 
     let mut shard_token_cov = vec![0u64; n];
     let mut shard_selective_score = vec![0.0f64; n];
+    let mut exact_covered_any_shard = 0u64;
 
+    // First identify tokens covered by a 2-token street-suffix phrase (e.g. `"baker st"`),
+    // so an incidental single-token town name (`"baker"`, CA/TX) does not double-count against
+    // the real target shard (`gb_lon` for `"221B Baker Street, London"`), while NEVER down-weighting
+    // real city names (`"berlin"`, `"agra"`) that also appear inside a noisy 3-token POI name!
+    let mut street_phrase_mask = 0u64;
     for (sub, cands) in subseqs.iter().zip(compounds.iter()) {
-        let matched_bm = attr_shards
+        if sub.len != 2 {
+            continue;
+        }
+        let ends_street = sub
+            .text
+            .split_whitespace()
+            .last()
+            .is_some_and(texspace_text::is_bare_street_affix);
+        if !ends_street {
+            continue;
+        }
+        let matched_entry = attr_entries
             .get(&sub.text)
-            .or_else(|| cands.iter().find_map(|c| attr_shards.get(c)));
-        if let Some(bm) = matched_bm {
-            let masked = bm & &allowed;
+            .or_else(|| cands.iter().find_map(|c| attr_entries.get(c)));
+        if let Some(entry) = matched_entry {
+            if !(&entry.shards & &allowed).is_empty() {
+                street_phrase_mask |= sub.mask;
+            }
+        }
+    }
+
+    let mut prominent_admin_shards: Vec<usize> = Vec::new();
+    let mut shard_has_postal = vec![false; n];
+    for (sub, cands) in subseqs.iter().zip(compounds.iter()) {
+        // Ignore bare 1–3 digit house numbers (e.g. `"400"`, `"43"`, `"1"`, `"99"`) during
+        // shard routing so random numbered roads on other continents never trigger cross-continent fan-out,
+        // while PRESERVING 4-digit postcodes (AU/CH/BE/AT/DK/NO: `2160`, `8165`, `3930`, `8562`)!
+        if sub.len == 1
+            && sub.text.len() <= 3
+            && sub.text.bytes().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        let is_postal_sub = (sub.len == 1
+            && (texspace_text::is_international_postal_token(&sub.text)
+                || (sub.text.len() == 4
+                    && sub.text.bytes().all(|b| b.is_ascii_digit())
+                    && sub.start > 0)))
+            || (sub.len == 2
+                && sub.text.len() >= 6
+                && sub
+                    .text
+                    .split_whitespace()
+                    .all(|p| p.bytes().all(|b| b.is_ascii_alphanumeric()))
+                && sub.text.bytes().any(|b| b.is_ascii_digit())
+                && texspace_text::is_international_postal_token(
+                    &sub.text.replace(' ', ""),
+                ));
+        let matched_entry = attr_entries
+            .get(&sub.text)
+            .or_else(|| cands.iter().find_map(|c| attr_entries.get(c)));
+        if let Some(entry) = matched_entry {
+            let masked = &entry.shards & &allowed;
             let shard_cnt = masked.len();
             if shard_cnt == 0 {
                 continue;
             }
-            // Attributes appearing in only 1 shard (e.g. "94112", "honolulu", "palo alto") get a
-            // strong selectivity weight so they cleanly pinpoint the target shard.
-            let weight = (sub.len as f64) / (shard_cnt as f64);
+            exact_covered_any_shard |= sub.mask;
+            // Down-weight single-token sub-spans completely contained inside a matched street phrase.
+            let subspan_factor = if sub.len == 1 && (sub.mask & street_phrase_mask) == sub.mask {
+                0.15
+            } else {
+                1.0
+            };
+            // Cap single-subsequence selectivity weight at 2.0 so a noisy 3-token POI containing a
+            // city name on the wrong continent (`"Taj Mahal, Agra."` in South India) cannot drown out
+            // the actual city + landmark shard (`in_north`).
+            // Give postal codes a strong floor so a real ZIP/PLZ/postcode (even if shared with 4-5
+            // other countries globally) keeps the true postcode shard competitive against a conflicting city!
+            let base_w = (sub.len as f64).min(2.0) / (shard_cnt as f64);
+            let weight = if is_postal_sub {
+                base_w.max(0.55) * subspan_factor
+            } else {
+                base_w * subspan_factor
+            };
             for sid in masked.iter() {
                 let i = sid as usize;
                 if i < n {
                     shard_token_cov[i] |= sub.mask;
                     shard_selective_score[i] += weight;
+                    if is_postal_sub {
+                        shard_has_postal[i] = true;
+                    }
+                }
+            }
+            // Router v3 prominence tiebreak: ONLY apply when `top_shards` genuinely differentiates
+            // prominence (NOT on uniform country-wide ties like `"united states"` tied at `252` across
+            // all 52 US states, which would otherwise arbitrarily favor `us_ak`/`us_al`/`us_ar`/`us_az`!).
+            let has_prominence_contrast = !entry.top_shards.is_empty()
+                && (shard_cnt <= 6
+                    || entry.top_shards[0].1
+                        > entry.top_shards.last().map(|t| t.1).unwrap_or(0).saturating_add(6));
+            if shard_cnt > 1 && has_prominence_contrast {
+                for &(sid, pop_u8) in &entry.top_shards {
+                    let i = sid as usize;
+                    if i < n && allowed.contains(sid) {
+                        let p = pop_u8 as f64 / 255.0;
+                        shard_selective_score[i] += p * p * 1.80 * subspan_factor;
+                    }
+                }
+                if subspan_factor >= 0.5 {
+                    if let Some(&(top_sid, top_pop)) = entry.top_shards.first() {
+                        let ti = top_sid as usize;
+                        if top_pop >= 150 && ti < n && allowed.contains(top_sid) {
+                            prominent_admin_shards.push(ti);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Co-occurrence boost: a shard matching BOTH a postal code AND at least one other query
+    // token (e.g. `us_ny` matching `"heron rd"` + `"13646"` in `"13 Heron Road 13646 Phoenix"`)
+    // gets a decisive boost so postal-vs-city conflicts always route to the true postcode shard!
+    for i in 0..n {
+        if shard_has_postal[i] && shard_token_cov[i].count_ones() >= 2 {
+            shard_selective_score[i] += 1.25;
+        }
+    }
+
+    // Router v3 global fuzzy admin fallback/assist:
+    // If all tokens missed exact lookup (`"Tokio"`, `"Londn"`), OR when operating at multi-region
+    // scale (> 4 shards) and uncovered non-numeric tokens remain (`"10 Downing St Londn"`),
+    // consult the embedded global admin trigram index (`< 0.5 ms`) to pinpoint misspelled cities/regions!
+    let has_uncovered_word = tokens.iter().enumerate().any(|(idx, tok)| {
+        idx < 64
+            && (exact_covered_any_shard & (1u64 << idx)) == 0
+            && tok.chars().count() >= 4
+            && !tok.chars().all(|c| c.is_ascii_digit())
+    });
+    if exact_covered_any_shard == 0 || (n > 4 && has_uncovered_word) {
+        let uncovered_toks: Vec<String> = if exact_covered_any_shard == 0 {
+            tokens.to_vec()
+        } else {
+            tokens
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| *idx < 64 && (exact_covered_any_shard & (1u64 << *idx)) == 0)
+                .map(|(_, t)| t.clone())
+                .collect()
+        };
+        if let Ok(fuzzy_hits) = router.fuzzy_lookup_admin_shards(&uncovered_toks, &allowed, 6) {
+            for (sid, fscore) in fuzzy_hits {
+                let i = sid as usize;
+                if i < n {
+                    shard_selective_score[i] += fscore;
                 }
             }
         }
@@ -875,13 +1158,20 @@ fn route_shards(
     let best_cov_mask = shard_token_cov[scored[0].0];
     selected.push(scored[0].0);
 
-    for &(idx, _cnt, sc) in scored.iter().skip(1) {
+    for &(idx, cnt, sc) in scored.iter().skip(1) {
         if selected.len() >= 4 {
             break;
         }
         let has_apn = apn_union.contains(idx as u32);
         let explains_new_tokens = (shard_token_cov[idx] & !best_cov_mask) != 0;
-        if has_apn || sc >= best_score * 0.75 || (explains_new_tokens && sc >= 0.5) {
+        let is_prominent_city = prominent_admin_shards.contains(&idx) && sc >= best_score * 0.45;
+        let postal_co_match = shard_has_postal[idx] && cnt >= 2 && sc >= best_score * 0.35;
+        if has_apn
+            || sc >= best_score * 0.75
+            || is_prominent_city
+            || postal_co_match
+            || (explains_new_tokens && sc >= 0.45)
+        {
             selected.push(idx);
         }
     }
@@ -919,11 +1209,13 @@ fn execute_partitioned_reverse(
     }
     let routed_names: Vec<String> = selected.iter().map(|&i| shards[i].name.clone()).collect();
 
+    let compact_budget = shards.len() > 8;
     let shard_res: Vec<Result<ReverseResponse>> = if selected.len() == 1 {
         let sd = &shards[selected[0]];
-        vec![with_cached_reader(
+        vec![with_cached_reader_budget(
             &sd.core_path,
             sd.parcels_path.as_deref(),
+            compact_budget,
             |reader| execute_reverse(reader, lat, lon, opts),
         )]
     } else {
@@ -931,9 +1223,12 @@ fn execute_partitioned_reverse(
             .par_iter()
             .map(|&idx| {
                 let sd = &shards[idx];
-                with_cached_reader(&sd.core_path, sd.parcels_path.as_deref(), |reader| {
-                    execute_reverse(reader, lat, lon, opts)
-                })
+                with_cached_reader_budget(
+                    &sd.core_path,
+                    sd.parcels_path.as_deref(),
+                    compact_budget,
+                    |reader| execute_reverse(reader, lat, lon, opts),
+                )
             })
             .collect()
     };
@@ -1029,11 +1324,13 @@ fn execute_partitioned_autocomplete(
     }
     selected.truncate(4);
 
+    let compact_budget = shards.len() > 8;
     let shard_res: Vec<Result<SearchResponse>> = if selected.len() == 1 {
         let sd = &shards[selected[0]];
-        vec![with_cached_reader(
+        vec![with_cached_reader_budget(
             &sd.core_path,
             sd.parcels_path.as_deref(),
+            compact_budget,
             |reader| execute_autocomplete(reader, text, opts),
         )]
     } else {
@@ -1041,9 +1338,12 @@ fn execute_partitioned_autocomplete(
             .par_iter()
             .map(|&idx| {
                 let sd = &shards[idx];
-                with_cached_reader(&sd.core_path, sd.parcels_path.as_deref(), |reader| {
-                    execute_autocomplete(reader, text, opts)
-                })
+                with_cached_reader_budget(
+                    &sd.core_path,
+                    sd.parcels_path.as_deref(),
+                    compact_budget,
+                    |reader| execute_autocomplete(reader, text, opts),
+                )
             })
             .collect()
     };
