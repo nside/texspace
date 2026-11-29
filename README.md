@@ -87,41 +87,77 @@ cargo build --release
 
 ---
 
-## Why `texspace` Beats Traditional Geocoders
+## How `texspace` Works (Under the Hood)
+
+Traditional geocoders (Pelias/`libpostal`, Nominatim) are **parse-first**: they guess which tokens are `{housenumber, street, city, state, postcode}` *before* looking at geography. One typo, swapped token, or conflicting city (`"4865 Mission St 94112 Oakland"`) misroutes the entire query.
+
+`texspace` flips the architecture on its head by implementing **TEXSPACE** (*Sengar et al., ACMGIS '07*) over **S2 hierarchical spatial geometry** and **vertically + horizontally partitioned mmap SQLite**: intersect geography *first*, resolve ambiguity via spatial coherence, then refine down to exact parcels and building rooftops.
 
 ```
-Query ──▶ Normalize + Sub-Premise/PO Box + Coordinates/Plus Codes
+Query ──▶ 1. Normalize + Sub-Premise/PO Box + Plus Code / Coordinate Fast-Path
               │
               ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ Planet Router v3 (router.db — RoaringBitmaps + 4.27M   │
-    │ admin prominence hints + global fuzzy trigram table)   │
-    └───────────────────────┬────────────────────────────────┘
-                            │ routes to top 1–4 of 127 shards (<0.3 ms)
-                            ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ Per-Shard TEXSPACE Spatial DFS (S2 Cell-Union Gallop)  │
-    │ • Zero fragile regexes or libpostal field guessing     │
-    │ • Finds spatially coherent interpretations directly    │
-    │ • Focus-Scoped Lazy AMR Rescue for typos & missing st  │
-    └───────────────────────┬────────────────────────────────┘
-                            │
-                            ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ 4-Tier Rooftop Resolution + Compiled 48-Tree GBDT      │
-    │  1. Exact Parcel Polygon PIP + APN/TMK (condo stack)   │
-    │  2. Exact Authoritative Rooftop Point (391M+ global)   │
-    │  2.5 Building-Snapped Rooftop (500M+ S2 buildings.db)  │
-    │  3. Outlier-Filtered Parity Interpolation              │
-    │  + Platt-Calibrated Confidence & Zero-Hallucination    │
-    └────────────────────────────────────────────────────────┘
+    ┌────────────────────────────────────────────────────────────────┐
+    │ 2. Planet Router v3 (router.db — <0.3 ms across 127 shards)    │
+    │ • RoaringBitmap shard postings (33.5M distinct attributes)     │
+    │ • Population + Wikipedia notoriety `top_shards` hints          │
+    │ • 4.27M-place global admin & landmark trigram index            │
+    └───────────────────────────────┬────────────────────────────────┘
+                                    │ routes to top 1–4 shards (thread-local LRU mmap pool)
+                                    ▼
+    ┌────────────────────────────────────────────────────────────────┐
+    │ 3. Spatial-First Subsequence Mapping + In-RAM TEXSPACE DFS     │
+    │ • u64-bitmask contiguous subsequences (exact-first short-circ.)│
+    │ • Galloping S2 CellUnion intersection in RAM (~0.01 ms)        │
+    │ • Signed-bit S2 Hilbert keys for SQLite B-tree range scans     │
+    │ • Focus-Scoped Lazy AMR Expansion (typos, suffixes, phonetics) │
+    └───────────────────────────────┬────────────────────────────────┘
+                                    │ spatially coherent interpretations + conflict masks
+                                    ▼
+    ┌────────────────────────────────────────────────────────────────┐
+    │ 4. 4-Tier Rooftop Resolution (Vertically Partitioned SQLite)   │
+    │  Tier 1   parcel / parcel_apn     Exact polygon + condo stack  │
+    │  Tier 2   rooftop                 390.9M exact global points   │
+    │  Tier 2.5 interpolated_building   750.7M S2-L16 building snaps │
+    │  Tier 3   interpolated            Outlier-filtered parity curve│
+    └───────────────────────────────┬────────────────────────────────┘
+                                    │
+                                    ▼
+    ┌────────────────────────────────────────────────────────────────┐
+    │ 5. Compiled 48-Tree Pure-Rust GBDT (~300 ns) + Platt Calib.    │
+    │ • 20-dim feature vector, RankingProfile adjustments            │
+    │ • Explicit match_level, unit, conflicting_tokens, 0.0% FPR     │
+    └────────────────────────────────────────────────────────────────┘
 ```
 
-- **Spatial-First Parsing (Zero `libpostal`):** Messy queries like `"4865 Mission St 94112 Oakland"` don't break a CRF parser. TEXSPACE intersects S2 cell unions directly, resolves `4865 Mission St, San Francisco, 94112` at **0 m error**, and explicitly reports `"conflicting_tokens": ["oakland"]`.
-- **Zero-Hallucination Abstention:** Refuses to invent addresses on nonexistent streets (`9999 Zyxqwk Blv`) or impossible house numbers (`999999 Mission St`) — **`0.0%` Hallucination FPR** across 60 adversarial traps (vs `30.0%` on ArcGIS).
-- **Sub-Premise, PO Box & Multi-Unit Condo Intelligence:** Cleanly extracts canonical `Apt`/`Suite`/`Unit`/`Floor`/`Bldg`/`Gate`/`Terminal`/`#` markers without corrupting house numbers, emits explicit `match_level: "po_box"` for PO Boxes, protects landmark names (`Empire State Building`, `Space Needle`, `Grand Central Terminal`), and deterministically selects central condo parcel stacks.
-- **Global Multilingual & Multimodal:** Native CJK hierarchy segmentation (`東京都渋谷区道玄坂`, `台北101`), German street decompounding (`Friedrichstraße 43` ↔ `Friedrich Str 43`), Hawaiian ʻokina/kahakō, **17,957 IATA commercial airport codes** (`SFO`, `JFK`, `LHR`, `HND`, `DXB`, `SYD`), Open Location **Plus Codes** (`8Q7XMQJ9+X7`), and direct decimal/DMS coordinates.
-- **Pluggable Private Overlays:** Mount your own depots, clinics, warehouses, or retail stores (`--overlay my_depots.db`) in milliseconds with zero base-index rebuilds.
+### 1. Zero-ML Normalization, Sub-Premise Extraction & Multimodal Fast-Path (`crates/text`)
+- **Direct Coordinates & Plus Codes:** Decimal/DMS coordinates (`51.5034, -0.1276`) and Open Location Codes (`8Q7XMQJ9+X7`) short-circuit in `< 0.5 ms` and enrich via 4-tier reverse geocoding.
+- **Sub-Premise & PO Box Intelligence (`unit.rs`):** Extracts canonical `Apt`, `Suite`, `Unit`, `Floor`, `Bldg`, `Room`, `Gate`, `Terminal`, `PH`, `Bsmt`, `#2B`, and `PO Box` into a `unit_mask` excluded from house-number and coverage penalties—while protecting iconic landmarks (`Empire State Building`, `Space Needle`, `Grand Central Terminal`) and 5-digit trailing ZIP codes.
+- **Multilingual Grammars:** Pure-Rust CJK hierarchy segmentation (`東京都渋谷区道玄坂二丁目`, `台北101`), German street decompounding (`Friedrichstraße` ↔ `Friedrich Strasse`), Hawaiian ʻokina/kahakō folding, and international postal grammars (`SW1A 2AA`, `M5V 3L9`, `1012 LG`, `47-330`, `33933-644`).
+
+### 2. Planet Router v3 & Thread-Local mmap Pool (`crates/index/src/shard.rs`, `crates/engine/src/router.rs`)
+- **127 geographic shards** sit behind a single compact **`router.db` (1.81 GB)** storing compressed `RoaringBitmap` shard postings for all `33.5M` attributes, `top_shards` prominence hints (fusing GeoNames population + `alternateNamesV2` multilingual Wikipedia notoriety + `17,957` IATA airport codes), and a `4.27M`-place global admin/landmark trigram table so misspellings like `"Berlnn"` or `"Londn"` still route to the right shard in `< 1 ms`.
+- Each worker thread maintains a fingerprint-validated **LRU pool of mmap'd SQLite handles** (`MAX_OPEN_SHARDS_PER_THREAD = 24`) with bounded in-RAM caches for exact attributes, trigram postings, and admin labels—eliminating lock contention across multi-core `rayon` batches.
+
+### 3. S2 Cell-Union Footprints & In-RAM Spatial DFS (`crates/spatial`, `crates/engine/src/subsequence.rs`)
+- Every entity and attribute is represented as a sorted, hole-free **S2 `CellUnion`** (with a Prime-Meridian/pole-safe interior grid cover). Cell IDs are stored in SQLite `WITHOUT ROWID` tables with **sign-bit-flipped 64-bit Hilbert keys** (`cell_id ^ (1u64 << 63)`), turning 2D spherical containment into a single ordered `cell_id BETWEEN range_min AND range_max` B-tree range scan.
+- Contiguous query subsequences (`u64` bitmasks) are mapped via **exact-first lookup** (skipping fuzzy trigram scans when exact tokens already cover the query, with a numeric digit lock so `"31st St"` never fuzzy-matches `"41st St"`).
+- **TEXSPACE DFS** intersects candidate AMR footprints in RAM via **galloping sorted-union intersection** (`~0.01 ms`). Spatial conflicts emerge automatically without heuristics: in `"4865 Mission St 94112 Oakland"`, `Mission St ∩ 94112` has a non-empty S2 intersection in San Francisco while `Oakland` is disjoint, so `texspace` resolves the exact rooftop (`0 m`) and reports `"conflicting_tokens": ["oakland"]`.
+
+### 4. Focus-Scoped Lazy AMR Expansion (`crates/engine/src/resolve.rs`)
+- Following Paper Section 5.5, whenever an interpretation narrows to a compact spatial focus (`< 2.5e-5 sr`, ~1,000 km²) without an exact street/POI hit, `texspace` lazily scans `idx_entities_layer_lat_lon` inside that focus to recover street typos, omitted/wrong street suffixes (`"525 West Saginaw"` → `West Saginaw Way`), split unit letters, **Double Metaphone** phonetic matches (`"Filmore"` ↔ `"Fillmore"`, `"La Joya"` ↔ `"La Jolla"`), and distinctive local POIs—keeping global trigram tables small and fast.
+
+### 5. Vertically Partitioned 4-Tier Rooftop Resolution (`crates/index/src/reader.rs`)
+Each shard separates hot search tables (`core.db`) from heavy geometry sidecars (`parcels.db` + `buildings.db`), resolving house numbers in strict precision order with postcode concordance:
+1. **Tier 1 — `parcel` / `parcel_apn`:** Exact situs parcel polygon PIP + APN/TMK lookup, with deterministic central-centroid selection for multi-unit condo parcel stacks.
+2. **Tier 2 — `rooftop`:** Exact authoritative rooftop address point (`390.9M` global points from Overture, US NAD, OSM UK/IE/KR/ZA/PR, France BAN, AU G-NAF, CA NAR, HI 4-county GIS).
+3. **Tier 2.5 — `interpolated_building`:** Outlier-filtered, parity-aware curved polyline interpolation with signed lateral setback, snapped within `45 m` to the nearest real structure (`≥ 35 m²`, preferring buildings over sheds) via a `< 0.1 ms` S2 Level-16 range query over **750.7M building rooftops** (`59` Tier-1 `buildings.db` sidecars).
+4. **Tier 3 — `interpolated` & Zero-Hallucination Abstention:** Curved polyline interpolation when no building sidecar covers the block—strictly rejecting impossible house numbers (`999999 Mission St`) and nonexistent streets (`9999 Zyxqwk Blvd`) for **`0.0%` Hallucination FPR**.
+
+### 6. Compiled Pure-Rust GBDT Ranker & Calibrated Confidence (`crates/engine/src/ranker.rs`, `gbdt_model.rs`)
+- Every candidate emits a **20-dimensional ranking feature vector** (token coverage, text similarity, exact ratio, layer specificity, prominence, focus compactness, match tier, building snap, directional concordance, dropped-ZIP penalty, provenance, focus bias) scored by a **48-tree depth-3 GBDT compiled directly into static Rust arrays** (`~300 ns` per candidate, zero ML runtime dependencies).
+- Top-1 **Platt calibration** converts raw scores into well-calibrated probabilities (**`ECE = 0.034`**, **`Brier = 0.032`**—#1 across all benchmarked geocoders), paired with explicit `match_level`, token diagnostics, and query-time `RankingProfile`s (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`).
+- **Pluggable Private Overlays:** Mount your own depots, clinics, or retail sites (`--overlay my_depots.db`) in milliseconds—instantly searchable across forward, reverse, autocomplete, and relational `nearby` queries with zero base-index rebuilds.
 
 ---
 
