@@ -158,12 +158,17 @@
     latEl.textContent = `${Number(res.ms || 0).toFixed(1)} ms · conf ${Number(res.confidence ?? 0.95).toFixed(2)}`;
 
     const pills = [];
-    if (res.house) pills.push(`<span class="meta-pill"><b>house</b> ${escapeHtml(res.house)}</span>`);
-    if (res.street) pills.push(`<span class="meta-pill"><b>street</b> ${escapeHtml(res.street)}</span>`);
+    if (res.house) pills.push(`<span class="meta-pill"><b>house#</b> ${escapeHtml(res.house)}</span>`);
     if (res.unit) pills.push(`<span class="meta-pill"><b>unit</b> ${escapeHtml(res.unit)}</span>`);
+    if (res.street) pills.push(`<span class="meta-pill"><b>street</b> ${escapeHtml(res.street)}</span>`);
     if (res.locality) pills.push(`<span class="meta-pill"><b>locality</b> ${escapeHtml(res.locality)}</span>`);
-    if (res.postalcode) pills.push(`<span class="meta-pill"><b>postal</b> ${escapeHtml(res.postalcode)}</span>`);
-    if (res.country) pills.push(`<span class="meta-pill"><b>iso</b> ${escapeHtml(res.country)}</span>`);
+    if (res.matched && res.matched.length) {
+      res.matched.slice(0, 3).forEach((m) => {
+        pills.push(`<span class="meta-pill"><b>amr</b> ${escapeHtml(m)}</span>`);
+      });
+    }
+    if (res.layer) pills.push(`<span class="meta-pill"><b>layer</b> ${escapeHtml(res.layer)}</span>`);
+    if (res.source) pills.push(`<span class="meta-pill"><b>src</b> ${escapeHtml(res.source)}</span>`);
     if (res.shard) pills.push(`<span class="meta-pill"><b>shard</b> ${escapeHtml(res.shard)}</span>`);
     pillsEl.innerHTML = pills.join('');
 
@@ -199,7 +204,8 @@
         const resp = await fetch(`${API_BASE}/v1/search?text=${encodeURIComponent(query)}&size=1`);
         if (resp.ok) {
           const data = await resp.json();
-          const elapsed = data?.geocoding?.query?.elapsed_ms ?? (performance.now() - t0);
+          const t = data?.geocoding?.timings_ms;
+          const elapsed = (typeof t === 'number' ? t : t?.total ?? t?.total_ms) ?? (performance.now() - t0);
           const feat = data?.features?.[0];
           if (!feat) {
             renderHeroResult({ lat: null, lon: null, ms: elapsed }, query);
@@ -207,8 +213,8 @@
           }
           const p = feat.properties || {};
           const [lon, lat] = feat.geometry?.coordinates || [null, null];
-          const tier = p.match_type || p.accuracy || p.layer || 'rooftop';
-          if (tier === 'fallback_locality' && /zyxqwk/i.test(query)) {
+          const tier = p.match_level || p.match_type || p.accuracy || p.layer || 'rooftop';
+          if (tier.startsWith('fallback_') && /zyxqwk/i.test(query)) {
             renderHeroResult({
               label: `Abstained from rooftop — coarse locality fallback only (${p.label})`,
               lat: null, lon: null, tier: 'abstain', ms: elapsed,
@@ -222,12 +228,10 @@
             confidence: p.confidence ?? 0.95,
             ms: elapsed,
             house: p.housenumber,
-            street: p.street,
             unit: p.unit,
-            locality: p.locality,
-            postalcode: p.postalcode,
-            country: p.country_a || p.country,
-            shard: p.source_shard || p.source,
+            layer: p.layer,
+            source: p.source,
+            matched: Array.isArray(p.matched_attributes) ? p.matched_attributes : [],
           }, query);
           return;
         }
