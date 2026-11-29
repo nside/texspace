@@ -1210,6 +1210,50 @@ input[type="range"].geo-slider::-webkit-slider-thumb {
 }
 .eco-card p { font-size: 13px; color: var(--muted); line-height: 1.5; }
 
+/* Technical FAQ */
+.faq-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.faq-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.faq-item[open] {
+  border-color: var(--border-hi);
+}
+.faq-item summary {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  color: var(--cyan);
+  font-size: 16px;
+  flex-shrink: 0;
+}
+.faq-item[open] summary::after { content: "−"; color: var(--emerald); }
+.faq-item p {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.faq-item p strong { color: #f8fafc; }
+
 /* Final CTA Banner */
 .cta-band {
   padding: 64px 0;
@@ -1259,7 +1303,7 @@ footer {
 
 /* Responsive */
 @media (max-width: 1020px) {
-  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid, .perf-grid {
+  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid, .perf-grid, .faq-list {
     grid-template-columns: 1fr;
   }
   .cost-bars, .hw-tiers, .perf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
