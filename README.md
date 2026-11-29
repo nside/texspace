@@ -5,10 +5,14 @@
 **Planet-scale rooftop geocoding in ~1–4 ms on a single machine.**  
 Pure Rust · mmap'd SQLite · S2 Geometry · Zero servers · Zero API bills · `0.0%` Hallucination FPR
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-texspace.dev-10b981.svg)](https://texspace.dev)
+[![crates.io](https://img.shields.io/crates/v/texspace.svg)](https://crates.io/crates/texspace)
 [![Rust](https://img.shields.io/badge/Rust-pure_Rust-orange.svg)](#workspace-architecture)
 [![Storage](https://img.shields.io/badge/Index-mmap_SQLite_+_S2-blue.svg)](#pre-built-planet-shards-cloudflare-r2)
 [![MCP](https://img.shields.io/badge/AI_Agents-Native_MCP_+_OpenAPI_3.1-purple.svg)](#ai-agents--mcp-server)
 [![Cost](https://img.shields.io/badge/Cost-$0_%2F_1M_queries-brightgreen.svg)](#blind-6-continent-global-shootout)
+
+**[Live Interactive Demo &rarr; texspace.dev](https://texspace.dev)** &middot; **[Map &amp; Batch Playground &rarr; texspace.dev/demo](https://texspace.dev/demo)** &middot; **[Rust Crates &rarr; crates.io/crates/texspace](https://crates.io/crates/texspace)**
 
 </div>
 
@@ -21,14 +25,14 @@ No Elasticsearch. No Node.js. No `libpostal`. No C++ S2. No API keys, rate limit
 ### 30-Second Quickstart
 
 ```bash
-# 1. Build the single Rust binary (zero external runtime services)
-cargo build --release
+# 1. Install the single Rust binary from crates.io (zero external runtime services)
+cargo install texspace
 
 # 2. Pull a regional shard (~161 MB for London, ~344 MB for California, or full planet)
-./target/release/texspace pull us_ca --out data/us_ca
+texspace pull us_ca --out data/us_ca
 
 # 3. Geocode in ~1–4 ms
-./target/release/texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
+texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
 ```
 
 ```json
@@ -163,7 +167,7 @@ Each shard separates hot search tables (`core.db`) from heavy geometry sidecars 
 
 ## Pre-Built Planet Shards (Cloudflare R2)
 
-Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-compressed SQLite shards directly from our public Cloudflare R2 CDN (`manifest`: `https://pub-a77fad54bd804d27a39715948d787ba4.r2.dev/latest.json`):
+Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-compressed SQLite shards directly from our public Cloudflare R2 CDN (`manifest`: `https://shards.texspace.dev/latest.json`):
 
 ```bash
 # Inspect all presets & compressed sizes

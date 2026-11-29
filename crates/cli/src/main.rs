@@ -202,7 +202,7 @@ enum Commands {
         /// Manifest URL (defaults to official Cloudflare R2 mirror)
         #[arg(
             long,
-            default_value = "https://pub-a77fad54bd804d27a39715948d787ba4.r2.dev/latest.json"
+            default_value = "https://shards.texspace.dev/latest.json"
         )]
         manifest: String,
 
