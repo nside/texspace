@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -131,12 +132,20 @@ pub struct AuditReport {
     pub top_by_cell_count: Vec<(String, i64, i64)>,
 }
 
-/// Read-only SQLite index reader configured with `query_only=ON` and `mmap_size=4GB`.
+const ATTR_CACHE_CAP: usize = 32_768;
+const TRIGRAM_CACHE_CAP: usize = 8_192;
+const WOF_LABEL_CACHE_CAP: usize = 8_192;
+
+/// Read-only SQLite index reader configured with `query_only=ON` and `mmap_size=4GB`,
+/// backed by bounded in-memory hot caches for exact attributes, trigram postings, and WOF labels.
 /// Supports monolithic `.db` files and vertically partitioned `core.db` + `parcels.db` + `buildings.db`.
 pub struct IndexReader {
     conn: Connection,
     parcels_conn: Option<Connection>,
     buildings_conn: Option<Connection>,
+    attr_cache: RefCell<HashMap<String, Option<AttributeRow>>>,
+    trigram_cache: RefCell<HashMap<u32, Option<RoaringBitmap>>>,
+    wof_label_cache: RefCell<HashMap<i64, Option<WofLabel>>>,
 }
 
 impl IndexReader {
@@ -207,7 +216,22 @@ impl IndexReader {
             conn,
             parcels_conn,
             buildings_conn,
+            attr_cache: RefCell::new(HashMap::with_capacity(2048)),
+            trigram_cache: RefCell::new(HashMap::with_capacity(1024)),
+            wof_label_cache: RefCell::new(HashMap::with_capacity(512)),
         })
+    }
+
+    /// Read all key-value pairs from the `meta` table.
+    pub fn read_meta(&self) -> Result<HashMap<String, String>> {
+        let mut map = HashMap::new();
+        let mut stmt = self.conn.prepare_cached("SELECT key, val FROM meta")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for r in rows {
+            let (k, v) = r?;
+            map.insert(k, v);
+        }
+        Ok(map)
     }
 
     #[inline]
@@ -455,34 +479,84 @@ impl IndexReader {
         Ok(out)
     }
 
-    /// Batched exact lookup for normalized subsequence strings.
+    /// Batched exact lookup for normalized subsequence strings with per-reader hot caching.
     pub fn lookup_exact_attributes(&self, norms: &[String]) -> Result<Vec<AttributeRow>> {
         if norms.is_empty() {
             return Ok(Vec::new());
         }
-        let mut out = Vec::new();
-        for chunk in norms.chunks(400) {
+        let mut out = Vec::with_capacity(norms.len());
+        let mut misses: Vec<&String> = Vec::new();
+        {
+            let cache = self.attr_cache.borrow();
+            for n in norms {
+                if let Some(entry) = cache.get(n) {
+                    if let Some(row) = entry {
+                        out.push(row.clone());
+                    }
+                } else {
+                    misses.push(n);
+                }
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+
+        let mut fetched: HashMap<String, AttributeRow> = HashMap::new();
+        for chunk in misses.chunks(400) {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let sql = format!(
                 "SELECT attr_id, norm, idf, entity_count, footprint
                  FROM attributes WHERE norm IN ({placeholders})"
             );
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params_from_iter(chunk.iter()), map_attr_row)?;
+            let rows = stmt.query_map(params_from_iter(chunk.iter().copied()), map_attr_row)?;
             for r in rows {
-                out.push(r?);
+                let row = r?;
+                fetched.insert(row.norm.clone(), row);
+            }
+        }
+
+        let mut cache = self.attr_cache.borrow_mut();
+        if cache.len() + misses.len() > ATTR_CACHE_CAP {
+            cache.clear();
+        }
+        for n in misses {
+            if let Some(row) = fetched.remove(n) {
+                cache.insert(n.clone(), Some(row.clone()));
+                out.push(row);
+            } else {
+                cache.insert(n.clone(), None);
             }
         }
         Ok(out)
     }
 
-    /// Batched trigram posting lookup returning `gram -> RoaringBitmap`.
+    /// Batched trigram posting lookup returning `gram -> RoaringBitmap` with per-reader hot caching.
     pub fn lookup_trigram_postings(&self, grams: &[u32]) -> Result<HashMap<u32, RoaringBitmap>> {
         let mut out = HashMap::new();
         if grams.is_empty() {
             return Ok(out);
         }
-        for chunk in grams.chunks(400) {
+        let mut misses: Vec<u32> = Vec::new();
+        {
+            let cache = self.trigram_cache.borrow();
+            for &g in grams {
+                if let Some(entry) = cache.get(&g) {
+                    if let Some(bm) = entry {
+                        out.insert(g, bm.clone());
+                    }
+                } else {
+                    misses.push(g);
+                }
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+
+        let mut fetched: HashMap<u32, RoaringBitmap> = HashMap::new();
+        for chunk in misses.chunks(400) {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let sql = format!(
                 "SELECT gram, postings FROM trigram_postings WHERE gram IN ({placeholders})"
@@ -495,8 +569,21 @@ impl IndexReader {
             for r in rows {
                 let (gram, bytes) = r?;
                 if let Ok(bm) = decode_roaring(&bytes) {
-                    out.insert(gram, bm);
+                    fetched.insert(gram, bm);
                 }
+            }
+        }
+
+        let mut cache = self.trigram_cache.borrow_mut();
+        if cache.len() + misses.len() > TRIGRAM_CACHE_CAP {
+            cache.clear();
+        }
+        for g in misses {
+            if let Some(bm) = fetched.remove(&g) {
+                cache.insert(g, Some(bm.clone()));
+                out.insert(g, bm);
+            } else {
+                cache.insert(g, None);
             }
         }
         Ok(out)
@@ -1055,28 +1142,61 @@ impl IndexReader {
         }))
     }
 
-    /// Resolve WOF hierarchy labels for Pelias response formatting.
+    /// Resolve WOF hierarchy labels for Pelias response formatting with per-reader hot caching.
     pub fn fetch_wof_labels(&self, wof_ids: &[i64]) -> Result<HashMap<i64, WofLabel>> {
         let mut out = HashMap::new();
         if wof_ids.is_empty() {
             return Ok(out);
         }
-        let ph = vec!["?"; wof_ids.len()].join(",");
-        let sql = format!(
-            "SELECT wof_id, name, shortcode, layer FROM wof_labels WHERE wof_id IN ({ph})"
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(wof_ids.iter()), |r| {
-            Ok(WofLabel {
-                wof_id: r.get(0)?,
-                name: r.get(1)?,
-                shortcode: r.get(2)?,
-                layer: Layer::from_u8(r.get::<_, i64>(3)? as u8),
-            })
-        })?;
-        for r in rows {
-            let lbl = r?;
-            out.insert(lbl.wof_id, lbl);
+        let mut misses: Vec<i64> = Vec::new();
+        {
+            let cache = self.wof_label_cache.borrow();
+            for &id in wof_ids {
+                if let Some(entry) = cache.get(&id) {
+                    if let Some(lbl) = entry {
+                        out.insert(id, lbl.clone());
+                    }
+                } else if !misses.contains(&id) {
+                    misses.push(id);
+                }
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+
+        let mut fetched: HashMap<i64, WofLabel> = HashMap::new();
+        for chunk in misses.chunks(400) {
+            let ph = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT wof_id, name, shortcode, layer FROM wof_labels WHERE wof_id IN ({ph})"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params_from_iter(chunk.iter()), |r| {
+                Ok(WofLabel {
+                    wof_id: r.get(0)?,
+                    name: r.get(1)?,
+                    shortcode: r.get(2)?,
+                    layer: Layer::from_u8(r.get::<_, i64>(3)? as u8),
+                })
+            })?;
+            for r in rows {
+                let lbl = r?;
+                fetched.insert(lbl.wof_id, lbl);
+            }
+        }
+
+        let mut cache = self.wof_label_cache.borrow_mut();
+        if cache.len() + misses.len() > WOF_LABEL_CACHE_CAP {
+            cache.clear();
+        }
+        for id in misses {
+            if let Some(lbl) = fetched.remove(&id) {
+                cache.insert(id, Some(lbl.clone()));
+                out.insert(id, lbl);
+            } else {
+                cache.insert(id, None);
+            }
         }
         Ok(out)
     }

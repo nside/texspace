@@ -85,12 +85,23 @@ def export_addresses(con: duckdb.DuckDBPyConnection, reg_key: str, out_path: Pat
     return n
 
 
-def export_places(con: duckdb.DuckDBPyConnection, reg_key: str, out_path: Path, min_conf: float) -> int:
+def export_places(
+    con: duckdb.DuckDBPyConnection,
+    reg_key: str,
+    out_path: Path,
+    min_conf: float,
+    civic_min_conf: float,
+) -> int:
     min_lat, min_lon, max_lat, max_lon, _state_code = REGIONS[reg_key]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
-    print(f"[overture places:{reg_key}] querying S3 release {RELEASE} (conf>={min_conf}) -> {out_path} ...", flush=True)
-    # Keep high-confidence open places (schools, healthcare, civic, parks, transit, landmarks, major venues)
+    print(
+        f"[overture places:{reg_key}] querying S3 release {RELEASE} "
+        f"(conf>={min_conf}, civic/health/edu>={civic_min_conf}) -> {out_path} ...",
+        flush=True,
+    )
+    # Keep high-confidence open places AND lower-confidence authoritative-category civic/education/
+    # healthcare/landmark POIs (schools, hospitals, clinics, care homes, parks, transit, gov).
     sql = f"""
     COPY (
         SELECT
@@ -104,7 +115,34 @@ def export_places(con: duckdb.DuckDBPyConnection, reg_key: str, out_path: Path, 
         WHERE bbox.xmin >= {min_lon} AND bbox.xmax <= {max_lon}
           AND bbox.ymin >= {min_lat} AND bbox.ymax <= {max_lat}
           AND COALESCE(operating_status, 'open') = 'open'
-          AND confidence >= {min_conf}
+          AND (
+              confidence >= {min_conf}
+              OR (
+                  confidence >= {civic_min_conf}
+                  AND (
+                      LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%school%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%college%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%university%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%education%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%hospital%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%clinic%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%medical%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%health%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%care%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%nursing%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%assisted%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%senior%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%library%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%government%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%public_service%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%community_center%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%airport%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%park%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%museum%'
+                      OR LOWER(COALESCE(taxonomy.primary, basic_category, '')) LIKE '%landmark%'
+                  )
+              )
+          )
           AND names.primary IS NOT NULL
           AND LENGTH(TRIM(names.primary)) >= 3
           AND LENGTH(TRIM(names.primary)) <= 80
@@ -124,6 +162,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch Overture Maps CA+HI Addresses and Places via DuckDB")
     parser.add_argument("--regions", default="hi,ca", help="Comma-separated regions: hi,ca")
     parser.add_argument("--min-place-conf", type=float, default=0.78)
+    parser.add_argument("--civic-min-conf", type=float, default=0.45)
     parser.add_argument("--skip-places", action="store_true")
     parser.add_argument("--skip-addresses", action="store_true")
     args = parser.parse_args()
@@ -133,7 +172,13 @@ def main() -> None:
         if not args.skip_addresses:
             export_addresses(con, reg, Path(f"data/subset/oa/overture_{reg}_addresses.csv"))
         if not args.skip_places:
-            export_places(con, reg, Path(f"data/subset/overture_{reg}_places.tsv"), args.min_place_conf)
+            export_places(
+                con,
+                reg,
+                Path(f"data/subset/overture_{reg}_places.tsv"),
+                args.min_place_conf,
+                args.civic_min_conf,
+            )
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ pub enum Source {
     Geonames = 3,
     Parcels = 4,
     Overture = 5,
+    Overlay = 6,
 }
 
 impl Source {
@@ -21,7 +22,8 @@ impl Source {
             2 => Source::OpenAddresses,
             3 => Source::Geonames,
             4 => Source::Parcels,
-            _ => Source::Overture,
+            5 => Source::Overture,
+            _ => Source::Overlay,
         }
     }
 
@@ -33,6 +35,7 @@ impl Source {
             Source::Geonames => "geonames",
             Source::Parcels => "parcels",
             Source::Overture => "overture",
+            Source::Overlay => "overlay",
         }
     }
 }

@@ -156,19 +156,34 @@ fn keep_and_classify_overture_category(cat: &str, conf: f64) -> Option<Layer> {
     {
         return Some(Layer::Landmark);
     }
-    // Keep high-confidence hotels, resorts, clinics, shopping malls, theaters
+    // Keep clinics, healthcare facilities, and community centers down to conf >= 0.55
+    if conf >= 0.55
+        && (c.contains("clinic")
+            || c.contains("health_care")
+            || c.contains("healthcare")
+            || c.contains("urgent_care")
+            || c.contains("adult_care")
+            || c.contains("home_health")
+            || c.contains("residential_care")
+            || c.contains("community_center"))
+    {
+        return Some(Layer::Venue);
+    }
+    // Keep high-confidence hotels, resorts, shopping malls, theaters, cafes, pharmacies, groceries
     if conf >= 0.85
         && (c.contains("hotel")
             || c.contains("resort")
-            || c.contains("clinic")
-            || c.contains("health_care")
             || c.contains("shopping_center")
             || c.contains("mall")
             || c.contains("theater")
             || c.contains("theatre")
             || c.contains("zoo")
             || c.contains("aquarium")
-            || c.contains("botanical"))
+            || c.contains("botanical")
+            || c.contains("coffee")
+            || c.contains("cafe")
+            || c.contains("pharmacy")
+            || c.contains("supermarket"))
     {
         return Some(Layer::Venue);
     }

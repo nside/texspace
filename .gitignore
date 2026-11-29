@@ -20,6 +20,10 @@ Cargo.lock
 .env.*
 !.env.example
 
+# Python bytecode
+__pycache__/
+*.py[cod]
+
 # OS / Editor
 .DS_Store
 *.swp

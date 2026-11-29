@@ -5,7 +5,7 @@ use anyhow::Result;
 use geo::{Contains, Geometry, Point};
 use texspace_index::{EntityRecord, HouseMatchKind, IndexReader};
 use texspace_ingest::{Layer, Source};
-use texspace_spatial::haversine_meters;
+use texspace_spatial::{cover_point, haversine_meters};
 use texspace_text::{
     is_bare_street_affix, normalize_attribute, normalize_housenumber, strip_directional_affix,
     tokenize,
@@ -50,32 +50,42 @@ pub fn execute_autocomplete(
         let (street_prefix, context_prefix) = split_street_and_context_prefix(rest);
         if street_prefix.len() >= 2 {
             // 1a. Fast viewport-local street prefix scan when `focus_point` is given (< 0.4 ms).
+            // Probe a tight ~3km box first so dense urban grids never hit `LIMIT` south of `focus_point`,
+            // then widen only if needed.
             if let Some((fla, flo)) = opts.focus_point {
-                let dlat = 0.12;
-                let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
-                let local_streets = reader.fetch_local_entities_in_bbox(
-                    &[Layer::Street],
-                    fla - dlat,
-                    flo - dlon,
-                    fla + dlat,
-                    flo + dlon,
-                    1_500,
-                )?;
                 let mut by_name: HashMap<String, Vec<i64>> = HashMap::new();
                 let mut rep_info: HashMap<String, (String, f64, f64, f64)> = HashMap::new();
-                for s in &local_streets {
-                    if !in_boundary_rect(opts.boundary_rect, s.lat, s.lon) {
-                        continue;
+                for radius_deg in [0.025_f64, 0.08_f64] {
+                    let dlat = radius_deg;
+                    let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
+                    let local_streets = reader.fetch_local_entities_in_bbox(
+                        &[Layer::Street],
+                        fla - dlat,
+                        flo - dlon,
+                        fla + dlat,
+                        flo + dlon,
+                        1_500,
+                    )?;
+                    for s in &local_streets {
+                        if !in_boundary_rect(opts.boundary_rect, s.lat, s.lon) {
+                            continue;
+                        }
+                        let sn = normalize_attribute(&s.name);
+                        let matches_pref = sn.starts_with(&street_prefix)
+                            || strip_directional_affix(&sn)
+                                .is_some_and(|nd| nd.starts_with(&street_prefix));
+                        if matches_pref {
+                            let ids = by_name.entry(sn.clone()).or_default();
+                            if !ids.contains(&s.entity_id) {
+                                ids.push(s.entity_id);
+                            }
+                            rep_info
+                                .entry(sn)
+                                .or_insert_with(|| (s.name.clone(), s.lat, s.lon, s.popularity));
+                        }
                     }
-                    let sn = normalize_attribute(&s.name);
-                    let matches_pref = sn.starts_with(&street_prefix)
-                        || strip_directional_affix(&sn)
-                            .is_some_and(|nd| nd.starts_with(&street_prefix));
-                    if matches_pref {
-                        by_name.entry(sn.clone()).or_default().push(s.entity_id);
-                        rep_info
-                            .entry(sn)
-                            .or_insert_with(|| (s.name.clone(), s.lat, s.lon, s.popularity));
+                    if !by_name.is_empty() {
+                        break;
                     }
                 }
                 let mut matched_names: Vec<(String, f64)> = rep_info
@@ -114,14 +124,24 @@ pub fn execute_autocomplete(
                 }
             }
 
-            // 1b. Global B-tree prefix scan on `attributes(norm)` (fills out suggestions when no
-            //     focus_point is provided or when user typed a city prefix like `"4865 Mission St San F"`).
+            // 1b. Global B-tree prefix scan on `attributes(norm)` (uses S2 focus cover when `focus_point`
+            //     is set so popular street names like "mission st" immediately resolve in-viewport segments).
             if raw.len() < limit {
                 let prefix_attrs = reader.lookup_attributes_by_prefix(&street_prefix, 18)?;
+                let focus_fp = opts
+                    .focus_point
+                    .map(|(fla, flo)| cover_point(fla, flo, 20_000.0, 8));
                 let mut cand_eids: Vec<i64> = Vec::new();
                 let mut eid_to_attr: HashMap<i64, String> = HashMap::new();
                 for (aid, anorm, _cnt) in &prefix_attrs {
-                    for eid in reader.lookup_entities_for_attr(*aid, 8)? {
+                    let mut fetched_eids = Vec::new();
+                    if let Some(fp) = &focus_fp {
+                        fetched_eids.extend(reader.lookup_entities_for_attr_focus(*aid, fp, 12)?);
+                    }
+                    if fetched_eids.len() < 4 {
+                        fetched_eids.extend(reader.lookup_entities_for_attr(*aid, 8)?);
+                    }
+                    for eid in fetched_eids {
                         if eid_to_attr.insert(eid, anorm.clone()).is_none() {
                             cand_eids.push(eid);
                         }
@@ -237,18 +257,22 @@ pub fn execute_autocomplete(
                         score,
                         confidence: (score / 9.5).clamp(0.25, 0.99),
                         match_type: "autocomplete".to_string(),
+                        match_level: "autocomplete".to_string(),
                         housenumber: None,
                         apn: None,
                         parcel_geometry: None,
                         matched_attributes: vec![anorm],
+                        matched_tokens: tokens.clone(),
+                        unmatched_tokens: Vec::new(),
+                        conflicting_tokens: Vec::new(),
                         rank_features: None,
                     });
                 }
             }
 
-            // Viewport-local POI/Street prefix boost when `focus_point` is set.
+            // Viewport-local POI/Street prefix boost when `focus_point` is set (tight inner box first).
             if let Some((fla, flo)) = opts.focus_point {
-                let dlat = 0.08;
+                let dlat = 0.025;
                 let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
                 let locals = reader.fetch_local_entities_in_bbox(
                     &[Layer::Campus, Layer::Landmark, Layer::Venue, Layer::Street],
@@ -286,10 +310,14 @@ pub fn execute_autocomplete(
                         score,
                         confidence: (score / 9.5).clamp(0.25, 0.99),
                         match_type: "autocomplete".to_string(),
+                        match_level: "autocomplete".to_string(),
                         housenumber: None,
                         apn: None,
                         parcel_geometry: None,
                         matched_attributes: vec![en],
+                        matched_tokens: tokens.clone(),
+                        unmatched_tokens: Vec::new(),
+                        conflicting_tokens: Vec::new(),
                         rank_features: None,
                     });
                 }
@@ -470,6 +498,18 @@ fn build_address_suggestion(
         .parcel_geom
         .as_ref()
         .and_then(|g| serde_json::to_value(geojson::Geometry::from(g)).ok());
+    let match_level = match hit.kind {
+        HouseMatchKind::ParcelExact => "parcel",
+        HouseMatchKind::AddressExact => "rooftop",
+        HouseMatchKind::StreetInterpolated => {
+            if hit.building_snapped {
+                "interpolated_building"
+            } else {
+                "interpolated"
+            }
+        }
+    }
+    .to_string();
     Ok(Some(SearchResult {
         entity_id: street_entity_id,
         source,
@@ -482,10 +522,14 @@ fn build_address_suggestion(
         score,
         confidence: (score / 10.5).clamp(0.35, 0.99),
         match_type: hit.kind.as_str().to_string(),
+        match_level,
         housenumber: Some(hit.housenumber),
         apn: hit.apn,
         parcel_geometry,
         matched_attributes: vec![street_norm.to_string()],
+        matched_tokens: vec![street_prefix.to_string()],
+        unmatched_tokens: Vec::new(),
+        conflicting_tokens: Vec::new(),
         rank_features: None,
     }))
 }

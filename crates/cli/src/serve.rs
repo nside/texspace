@@ -1,20 +1,44 @@
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::Result;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
-use axum::routing::get;
+use axum::http::{header, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use rayon::prelude::*;
 use serde::Deserialize;
+use serde_json::{json, Value};
 use texspace_engine::{
-    to_pelias_geojson, to_pelias_reverse_geojson, QueryOptions, ReverseOptions, TexspaceEngine,
+    parse_relational_query, to_compact_nearby_json, to_compact_reverse_json,
+    to_compact_search_json, to_compact_structured_json, to_pelias_geojson,
+    to_pelias_nearby_geojson, to_pelias_reverse_geojson, to_pelias_structured_geojson,
+    CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
+    TexspaceEngine,
 };
 use tracing::info;
 
 #[derive(Clone)]
 struct AppState {
-    db_path: Arc<PathBuf>,
+    engine: Arc<TexspaceEngine>,
+}
+
+type ApiError = (StatusCode, Json<Value>);
+
+fn err_json(status: StatusCode, code: &str, message: impl Into<String>, hint: &str) -> ApiError {
+    (
+        status,
+        Json(json!({
+            "error": {
+                "code": code,
+                "message": message.into(),
+                "hint": hint,
+            }
+        })),
+    )
 }
 
 #[derive(Deserialize)]
@@ -34,6 +58,48 @@ struct SearchParams {
     max_lat: Option<f64>,
     #[serde(rename = "boundary.rect.max_lon")]
     max_lon: Option<f64>,
+    #[serde(default)]
+    profile: Option<String>,
+    /// Output format: `"pelias"` (default GeoJSON), `"compact"` (token-efficient agent JSON), or `"raw"`.
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    explain: bool,
+}
+
+#[derive(Deserialize)]
+struct StructuredParams {
+    address: Option<String>,
+    housenumber: Option<String>,
+    street: Option<String>,
+    unit: Option<String>,
+    neighbourhood: Option<String>,
+    locality: Option<String>,
+    county: Option<String>,
+    region: Option<String>,
+    postalcode: Option<String>,
+    country: Option<String>,
+    apn: Option<String>,
+    #[serde(default = "default_size")]
+    size: usize,
+    #[serde(rename = "focus.point.lat")]
+    focus_lat: Option<f64>,
+    #[serde(rename = "focus.point.lon")]
+    focus_lon: Option<f64>,
+    #[serde(rename = "boundary.rect.min_lat")]
+    min_lat: Option<f64>,
+    #[serde(rename = "boundary.rect.min_lon")]
+    min_lon: Option<f64>,
+    #[serde(rename = "boundary.rect.max_lat")]
+    max_lat: Option<f64>,
+    #[serde(rename = "boundary.rect.max_lon")]
+    max_lon: Option<f64>,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    explain: bool,
 }
 
 #[derive(Deserialize)]
@@ -46,107 +112,204 @@ struct ReverseParams {
     size: usize,
     #[serde(rename = "boundary.circle.radius")]
     radius_km: Option<f64>,
+    #[serde(default)]
+    format: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NearbyParams {
+    /// Optional natural-language relational query (e.g. `"hospitals within 2km of SFO"`).
+    q: Option<String>,
+    what: Option<String>,
+    anchor: Option<String>,
+    #[serde(rename = "point.lat")]
+    lat: Option<f64>,
+    #[serde(rename = "point.lon")]
+    lon: Option<f64>,
+    radius_m: Option<f64>,
+    direction: Option<String>,
+    #[serde(default = "default_size")]
+    size: usize,
+    #[serde(rename = "focus.point.lat")]
+    focus_lat: Option<f64>,
+    #[serde(rename = "focus.point.lon")]
+    focus_lon: Option<f64>,
+    #[serde(default)]
+    format: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BatchItemInput {
+    Text(String),
+    Object {
+        #[serde(default)]
+        id: Option<String>,
+        query: String,
+        #[serde(default)]
+        focus_lat: Option<f64>,
+        #[serde(default)]
+        focus_lon: Option<f64>,
+    },
+}
+
+#[derive(Deserialize)]
+struct BatchRequest {
+    queries: Vec<BatchItemInput>,
+    #[serde(default = "default_batch_limit")]
+    limit: usize,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    format: Option<String>,
 }
 
 fn default_size() -> usize {
     10
 }
 
-pub async fn run_server(db_path: PathBuf, host: &str, port: u16) -> Result<()> {
-    // Verify DB or partitioned router opens cleanly at startup.
-    let _ = TexspaceEngine::open(&db_path)?;
+fn default_batch_limit() -> usize {
+    5
+}
 
+pub async fn run_server(
+    db_path: PathBuf,
+    overlays: Vec<PathBuf>,
+    host: &str,
+    port: u16,
+) -> Result<()> {
+    let engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
     let state = AppState {
-        db_path: Arc::new(db_path),
+        engine: Arc::new(engine),
     };
 
     let app = Router::new()
         .route("/health", get(health))
+        .route("/v1/meta", get(v1_meta))
+        .route("/openapi.json", get(openapi_spec))
+        .route("/llms.txt", get(llms_txt))
         .route("/v1/search", get(v1_search))
+        .route(
+            "/v1/search/structured",
+            get(v1_search_structured_get).post(v1_search_structured_post),
+        )
         .route("/v1/autocomplete", get(v1_autocomplete))
         .route("/v1/reverse", get(v1_reverse))
+        .route("/v1/nearby", get(v1_nearby_get).post(v1_nearby_post))
+        .route("/v1/batch", post(v1_batch))
         .with_state(state);
 
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    info!(%addr, "listening for Pelias-compatible /v1/search, /v1/autocomplete, /v1/reverse requests");
+    info!(
+        %addr,
+        "listening for Pelias + agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/meta, /openapi.json, /llms.txt)"
+    );
     axum::serve(listener, app).await?;
     Ok(())
 }
 
-async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({
+async fn health(State(state): State<AppState>) -> Json<Value> {
+    let meta = state.engine.metadata();
+    Json(json!({
         "status": "ok",
-        "engine": "texspace3",
-        "endpoints": ["/v1/search", "/v1/autocomplete", "/v1/reverse"]
+        "engine": meta.engine,
+        "version": meta.version,
+        "mode": meta.mode,
+        "shards": meta.shards.len(),
+        "overlays": meta.overlays.len(),
+        "endpoints": [
+            "/v1/search",
+            "/v1/search/structured",
+            "/v1/autocomplete",
+            "/v1/reverse",
+            "/v1/nearby",
+            "/v1/batch",
+            "/v1/meta",
+            "/openapi.json",
+            "/llms.txt"
+        ]
+    }))
+}
+
+async fn v1_meta(State(state): State<AppState>) -> Json<Value> {
+    let meta = state.engine.metadata();
+    Json(json!({
+        "metadata": meta,
+        "formats": ["pelias", "compact", "raw"],
+        "match_levels": [
+            "parcel_apn",
+            "parcel",
+            "rooftop",
+            "interpolated_building",
+            "interpolated",
+            "intersection",
+            "poi",
+            "street",
+            "neighbourhood",
+            "postalcode",
+            "locality",
+            "region",
+            "fallback_postalcode",
+            "fallback_locality",
+            "fallback_region",
+            "autocomplete"
+        ],
+        "agent_discovery": {
+            "openapi": "/openapi.json",
+            "llms_txt": "/llms.txt",
+            "mcp_command": "texspace mcp --db <path>"
+        }
     }))
 }
 
 async fn v1_search(
     State(state): State<AppState>,
     Query(params): Query<SearchParams>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let opts = search_params_to_opts(&params);
-    let db_path = state.db_path.clone();
+) -> Result<Json<Value>, ApiError> {
+    if params.text.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_query",
+            "query parameter 'text' must not be empty",
+            "Pass ?text=4865+Mission+St+San+Francisco+CA",
+        ));
+    }
+    let opts = search_params_to_opts(&params)?;
+    let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
+    let engine = state.engine.clone();
     let text = params.text;
 
-    let geojson = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
-        let engine = TexspaceEngine::open(&db_path)?;
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
         let resp = engine.query(&text, &opts)?;
-        Ok(to_pelias_geojson(&resp))
+        Ok(format_search_output(&resp, &fmt))
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "query_failed", e.to_string(), "Check query syntax and index health"))?;
 
-    Ok(Json(geojson))
+    Ok(Json(body))
 }
 
-async fn v1_autocomplete(
+async fn v1_search_structured_get(
     State(state): State<AppState>,
-    Query(params): Query<SearchParams>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let opts = search_params_to_opts(&params);
-    let db_path = state.db_path.clone();
-    let text = params.text;
-
-    let geojson = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
-        let engine = TexspaceEngine::open(&db_path)?;
-        let resp = engine.autocomplete(&text, &opts)?;
-        Ok(to_pelias_geojson(&resp))
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    Ok(Json(geojson))
+    Query(params): Query<StructuredParams>,
+) -> Result<Json<Value>, ApiError> {
+    execute_structured_http(state, params).await
 }
 
-async fn v1_reverse(
+async fn v1_search_structured_post(
     State(state): State<AppState>,
-    Query(params): Query<ReverseParams>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let opts = ReverseOptions {
-        limit: params.size.clamp(1, 50),
-        max_radius_m: params.radius_km.unwrap_or(2.5).clamp(0.05, 50.0) * 1000.0,
-    };
-    let db_path = state.db_path.clone();
-    let lat = params.lat;
-    let lon = params.lon;
-
-    let geojson = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
-        let engine = TexspaceEngine::open(&db_path)?;
-        let resp = engine.reverse(lat, lon, &opts)?;
-        Ok(to_pelias_reverse_geojson(&resp))
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    Ok(Json(geojson))
+    Json(params): Json<StructuredParams>,
+) -> Result<Json<Value>, ApiError> {
+    execute_structured_http(state, params).await
 }
 
-fn search_params_to_opts(params: &SearchParams) -> QueryOptions {
+async fn execute_structured_http(
+    state: AppState,
+    params: StructuredParams,
+) -> Result<Json<Value>, ApiError> {
+    let profile = parse_profile_param(params.profile.as_deref())?;
     let boundary_rect = match (
         params.min_lat,
         params.min_lon,
@@ -156,10 +319,485 @@ fn search_params_to_opts(params: &SearchParams) -> QueryOptions {
         (Some(a), Some(b), Some(c), Some(d)) => Some((a, b, c, d)),
         _ => None,
     };
-    QueryOptions {
+    let req = StructuredQuery {
+        address: params.address,
+        housenumber: params.housenumber,
+        street: params.street,
+        unit: params.unit,
+        neighbourhood: params.neighbourhood,
+        locality: params.locality,
+        county: params.county,
+        region: params.region,
+        postalcode: params.postalcode,
+        country: params.country,
+        apn: params.apn,
+        profile,
         limit: params.size.clamp(1, 50),
         focus_point: params.focus_lat.zip(params.focus_lon),
         boundary_rect,
-        ..QueryOptions::default()
+        explain: params.explain,
+    };
+    let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
+    let engine = state.engine.clone();
+
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let resp = engine.structured(&req)?;
+        Ok(match fmt.to_ascii_lowercase().as_str() {
+            "compact" => to_compact_structured_json(&resp),
+            "raw" => serde_json::to_value(&resp)?,
+            _ => to_pelias_structured_geojson(&resp),
+        })
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "structured_failed", e.to_string(), "Provide at least one structured address field"))?;
+
+    Ok(Json(body))
+}
+
+async fn v1_autocomplete(
+    State(state): State<AppState>,
+    Query(params): Query<SearchParams>,
+) -> Result<Json<Value>, ApiError> {
+    if params.text.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_query",
+            "query parameter 'text' must not be empty",
+            "Pass ?text=4865+Miss",
+        ));
     }
+    let opts = search_params_to_opts(&params)?;
+    let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
+    let engine = state.engine.clone();
+    let text = params.text;
+
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let resp = engine.autocomplete(&text, &opts)?;
+        Ok(format_search_output(&resp, &fmt))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "autocomplete_failed", e.to_string(), "Check query parameters"))?;
+
+    Ok(Json(body))
+}
+
+async fn v1_reverse(
+    State(state): State<AppState>,
+    Query(params): Query<ReverseParams>,
+) -> Result<Json<Value>, ApiError> {
+    if !(-90.0..=90.0).contains(&params.lat) || !(-180.0..=180.0).contains(&params.lon) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_coordinates",
+            format!("coordinates ({}, {}) out of WGS84 bounds", params.lat, params.lon),
+            "Provide point.lat in [-90, 90] and point.lon in [-180, 180]",
+        ));
+    }
+    let opts = ReverseOptions {
+        limit: params.size.clamp(1, 50),
+        max_radius_m: params.radius_km.unwrap_or(2.5).clamp(0.05, 50.0) * 1000.0,
+    };
+    let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
+    let engine = state.engine.clone();
+    let lat = params.lat;
+    let lon = params.lon;
+
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let resp = engine.reverse(lat, lon, &opts)?;
+        Ok(match fmt.to_ascii_lowercase().as_str() {
+            "compact" => to_compact_reverse_json(&resp),
+            "raw" => serde_json::to_value(&resp)?,
+            _ => to_pelias_reverse_geojson(&resp),
+        })
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "reverse_failed", e.to_string(), "Check coordinate parameters"))?;
+
+    Ok(Json(body))
+}
+
+async fn v1_nearby_get(
+    State(state): State<AppState>,
+    Query(params): Query<NearbyParams>,
+) -> Result<Json<Value>, ApiError> {
+    execute_nearby_http(state, params).await
+}
+
+async fn v1_nearby_post(
+    State(state): State<AppState>,
+    Json(params): Json<NearbyParams>,
+) -> Result<Json<Value>, ApiError> {
+    execute_nearby_http(state, params).await
+}
+
+async fn execute_nearby_http(state: AppState, params: NearbyParams) -> Result<Json<Value>, ApiError> {
+    let mut req = if let Some(raw_q) = params.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        parse_relational_query(raw_q).ok_or_else(|| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "unparseable_relational_query",
+                format!("could not parse relational query '{raw_q}'"),
+                "Use forms like 'hospitals within 2km of SFO', 'coffee near 4865 Mission St, SF', or '200m north of Market and Castro, SF', or pass explicit 'what', 'anchor'/'point.lat'+'point.lon', and 'radius_m'",
+            )
+        })?
+    } else {
+        NearbyQuery::default()
+    };
+
+    if let Some(w) = params.what.filter(|s| !s.trim().is_empty()) {
+        req.what = Some(w);
+    }
+    if let Some(a) = params.anchor.filter(|s| !s.trim().is_empty()) {
+        req.anchor_query = Some(a);
+    }
+    if let Some(pt) = params.lat.zip(params.lon) {
+        req.anchor_point = Some(pt);
+    }
+    if let Some(r) = params.radius_m {
+        req.radius_m = r;
+    }
+    if let Some(d_str) = params.direction.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let dir = CardinalDirection::from_str(d_str).map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_direction",
+                e.to_string(),
+                "Use one of: north, northeast, east, southeast, south, southwest, west, northwest",
+            )
+        })?;
+        req.direction = Some(dir);
+    }
+    req.limit = params.size.clamp(1, 50);
+    req.focus_point = params.focus_lat.zip(params.focus_lon);
+
+    if req.anchor_query.is_none() && req.anchor_point.is_none() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "missing_anchor",
+            "nearby search requires either 'q', 'anchor', or 'point.lat'+'point.lon'",
+            "Pass ?q=hospitals+within+2km+of+SFO or ?what=coffee&point.lat=37.77&point.lon=-122.42",
+        ));
+    }
+
+    let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
+    let engine = state.engine.clone();
+
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let resp = engine.nearby(&req)?;
+        Ok(match fmt.to_ascii_lowercase().as_str() {
+            "compact" => to_compact_nearby_json(&resp),
+            "raw" => serde_json::to_value(&resp)?,
+            _ => to_pelias_nearby_geojson(&resp),
+        })
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "nearby_failed", e.to_string(), "Verify anchor location"))?;
+
+    Ok(Json(body))
+}
+
+async fn v1_batch(
+    State(state): State<AppState>,
+    Json(req): Json<BatchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if req.queries.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'queries' array must not be empty",
+            "Send {\"queries\": [\"4865 Mission St, SF\", \"Pearl Harbor, HI\"], \"format\": \"compact\"}",
+        ));
+    }
+    if req.queries.len() > 10_000 {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "batch_too_large",
+            format!("batch contains {} queries (max 10,000 per HTTP request)", req.queries.len()),
+            "Split into chunks <= 10,000 or use the CLI `texspace batch --threads 8` for unlimited bulk CSV/NDJSON",
+        ));
+    }
+    let profile = parse_profile_param(req.profile.as_deref())?;
+    let limit = req.limit.clamp(1, 20);
+    let fmt = req.format.unwrap_or_else(|| "compact".to_string());
+    let engine = state.engine.clone();
+
+    let items: Vec<(Option<String>, String, Option<(f64, f64)>)> = req
+        .queries
+        .into_iter()
+        .map(|it| match it {
+            BatchItemInput::Text(q) => (None, q, None),
+            BatchItemInput::Object {
+                id,
+                query,
+                focus_lat,
+                focus_lon,
+            } => (id, query, focus_lat.zip(focus_lon)),
+        })
+        .collect();
+
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let t0 = Instant::now();
+        let results: Vec<Value> = items
+            .par_iter()
+            .map(|(id, q, focus)| {
+                let opts = QueryOptions {
+                    limit,
+                    focus_point: *focus,
+                    profile,
+                    ..QueryOptions::default()
+                };
+                match engine.query(q, &opts) {
+                    Ok(resp) => {
+                        let mut val = format_search_output(&resp, &fmt);
+                        if let Some(id_str) = id {
+                            if let Some(obj) = val.as_object_mut() {
+                                obj.insert("id".to_string(), json!(id_str));
+                            }
+                        }
+                        val
+                    }
+                    Err(e) => json!({
+                        "id": id,
+                        "query": q,
+                        "error": e.to_string(),
+                    }),
+                }
+            })
+            .collect();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let qps = if elapsed_ms > 0.0 {
+            (results.len() as f64) / (elapsed_ms / 1000.0)
+        } else {
+            0.0
+        };
+        Ok(json!({
+            "count": results.len(),
+            "total_ms": (elapsed_ms * 100.0).round() / 100.0,
+            "qps": qps.round(),
+            "results": results,
+        }))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "batch_failed", e.to_string(), "Check batch payload"))?;
+
+    Ok(Json(body))
+}
+
+async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
+    let meta = state.engine.metadata();
+    let shard_names: Vec<&str> = meta.shards.iter().map(|s| s.name.as_str()).collect();
+    let body = format!(
+        "# texspace3 — Local Sub-2ms Spatial Geocoding & Search Engine\n\
+         \n\
+         > Pure-Rust S2 + SQLite spatial location engine implementing TEXSPACE (ACMGIS '07).\n\
+         > Active mode: {} | Shards: {:?} | Entities: {} | Parcels: {} | Overlays: {}\n\
+         \n\
+         ## Agent Quick Start\n\
+         - Prefer `?format=compact` on all endpoints to cut JSON token overhead by ~70%.\n\
+         - Inspect `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens` before trusting a coordinate.\n\
+         - Machine-readable OpenAPI 3.1 schema: `GET /openapi.json`\n\
+         - Live index inventory & bounding boxes: `GET /v1/meta`\n\
+         - Native stdio MCP server for Claude / Cursor / Antigravity: `texspace mcp --db <path>`\n\
+         \n\
+         ## Endpoints\n\
+         - `GET /v1/search?text=<query>&size=5&profile=balanced&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities)\n\
+         - `GET|POST /v1/search/structured` — Field-level geocoding (`housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn`, `address`) with `field_conflicts`\n\
+         - `GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact` — 4-tier reverse geocoding (Parcel PIP -> Address -> POI/Street -> WOF hierarchy)\n\
+         - `GET /v1/autocomplete?text=<prefix>&focus.point.lat=<lat>&focus.point.lon=<lon>&format=compact` — Sub-2ms incremental typeahead\n\
+         - `GET|POST /v1/nearby?q=hospitals+within+2km+of+SFO&format=compact` — Relational proximity & directional search (`within 2km of`, `near`, `200m north of`)\n\
+         - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request)\n\
+         \n\
+         ## Ranking Profiles (`profile=`)\n\
+         - `balanced` (default): calibrated GBDT ranker\n\
+         - `delivery`: strongly favors rooftop/parcel/building pins; penalizes broad city/ZIP fallbacks\n\
+         - `real_estate`: prioritizes parcel polygons and APNs/TMKs\n\
+         - `consumer`: boosts popular landmarks, campuses, venues, and localities\n\
+         - `emergency`: prioritizes exact intersections, addresses, and directional concordance\n\
+         \n\
+         ## Explicit `match_level` Semantics\n\
+         - Exact precision: `parcel_apn`, `parcel`, `rooftop`, `interpolated_building`, `interpolated`, `intersection`, `poi`, `street`, `neighbourhood`, `postalcode`, `locality`, `region`\n\
+         - Degraded fallback (check `unmatched_tokens` / `conflicting_tokens`): `fallback_postalcode`, `fallback_locality`, `fallback_region`\n",
+        meta.mode,
+        shard_names,
+        meta.total_entities,
+        meta.total_parcels,
+        meta.overlays.len(),
+    );
+    (
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        body,
+    )
+}
+
+async fn openapi_spec() -> Json<Value> {
+    Json(json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "texspace3 Spatial Geocoding API",
+            "version": env!("CARGO_PKG_VERSION"),
+            "description": "Pure-Rust sub-2ms Pelias-compatible and AI-agent-friendly spatial location search engine powered by TEXSPACE S2 cell-union intersections, Cadastral Parcel PIP, Building-Snapped rooftops, and calibrated GBDT ranking."
+        },
+        "paths": {
+            "/v1/search": {
+                "get": {
+                    "operationId": "geocodeSearch",
+                    "summary": "Freeform forward geocoding (addresses, APNs/TMKs, intersections, POIs, fuzzy typos)",
+                    "parameters": [
+                        {"name": "text", "in": "query", "required": true, "schema": {"type": "string"}},
+                        {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50}},
+                        {"name": "profile", "in": "query", "schema": {"type": "string", "enum": ["balanced", "delivery", "real_estate", "consumer", "emergency"], "default": "balanced"}},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"], "default": "pelias"}},
+                        {"name": "explain", "in": "query", "schema": {"type": "boolean", "default": false}},
+                        {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "boundary.rect.min_lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "boundary.rect.min_lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "boundary.rect.max_lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "boundary.rect.max_lon", "in": "query", "schema": {"type": "number"}}
+                    ],
+                    "responses": {"200": {"description": "Geocoding results"}, "400": {"description": "Structured error envelope"}}
+                }
+            },
+            "/v1/search/structured": {
+                "get": {
+                    "operationId": "geocodeStructuredGet",
+                    "summary": "Structured field-level geocoding with field-concordance conflict reporting",
+                    "parameters": [
+                        {"name": "address", "in": "query", "schema": {"type": "string"}},
+                        {"name": "housenumber", "in": "query", "schema": {"type": "string"}},
+                        {"name": "street", "in": "query", "schema": {"type": "string"}},
+                        {"name": "unit", "in": "query", "schema": {"type": "string"}},
+                        {"name": "locality", "in": "query", "schema": {"type": "string"}},
+                        {"name": "region", "in": "query", "schema": {"type": "string"}},
+                        {"name": "postalcode", "in": "query", "schema": {"type": "string"}},
+                        {"name": "apn", "in": "query", "schema": {"type": "string"}},
+                        {"name": "profile", "in": "query", "schema": {"type": "string", "enum": ["balanced", "delivery", "real_estate", "consumer", "emergency"]}},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}},
+                        {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}}
+                    ],
+                    "responses": {"200": {"description": "Structured geocoding results"}}
+                },
+                "post": {
+                    "operationId": "geocodeStructuredPost",
+                    "summary": "Structured field-level geocoding via JSON body",
+                    "responses": {"200": {"description": "Structured geocoding results"}}
+                }
+            },
+            "/v1/reverse": {
+                "get": {
+                    "operationId": "geocodeReverse",
+                    "summary": "4-tier reverse geocoding (Parcel PIP -> Address -> POI/Street -> WOF Admin Hierarchy)",
+                    "parameters": [
+                        {"name": "point.lat", "in": "query", "required": true, "schema": {"type": "number"}},
+                        {"name": "point.lon", "in": "query", "required": true, "schema": {"type": "number"}},
+                        {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}},
+                        {"name": "boundary.circle.radius", "in": "query", "schema": {"type": "number", "default": 2.5}},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}}
+                    ],
+                    "responses": {"200": {"description": "Reverse geocoding results"}}
+                }
+            },
+            "/v1/autocomplete": {
+                "get": {
+                    "operationId": "geocodeAutocomplete",
+                    "summary": "Sub-2ms incremental prefix autocomplete with viewport focus bias",
+                    "parameters": [
+                        {"name": "text", "in": "query", "required": true, "schema": {"type": "string"}},
+                        {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}},
+                        {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}}
+                    ],
+                    "responses": {"200": {"description": "Autocomplete suggestions"}}
+                }
+            },
+            "/v1/nearby": {
+                "get": {
+                    "operationId": "geocodeNearby",
+                    "summary": "Relational spatial proximity and directional search (e.g. 'hospitals within 2km of SFO', '200m north of Market and Castro')",
+                    "parameters": [
+                        {"name": "q", "in": "query", "schema": {"type": "string"}},
+                        {"name": "what", "in": "query", "schema": {"type": "string"}},
+                        {"name": "anchor", "in": "query", "schema": {"type": "string"}},
+                        {"name": "point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "radius_m", "in": "query", "schema": {"type": "number", "default": 2000}},
+                        {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]}},
+                        {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}}
+                    ],
+                    "responses": {"200": {"description": "Nearby spatial results"}}
+                }
+            },
+            "/v1/batch": {
+                "post": {
+                    "operationId": "geocodeBatch",
+                    "summary": "Parallel multi-threaded bulk geocoding (up to 10,000 queries per request)",
+                    "responses": {"200": {"description": "Batch results with QPS telemetry"}}
+                }
+            },
+            "/v1/meta": {
+                "get": {
+                    "operationId": "indexMeta",
+                    "summary": "Inspect loaded shards, private overlays, bounding boxes, and supported ranking profiles",
+                    "responses": {"200": {"description": "Engine metadata"}}
+                }
+            },
+            "/llms.txt": {
+                "get": {
+                    "operationId": "llmsTxt",
+                    "summary": "Plain-text AI agent discovery guide",
+                    "responses": {"200": {"description": "Plain-text agent instructions"}}
+                }
+            }
+        }
+    }))
+}
+
+fn format_search_output(resp: &texspace_engine::SearchResponse, fmt: &str) -> Value {
+    match fmt.to_ascii_lowercase().as_str() {
+        "compact" => to_compact_search_json(resp),
+        "raw" => serde_json::to_value(resp).unwrap_or_else(|_| to_compact_search_json(resp)),
+        _ => to_pelias_geojson(resp),
+    }
+}
+
+fn parse_profile_param(raw: Option<&str>) -> Result<RankingProfile, ApiError> {
+    match raw {
+        None => Ok(RankingProfile::Balanced),
+        Some(s) => RankingProfile::from_str(s).map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_profile",
+                e.to_string(),
+                "Use one of: balanced, delivery, real_estate, consumer, emergency",
+            )
+        }),
+    }
+}
+
+fn search_params_to_opts(params: &SearchParams) -> Result<QueryOptions, ApiError> {
+    let profile = parse_profile_param(params.profile.as_deref())?;
+    let boundary_rect = match (
+        params.min_lat,
+        params.min_lon,
+        params.max_lat,
+        params.max_lon,
+    ) {
+        (Some(a), Some(b), Some(c), Some(d)) => Some((a, b, c, d)),
+        _ => None,
+    };
+    Ok(QueryOptions {
+        limit: params.size.clamp(1, 50),
+        focus_point: params.focus_lat.zip(params.focus_lon),
+        boundary_rect,
+        explain: params.explain,
+        profile,
+        ..QueryOptions::default()
+    })
 }

@@ -1,0 +1,399 @@
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use rayon::prelude::*;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use texspace_engine::{
+    parse_relational_query, to_compact_nearby_json, to_compact_reverse_json,
+    to_compact_search_json, to_compact_structured_json, to_pelias_geojson,
+    to_pelias_nearby_geojson, to_pelias_reverse_geojson, to_pelias_structured_geojson,
+    CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
+    TexspaceEngine,
+};
+
+/// Opaque handle returned to C / Python / Go / Node FFI callers.
+pub struct TexspaceHandle {
+    engine: TexspaceEngine,
+}
+
+fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+}
+
+fn to_c_string(s: String) -> *mut c_char {
+    // Strip any embedded NUL bytes defensively so CString::new cannot fail.
+    let clean = s.replace('\0', "");
+    CString::new(clean)
+        .unwrap_or_else(|_| CString::new("{}").unwrap())
+        .into_raw()
+}
+
+fn json_to_c(val: &Value) -> *mut c_char {
+    to_c_string(serde_json::to_string(val).unwrap_or_else(|_| "{}".to_string()))
+}
+
+fn err_to_c(code: &str, msg: impl Into<String>) -> *mut c_char {
+    json_to_c(&json!({
+        "error": {
+            "code": code,
+            "message": msg.into(),
+        }
+    }))
+}
+
+/// Open a TEXSPACE single DB or partitioned index directory (`data/index`).
+/// Returns `NULL` on error.
+#[no_mangle]
+pub extern "C" fn texspace_open(db_path: *const c_char) -> *mut TexspaceHandle {
+    let Some(path_str) = cstr_to_str(db_path) else {
+        return std::ptr::null_mut();
+    };
+    match TexspaceEngine::open(&PathBuf::from(path_str)) {
+        Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Open a TEXSPACE index with optional private overlay SQLite shards (JSON string array in `overlays_json`).
+/// Pass `NULL` or `""` for `overlays_json` if no overlays are mounted.
+#[no_mangle]
+pub extern "C" fn texspace_open_with_overlays(
+    db_path: *const c_char,
+    overlays_json: *const c_char,
+) -> *mut TexspaceHandle {
+    let Some(path_str) = cstr_to_str(db_path) else {
+        return std::ptr::null_mut();
+    };
+    let overlays: Vec<PathBuf> = match cstr_to_str(overlays_json) {
+        Some(s) if !s.trim().is_empty() => match serde_json::from_str::<Vec<String>>(s) {
+            Ok(list) => list.into_iter().map(PathBuf::from).collect(),
+            Err(_) => return std::ptr::null_mut(),
+        },
+        _ => Vec::new(),
+    };
+    match TexspaceEngine::open_with_overlays(&PathBuf::from(path_str), &overlays) {
+        Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Free a handle opened via `texspace_open` or `texspace_open_with_overlays`.
+#[no_mangle]
+pub extern "C" fn texspace_close(handle: *mut TexspaceHandle) {
+    if !handle.is_null() {
+        unsafe {
+            drop(Box::from_raw(handle));
+        }
+    }
+}
+
+/// Free a JSON string returned by any `texspace_*_json` function.
+#[no_mangle]
+pub extern "C" fn texspace_free_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(CString::from_raw(ptr));
+        }
+    }
+}
+
+/// Return engine & shard metadata as a UTF-8 JSON string (caller must free with `texspace_free_string`).
+#[no_mangle]
+pub extern "C" fn texspace_meta_json(handle: *const TexspaceHandle) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let h = unsafe { &*handle };
+    json_to_c(&serde_json::to_value(h.engine.metadata()).unwrap_or_else(|_| json!({})))
+}
+
+#[derive(Deserialize, Default)]
+struct FfiSearchOpts {
+    #[serde(default)]
+    limit: usize,
+    focus_lat: Option<f64>,
+    focus_lon: Option<f64>,
+    boundary_rect: Option<(f64, f64, f64, f64)>,
+    profile: Option<String>,
+    format: Option<String>,
+    #[serde(default)]
+    explain: bool,
+}
+
+/// Freeform forward geocoding. `opts_json` may be `NULL` or a JSON object `{limit, focus_lat, focus_lon, boundary_rect, profile, format, explain}`.
+#[no_mangle]
+pub extern "C" fn texspace_search_json(
+    handle: *const TexspaceHandle,
+    query: *const c_char,
+    opts_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(q) = cstr_to_str(query) else {
+        return err_to_c("invalid_utf8", "query is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    let parsed_opts: FfiSearchOpts = match cstr_to_str(opts_json) {
+        Some(s) if !s.trim().is_empty() => match serde_json::from_str(s) {
+            Ok(o) => o,
+            Err(e) => return err_to_c("invalid_options", e.to_string()),
+        },
+        _ => FfiSearchOpts::default(),
+    };
+    let profile = match parsed_opts.profile.as_deref() {
+        Some(p) => match RankingProfile::from_str(p) {
+            Ok(pr) => pr,
+            Err(e) => return err_to_c("invalid_profile", e.to_string()),
+        },
+        None => RankingProfile::Balanced,
+    };
+    let opts = QueryOptions {
+        limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+        focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
+        boundary_rect: parsed_opts.boundary_rect,
+        explain: parsed_opts.explain,
+        profile,
+        ..QueryOptions::default()
+    };
+    let fmt = parsed_opts.format.as_deref().unwrap_or("compact");
+    match h.engine.query(q, &opts) {
+        Ok(resp) => {
+            let val = match fmt {
+                "pelias" => to_pelias_geojson(&resp),
+                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                _ => to_compact_search_json(&resp),
+            };
+            json_to_c(&val)
+        }
+        Err(e) => err_to_c("query_failed", e.to_string()),
+    }
+}
+
+/// Structured field-level geocoding from a JSON request (`{address, housenumber, street, unit, locality, region, postalcode, apn, profile, limit, format}`).
+#[no_mangle]
+pub extern "C" fn texspace_structured_json(
+    handle: *const TexspaceHandle,
+    req_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(raw) = cstr_to_str(req_json) else {
+        return err_to_c("invalid_utf8", "req_json is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    let val: Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return err_to_c("invalid_json", e.to_string()),
+    };
+    let fmt = val
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("compact")
+        .to_string();
+    let req: StructuredQuery = match serde_json::from_value(val) {
+        Ok(r) => r,
+        Err(e) => return err_to_c("invalid_structured_query", e.to_string()),
+    };
+    match h.engine.structured(&req) {
+        Ok(resp) => {
+            let out = match fmt.as_str() {
+                "pelias" => to_pelias_structured_geojson(&resp),
+                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                _ => to_compact_structured_json(&resp),
+            };
+            json_to_c(&out)
+        }
+        Err(e) => err_to_c("structured_failed", e.to_string()),
+    }
+}
+
+/// 4-tier reverse geocoding at `(lat, lon)`.
+#[no_mangle]
+pub extern "C" fn texspace_reverse_json(
+    handle: *const TexspaceHandle,
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+    limit: usize,
+    format: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let h = unsafe { &*handle };
+    let opts = ReverseOptions {
+        limit: if limit == 0 { 5 } else { limit },
+        max_radius_m: if radius_m <= 0.0 { 2_500.0 } else { radius_m },
+    };
+    let fmt = cstr_to_str(format).unwrap_or("compact");
+    match h.engine.reverse(lat, lon, &opts) {
+        Ok(resp) => {
+            let out = match fmt {
+                "pelias" => to_pelias_reverse_geojson(&resp),
+                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                _ => to_compact_reverse_json(&resp),
+            };
+            json_to_c(&out)
+        }
+        Err(e) => err_to_c("reverse_failed", e.to_string()),
+    }
+}
+
+/// Sub-2ms prefix autocomplete.
+#[no_mangle]
+pub extern "C" fn texspace_autocomplete_json(
+    handle: *const TexspaceHandle,
+    prefix: *const c_char,
+    opts_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(pref) = cstr_to_str(prefix) else {
+        return err_to_c("invalid_utf8", "prefix is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    let parsed_opts: FfiSearchOpts = match cstr_to_str(opts_json) {
+        Some(s) if !s.trim().is_empty() => match serde_json::from_str(s) {
+            Ok(o) => o,
+            Err(e) => return err_to_c("invalid_options", e.to_string()),
+        },
+        _ => FfiSearchOpts::default(),
+    };
+    let opts = QueryOptions {
+        limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+        focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
+        boundary_rect: parsed_opts.boundary_rect,
+        ..QueryOptions::default()
+    };
+    let fmt = parsed_opts.format.as_deref().unwrap_or("compact");
+    match h.engine.autocomplete(pref, &opts) {
+        Ok(resp) => {
+            let out = match fmt {
+                "pelias" => to_pelias_geojson(&resp),
+                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                _ => to_compact_search_json(&resp),
+            };
+            json_to_c(&out)
+        }
+        Err(e) => err_to_c("autocomplete_failed", e.to_string()),
+    }
+}
+
+/// Relational spatial proximity & directional search from JSON (`{query, what, anchor, lat, lon, radius_m, direction, limit, format}`).
+#[no_mangle]
+pub extern "C" fn texspace_nearby_json(
+    handle: *const TexspaceHandle,
+    req_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(raw) = cstr_to_str(req_json) else {
+        return err_to_c("invalid_utf8", "req_json is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    let val: Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return err_to_c("invalid_json", e.to_string()),
+    };
+    let fmt = val
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("compact");
+
+    let mut req = if let Some(q) = val.get("query").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        match parse_relational_query(q) {
+            Some(parsed) => parsed,
+            None => return err_to_c("unparseable_relational_query", format!("cannot parse '{q}'")),
+        }
+    } else {
+        NearbyQuery::default()
+    };
+    if let Some(w) = val.get("what").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        req.what = Some(w.to_string());
+    }
+    if let Some(a) = val.get("anchor").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        req.anchor_query = Some(a.to_string());
+    }
+    if let Some(pt) = val
+        .get("lat")
+        .and_then(Value::as_f64)
+        .zip(val.get("lon").and_then(Value::as_f64))
+    {
+        req.anchor_point = Some(pt);
+    }
+    if let Some(r) = val.get("radius_m").and_then(Value::as_f64) {
+        req.radius_m = r;
+    }
+    if let Some(d) = val.get("direction").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        match CardinalDirection::from_str(d) {
+            Ok(dir) => req.direction = Some(dir),
+            Err(e) => return err_to_c("invalid_direction", e.to_string()),
+        }
+    }
+    if let Some(lim) = val.get("limit").and_then(Value::as_u64) {
+        req.limit = lim as usize;
+    }
+
+    match h.engine.nearby(&req) {
+        Ok(resp) => {
+            let out = match fmt {
+                "pelias" => to_pelias_nearby_geojson(&resp),
+                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                _ => to_compact_nearby_json(&resp),
+            };
+            json_to_c(&out)
+        }
+        Err(e) => err_to_c("nearby_failed", e.to_string()),
+    }
+}
+
+/// Parallel multi-threaded batch geocoding from a JSON string array `["query 1", "query 2", ...]`.
+#[no_mangle]
+pub extern "C" fn texspace_batch_json(
+    handle: *const TexspaceHandle,
+    queries_json: *const c_char,
+    limit: usize,
+    profile: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(raw) = cstr_to_str(queries_json) else {
+        return err_to_c("invalid_utf8", "queries_json is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    let queries: Vec<String> = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return err_to_c("invalid_json", e.to_string()),
+    };
+    let prof = match cstr_to_str(profile) {
+        Some(p) if !p.trim().is_empty() => match RankingProfile::from_str(p) {
+            Ok(pr) => pr,
+            Err(e) => return err_to_c("invalid_profile", e.to_string()),
+        },
+        _ => RankingProfile::Balanced,
+    };
+    let opts = QueryOptions {
+        limit: if limit == 0 { 1 } else { limit },
+        profile: prof,
+        ..QueryOptions::default()
+    };
+    let results: Vec<Value> = queries
+        .par_iter()
+        .map(|q| match h.engine.query(q, &opts) {
+            Ok(resp) => to_compact_search_json(&resp),
+            Err(e) => json!({ "query": q, "error": e.to_string() }),
+        })
+        .collect();
+    json_to_c(&json!({ "count": results.len(), "results": results }))
+}

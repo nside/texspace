@@ -2,6 +2,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 pub const SCHEMA_VERSION: &str = "1";
+pub const ROUTER_SCHEMA_VERSION: &str = "2";
 
 pub fn apply_build_pragmas(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -208,12 +209,12 @@ pub fn create_router_tables(conn: &Connection) -> Result<()> {
 
         CREATE TABLE attr_shards (
             norm       TEXT PRIMARY KEY,
-            shard_mask INTEGER NOT NULL
+            shard_mask BLOB NOT NULL
         ) WITHOUT ROWID;
 
         CREATE TABLE apn_shards (
             apn_norm   TEXT PRIMARY KEY,
-            shard_mask INTEGER NOT NULL
+            shard_mask BLOB NOT NULL
         ) WITHOUT ROWID;
         ",
     )?;

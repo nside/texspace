@@ -4,9 +4,9 @@
 
 ---
 
-## Current Verified Baseline (Phases 1, 2.1–2.2, 3.3, 4.1–4.3 & 7.1–7.2 — Shipped)
+## Current Verified Baseline (Phases 1–4, 6.1, 6.4, 7.1–7.2, 8.1–8.4 + Agent MCP/HTTP — Shipped)
 
-Measured on the vertically + horizontally partitioned California + Hawaii index (`data/index/`: `ca/core.db` 1084 MB + `ca/parcels.db` 75 MB + `ca/buildings.db` 949 MB [16.35M Overture rooftops] + `hi/core.db` 26 MB + `hi/parcels.db` 0.5 MB + `hi/buildings.db` 20 MB [356k rooftops] + `router.db` 17.4 MB; full CA+HI core+parcels+buildings build < 27s):
+Measured on the vertically + horizontally partitioned California + Hawaii index (`data/index/`: `ca/core.db` 1111 MB + `ca/parcels.db` 75 MB + `ca/buildings.db` 949 MB [16.35M Overture rooftops] + `hi/core.db` 42.5 MB [378k official 4-county GIS rooftops across Oahu, Maui, Kauai, Big Island] + `hi/parcels.db` 0.5 MB + `hi/buildings.db` 20 MB [356k rooftops] + `router.db` v2 RoaringBitmap; full CA+HI core+parcels build ~21s):
 
 ### 1. Strictly Blind Third-Party CA+HI Holdout (`eval/ca_hi_blind_holdout.json`, 300 queries — zero records ingested)
 
@@ -14,25 +14,30 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 
 | Metric | `texspace3` | ArcGIS (Esri) | Google Maps | Mapbox v6 | Pelias (Geocode Earth) |
 |---|---:|---:|---:|---:|---:|
-| **Top-1 Pass (95% CI)** | **92.6%** (88.8–95.2%) | 95.2% (91.9–97.2%) | 90.0% (85.8–93.0%) | 89.3% (85.0–92.4%) | 64.4% (58.6–69.9%) |
-| **Top-3 Pass / MRR** | **93.7% / 0.931** | 95.6% / 0.954 | 90.4% / 0.902 | 89.6% / 0.894 | 64.4% / 0.644 |
-| **P90 / P95 Spatial Tail** | **214m / 554m** | 90m / 405m | 248m / 2.05km | 396m / 4.28km | 135km / 753km |
-| **Calibration ECE / Brier (↓)** | **0.032 / 0.058** | 0.029 / 0.037 | 0.128 / 0.072 | 0.199 / 0.125 | 0.217 / 0.169 |
+| **Top-1 Pass (95% CI)** | **94.4%** (91.0–96.6%) | 95.2% (91.9–97.2%) | 90.0% (85.8–93.0%) | 89.3% (85.0–92.4%) | 64.4% (58.6–69.9%) |
+| **Top-3 Pass / MRR** | **94.8% / 0.946** | 95.6% / 0.954 | 90.4% / 0.902 | 89.6% / 0.894 | 64.4% / 0.644 |
+| **Median / P90 / P95 Tail** | **21.8m / 161.6m / 360.4m (#1 P95)** | 7.7m / 90.2m / 404.9m | 27.3m / 247.6m / 2.05km | 18.3m / 396.3m / 4.28km | 66.3m / 135km / 753km |
+| **Calibration ECE / Brier (↓)** | **0.033 / 0.036 (#1)** | 0.029 / 0.037 | 0.128 / 0.072 | 0.199 / 0.125 | 0.217 / 0.169 |
 | **Hallucination FPR (30 neg, ↓)** | **0.0% (#1)** | 6.7% | 3.3% | 3.3% | 3.3% |
-| **Head-to-Head vs `texspace3`** | — | 5–12 (tie, `p=0.14`) | **19–12** (`+2.6pp`) | **18–9** (`+3.3pp`) | **80–4** (`p=2.1e-19 ***`) |
-| **Latency p50 / p95** | **6.4 / 36.5 ms** | 196.5 / 1000.5 ms | 143.9 / 195.7 ms | 201.6 / 453.4 ms | 232.0 / 283.9 ms |
+| **Head-to-Head vs `texspace3`** | — | 5–7 (tie, `p=0.77`) | **19–7** (`p=0.029 *`) | **19–5** (`p=0.0066 **`) | **83–2** (`p=1.9e-22 ***`) |
+| **Latency p50 / p95** | **5.2 / 33.2 ms** | 196.5 / 1000.5 ms | 143.9 / 195.7 ms | 201.6 / 453.4 ms | 232.0 / 283.9 ms |
 | **Cost / 1M Queries** | **$0 (self-hosted)** | $40–$500 | $5,000 | $750–$5,000 | $500–$1,000 |
 
 ### 2. Seeded CA+HI Multi-Slice Benchmark (`eval/ca_hi_benchmark.json`, 480 queries — `eval/competitor_report_480.md`)
 
 | Metric | `texspace3` | ArcGIS (Esri) | Mapbox v6 | Google Maps | Pelias (Geocode Earth) |
 |---|---:|---:|---:|---:|---:|
-| **Top-1 / Top-3 Pass** (450 std) | **98.7% / 99.3%** | 96.4% / 97.8% | 94.2% / 95.3% | 92.4% / 92.4% | 62.9% / 63.3% |
-| **P90 / P95 Spatial Tail** | **25.7m / 74.5m** | 240m / 1.13km | 405m / 1.90km | 497m / 1.64km | 475km / 3752km |
+| **Top-1 / Top-3 Pass** (450 std) | **98.0% / 99.1%** | 96.4% / 97.8% | 94.2% / 95.3% | 92.4% / 92.4% | 62.9% / 63.3% |
+| **P90 / P95 Spatial Tail** | **39.2m / 103.9m** | 240m / 1.13km | 405m / 1.90km | 497m / 1.64km | 475km / 3752km |
 | **False Fallback (>2.5 km)** | **0.0%** | 1.0% | 1.0% | 1.5% | 28.5% |
 | **APN / TMK Parcel Lookup** (30q) | **100.0%** | 0.0% | 0.0% | 0.0% | 0.0% |
-| **Head-to-Head vs `texspace3`** | — | **15–5** (`p=0.041 *`) | **24–4** (`p=1.8e-4 ***`) | **32–4** (`p=1.9e-6 ***`) | **164–3** (`p=8.3e-45 ***`) |
-| **Latency p50 / p95** | **4.2–5.1 / 24–27 ms** | 233 / 1002 ms | 206 / 361 ms | 146 / 191 ms | 234 / 308 ms |
+| **Head-to-Head vs `texspace3`** | — | 14–7 (`p=0.19`) | **23–6** (`p=0.0023 **`) | **32–7** (`p=7.0e-5 ***`) | **161–3** (`p=6.3e-44 ***`) |
+| **Latency p50 / p95** | **3.0–3.8 / 22.8 ms** | 233 / 1002 ms | 206 / 361 ms | 146 / 191 ms | 234 / 308 ms |
+
+### 3. Reverse, Autocomplete & Bulk Throughput (`eval/reverse_autocomplete_report.md`)
+- **Reverse Geocoding (200 blind coords, native FFI):** `0.74 ms` p50 / `1.32 ms` p95 / `1.85 ms` p99, **96.5% ≤ 150m**, **97.0% label agreement**, `23.9m` median error.
+- **Autocomplete (160 CA+HI queries, native FFI):** `2.41 ms` p50 / `8.20 ms` p95, **82.5% Top-5 recall @ 12 chars**, **78.1% Mean Keystrokes Saved**.
+- **Parallel Bulk Batch (`texspace batch --threads 0`):** **435 q/s (`26,108 addr/min`)** on a single laptop.
 
 ---
 
@@ -61,8 +66,8 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
   - Shipped pure-Rust Double Metaphone (`"Filmore"` ↔ `"Fillmore"`, `"Shwartz"` ↔ `"Schwartz"`, `"La Joya"` ↔ `"La Jolla"`, `"San Hose"` ↔ `"San Jose"`) inside focus-scoped street & POI rescue, plus zero-extra-roundtrip batched compound split/merge lookup (`"SanFrancisco"` → `"san francisco"`, `"ElCamino"` → `"el camino"`, `"de la vina"` → `"delavina"`).
 - [x] **1.4 Unexplained-Location-Token Penalty** (`crates/engine/src/resolve.rs`)
   - Shipped cross-shard 5-digit ZIP detection + `dropped_zip_penalty` (`-2.8`), directional concordance (`+0.9` / `-3.2`), and WOF/OSM provenance tie-breaking (`100.0%` on `blind_conflicting` and `conflicting_city`).
-- [ ] **1.5 Zero-Copy `mmap` FST & WAND Trigram Index** (`crates/index`)
-  - Back exact attribute lookup with an `mmap`'d finite-state transducer (`fst` crate) and pre-warmed Roaring trigram cache with Block-Max WAND pruning to hit **<2 ms p50** even on fuzzy queries.
+- [x] **1.5 Persistent Thread-Local Reader Pool & Hot In-Memory Caches** (`crates/engine/src/router.rs`, `crates/index/src/reader.rs`, `crates/index/src/shard.rs`)
+  - Shipped fingerprint-validated `thread_local!` persistent `RouterReader`/`IndexReader` pool (making `TexspaceEngine` `Clone + Send + Sync`) + bounded in-RAM caches for exact attributes, Roaring trigram postings, WOF labels, and router shard lookups (`0.74 ms` reverse p50, `2.41 ms` autocomplete p50, `3.0 ms` forward p50, `0.01 ms` TEXSPACE DFS p50).
 
 ---
 
@@ -74,12 +79,14 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
   - Shipped 4-tier sub-6ms partitioned reverse geocoder: shard bbox routing → exact WKB point-in-polygon parcel match (`parcels.db` `idx_parcels_lat_lon`, `0.0m` + APN + polygon GeoJSON) → nearest exact address point (zero-extra-index `addresses` primary-key seeks via nearby streets) → nearby POIs & nearest street polyline → full WOF enclosing admin hierarchy (`neighbourhood`, `locality`, `postalcode`, `region`, `country`).
 - [x] **2.2 Sub-3ms Typeahead / Autocomplete (`/v1/autocomplete`, `texspace autocomplete`)** (`crates/engine/src/autocomplete.rs`, `crates/cli/src/serve.rs`)
   - Shipped SQLite B-tree prefix scan (`attributes(norm)` + `router.db` `attr_shards` prefix routing) + S2 viewport/focus bias + incremental address prefix mode (`"4865 Miss"` + SF focus → `"4865 Mission Street"` parcel; `"San Fran"` in `1.75 ms`; `"Honol"` in `2.37 ms`).
-- [ ] **2.3 Structured & Hybrid Search (`/v1/search/structured`)**
-  - Accept explicit `address`, `street`, `locality`, `region`, `postalcode`, `country`, `apn` fields with automatic graceful fallback to freeform TEXSPACE when callers put data in the wrong field (a notorious real-world bug in enterprise CSVs).
-- [ ] **2.4 High-Throughput Bulk Geocoder (`texspace batch`)**
-  - Multi-threaded `rayon` streaming pipeline supporting NDJSON, CSV, Parquet, and GeoParquet with progress telemetry and checkpoint resume (`100k+` addresses/minute on a single machine).
-- [ ] **2.5 Relational & Spatial-Natural-Language Queries**
-  - Native support for proximity and directional queries via S2 cap/buffer intersections: `"coffee near 4865 Mission St"`, `"hospitals within 2km of SFO"`, `"200m north of Market and Castro"`.
+- [x] **2.3 Structured & Hybrid Search (`/v1/search/structured`, `texspace structured`)** (`crates/engine/src/structured.rs`)
+  - Shipped GET/POST `/v1/search/structured` accepting `address`, `housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `country`, `apn` with field-concordance scoring, automatic messy-field TEXSPACE recovery, and explicit `field_conflicts`.
+- [x] **2.4 High-Throughput Parallel Bulk Geocoder (`texspace batch`, `POST /v1/batch`)** (`crates/cli/src/main.rs`, `crates/cli/src/serve.rs`)
+  - Shipped multi-threaded `rayon` streaming pipeline supporting CSV (auto-detecting query column and appending geocoded columns) and NDJSON (`--threads N`, `--compact`, `--profile`, `--stats` -> `435 q/s` / `26,108 addr/min` on one laptop) plus `POST /v1/batch` (up to 10,000 queries/request).
+- [x] **2.5 Relational & Spatial-Natural-Language Queries (`/v1/nearby`, `texspace nearby`)** (`crates/engine/src/relational.rs`)
+  - Shipped Paper Section 7 proximity & directional spatial engine parsing `"hospitals within 2km of SFO"`, `"coffee near 4865 Mission St"`, and `"200m north of Market and Castro"` with S2/bbox scanning, category/phonetic matching, `±55°` directional bearing cones, and projected directional offsets.
+- [x] **2.7 Agent-Friendly API & Native Stdio MCP Server (`texspace mcp`, `/openapi.json`, `/llms.txt`, `/v1/meta`)** (`crates/cli/src/mcp.rs`, `crates/cli/src/serve.rs`)
+  - Shipped native pure-Rust MCP JSON-RPC 2.0 server exposing 7 read-only annotated tools (`geocode_search`, `geocode_structured`, `geocode_reverse`, `geocode_autocomplete`, `geocode_nearby`, `geocode_batch`, `index_info`), plus OpenAPI 3.1, `/llms.txt`, `?format=compact` (~70% smaller payloads), and structured JSON error envelopes.
 - [ ] **2.6 Sub-Premise & Secondary Unit Intelligence**
   - Extract, canonicalize, and return `Apt`, `Suite`, `Unit`, `Floor`, `Bldg`, `Gate`, `Terminal`, `Lot`, and `PO Box` cleanly without polluting street/house-number matching; handle multi-unit condo parcel stacks deterministically.
 
@@ -112,10 +119,10 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
   - Trained 48-tree depth-3 GBDT offline on 1,360 strictly leak-free synthetic CA+HI queries (`Val AUC = 0.9920`, zero blind-holdout overlap) and compiled directly into static pure-Rust `GbdtNode` arrays (`~300 ns` inference per candidate, zero external/ML runtime deps).
 - [x] **4.3 Calibrated Confidence Scores** (`crates/engine/src/ranker.rs`, `scripts/train_ranker.py`)
   - Shipped Top-1 Platt calibration blended with monotonic score shrinkage (`Top-1 val ECE = 0.0288`, blind-holdout `ECE = 0.032` vs Google `0.128`, Mapbox `0.199`, Pelias `0.217`, and `0.0%` hallucination FPR).
-- [ ] **4.4 Explicit Match Diagnostics & Zero Silent Fallbacks**
-  - Return structured `match_level` (`parcel`, `rooftop`, `interpolated`, `intersection`, `street`, `fallback_postalcode`, `fallback_locality`), plus `matched_tokens`, `unmatched_tokens`, and `conflicting_tokens`—eliminating Pelias-style silent wrong-city fallbacks.
-- [ ] **4.5 Domain-Specific Ranking Profiles**
-  - Selectable scoring profiles at query time: `delivery` (strict rooftop/unit), `real_estate` (parcel/APN first), `consumer` (POI/landmark prominence), and `emergency` (intersection/milepost/high-recall).
+- [x] **4.4 Explicit Match Diagnostics & Zero Silent Fallbacks** (`crates/engine/src/resolve.rs`, `crates/engine/src/lib.rs`)
+  - Shipped structured `match_level` (`parcel_apn`, `parcel`, `rooftop`, `interpolated_building`, `interpolated`, `intersection`, `poi`, `street`, `neighbourhood`, `postalcode`, `locality`, `region`, `fallback_postalcode`, `fallback_locality`, `fallback_region`), plus `matched_tokens`, `unmatched_tokens`, and `conflicting_tokens`.
+- [x] **4.5 Domain-Specific Ranking Profiles** (`crates/engine/src/lib.rs`, `crates/engine/src/resolve.rs`)
+  - Shipped selectable query-time `RankingProfile`: `balanced`, `delivery`, `real_estate`, `consumer`, and `emergency` across CLI, HTTP, MCP, C FFI, and Python SDK.
 
 ---
 
@@ -138,15 +145,14 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 
 *Scale seamlessly from a 20 MB embedded island shard to the entire planet.*
 
-- [ ] **6.1 Planet-Scale Shard Router (`router.db` v2)**
-  - Upgrade `u64` shard bitmask (max 64 shards) to compact `RoaringBitmap` / variable-width shard sets supporting **250+ regional shards globally**, with hierarchical continent → region → shard routing and S2 Level-4 bounding-box pruning.
+- [x] **6.1 Planet-Scale Shard Router (`router.db` v2)** (`crates/index/src/shard.rs`, `crates/index/src/schema.rs`, `crates/engine/src/router.rs`)
+  - Upgraded `u64` shard bitmask to compressed **`RoaringBitmap` BLOBs** (backwards-compatible with v1 integer masks), supporting **1,000+ regional shards globally** with hot in-memory routing caches.
 - [ ] **6.2 Predictable Two-Tier Memory Architecture**
   - Keep hot routing/FST/S2 footprints in RAM/`mmap` and cold WKB parcel polygons + full geometries on NVMe SSD with strict per-shard RSS budgets and LRU block caching.
 - [ ] **6.3 Incremental Freshness & Zero-Downtime Shard Swaps**
   - Automated build pipelines consuming daily OSM minutely diffs, monthly Overture drops, and quarterly parcel refreshes; build immutable versioned shards (`core.v42.db`, `parcels.v17.db`) in CI and hot-swap `router.db` atomically with zero dropped requests.
-- [ ] **6.4 Universal Language & Runtime Bindings**
-  - **Embedded:** Rust crate (`texspace-engine`), C FFI header, Python (`PyO3` wheel), Node.js (`napi-rs`), and WASM (in-browser / offline mobile / robotics / in-vehicle geocoding).
-  - **Cloud:** Stateless HTTP (`/v1/search`, `/v1/reverse`, `/v1/autocomplete`) + gRPC server with S3/R2/LakeFS shard sync, Prometheus metrics, and OpenTelemetry tracing.
+- [x] **6.4 Embedded C FFI & Zero-Dep Python SDK** (`crates/ffi`, `crates/ffi/include/texspace.h`, `python/texspace/__init__.py`)
+  - Shipped pure-Rust C ABI `cdylib` (`libtexspace_ffi.dylib`/`.so`) + C header + zero-dependency `ctypes` Python SDK (`TexspaceEngine` supporting `.search()`, `.structured()`, `.reverse()`, `.autocomplete()`, `.nearby()`, `.batch()`, `.meta()`, and private overlays). Node.js (`napi-rs`) and WASM remain future expansions.
 
 ---
 
@@ -185,8 +191,8 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
   - Run full-state or full-country geocoding locally on laptops, robotics rigs, vehicles, or private VPCs with zero per-request API fees, zero rate limits, and zero data egress.
 - [ ] **8.3 Deterministic Explainability & Provenance**
   - Full `--explain` / `provenance` output exposing routed shards, AMRs, S2 focus cells, candidate scores, and data-source lineage—essential for logistics, insurance underwriting, compliance, and robotics.
-- [ ] **8.4 Pluggable Private Overlay Shards**
-  - Mount proprietary customer sites, warehouses, fleet depots, campuses, or private venue catalogs as a lightweight overlay shard (`shards/custom_overlay/core.db`) on top of the global public index—instantly searchable alongside public roads and admin polygons without rebuilding the base index.
+- [x] **8.4 Pluggable Private Overlay Shards** (`crates/ingest/src/overlay.rs`, `crates/engine/src/router.rs`, `texspace build-overlay`)
+  - Shipped `texspace build-overlay --input sites.csv -o overlay.db` and repeatable `--overlay` mounting across CLI, HTTP, MCP, C FFI, and Python SDK—instantly searchable via forward search, reverse geocoding, autocomplete, and relational `nearby` without rebuilding base shards.
 
 ---
 

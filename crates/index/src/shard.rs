@@ -1,16 +1,22 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
+use roaring::RoaringBitmap;
+use rusqlite::types::ValueRef;
 use rusqlite::{params, params_from_iter, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+use texspace_text::{decode_roaring, encode_roaring};
 use tracing::info;
 
 use crate::schema::{
     apply_build_pragmas, apply_read_pragmas, create_router_tables, finalize_router_build,
-    SCHEMA_VERSION,
+    ROUTER_SCHEMA_VERSION,
 };
+
+const ROUTER_ATTR_CACHE_CAP: usize = 16_384;
 
 #[derive(Clone, Debug)]
 pub struct ShardInput {
@@ -43,15 +49,13 @@ pub struct RouterBuildReport {
     pub elapsed_secs: f64,
 }
 
-/// Build a lightweight global `router.db` mapping every normalized attribute and APN/TMK across
-/// up to 62 geographic shards into a single 64-bit `shard_mask`.
+/// Build a lightweight global `router.db` (v2) mapping every normalized attribute and APN/TMK
+/// across an unlimited number of geographic shards (`u32` shard IDs) into compressed
+/// `RoaringBitmap` BLOBs.
 pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<RouterBuildReport> {
     let t0 = Instant::now();
     if shards.is_empty() {
         bail!("cannot build router.db with zero shards");
-    }
-    if shards.len() > 62 {
-        bail!("router.db supports up to 62 shards (got {})", shards.len());
     }
 
     if out_router_path.exists() {
@@ -67,12 +71,12 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
 
-    let mut attr_masks: HashMap<String, i64> = HashMap::new();
-    let mut apn_masks: HashMap<String, i64> = HashMap::new();
+    let mut attr_masks: HashMap<String, RoaringBitmap> = HashMap::new();
+    let mut apn_masks: HashMap<String, RoaringBitmap> = HashMap::new();
     let mut descriptors: Vec<ShardDescriptor> = Vec::with_capacity(shards.len());
 
     for (idx, shard) in shards.iter().enumerate() {
-        let bit = 1i64 << idx;
+        let shard_id = idx as u32;
         let core = Connection::open_with_flags(&shard.core_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("opening shard core.db {}", shard.core_path.display()))?;
 
@@ -96,17 +100,17 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
             _ => compute_entity_bbox(&core)?,
         };
 
-        // Accumulate attribute -> shard_mask
+        // Accumulate attribute -> RoaringBitmap of shard IDs
         {
             let mut stmt = core.prepare("SELECT norm FROM attributes")?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             for r in rows {
                 let norm = r?;
-                *attr_masks.entry(norm).or_insert(0) |= bit;
+                attr_masks.entry(norm).or_default().insert(shard_id);
             }
         }
 
-        // Accumulate APN -> shard_mask (from separate parcels.db if provided, else core.db)
+        // Accumulate APN -> RoaringBitmap of shard IDs (from separate parcels.db if provided, else core.db)
         let mut parcels_count = 0i64;
         let parcels_path_resolved = shard.parcels_path.clone().or_else(|| {
             shard
@@ -125,7 +129,7 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
             for r in rows {
                 let apn = r?;
                 if !apn.is_empty() {
-                    *apn_masks.entry(apn).or_insert(0) |= bit;
+                    apn_masks.entry(apn).or_default().insert(shard_id);
                     parcels_count += 1;
                 }
             }
@@ -137,7 +141,7 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
             .map(|p| make_relative_or_abs(router_dir, p));
 
         descriptors.push(ShardDescriptor {
-            shard_id: idx as u32,
+            shard_id,
             name: shard.name.clone(),
             core_path: core_stored,
             parcels_path: parcels_stored,
@@ -152,10 +156,10 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
     }
 
     // Pre-sort for dense WITHOUT ROWID insertion
-    let mut attr_rows: Vec<(String, i64)> = attr_masks.into_iter().collect();
+    let mut attr_rows: Vec<(String, RoaringBitmap)> = attr_masks.into_iter().collect();
     attr_rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
-    let mut apn_rows: Vec<(String, i64)> = apn_masks.into_iter().collect();
+    let mut apn_rows: Vec<(String, RoaringBitmap)> = apn_masks.into_iter().collect();
     apn_rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
     let mut out = Connection::open(out_router_path)
@@ -191,19 +195,22 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
         }
         {
             let mut stmt = tx.prepare("INSERT INTO attr_shards (norm, shard_mask) VALUES (?1, ?2)")?;
-            for (norm, mask) in &attr_rows {
-                stmt.execute(params![norm, mask])?;
+            for (norm, bm) in &attr_rows {
+                let blob = encode_roaring(bm);
+                stmt.execute(params![norm, blob])?;
             }
         }
         {
             let mut stmt = tx.prepare("INSERT INTO apn_shards (apn_norm, shard_mask) VALUES (?1, ?2)")?;
-            for (apn, mask) in &apn_rows {
-                stmt.execute(params![apn, mask])?;
+            for (apn, bm) in &apn_rows {
+                let blob = encode_roaring(bm);
+                stmt.execute(params![apn, blob])?;
             }
         }
         {
             let mut stmt = tx.prepare("INSERT INTO meta (key, val) VALUES (?1, ?2)")?;
-            stmt.execute(params!["schema_version", SCHEMA_VERSION])?;
+            stmt.execute(params!["schema_version", ROUTER_SCHEMA_VERSION])?;
+            stmt.execute(params!["mask_encoding", "roaring"])?;
             stmt.execute(params!["kind", "router"])?;
             stmt.execute(params!["shards", descriptors.len().to_string()])?;
             stmt.execute(params!["distinct_attributes", attr_rows.len().to_string()])?;
@@ -223,15 +230,17 @@ pub fn build_router_db(shards: &[ShardInput], out_router_path: &Path) -> Result<
         db_size_bytes,
         elapsed_secs: t0.elapsed().as_secs_f64(),
     };
-    info!(?report, "router.db build complete");
+    info!(?report, "router.db v2 (RoaringBitmap) build complete");
     Ok(report)
 }
 
 /// Read-only handle to a `router.db` used to route queries to 1–N geographic shards.
+/// Supports both v2 (`RoaringBitmap` BLOB, unlimited shards) and legacy v1 (`u64` integer bitmask).
 pub struct RouterReader {
     conn: Connection,
     base_dir: PathBuf,
     shards: Vec<ShardDescriptor>,
+    attr_cache: RefCell<HashMap<String, Option<RoaringBitmap>>>,
 }
 
 impl RouterReader {
@@ -308,6 +317,7 @@ impl RouterReader {
             conn,
             base_dir,
             shards,
+            attr_cache: RefCell::new(HashMap::with_capacity(2048)),
         })
     }
 
@@ -319,29 +329,70 @@ impl RouterReader {
         &self.base_dir
     }
 
-    /// Look up `norm -> shard_mask` for a batch of normalized subsequence strings.
-    pub fn lookup_attr_masks(&self, norms: &[String]) -> Result<HashMap<String, u64>> {
+    pub fn read_meta(&self) -> Result<HashMap<String, String>> {
+        read_meta_map(&self.conn)
+    }
+
+    /// Look up `norm -> RoaringBitmap` of shard IDs for a batch of normalized subsequence strings.
+    /// Uses an in-memory hot cache for sub-microsecond repeated routing on common cities/states/ZIPs.
+    pub fn lookup_attr_shards(&self, norms: &[String]) -> Result<HashMap<String, RoaringBitmap>> {
         let mut out = HashMap::new();
         if norms.is_empty() {
             return Ok(out);
         }
-        for chunk in norms.chunks(400) {
+
+        let mut misses: Vec<&String> = Vec::new();
+        {
+            let cache = self.attr_cache.borrow();
+            for n in norms {
+                if let Some(cached) = cache.get(n) {
+                    if let Some(bm) = cached {
+                        out.insert(n.clone(), bm.clone());
+                    }
+                } else {
+                    misses.push(n);
+                }
+            }
+        }
+
+        if misses.is_empty() {
+            return Ok(out);
+        }
+
+        let mut fetched: HashMap<String, RoaringBitmap> = HashMap::new();
+        for chunk in misses.chunks(400) {
             let ph = vec!["?"; chunk.len()].join(",");
             let sql = format!("SELECT norm, shard_mask FROM attr_shards WHERE norm IN ({ph})");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params_from_iter(chunk.iter()), |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+            let rows = stmt.query_map(params_from_iter(chunk.iter().copied()), |r| {
+                let norm: String = r.get(0)?;
+                let bm = decode_shard_mask_col(r.get_ref(1)?)?;
+                Ok((norm, bm))
             })?;
             for r in rows {
-                let (n, m) = r?;
-                out.insert(n, m);
+                let (n, bm) = r?;
+                fetched.insert(n, bm);
             }
         }
+
+        let mut cache = self.attr_cache.borrow_mut();
+        if cache.len() + misses.len() > ROUTER_ATTR_CACHE_CAP {
+            cache.clear();
+        }
+        for n in misses {
+            if let Some(bm) = fetched.remove(n) {
+                cache.insert(n.clone(), Some(bm.clone()));
+                out.insert(n.clone(), bm);
+            } else {
+                cache.insert(n.clone(), None);
+            }
+        }
+
         Ok(out)
     }
 
-    /// Look up `apn_norm -> shard_mask` for candidate APN/TMK tokens.
-    pub fn lookup_apn_masks(&self, apns: &[String]) -> Result<HashMap<String, u64>> {
+    /// Look up `apn_norm -> RoaringBitmap` of shard IDs for candidate APN/TMK tokens.
+    pub fn lookup_apn_shards(&self, apns: &[String]) -> Result<HashMap<String, RoaringBitmap>> {
         let mut out = HashMap::new();
         if apns.is_empty() {
             return Ok(out);
@@ -351,21 +402,24 @@ impl RouterReader {
             let sql = format!("SELECT apn_norm, shard_mask FROM apn_shards WHERE apn_norm IN ({ph})");
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map(params_from_iter(chunk.iter()), |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+                let apn: String = r.get(0)?;
+                let bm = decode_shard_mask_col(r.get_ref(1)?)?;
+                Ok((apn, bm))
             })?;
             for r in rows {
-                let (a, m) = r?;
-                out.insert(a, m);
+                let (a, bm) = r?;
+                out.insert(a, bm);
             }
         }
         Ok(out)
     }
 
-    /// Fast B-tree prefix range scan on `attr_shards(norm)` returning the union shard bitmask
-    /// for autocomplete shard routing (`< 0.05 ms`).
-    pub fn lookup_prefix_shard_mask(&self, prefix: &str, limit: usize) -> Result<u64> {
+    /// Fast B-tree prefix range scan on `attr_shards(norm)` returning the union `RoaringBitmap`
+    /// of shard IDs for autocomplete shard routing (`< 0.05 ms`).
+    pub fn lookup_prefix_shards(&self, prefix: &str, limit: usize) -> Result<RoaringBitmap> {
+        let mut union = RoaringBitmap::new();
         if prefix.is_empty() || limit == 0 {
-            return Ok(0);
+            return Ok(union);
         }
         let mut bytes = prefix.as_bytes().to_vec();
         let upper = loop {
@@ -379,20 +433,72 @@ impl RouterReader {
             }
         };
         let Some(upper) = upper else {
-            return Ok(0);
+            return Ok(union);
         };
         let mut stmt = self.conn.prepare_cached(
             "SELECT shard_mask FROM attr_shards WHERE norm >= ?1 AND norm < ?2 LIMIT ?3",
         )?;
         let rows = stmt.query_map(params![prefix, upper, limit as i64], |r| {
-            Ok(r.get::<_, i64>(0)? as u64)
+            decode_shard_mask_col(r.get_ref(0)?)
         })?;
-        let mut mask = 0u64;
         for r in rows {
-            mask |= r?;
+            union |= r?;
         }
-        Ok(mask)
+        Ok(union)
     }
+
+    /// Backwards-compatible `u64` view over `lookup_attr_shards` (for callers with <= 64 shards).
+    pub fn lookup_attr_masks(&self, norms: &[String]) -> Result<HashMap<String, u64>> {
+        Ok(self
+            .lookup_attr_shards(norms)?
+            .into_iter()
+            .map(|(k, bm)| (k, roaring_to_u64_mask(&bm)))
+            .collect())
+    }
+
+    /// Backwards-compatible `u64` view over `lookup_apn_shards`.
+    pub fn lookup_apn_masks(&self, apns: &[String]) -> Result<HashMap<String, u64>> {
+        Ok(self
+            .lookup_apn_shards(apns)?
+            .into_iter()
+            .map(|(k, bm)| (k, roaring_to_u64_mask(&bm)))
+            .collect())
+    }
+
+    /// Backwards-compatible `u64` view over `lookup_prefix_shards`.
+    pub fn lookup_prefix_shard_mask(&self, prefix: &str, limit: usize) -> Result<u64> {
+        Ok(roaring_to_u64_mask(&self.lookup_prefix_shards(prefix, limit)?))
+    }
+}
+
+/// Decode a `shard_mask` column supporting both v2 (`RoaringBitmap` BLOB) and legacy v1 (`i64` bitmask).
+pub fn decode_shard_mask_col(val: ValueRef<'_>) -> rusqlite::Result<RoaringBitmap> {
+    match val {
+        ValueRef::Blob(bytes) => decode_roaring(bytes).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Blob, e.into())
+        }),
+        ValueRef::Integer(bits) => {
+            let mut bm = RoaringBitmap::new();
+            let mut m = bits as u64;
+            while m != 0 {
+                let tz = m.trailing_zeros();
+                bm.insert(tz);
+                m &= m - 1;
+            }
+            Ok(bm)
+        }
+        _ => Ok(RoaringBitmap::new()),
+    }
+}
+
+fn roaring_to_u64_mask(bm: &RoaringBitmap) -> u64 {
+    let mut mask = 0u64;
+    for id in bm.iter() {
+        if id < 64 {
+            mask |= 1u64 << id;
+        }
+    }
+    mask
 }
 
 fn read_meta_map(conn: &Connection) -> Result<HashMap<String, String>> {
@@ -437,5 +543,32 @@ fn resolve_path(base_dir: &Path, raw: &str) -> PathBuf {
         p.to_path_buf()
     } else {
         base_dir.join(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roaring_router_supports_over_1000_shards_and_legacy_v1() {
+        let mut bm = RoaringBitmap::new();
+        bm.insert(0);
+        bm.insert(65);
+        bm.insert(512);
+        bm.insert(1024);
+        let blob = encode_roaring(&bm);
+        let decoded = decode_shard_mask_col(ValueRef::Blob(&blob)).unwrap();
+        assert_eq!(decoded.len(), 4);
+        assert!(decoded.contains(0));
+        assert!(decoded.contains(65));
+        assert!(decoded.contains(512));
+        assert!(decoded.contains(1024));
+
+        // Legacy v1 integer bitmask (`(1 << 0) | (1 << 5)`) decodes cleanly into RoaringBitmap.
+        let legacy = decode_shard_mask_col(ValueRef::Integer((1 << 0) | (1 << 5))).unwrap();
+        assert_eq!(legacy.len(), 2);
+        assert!(legacy.contains(0));
+        assert!(legacy.contains(5));
     }
 }

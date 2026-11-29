@@ -16,6 +16,7 @@ use texspace_text::{
 
 use crate::ranker::{score_and_calibrate, RankFeatures};
 use crate::search::{Amr, Interpretation};
+use crate::RankingProfile;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SearchResult {
@@ -29,8 +30,13 @@ pub struct SearchResult {
     pub lon: f64,
     pub score: f64,
     pub confidence: f64,
-    /// `"parcel"`, `"parcel_apn"`, `"address"`, `"interpolated"`, `"intersection"`, or `"entity"`.
+    /// Legacy match type: `"parcel"`, `"parcel_apn"`, `"address"`, `"interpolated"`, `"intersection"`, or `"entity"`.
     pub match_type: String,
+    /// Explicit structured granularity & fallback level:
+    /// `"parcel_apn"`, `"parcel"`, `"rooftop"`, `"interpolated_building"`, `"interpolated"`,
+    /// `"intersection"`, `"poi"`, `"street"`, `"neighbourhood"`, `"postalcode"`, `"locality"`,
+    /// `"region"`, `"fallback_postalcode"`, `"fallback_locality"`, `"fallback_region"`, or `"autocomplete"`.
+    pub match_level: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub housenumber: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -38,18 +44,30 @@ pub struct SearchResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parcel_geometry: Option<serde_json::Value>,
     pub matched_attributes: Vec<String>,
+    /// Query tokens explained by this interpretation.
+    #[serde(default)]
+    pub matched_tokens: Vec<String>,
+    /// Meaningful query tokens not explained by this interpretation.
+    #[serde(default)]
+    pub unmatched_tokens: Vec<String>,
+    /// Query tokens that matched another valid geographic place in the index which spatially
+    /// conflicted with this interpretation (e.g. `"oakland"` in `"4865 Mission St 94112 Oakland"`).
+    #[serde(default)]
+    pub conflicting_tokens: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank_features: Option<Vec<f32>>,
 }
 
 /// Resolve the top TEXSPACE interpretations against the SQLite entity/address tables,
 /// perform exact geometric cross-street intersection and house-number refinement, and rank.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_and_rank(
     reader: &IndexReader,
     tokens: &[String],
     amrs: &[Amr],
     interpretations: &[Interpretation],
     focus_point: Option<(f64, f64)>,
+    profile: RankingProfile,
     include_features: bool,
     limit: usize,
 ) -> Result<Vec<SearchResult>> {
@@ -59,6 +77,15 @@ pub fn resolve_and_rank(
 
     // Count meaningful (non-stopword, non-unit-designator/unit-value) query tokens for coverage.
     let meaningful_token_count = count_meaningful_tokens(tokens).max(1) as f64;
+
+    // Bitmask of all query tokens participating in at least one exact AMR (used to flag
+    // spatially conflicting geographic tokens such as `"oakland"` in `"4865 Mission St 94112 Oakland"`).
+    let mut exact_amr_token_mask: u64 = 0;
+    for amr in amrs {
+        if amr.exact {
+            exact_amr_token_mask |= amr.subseq.mask;
+        }
+    }
 
     // Track any exact-matched OR likely 5-digit US ZIP code in the query (including ZIPs
     // belonging to another shard, such as Hawaii `96782` when evaluating the CA shard!) so
@@ -219,7 +246,21 @@ pub fn resolve_and_rank(
                         (ix_lat, ix_lon),
                         false,
                     );
-                    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+                    let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+                    score += profile_score_adjustment(
+                        profile,
+                        Layer::Street,
+                        None,
+                        false,
+                        true,
+                        false,
+                        0.5,
+                        0.0,
+                        (covered_tokens / meaningful_token_count).min(1.0),
+                        false,
+                    );
+                    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
+                        compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask);
                     let label = format!("{} & {}", s1.name, s2.name);
                     raw_results.push(SearchResult {
                         entity_id: s1.entity_id,
@@ -233,10 +274,14 @@ pub fn resolve_and_rank(
                         score,
                         confidence,
                         match_type: "intersection".to_string(),
+                        match_level: "intersection".to_string(),
                         housenumber: None,
                         apn: None,
                         parcel_geometry: None,
                         matched_attributes: matched_attrs.clone(),
+                        matched_tokens,
+                        unmatched_tokens,
+                        conflicting_tokens,
                         rank_features: include_features.then(|| feats.to_array().to_vec()),
                     });
                     if (covered_tokens / meaningful_token_count) >= 0.80 && dropped_zip_penalty == 0.0
@@ -254,7 +299,8 @@ pub fn resolve_and_rank(
         // Pool sibling segments of the same normalized street name (preserving directional identity
         // so `"e washington blvd"` and `"w washington blvd"` stay distinct) across Level-10 S2 cell
         // borders, and score directional concordance explicitly.
-        let mut best_addr_hit: Option<(&EntityRecord, HouseNumberResolution, usize, f64, usize)> =
+        // Tuple: (rep_ent, hit, tok_idx, dir_adj, extra_covered, extra_cov_mask)
+        let mut best_addr_hit: Option<(&EntityRecord, HouseNumberResolution, usize, f64, usize, u64)> =
             None;
         if !unmapped_house_nums.is_empty() {
             for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
@@ -294,21 +340,60 @@ pub fn resolve_and_rank(
                         if !is_house_number_adjacent(tokens, *tok_idx, amr_sub) {
                             continue;
                         }
-                        // Merge split unit letter (`"717 B Makaala Dr"` -> `"717b"`, falling back
-                        // automatically to `"717"` in `resolve_house_number_pooled`).
+                        // Merge split unit letter (`"717 B Makaala Dr"` -> `"717b"`) and Hawaii-style
+                        // hyphenated zone-number prefixes (`"98-1234 Kaahumanu St"` -> `"981234"`).
                         let (effective_hn, unit_tok_covered) =
                             effective_housenumber_for_street(tokens, *tok_idx, hn, amr_sub);
                         let dir_tok_covered = usize::from(
                             dir_outside_sub && q_dir.is_some() && q_dir == street_dir,
                         );
-                        let extra_covered = unit_tok_covered + dir_tok_covered;
+                        let mut extra_covered = unit_tok_covered + dir_tok_covered;
+                        let mut extra_mask = if *tok_idx < 64 { 1u64 << *tok_idx } else { 0 };
+                        if unit_tok_covered > 0 && (*tok_idx + 1) < 64 {
+                            extra_mask |= 1u64 << (*tok_idx + 1);
+                        }
+                        if dir_tok_covered > 0 {
+                            if amr_sub.start > 0 && (amr_sub.start - 1) < 64 {
+                                extra_mask |= 1u64 << (amr_sub.start - 1);
+                            }
+                            let end = amr_sub.start + amr_sub.len;
+                            if end < tokens.len() && end < 64 && canonical_dir_str(&tokens[end]) == street_dir {
+                                extra_mask |= 1u64 << end;
+                            }
+                        }
 
-                        if let Ok(Some(hit)) = reader.resolve_house_number_pooled(
-                            &seg_ids,
-                            &effective_hn,
-                            &seg_geoms,
-                            focus_center,
-                        ) {
+                        // Try Hawaii hyphenated zone-prefix form (`"98-1234"` -> `"981234"`) first when applicable.
+                        let mut resolved_hit = None;
+                        if let Some((joined_hn, prefix_idx)) =
+                            try_hyphenated_zone_prefix(tokens, *tok_idx, &effective_hn, interp.covered_mask)
+                        {
+                            if let Ok(Some(hit)) = reader.resolve_house_number_pooled(
+                                &seg_ids,
+                                &joined_hn,
+                                &seg_geoms,
+                                focus_center,
+                            ) {
+                                if matches!(hit.kind, HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact) {
+                                    extra_covered += 1;
+                                    if prefix_idx < 64 {
+                                        extra_mask |= 1u64 << prefix_idx;
+                                    }
+                                    resolved_hit = Some(hit);
+                                }
+                            }
+                        }
+                        if resolved_hit.is_none() {
+                            if let Ok(Some(hit)) = reader.resolve_house_number_pooled(
+                                &seg_ids,
+                                &effective_hn,
+                                &seg_geoms,
+                                focus_center,
+                            ) {
+                                resolved_hit = Some(hit);
+                            }
+                        }
+
+                        if let Some(hit) = resolved_hit {
                             // Validate spatial consistency against the actual S2 focus footprint
                             // rather than distance from an average centroid.
                             if interp.amr_indices.len() >= 2
@@ -331,7 +416,7 @@ pub fn resolve_and_rank(
                                 (house_kind_priority(hit.kind) as f64) * 2.5 + dir_adj;
                             let better = match &best_addr_hit {
                                 None => true,
-                                Some((_, prev, _, prev_dir_adj, _)) => {
+                                Some((_, prev, _, prev_dir_adj, _, _)) => {
                                     let prev_quality =
                                         (house_kind_priority(prev.kind) as f64) * 2.5 + prev_dir_adj;
                                     new_quality > prev_quality + 0.05
@@ -347,8 +432,14 @@ pub fn resolve_and_rank(
                                 }
                             };
                             if better {
-                                best_addr_hit =
-                                    Some((rep_ent, hit, *tok_idx, dir_adj, extra_covered));
+                                best_addr_hit = Some((
+                                    rep_ent,
+                                    hit,
+                                    *tok_idx,
+                                    dir_adj,
+                                    extra_covered,
+                                    extra_mask,
+                                ));
                             }
                         }
                     }
@@ -356,7 +447,8 @@ pub fn resolve_and_rank(
             }
         }
 
-        if let Some((street_ent, hit, _tok_idx, dir_adj, extra_covered)) = best_addr_hit {
+        if let Some((street_ent, hit, _tok_idx, dir_adj, extra_covered, extra_mask)) = best_addr_hit
+        {
             let covered_tokens =
                 (interp.covered_mask.count_ones() as usize + 1 + extra_covered) as f64;
             let avg_text = avg_text_score(&interp.amr_indices, amrs);
@@ -384,8 +476,9 @@ pub fn resolve_and_rank(
                     format!("interp:{}:{}", street_ent.entity_id, hit.housenumber),
                 ),
             };
+            let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
             let heuristic = compute_score(
-                (covered_tokens / meaningful_token_count).min(1.0),
+                cov_ratio,
                 avg_text,
                 layer.specificity_weight(),
                 street_ent.popularity.max(0.5),
@@ -416,7 +509,31 @@ pub fn resolve_and_rank(
                 (hit.lat, hit.lon),
                 false,
             );
-            let (score, confidence) = score_and_calibrate(heuristic, &feats);
+            let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+            score += profile_score_adjustment(
+                profile,
+                layer,
+                Some(hit.kind),
+                hit.building_snapped,
+                false,
+                hit.apn.is_some(),
+                street_ent.popularity.max(0.5),
+                dir_adj,
+                cov_ratio,
+                false,
+            );
+            let (matched_tokens, unmatched_tokens, conflicting_tokens) = compute_token_diagnostics(
+                tokens,
+                interp.covered_mask | extra_mask,
+                exact_amr_token_mask,
+            );
+            let match_level = classify_match_level(
+                layer,
+                Some(hit.kind),
+                hit.building_snapped,
+                false,
+                !unmatched_tokens.is_empty(),
+            );
             let name = format!("{} {}", hit.housenumber, street_ent.name);
             let label = append_context_label(reader, &name, &all_ents)?;
             let parcel_geometry = hit
@@ -444,10 +561,14 @@ pub fn resolve_and_rank(
                 score,
                 confidence,
                 match_type: hit.kind.as_str().to_string(),
+                match_level,
                 housenumber: Some(hit.housenumber),
                 apn: hit.apn,
                 parcel_geometry,
                 matched_attributes: matched_attrs.clone(),
+                matched_tokens,
+                unmatched_tokens,
+                conflicting_tokens,
                 rank_features: include_features.then(|| feats.to_array().to_vec()),
             });
             continue;
@@ -475,6 +596,8 @@ pub fn resolve_and_rank(
                 &unmapped_house_nums,
                 focus_center,
                 focus_point,
+                profile,
+                exact_amr_token_mask,
                 meaningful_token_count,
                 dropped_zip_penalty,
                 include_features,
@@ -494,6 +617,7 @@ pub fn resolve_and_rank(
             !unmapped_house_nums.is_empty(),
         );
         let covered_tokens = interp.covered_mask.count_ones() as f64;
+        let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
         let avg_text = avg_text_score(&interp.amr_indices, amrs);
         let overture_tiebreak = if primary.source == Source::Overture {
             0.25
@@ -501,7 +625,7 @@ pub fn resolve_and_rank(
             0.0
         };
         let heuristic = compute_score(
-            (covered_tokens / meaningful_token_count).min(1.0),
+            cov_ratio,
             avg_text,
             primary.layer.specificity_weight(),
             primary.popularity,
@@ -532,7 +656,28 @@ pub fn resolve_and_rank(
             (primary.lat, primary.lon),
             !unmapped_house_nums.is_empty(),
         );
-        let (score, confidence) = score_and_calibrate(heuristic, &feats);
+        let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+        score += profile_score_adjustment(
+            profile,
+            primary.layer,
+            None,
+            false,
+            false,
+            false,
+            primary.popularity,
+            0.0,
+            cov_ratio,
+            !unmapped_house_nums.is_empty(),
+        );
+        let (matched_tokens, unmatched_tokens, conflicting_tokens) =
+            compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask);
+        let match_level = classify_match_level(
+            primary.layer,
+            None,
+            false,
+            false,
+            !unmatched_tokens.is_empty() || !unmapped_house_nums.is_empty(),
+        );
 
         let label = format_entity_label(reader, primary, &all_ents)?;
         raw_results.push(SearchResult {
@@ -547,10 +692,14 @@ pub fn resolve_and_rank(
             score,
             confidence,
             match_type: "entity".to_string(),
+            match_level,
             housenumber: None,
             apn: None,
             parcel_geometry: None,
             matched_attributes: matched_attrs,
+            matched_tokens,
+            unmatched_tokens,
+            conflicting_tokens,
             rank_features: include_features.then(|| feats.to_array().to_vec()),
         });
     }
@@ -918,6 +1067,8 @@ fn try_focus_scoped_lazy_amr_rescue(
     unmapped_house_nums: &[(usize, String)],
     focus_center: Option<(f64, f64)>,
     focus_point: Option<(f64, f64)>,
+    profile: RankingProfile,
+    exact_amr_token_mask: u64,
     meaningful_token_count: f64,
     dropped_zip_penalty: f64,
     include_features: bool,
@@ -949,6 +1100,8 @@ fn try_focus_scoped_lazy_amr_rescue(
             dlat,
             dlon,
             focus_point,
+            profile,
+            exact_amr_token_mask,
             meaningful_token_count,
             dropped_zip_penalty,
             include_features,
@@ -1042,6 +1195,8 @@ fn try_focus_scoped_lazy_amr_rescue(
                 poi_dlon,
                 enforce_focus_s2,
                 focus_point,
+                profile,
+                exact_amr_token_mask,
                 meaningful_token_count,
                 dropped_zip_penalty,
                 include_features,
@@ -1066,6 +1221,8 @@ fn try_focus_scoped_street_rescue(
     dlat: f64,
     dlon: f64,
     focus_point: Option<(f64, f64)>,
+    profile: RankingProfile,
+    exact_amr_token_mask: u64,
     meaningful_token_count: f64,
     dropped_zip_penalty: f64,
     include_features: bool,
@@ -1093,6 +1250,15 @@ fn try_focus_scoped_street_rescue(
         // Forward span after house number (`"46 Manro Dr"`, `"525 West Saginaw"`, `"6449 DeWoody"`)
         let mut fwd: Vec<&str> = Vec::new();
         let mut fwd_mask = hn_bit | unit_bit;
+        let (eff_hn_for_span, prefix_mask_bit) = match try_hyphenated_zone_prefix(
+            tokens,
+            *tok_idx,
+            &effective_hn,
+            interp.covered_mask,
+        ) {
+            Some((joined, pidx)) if pidx < 64 => (Some(joined), 1u64 << pidx),
+            _ => (None, 0u64),
+        };
         let mut j = start_j;
         while j < tokens.len() && j < 64 && fwd.len() < 4 {
             if (interp.covered_mask & (1u64 << j)) != 0
@@ -1110,6 +1276,9 @@ fn try_focus_scoped_street_rescue(
             let raw = fwd.join(" ");
             let fixed = fuzzy_canonicalize_suffix_subseq(&raw).unwrap_or(raw);
             if fixed.len() >= 4 && fixed.chars().any(|c| c.is_ascii_alphabetic()) {
+                if let Some(joined) = eff_hn_for_span {
+                    cand_spans.push((joined, fixed.clone(), fwd_mask | prefix_mask_bit));
+                }
                 cand_spans.push((effective_hn.clone(), fixed, fwd_mask));
             }
         }
@@ -1407,7 +1576,29 @@ fn try_focus_scoped_street_rescue(
         (win.hit.lat, win.hit.lon),
         false,
     );
-    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+    let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+    let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
+    score += profile_score_adjustment(
+        profile,
+        layer,
+        Some(win.hit.kind),
+        win.hit.building_snapped,
+        false,
+        win.hit.apn.is_some(),
+        win.popularity.max(0.5),
+        win.dir_adj,
+        cov_ratio,
+        false,
+    );
+    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
+        compute_token_diagnostics(tokens, interp.covered_mask | win.span_mask, exact_amr_token_mask);
+    let match_level = classify_match_level(
+        layer,
+        Some(win.hit.kind),
+        win.hit.building_snapped,
+        false,
+        !unmatched_tokens.is_empty(),
+    );
     let name = format!("{} {}", win.hit.housenumber, win.street_name);
     let label = append_context_label(reader, &name, all_ents)?;
     let parcel_geometry = win
@@ -1429,10 +1620,14 @@ fn try_focus_scoped_street_rescue(
         score,
         confidence,
         match_type: win.hit.kind.as_str().to_string(),
+        match_level,
         housenumber: Some(win.hit.housenumber),
         apn: win.hit.apn,
         parcel_geometry,
         matched_attributes: attrs,
+        matched_tokens,
+        unmatched_tokens,
+        conflicting_tokens,
         rank_features: include_features.then(|| feats.to_array().to_vec()),
     }))
 }
@@ -1536,6 +1731,8 @@ fn try_focus_scoped_poi_rescue(
     dlon: f64,
     enforce_focus_s2: bool,
     focus_point: Option<(f64, f64)>,
+    profile: RankingProfile,
+    exact_amr_token_mask: u64,
     meaningful_token_count: f64,
     dropped_zip_penalty: f64,
     include_features: bool,
@@ -1797,7 +1994,30 @@ fn try_focus_scoped_poi_rescue(
         (ent.lat, ent.lon),
         false,
     );
-    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+    let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+    let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
+    score += profile_score_adjustment(
+        profile,
+        ent.layer,
+        None,
+        false,
+        false,
+        false,
+        ent.popularity.max(0.4),
+        0.0,
+        cov_ratio,
+        false,
+    );
+    // Mark container + rescued POI tokens as covered in diagnostics.
+    let mut poi_cov_mask = container_mask;
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && uncovered.contains(&tok.as_str()) {
+            poi_cov_mask |= 1u64 << idx;
+        }
+    }
+    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
+        compute_token_diagnostics(tokens, poi_cov_mask, exact_amr_token_mask);
+    let match_level = classify_match_level(ent.layer, None, false, false, !unmatched_tokens.is_empty());
 
     let label = append_context_label(reader, &ent.name, all_ents)?;
     let mut attrs = matched_attrs.to_vec();
@@ -1814,12 +2034,206 @@ fn try_focus_scoped_poi_rescue(
         score,
         confidence,
         match_type: "entity".to_string(),
+        match_level,
         housenumber: None,
         apn: None,
         parcel_geometry: None,
         matched_attributes: attrs,
+        matched_tokens,
+        unmatched_tokens,
+        conflicting_tokens,
         rank_features: include_features.then(|| feats.to_array().to_vec()),
     }))
+}
+
+/// Detect Hawaii-style hyphenated zone-number prefixes (`"98-1234 Kaahumanu St"` -> tokens
+/// `["98", "1234", ...]` -> joined `"981234"` covering both tokens).
+fn try_hyphenated_zone_prefix(
+    tokens: &[String],
+    tok_idx: usize,
+    effective_hn: &str,
+    covered_mask: u64,
+) -> Option<(String, usize)> {
+    if tok_idx == 0 {
+        return None;
+    }
+    let prev_idx = tok_idx - 1;
+    if prev_idx < 64 && (covered_mask & (1u64 << prev_idx)) != 0 {
+        return None;
+    }
+    if prev_idx > 0 && is_unit_designator(&tokens[prev_idx - 1]) {
+        return None;
+    }
+    let prev = &tokens[prev_idx];
+    let prev_is_zone = (1..=2).contains(&prev.len()) && prev.chars().all(|c| c.is_ascii_digit());
+    let hn_digits = effective_hn
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    if prev_is_zone && (3..=4).contains(&hn_digits) {
+        Some((format!("{prev}{effective_hn}"), prev_idx))
+    } else {
+        None
+    }
+}
+
+/// Classify explicit granularity and fallback status for agents & downstream consumers.
+fn classify_match_level(
+    layer: Layer,
+    house_kind: Option<HouseMatchKind>,
+    building_snapped: bool,
+    is_intersection: bool,
+    has_unmatched: bool,
+) -> String {
+    if is_intersection {
+        return "intersection".to_string();
+    }
+    if let Some(kind) = house_kind {
+        return match kind {
+            HouseMatchKind::ParcelExact => "parcel".to_string(),
+            HouseMatchKind::AddressExact => "rooftop".to_string(),
+            HouseMatchKind::StreetInterpolated => {
+                if building_snapped {
+                    "interpolated_building".to_string()
+                } else {
+                    "interpolated".to_string()
+                }
+            }
+        };
+    }
+    match layer {
+        Layer::Parcel => "parcel".to_string(),
+        Layer::Address => "rooftop".to_string(),
+        Layer::Campus | Layer::Landmark | Layer::Venue => "poi".to_string(),
+        Layer::Street => "street".to_string(),
+        Layer::Neighbourhood | Layer::Macrohood | Layer::Microhood => "neighbourhood".to_string(),
+        Layer::PostalCode => {
+            if has_unmatched {
+                "fallback_postalcode".to_string()
+            } else {
+                "postalcode".to_string()
+            }
+        }
+        Layer::Locality => {
+            if has_unmatched {
+                "fallback_locality".to_string()
+            } else {
+                "locality".to_string()
+            }
+        }
+        Layer::County | Layer::Region | Layer::Country => {
+            if has_unmatched {
+                "fallback_region".to_string()
+            } else {
+                "region".to_string()
+            }
+        }
+    }
+}
+
+/// Partition query tokens into `(matched_tokens, unmatched_tokens, conflicting_tokens)`.
+fn compute_token_diagnostics(
+    tokens: &[String],
+    covered_mask: u64,
+    exact_amr_token_mask: u64,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut matched = Vec::new();
+    let mut unmatched = Vec::new();
+    let mut conflicting = Vec::new();
+    let mut skip_unit_val = false;
+    for (idx, tok) in tokens.iter().enumerate() {
+        let is_cov = idx < 64 && (covered_mask & (1u64 << idx)) != 0;
+        if is_cov {
+            matched.push(tok.clone());
+            skip_unit_val = false;
+            continue;
+        }
+        if skip_unit_val {
+            skip_unit_val = false;
+            continue;
+        }
+        if is_unit_designator(tok) {
+            skip_unit_val = true;
+            continue;
+        }
+        if is_stopword(tok) {
+            continue;
+        }
+        unmatched.push(tok.clone());
+        if idx < 64 && (exact_amr_token_mask & (1u64 << idx)) != 0 {
+            conflicting.push(tok.clone());
+        }
+    }
+    (matched, unmatched, conflicting)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn profile_score_adjustment(
+    profile: RankingProfile,
+    layer: Layer,
+    house_kind: Option<HouseMatchKind>,
+    building_snapped: bool,
+    is_intersection: bool,
+    has_apn: bool,
+    popularity: f64,
+    dir_adj: f64,
+    coverage_ratio: f64,
+    has_unmapped_hn: bool,
+) -> f64 {
+    match profile {
+        RankingProfile::Balanced => 0.0,
+        RankingProfile::Delivery => match house_kind {
+            Some(HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact) => 0.85,
+            Some(HouseMatchKind::StreetInterpolated) => {
+                if building_snapped {
+                    0.45
+                } else {
+                    0.10
+                }
+            }
+            None => {
+                if has_unmapped_hn && (is_container_layer(layer) || layer == Layer::Street) {
+                    -1.40
+                } else {
+                    0.0
+                }
+            }
+        },
+        RankingProfile::RealEstate => {
+            if layer == Layer::Parcel || has_apn {
+                1.25
+            } else if house_kind == Some(HouseMatchKind::AddressExact) {
+                0.40
+            } else if matches!(layer, Layer::Venue | Layer::Landmark) {
+                -0.30
+            } else {
+                0.0
+            }
+        }
+        RankingProfile::Consumer => match layer {
+            Layer::Campus | Layer::Landmark | Layer::Venue => 0.55 + 0.65 * popularity,
+            Layer::Locality | Layer::Neighbourhood | Layer::Macrohood | Layer::Microhood => {
+                0.35 + 0.50 * popularity
+            }
+            _ => 0.0,
+        },
+        RankingProfile::Emergency => {
+            if is_intersection {
+                1.10
+            } else if matches!(
+                house_kind,
+                Some(HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact)
+            ) {
+                0.90 + if dir_adj > 0.2 { 0.45 } else { 0.0 }
+            } else if house_kind == Some(HouseMatchKind::StreetInterpolated) {
+                0.35
+            } else if coverage_ratio < 0.70 && is_container_layer(layer) {
+                -1.20
+            } else {
+                0.0
+            }
+        }
+    }
 }
 
 fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(usize, String)> {

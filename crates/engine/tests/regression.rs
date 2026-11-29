@@ -4,7 +4,8 @@ use std::sync::OnceLock;
 use geo::{Coord, Geometry, LineString, Point, Polygon};
 use texspace_engine::ranker::{evaluate_gbdt, RankFeatures};
 use texspace_engine::{
-    to_pelias_geojson, to_pelias_reverse_geojson, QueryOptions, ReverseOptions, TexspaceEngine,
+    to_compact_search_json, to_pelias_geojson, to_pelias_reverse_geojson, QueryOptions,
+    RankingProfile, ReverseOptions, StructuredQuery, TexspaceEngine,
 };
 use texspace_index::shard::{build_router_db, ShardInput};
 use texspace_index::{BuildConfig, IndexBuilder};
@@ -185,6 +186,11 @@ fn partitioned_fixture_dir() -> &'static PathBuf {
             // Building-snapped rooftop interpolation & Double Metaphone phonetic fixtures
             street_entity("osm:s_elm_snap", "Elmwood Avenue", &[], &[(37.4520, -122.1550), (37.4520, -122.1510)]),
             street_entity("osm:s_fillmore", "Fillmore Street", &[], &[(37.7560, -122.4330), (37.7620, -122.4330)]),
+            street_entity("osm:s_castro", "Castro Street", &[], &[(37.7580, -122.4350), (37.7660, -122.4350)]),
+            // Nearby / relational search fixtures around SF (north vs south hospital & coffee)
+            landmark_point("osm:hosp_north", "UCSF Medical Center", &["ucsf hospital"], 37.7680, -122.4350),
+            landmark_point("osm:hosp_south", "St Luke Hospital", &[], 37.7490, -122.4350),
+            landmark_point("osm:coffee_1", "Mission Coffee Roasters", &[], 37.7225, -122.4375),
             // Focus-scoped POI rescue fixtures (Fresno campus vs remote partial-match school)
             RawEntity {
                 source: Source::Osm,
@@ -309,10 +315,20 @@ fn partitioned_fixture_dir() -> &'static PathBuf {
             street_entity("osm:hi_h1", "Queen Liliʻuokalani Freeway", &["I H-1", "h 1", "h1"], &[(21.300, -157.880), (21.335, -157.820)]),
             street_entity("osm:hi_kal", "Kalākaua Avenue", &[], &[(21.275, -157.833), (21.282, -157.824)]),
             street_entity("osm:hi_sea", "Seaside Avenue", &[], &[(21.276, -157.8285), (21.282, -157.8285)]),
+            street_entity("osm:hi_kaa", "Kaahumanu Street", &[], &[(21.385, -157.955), (21.395, -157.945)]),
         ];
+        let hi_addresses = vec![RawAddress {
+            street_norm: "kaahumanu st".into(),
+            street_display: "Kaahumanu Street".into(),
+            housenumber: "981234".into(),
+            lat: 21.39012,
+            lon: -157.95012,
+            postcode: "96782".into(),
+            city: "Honolulu".into(),
+        }];
         let hi_core = hi_dir.join("core.db");
         IndexBuilder::new(BuildConfig::default())
-            .build(&hi_core, hi_entities, vec![], vec![])
+            .build(&hi_core, hi_entities, hi_addresses, vec![])
             .unwrap();
 
         let hi_parcels = vec![RawParcel {
@@ -831,4 +847,241 @@ fn compiled_gbdt_ranker_separates_exact_parcel_from_low_coverage_fallback() {
     );
     assert!(strong_conf >= 0.85, "expected high calibrated confidence, got {strong_conf}");
     assert!(weak_conf <= 0.45, "expected low calibrated confidence, got {weak_conf}");
+}
+
+#[test]
+fn explicit_match_level_conflicting_tokens_and_ranking_profiles() {
+    // 1. Exact parcel hit reports `match_level == "parcel"` and empty unmatched/conflicting tokens.
+    let r_parcel = query_explain("4865 Mission St San Francisco 94112");
+    assert_eq!(r_parcel.results[0].match_level, "parcel");
+    assert!(r_parcel.results[0].unmatched_tokens.is_empty());
+    assert!(r_parcel.results[0].conflicting_tokens.is_empty());
+
+    // 2. Conflicting city query STILL resolves exact SF parcel AND flags `"oakland"` in `conflicting_tokens`!
+    let r_conflict = query_explain("4865 Mission St 94112 Oakland");
+    assert_eq!(r_conflict.results[0].match_level, "parcel");
+    assert!(
+        r_conflict.results[0].conflicting_tokens.contains(&"oakland".to_string()),
+        "expected 'oakland' in conflicting_tokens, got {:?}",
+        r_conflict.results[0].conflicting_tokens
+    );
+
+    // 3. Interpolated building-snapped address explicitly reports `interpolated_building`.
+    let r_bld = query_explain("110 Elmwood Ave Palo Alto 94301");
+    assert_eq!(r_bld.results[0].match_level, "interpolated_building");
+
+    // 4. Fake street fallback explicitly reports `fallback_postalcode` + unmatched tokens.
+    let r_fb = query_explain("99999 Xyzzy Fake Street 94112");
+    assert_eq!(r_fb.results[0].match_level, "fallback_postalcode");
+    assert!(r_fb.results[0].unmatched_tokens.contains(&"xyzzy".to_string()));
+
+    // 5. Ranking profiles: RealEstate boosts parcel score strictly above Balanced; Delivery penalizes fallback.
+    let sc_bal = engine()
+        .query(
+            "4865 Mission St San Francisco 94112",
+            &QueryOptions {
+                profile: RankingProfile::Balanced,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap()
+        .results[0]
+        .score;
+    let sc_re = engine()
+        .query(
+            "4865 Mission St San Francisco 94112",
+            &QueryOptions {
+                profile: RankingProfile::RealEstate,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap()
+        .results[0]
+        .score;
+    assert!(sc_re > sc_bal + 0.8, "RealEstate should boost parcel hits ({sc_re} vs {sc_bal})");
+
+    let fb_bal = engine()
+        .query(
+            "99999 Xyzzy Fake Street 94112",
+            &QueryOptions {
+                profile: RankingProfile::Balanced,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap()
+        .results[0]
+        .score;
+    let fb_deliv = engine()
+        .query(
+            "99999 Xyzzy Fake Street 94112",
+            &QueryOptions {
+                profile: RankingProfile::Delivery,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap()
+        .results[0]
+        .score;
+    assert!(
+        fb_deliv < fb_bal - 0.8,
+        "Delivery profile should penalize broad fallback on unmapped house number ({fb_deliv} vs {fb_bal})"
+    );
+}
+
+#[test]
+fn structured_search_concordance_and_messy_field_recovery() {
+    // Clean structured address resolves exact parcel with zero field conflicts.
+    let ok_resp = engine()
+        .structured(&StructuredQuery {
+            housenumber: Some("4865".into()),
+            street: Some("Mission Street".into()),
+            locality: Some("San Francisco".into()),
+            postalcode: Some("94112".into()),
+            ..StructuredQuery::default()
+        })
+        .unwrap();
+    assert!(!ok_resp.results.is_empty());
+    assert_eq!(ok_resp.results[0].apn.as_deref(), Some("6272-015B"));
+    assert!(ok_resp.field_conflicts.is_empty());
+
+    // Wrong locality ("Oakland") paired with valid ZIP ("94112") STILL recovers the SF parcel
+    // AND explicitly reports `field_conflicts: ["locality"]`!
+    let conf_resp = engine()
+        .structured(&StructuredQuery {
+            housenumber: Some("4865".into()),
+            street: Some("Mission St".into()),
+            locality: Some("Oakland".into()),
+            postalcode: Some("94112".into()),
+            ..StructuredQuery::default()
+        })
+        .unwrap();
+    assert!(!conf_resp.results.is_empty());
+    assert_eq!(conf_resp.results[0].apn.as_deref(), Some("6272-015B"));
+    assert!(
+        conf_resp.field_conflicts.contains(&"locality".to_string()),
+        "expected locality conflict, got {:?}",
+        conf_resp.field_conflicts
+    );
+}
+
+#[test]
+fn relational_nearby_proximity_and_directional_offset() {
+    // 1. Category + proximity + directional bearing filter: north of Market & Castro finds UCSF Medical Center, not St Luke (south).
+    let north = engine()
+        .nearby_text("hospitals within 2km north of Market St and Castro St, San Francisco", 5)
+        .unwrap()
+        .expect("relational query should parse");
+    assert!(north.anchor.is_some());
+    assert!(
+        north.results.iter().any(|r| r.name == "UCSF Medical Center"),
+        "expected UCSF Medical Center north of Market & Castro, got {:?}",
+        north.results.iter().map(|r| &r.name).collect::<Vec<_>>()
+    );
+    assert!(
+        !north.results.iter().any(|r| r.name == "St Luke Hospital"),
+        "south hospital must be excluded by north cone"
+    );
+
+    // 2. Coffee near an exact address.
+    let coffee = engine()
+        .nearby_text("coffee near 4865 Mission St, San Francisco, 94112", 5)
+        .unwrap()
+        .expect("coffee near query should parse");
+    assert!(
+        coffee.results.iter().any(|r| r.name == "Mission Coffee Roasters"),
+        "expected Mission Coffee Roasters near 4865 Mission St, got {:?}",
+        coffee.results.iter().map(|r| &r.name).collect::<Vec<_>>()
+    );
+
+    // 3. Pure directional offset: "200m north of Market St and Castro St, San Francisco"
+    let offset = engine()
+        .nearby_text("200m north of Market St and Castro St, San Francisco", 5)
+        .unwrap()
+        .expect("directional offset query should parse");
+    let anc = offset.anchor.as_ref().unwrap();
+    let top = &offset.results[0];
+    assert_eq!(top.match_level, "directional_offset");
+    assert_eq!(top.compass, "N");
+    let d = haversine_meters(anc.lat, anc.lon, top.lat, top.lon);
+    assert!((d - 200.0).abs() < 5.0, "expected ~200m offset north, got {d:.1}m");
+    assert!(top.lat > anc.lat, "expected north offset to increase latitude");
+}
+
+#[test]
+fn pluggable_private_overlay_mounts_without_base_rebuild() {
+    let dir = partitioned_fixture_dir();
+    let ov_csv = dir.join("private_depots.csv");
+    std::fs::write(
+        &ov_csv,
+        "id,name,lat,lon,layer,aliases,locality,postcode\n\
+         dep42,Acme Fulfillment Hub 42,37.7210,-122.4370,campus,Depot 42|SF Logistics Hub,San Francisco,94112\n",
+    )
+    .unwrap();
+    let entities = texspace_ingest::overlay::read_overlay_table(&ov_csv).unwrap();
+    let ov_db = dir.join("private_depots.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(&ov_db, entities, Vec::new(), Vec::new())
+        .unwrap();
+
+    // Mount private overlay dynamically on top of untouched base router!
+    let eng = TexspaceEngine::open_with_overlays(dir, &[ov_db]).unwrap();
+    assert_eq!(eng.overlays().len(), 1);
+    assert_eq!(eng.metadata().overlays.len(), 1);
+
+    // 1. Forward search by primary name & alias
+    let r1 = eng
+        .query("Acme Fulfillment Hub 42", &QueryOptions::default())
+        .unwrap();
+    assert!(!r1.results.is_empty());
+    assert_eq!(r1.results[0].name, "Acme Fulfillment Hub 42");
+    assert!(r1.results[0].source_id.starts_with("overlay:private_depots:"));
+
+    let r_alias = eng.query("Depot 42 94112", &QueryOptions::default()).unwrap();
+    assert!(!r_alias.results.is_empty());
+    assert_eq!(r_alias.results[0].name, "Acme Fulfillment Hub 42");
+
+    // 2. Autocomplete finds private overlay site
+    let ac = eng.autocomplete("Acme Ful", &QueryOptions::default()).unwrap();
+    assert!(ac.results.iter().any(|r| r.name == "Acme Fulfillment Hub 42"));
+
+    // 3. Reverse geocoding at overlay coordinate returns it
+    let rev = eng
+        .reverse(37.7210, -122.4370, &ReverseOptions::default())
+        .unwrap();
+    assert!(rev.results.iter().any(|r| r.name == "Acme Fulfillment Hub 42"));
+
+    // 4. Relational nearby search discovers private overlay warehouse near 4865 Mission St!
+    let nb = eng
+        .nearby_text("warehouses near 4865 Mission St, San Francisco, 94112", 5)
+        .unwrap()
+        .unwrap();
+    assert!(
+        nb.results.iter().any(|r| r.name == "Acme Fulfillment Hub 42"),
+        "expected overlay warehouse in nearby results, got {:?}",
+        nb.results.iter().map(|r| &r.name).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn hawaii_hyphenated_zone_housenumber_resolves_exact_rooftop() {
+    let resp = query_explain("98-1234 Kaahumanu St Honolulu HI");
+    assert!(!resp.results.is_empty());
+    assert_eq!(resp.results[0].match_level, "rooftop");
+    assert_eq!(resp.results[0].housenumber.as_deref(), Some("981234"));
+    assert!(haversine_meters(resp.results[0].lat, resp.results[0].lon, 21.39012, -157.95012) < 15.0);
+}
+
+#[test]
+fn compact_agent_json_and_metadata_surface() {
+    let resp = query_explain("4865 Mission St San Francisco 94112");
+    let compact = to_compact_search_json(&resp);
+    assert_eq!(compact["count"], 1);
+    assert_eq!(compact["results"][0]["match_level"], "parcel");
+    assert_eq!(compact["results"][0]["apn"], "6272-015B");
+    assert!(compact["results"][0].get("unmatched_tokens").is_none());
+
+    let meta = engine().metadata();
+    assert_eq!(meta.mode, "partitioned");
+    assert_eq!(meta.router_schema_version.as_deref(), Some("2"));
+    assert_eq!(meta.shards.len(), 2);
 }

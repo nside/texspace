@@ -1,15 +1,18 @@
 pub mod autocomplete;
 pub mod gbdt_model;
 pub mod ranker;
+pub mod relational;
 pub mod resolve;
 pub mod reverse;
 pub mod router;
 pub mod search;
+pub mod structured;
 pub mod subsequence;
 
+use std::str::FromStr;
 use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use texspace_index::IndexReader;
 use texspace_ingest::parcels::normalize_apn;
@@ -18,13 +21,67 @@ use texspace_spatial::{cover_point, cover_rect, Footprint, S2Footprint};
 use texspace_text::tokenize;
 
 pub use autocomplete::execute_autocomplete;
+pub use relational::{
+    execute_nearby, parse_relational_query, to_compact_nearby_json, to_pelias_nearby_geojson,
+    CardinalDirection, NearbyAnchor, NearbyQuery, NearbyResponse, NearbyResult,
+};
 pub use resolve::SearchResult;
 pub use reverse::{
-    execute_reverse, to_pelias_reverse_geojson, ReverseHierarchy, ReverseOptions, ReverseResponse,
-    ReverseResult,
+    execute_reverse, to_compact_reverse_json, to_pelias_reverse_geojson, ReverseHierarchy,
+    ReverseOptions, ReverseResponse, ReverseResult,
 };
-pub use router::TexspaceEngine;
+pub use router::{EngineMetadata, OverlayDescriptor, TexspaceEngine};
 pub use search::{Amr, SearchConfig};
+pub use structured::{
+    execute_structured, to_compact_structured_json, to_pelias_structured_geojson, StructuredQuery,
+    StructuredResponse,
+};
+
+/// Domain-specific ranking profile controlling tie-breaking and fallback trade-offs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RankingProfile {
+    /// General-purpose GBDT + calibrated confidence (default).
+    #[default]
+    Balanced,
+    /// Last-mile logistics: strongly rewards rooftop/parcel/building pins; penalizes broad fallbacks.
+    Delivery,
+    /// Property & underwriting: prioritizes parcel polygons, APNs/TMKs, and situs matches.
+    RealEstate,
+    /// Consumer maps & travel: elevates popular landmarks, campuses, venues, and localities.
+    Consumer,
+    /// Dispatch / E911: prioritizes exact intersections, addresses, directional concordance; suppresses weak fallbacks.
+    Emergency,
+}
+
+impl RankingProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::Delivery => "delivery",
+            Self::RealEstate => "real_estate",
+            Self::Consumer => "consumer",
+            Self::Emergency => "emergency",
+        }
+    }
+}
+
+impl FromStr for RankingProfile {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "balanced" | "default" => Ok(Self::Balanced),
+            "delivery" | "logistics" | "routing" => Ok(Self::Delivery),
+            "real_estate" | "real-estate" | "realestate" | "parcel" => Ok(Self::RealEstate),
+            "consumer" | "travel" | "poi" => Ok(Self::Consumer),
+            "emergency" | "dispatch" | "e911" => Ok(Self::Emergency),
+            other => bail!(
+                "unknown ranking profile '{other}' (expected: balanced, delivery, real_estate, consumer, emergency)"
+            ),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct QueryOptions {
@@ -33,6 +90,8 @@ pub struct QueryOptions {
     /// Optional bounding box `(min_lat, min_lon, max_lat, max_lon)` used as `initial_focus`.
     pub boundary_rect: Option<(f64, f64, f64, f64)>,
     pub explain: bool,
+    /// Domain-specific ranking profile (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`).
+    pub profile: RankingProfile,
     /// When true, attach the 20-element GBDT feature vector to each candidate (used for offline LTR training).
     pub include_features: bool,
     pub search_config: SearchConfig,
@@ -125,12 +184,13 @@ pub fn execute_query(
         &amrs,
         &search_out.interpretations,
         opts.focus_point,
+        opts.profile,
         opts.include_features,
         limit,
     )?;
 
     // 3b. Direct exact APN / Hawaii TMK lookup (e.g. "7261-001", "TMK 1-2-1-010:042 Honolulu").
-    let apn_hits = resolve_direct_apn_queries(reader, query, &search_out.interpretations)?;
+    let apn_hits = resolve_direct_apn_queries(reader, query, &tokens, &search_out.interpretations, opts.profile)?;
     if !apn_hits.is_empty() {
         results.extend(apn_hits);
         results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
@@ -191,9 +251,13 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
                 "confidence": r.confidence,
                 "score": r.score,
                 "match_type": r.match_type,
+                "match_level": r.match_level,
                 "housenumber": r.housenumber,
                 "apn": r.apn,
                 "matched_attributes": r.matched_attributes,
+                "matched_tokens": r.matched_tokens,
+                "unmatched_tokens": r.unmatched_tokens,
+                "conflicting_tokens": r.conflicting_tokens,
             });
             if let Some(pg) = &r.parcel_geometry {
                 props["parcel_geometry"] = pg.clone();
@@ -226,6 +290,60 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
     })
 }
 
+/// Convert a `SearchResponse` into a minimal, token-efficient JSON envelope tailored for AI agents
+/// and LLM tool calls (omits verbose GeoJSON boilerplate and empty/null optional fields).
+pub fn to_compact_search_json(resp: &SearchResponse) -> serde_json::Value {
+    let results: Vec<serde_json::Value> = resp
+        .results
+        .iter()
+        .map(|r| {
+            let mut obj = serde_json::Map::new();
+            obj.insert("label".into(), serde_json::json!(r.label));
+            obj.insert("lat".into(), serde_json::json!((r.lat * 1e6).round() / 1e6));
+            obj.insert("lon".into(), serde_json::json!((r.lon * 1e6).round() / 1e6));
+            obj.insert("layer".into(), serde_json::json!(r.layer.as_str()));
+            obj.insert("match_level".into(), serde_json::json!(r.match_level));
+            obj.insert(
+                "confidence".into(),
+                serde_json::json!((r.confidence * 1000.0).round() / 1000.0),
+            );
+            if let Some(hn) = &r.housenumber {
+                obj.insert("housenumber".into(), serde_json::json!(hn));
+            }
+            if let Some(apn) = &r.apn {
+                obj.insert("apn".into(), serde_json::json!(apn));
+            }
+            if !r.matched_tokens.is_empty() {
+                obj.insert("matched_tokens".into(), serde_json::json!(r.matched_tokens));
+            }
+            if !r.unmatched_tokens.is_empty() {
+                obj.insert(
+                    "unmatched_tokens".into(),
+                    serde_json::json!(r.unmatched_tokens),
+                );
+            }
+            if !r.conflicting_tokens.is_empty() {
+                obj.insert(
+                    "conflicting_tokens".into(),
+                    serde_json::json!(r.conflicting_tokens),
+                );
+            }
+            serde_json::Value::Object(obj)
+        })
+        .collect();
+
+    let mut root = serde_json::json!({
+        "query": resp.query,
+        "ms": (resp.timings.total_ms * 100.0).round() / 100.0,
+        "count": results.len(),
+        "results": results,
+    });
+    if let Some(exp) = &resp.explain {
+        root["routed_shards"] = serde_json::json!(exp.routed_shards);
+    }
+    root
+}
+
 /// Extract candidate APN/TMK tokens from a raw query (`"7261-001"`, `"1-2-1-010:042"`, `"121010042"`).
 pub(crate) fn extract_apn_candidates(raw_query: &str) -> Vec<String> {
     let mut cands = Vec::new();
@@ -246,7 +364,9 @@ pub(crate) fn extract_apn_candidates(raw_query: &str) -> Vec<String> {
 fn resolve_direct_apn_queries(
     reader: &IndexReader,
     raw_query: &str,
+    tokens: &[String],
     interpretations: &[search::Interpretation],
+    profile: RankingProfile,
 ) -> Result<Vec<SearchResult>> {
     let cands = extract_apn_candidates(raw_query);
     if cands.is_empty() {
@@ -254,6 +374,11 @@ fn resolve_direct_apn_queries(
     }
 
     let top_focus = interpretations.first().map(|i| &i.focus);
+    let profile_bonus = match profile {
+        RankingProfile::RealEstate => 1.5,
+        RankingProfile::Delivery => 0.4,
+        _ => 0.0,
+    };
     let mut out = Vec::new();
     for apn_norm in cands {
         for p in reader.lookup_parcels_by_apn(&apn_norm)? {
@@ -261,7 +386,7 @@ fn resolve_direct_apn_queries(
                 Some(f) => cover_point(p.lat, p.lon, 150.0, 4).overlaps(f),
                 None => true,
             };
-            let score = if in_focus { 10.6 } else { 8.5 };
+            let score = (if in_focus { 10.6 } else { 8.5 }) + profile_bonus;
             let street_name = match p.street_entity_id {
                 Some(sid) => reader
                     .fetch_entities_by_ids(&[sid])?
@@ -290,6 +415,7 @@ fn resolve_direct_apn_queries(
                 score,
                 confidence: 0.99,
                 match_type: "parcel_apn".to_string(),
+                match_level: "parcel_apn".to_string(),
                 housenumber: if p.from_number.is_empty() {
                     None
                 } else {
@@ -298,6 +424,9 @@ fn resolve_direct_apn_queries(
                 apn: Some(p.apn_display),
                 parcel_geometry,
                 matched_attributes: vec![apn_norm.clone()],
+                matched_tokens: tokens.to_vec(),
+                unmatched_tokens: Vec::new(),
+                conflicting_tokens: Vec::new(),
                 rank_features: None,
             });
         }

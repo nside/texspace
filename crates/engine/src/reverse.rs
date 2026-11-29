@@ -462,6 +462,38 @@ pub fn to_pelias_reverse_geojson(resp: &ReverseResponse) -> serde_json::Value {
     })
 }
 
+/// Convert a `ReverseResponse` into a compact, token-efficient JSON object for AI agents.
+pub fn to_compact_reverse_json(resp: &ReverseResponse) -> serde_json::Value {
+    let results: Vec<serde_json::Value> = resp
+        .results
+        .iter()
+        .map(|r| {
+            let mut obj = serde_json::Map::new();
+            obj.insert("label".into(), serde_json::json!(r.label));
+            obj.insert("lat".into(), serde_json::json!((r.lat * 1e6).round() / 1e6));
+            obj.insert("lon".into(), serde_json::json!((r.lon * 1e6).round() / 1e6));
+            obj.insert("layer".into(), serde_json::json!(r.layer.as_str()));
+            obj.insert("match_level".into(), serde_json::json!(r.match_type));
+            obj.insert("distance_m".into(), serde_json::json!(r.distance_m));
+            obj.insert("confidence".into(), serde_json::json!(r.confidence));
+            if let Some(hn) = &r.housenumber {
+                obj.insert("housenumber".into(), serde_json::json!(hn));
+            }
+            if let Some(apn) = &r.apn {
+                obj.insert("apn".into(), serde_json::json!(apn));
+            }
+            obj.insert("hierarchy".into(), serde_json::json!(r.hierarchy));
+            serde_json::Value::Object(obj)
+        })
+        .collect();
+    serde_json::json!({
+        "point": { "lat": resp.lat, "lon": resp.lon },
+        "ms": (resp.total_ms * 100.0).round() / 100.0,
+        "count": results.len(),
+        "results": results,
+    })
+}
+
 fn resolve_admin_hierarchy(
     reader: &IndexReader,
     lat: f64,

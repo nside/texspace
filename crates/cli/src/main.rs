@@ -1,18 +1,28 @@
 mod eval;
+mod mcp;
 mod serve;
 
-use std::io::{self, BufRead, Write};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
+use std::str::FromStr;
+use std::time::Instant;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use rayon::prelude::*;
 use texspace_engine::{
-    to_pelias_geojson, to_pelias_reverse_geojson, QueryOptions, ReverseOptions, TexspaceEngine,
+    parse_relational_query, to_compact_nearby_json, to_compact_reverse_json,
+    to_compact_search_json, to_compact_structured_json, to_pelias_geojson,
+    to_pelias_nearby_geojson, to_pelias_reverse_geojson, to_pelias_structured_geojson,
+    CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
+    TexspaceEngine,
 };
 use texspace_index::shard::build_router_db;
 use texspace_index::{BuildConfig, IndexBuilder, IndexReader, RouterReader, ShardInput};
 use texspace_ingest::{
-    buildings, geonames, oa, osm, overture, parcels, wof, Layer, RawAddress, RawEntity, RawParcel,
+    buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
+    RawParcel,
 };
 use texspace_text::is_bare_street_affix;
 use tracing_subscriber::EnvFilter;
@@ -21,7 +31,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "texspace",
     version,
-    about = "TEXSPACE spatial location search engine (Rust + Pelias + S2 + SQLite)"
+    about = "TEXSPACE spatial location search engine (Rust + S2 + SQLite + MCP)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -99,7 +109,18 @@ enum Commands {
         out: PathBuf,
     },
 
-    /// Build a lightweight global `router.db` indexing attribute & APN shard bitmasks across shards.
+    /// Build a lightweight mountable private overlay SQLite shard from custom CSV/TSV sites.
+    BuildOverlay {
+        /// Input CSV or TSV file(s) with headers `name,lat,lon[,layer,aliases,id,locality,region,postcode,popularity]`
+        #[arg(long, short = 'i', required = true)]
+        input: Vec<PathBuf>,
+
+        /// Output overlay SQLite database path (e.g. overlays/depots.db)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+    },
+
+    /// Build a lightweight global `router.db` (v2 RoaringBitmap) across unlimited geographic shards.
     BuildRouter {
         /// Partitioned index directory containing `shards/*/core.db` (writes `<dir>/router.db`)
         #[arg(long)]
@@ -125,11 +146,15 @@ enum Commands {
         check: bool,
     },
 
-    /// Geocode a single freeform or structured text query (supports single DB or partitioned index).
+    /// Geocode a single freeform or structured text query (supports single DB, partitioned index, & overlays).
     Query {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) mounted on top of the base index (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
 
         /// Query text (e.g. "4865 Mission St, San Francisco, CA 94112")
         text: String,
@@ -138,9 +163,17 @@ enum Commands {
         #[arg(long, short = 'n', default_value_t = 5)]
         limit: usize,
 
+        /// Ranking profile: balanced, delivery, real_estate, consumer, emergency
+        #[arg(long, default_value = "balanced")]
+        profile: String,
+
         /// Show routed shards, AMRs, DFS states explored, and latency breakdown
         #[arg(long)]
         explain: bool,
+
+        /// Output compact token-efficient agent JSON
+        #[arg(long)]
+        compact: bool,
 
         /// Output raw JSON SearchResponse
         #[arg(long)]
@@ -151,11 +184,11 @@ enum Commands {
         pelias: bool,
 
         /// Optional soft focus bias latitude
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         focus_lat: Option<f64>,
 
         /// Optional soft focus bias longitude
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         focus_lon: Option<f64>,
 
         /// Optional hard bounding box filter: min_lat,min_lon,max_lat,max_lon
@@ -163,11 +196,107 @@ enum Commands {
         bbox: Option<String>,
     },
 
+    /// Field-level structured geocoding with concordance scoring & conflict reporting.
+    Structured {
+        /// Path to SQLite index, `router.db`, or partitioned index directory
+        #[arg(long)]
+        db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
+
+        #[arg(long)]
+        address: Option<String>,
+        #[arg(long)]
+        housenumber: Option<String>,
+        #[arg(long)]
+        street: Option<String>,
+        #[arg(long)]
+        unit: Option<String>,
+        #[arg(long)]
+        locality: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
+        #[arg(long)]
+        postalcode: Option<String>,
+        #[arg(long)]
+        apn: Option<String>,
+
+        /// Ranking profile: balanced, delivery, real_estate, consumer, emergency
+        #[arg(long, default_value = "balanced")]
+        profile: String,
+
+        #[arg(long, short = 'n', default_value_t = 5)]
+        limit: usize,
+
+        #[arg(long)]
+        explain: bool,
+        #[arg(long)]
+        compact: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        pelias: bool,
+    },
+
+    /// Relational proximity & directional spatial search (e.g. "hospitals within 2km of SFO").
+    Nearby {
+        /// Path to SQLite index, `router.db`, or partitioned index directory
+        #[arg(long)]
+        db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
+
+        /// Natural-language relational query (e.g. "hospitals within 2km of SFO", "200m north of Market and Castro, SF")
+        query: Option<String>,
+
+        /// Place/category filter (e.g. "hospitals", "coffee", "schools", "parks")
+        #[arg(long)]
+        what: Option<String>,
+
+        /// Textual anchor to resolve (e.g. "SFO", "4865 Mission St, SF")
+        #[arg(long)]
+        anchor: Option<String>,
+
+        /// Explicit anchor latitude (alternative to --anchor)
+        #[arg(long, allow_hyphen_values = true)]
+        lat: Option<f64>,
+
+        /// Explicit anchor longitude (alternative to --anchor)
+        #[arg(long, allow_hyphen_values = true)]
+        lon: Option<f64>,
+
+        /// Search radius in meters
+        #[arg(long)]
+        radius_m: Option<f64>,
+
+        /// Directional cone filter: north, northeast, east, southeast, south, southwest, west, northwest
+        #[arg(long)]
+        direction: Option<String>,
+
+        #[arg(long, short = 'n', default_value_t = 10)]
+        limit: usize,
+
+        #[arg(long)]
+        compact: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        pelias: bool,
+    },
+
     /// Reverse-geocode a coordinate `(lat, lon)` -> Parcel PIP -> Address -> POI/Street -> WOF Hierarchy.
     Reverse {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
 
         /// Latitude in decimal degrees
         #[arg(long, allow_hyphen_values = true)]
@@ -185,6 +314,10 @@ enum Commands {
         #[arg(long, default_value_t = 2500.0)]
         radius_m: f64,
 
+        /// Output compact token-efficient agent JSON
+        #[arg(long)]
+        compact: bool,
+
         /// Output raw JSON ReverseResponse
         #[arg(long)]
         json: bool,
@@ -194,11 +327,15 @@ enum Commands {
         pelias: bool,
     },
 
-    /// Sub-3ms typeahead / autocomplete with optional viewport/focus bias.
+    /// Sub-2ms typeahead / autocomplete with optional viewport/focus bias.
     Autocomplete {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
 
         /// Partial prefix text (e.g. "4865 Miss", "San Fran", "Golden G")
         text: String,
@@ -206,6 +343,10 @@ enum Commands {
         /// Max number of suggestions to return
         #[arg(long, short = 'n', default_value_t = 5)]
         limit: usize,
+
+        /// Output compact agent JSON
+        #[arg(long)]
+        compact: bool,
 
         /// Output raw JSON SearchResponse
         #[arg(long)]
@@ -233,6 +374,10 @@ enum Commands {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
 
         /// Max number of results per query
         #[arg(long, short = 'n', default_value_t = 5)]
@@ -274,11 +419,15 @@ enum Commands {
         verbose: bool,
     },
 
-    /// Start a Pelias-compatible HTTP geocoding server (/v1/search).
+    /// Start a Pelias + agent-friendly HTTP geocoding server (/v1/*, /openapi.json, /llms.txt).
     Serve {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
 
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
@@ -287,25 +436,70 @@ enum Commands {
         port: u16,
     },
 
-    /// Geocode NDJSON queries from stdin (`{"id":"...","query":"..."}`) using one warm engine.
+    /// Start a native pure-Rust MCP (Model Context Protocol) JSON-RPC 2.0 server over stdin/stdout.
+    Mcp {
+        /// Path to SQLite index, `router.db`, or partitioned index directory
+        #[arg(long)]
+        db: PathBuf,
+
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
+    },
+
+    /// Parallel multi-threaded bulk geocoder for CSV files or NDJSON streams (stdin or --input).
     Batch {
         /// Path to SQLite index, `router.db`, or partitioned index directory
         #[arg(long)]
         db: PathBuf,
 
+        /// Optional private overlay SQLite shard(s) (repeatable)
+        #[arg(long)]
+        overlay: Vec<PathBuf>,
+
+        /// Optional input file (.csv or .ndjson/.jsonl); reads NDJSON from stdin when omitted
+        #[arg(long, short = 'i')]
+        input: Option<PathBuf>,
+
+        /// Optional output file; writes to stdout when omitted
+        #[arg(long, short = 'o')]
+        output: Option<PathBuf>,
+
+        /// CSV column containing query text (auto-detects query/address/full_address/text if omitted)
+        #[arg(long)]
+        query_col: Option<String>,
+
+        /// Number of parallel worker threads (`0` = all logical CPU cores, `1` = sequential)
+        #[arg(long, short = 't', default_value_t = 1)]
+        threads: usize,
+
         /// Max number of results per query
         #[arg(long, short = 'n', default_value_t = 5)]
         limit: usize,
 
+        /// Ranking profile: balanced, delivery, real_estate, consumer, emergency
+        #[arg(long, default_value = "balanced")]
+        profile: String,
+
+        /// Emit compact agent JSON records instead of full SearchResult objects
+        #[arg(long)]
+        compact: bool,
+
         /// Include 20-dimensional GBDT ranking feature vector per candidate (for offline LTR training)
         #[arg(long)]
         dump_features: bool,
+
+        /// Print throughput summary (QPS & addresses/min) to stderr when finished
+        #[arg(long)]
+        stats: bool,
     },
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Always send tracing diagnostics to stderr so stdout stays pure JSON/CSV/JSON-RPC for MCP & batch pipelines.
     tracing_subscriber::fmt()
+        .with_writer(io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
@@ -357,8 +551,6 @@ async fn main() -> Result<()> {
                 let in_box = |la: f64, lo: f64| {
                     la >= min_la && la <= max_la && lo >= min_lo && lo <= max_lo
                 };
-                // Keep all Country entities so WOF hierarchy labels (`US`) resolve cleanly,
-                // plus any Region/County/Locality/etc. whose centroid lies inside the shard bbox.
                 entities.retain(|e| e.layer == Layer::Country || in_box(e.lat, e.lon));
                 addresses.retain(|a| in_box(a.lat, a.lon));
                 parcel_rows.retain(|p| in_box(p.lat, p.lon));
@@ -431,6 +623,26 @@ async fn main() -> Result<()> {
             );
         }
 
+        Commands::BuildOverlay { input, out } => {
+            let mut entities = Vec::new();
+            for p in &input {
+                entities.extend(overlay::read_overlay_table(p)?);
+            }
+            if entities.is_empty() {
+                bail!("no valid overlay entities parsed from {:?}", input);
+            }
+            let report = IndexBuilder::new(BuildConfig::default())
+                .build(&out, entities, Vec::new(), Vec::new())?;
+            println!(
+                "\nBuilt private overlay shard {} in {:.2}s ({:.2} KB) — entities={} attributes={}",
+                out.display(),
+                report.elapsed_secs,
+                report.db_size_bytes as f64 / 1024.0,
+                report.entities,
+                report.attributes
+            );
+        }
+
         Commands::BuildRouter { dir, out } => {
             let shards_dir = dir.join("shards");
             let mut inputs = Vec::new();
@@ -460,7 +672,7 @@ async fn main() -> Result<()> {
             let out_path = out.unwrap_or_else(|| dir.join("router.db"));
             let report = build_router_db(&inputs, &out_path)?;
             println!(
-                "\nBuilt router {} in {:.2}s ({:.2} MB)",
+                "\nBuilt router v2 (RoaringBitmap) {} in {:.2}s ({:.2} MB)",
                 out_path.display(),
                 report.elapsed_secs,
                 report.db_size_bytes as f64 / (1024.0 * 1024.0)
@@ -480,11 +692,7 @@ async fn main() -> Result<()> {
                     router.shards().len()
                 );
                 for sd in router.shards() {
-                    println!(
-                        "\n--- Shard [{}] ({}) ---",
-                        sd.name,
-                        sd.core_path.display()
-                    );
+                    println!("\n--- Shard [{}] ({}) ---", sd.name, sd.core_path.display());
                     let reader = IndexReader::open_with_parcels(
                         &sd.core_path,
                         sd.parcels_path.as_deref(),
@@ -507,25 +715,34 @@ async fn main() -> Result<()> {
 
         Commands::Query {
             db,
+            overlay: overlays,
             text,
             limit,
+            profile,
             explain,
+            compact,
             json,
             pelias,
             focus_lat,
             focus_lon,
             bbox,
         } => {
-            let engine = TexspaceEngine::open(&db)?;
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
             let opts = QueryOptions {
                 limit,
                 focus_point: focus_lat.zip(focus_lon),
                 boundary_rect: parse_bbox(bbox.as_deref())?,
                 explain,
+                profile: RankingProfile::from_str(&profile)?,
                 ..QueryOptions::default()
             };
             let resp = engine.query(&text, &opts)?;
-            if pelias {
+            if compact {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_compact_search_json(&resp))?
+                );
+            } else if pelias {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
@@ -537,22 +754,176 @@ async fn main() -> Result<()> {
             }
         }
 
+        Commands::Structured {
+            db,
+            overlay: overlays,
+            address,
+            housenumber,
+            street,
+            unit,
+            locality,
+            region,
+            postalcode,
+            apn,
+            profile,
+            limit,
+            explain,
+            compact,
+            json,
+            pelias,
+        } => {
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+            let req = StructuredQuery {
+                address,
+                housenumber,
+                street,
+                unit,
+                locality,
+                region,
+                postalcode,
+                apn,
+                profile: RankingProfile::from_str(&profile)?,
+                limit,
+                explain,
+                ..StructuredQuery::default()
+            };
+            let resp = engine.structured(&req)?;
+            if compact {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_compact_structured_json(&resp))?
+                );
+            } else if pelias {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_pelias_structured_geojson(&resp))?
+                );
+            } else if json {
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            } else {
+                println!(
+                    "Structured: \"{}\" ({:.2} ms | field_conflicts={:?})",
+                    resp.canonical_query, resp.timings.total_ms, resp.field_conflicts
+                );
+                for (i, r) in resp.results.iter().enumerate() {
+                    println!(
+                        "  {}. {} [{}/{} | level={}] ({:.5}, {:.5}) score={:.2} conf={:.2}",
+                        i + 1,
+                        r.label,
+                        r.source.as_str(),
+                        r.layer.as_str(),
+                        r.match_level,
+                        r.lat,
+                        r.lon,
+                        r.score,
+                        r.confidence
+                    );
+                }
+            }
+        }
+
+        Commands::Nearby {
+            db,
+            overlay: overlays,
+            query,
+            what,
+            anchor,
+            lat,
+            lon,
+            radius_m,
+            direction,
+            limit,
+            compact,
+            json,
+            pelias,
+        } => {
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+            let mut req = if let Some(raw_q) = query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                parse_relational_query(raw_q).with_context(|| {
+                    format!("could not parse relational query '{raw_q}' (e.g. 'hospitals within 2km of SFO' or '200m north of Market and Castro, SF')")
+                })?
+            } else {
+                NearbyQuery::default()
+            };
+            if let Some(w) = what {
+                req.what = Some(w);
+            }
+            if let Some(a) = anchor {
+                req.anchor_query = Some(a);
+            }
+            if let Some(pt) = lat.zip(lon) {
+                req.anchor_point = Some(pt);
+            }
+            if let Some(r) = radius_m {
+                req.radius_m = r;
+            }
+            if let Some(d) = direction {
+                req.direction = Some(CardinalDirection::from_str(&d)?);
+            }
+            req.limit = limit;
+
+            let resp = engine.nearby(&req)?;
+            if compact {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_compact_nearby_json(&resp))?
+                );
+            } else if pelias {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_pelias_nearby_geojson(&resp))?
+                );
+            } else if json {
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            } else {
+                if let Some(anc) = &resp.anchor {
+                    println!(
+                        "Nearby what={:?} anchor=\"{}\" ({:.5}, {:.5}) r={:.0}m dir={:?} [{:.2} ms]",
+                        resp.what, anc.label, anc.lat, anc.lon, resp.radius_m, resp.direction, resp.total_ms
+                    );
+                } else {
+                    println!("Nearby: anchor not found ({:.2} ms)", resp.total_ms);
+                }
+                for (i, r) in resp.results.iter().enumerate() {
+                    println!(
+                        "  {}. {} [{}/{} | {}]  ({:.5}, {:.5})  dist={:.0}m ({})",
+                        i + 1,
+                        r.label,
+                        r.source.as_str(),
+                        r.layer.as_str(),
+                        r.match_level,
+                        r.lat,
+                        r.lon,
+                        r.distance_m,
+                        r.compass
+                    );
+                }
+            }
+        }
+
         Commands::Reverse {
             db,
+            overlay: overlays,
             lat,
             lon,
             limit,
             radius_m,
+            compact,
             json,
             pelias,
         } => {
-            let engine = TexspaceEngine::open(&db)?;
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
             let opts = ReverseOptions {
                 limit,
                 max_radius_m: radius_m,
             };
             let resp = engine.reverse(lat, lon, &opts)?;
-            if pelias {
+            if compact {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_compact_reverse_json(&resp))?
+                );
+            } else if pelias {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&to_pelias_reverse_geojson(&resp))?
@@ -589,15 +960,17 @@ async fn main() -> Result<()> {
 
         Commands::Autocomplete {
             db,
+            overlay: overlays,
             text,
             limit,
+            compact,
             json,
             pelias,
             focus_lat,
             focus_lon,
             bbox,
         } => {
-            let engine = TexspaceEngine::open(&db)?;
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
             let opts = QueryOptions {
                 limit,
                 focus_point: focus_lat.zip(focus_lon),
@@ -605,7 +978,12 @@ async fn main() -> Result<()> {
                 ..QueryOptions::default()
             };
             let resp = engine.autocomplete(&text, &opts)?;
-            if pelias {
+            if compact {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_compact_search_json(&resp))?
+                );
+            } else if pelias {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
@@ -617,8 +995,13 @@ async fn main() -> Result<()> {
             }
         }
 
-        Commands::Repl { db, limit, explain } => {
-            let engine = TexspaceEngine::open(&db)?;
+        Commands::Repl {
+            db,
+            overlay: overlays,
+            limit,
+            explain,
+        } => {
+            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
             println!(
                 "texspace REPL (db={}). Enter a query or Ctrl-D to quit.",
                 db.display()
@@ -668,47 +1051,251 @@ async fn main() -> Result<()> {
             )?;
         }
 
-        Commands::Serve { db, host, port } => {
-            serve::run_server(db, &host, port).await?;
+        Commands::Serve {
+            db,
+            overlay: overlays,
+            host,
+            port,
+        } => {
+            serve::run_server(db, overlays, &host, port).await?;
+        }
+
+        Commands::Mcp {
+            db,
+            overlay: overlays,
+        } => {
+            mcp::run_mcp_server(db, overlays)?;
         }
 
         Commands::Batch {
             db,
+            overlay: overlays,
+            input,
+            output,
+            query_col,
+            threads,
             limit,
+            profile,
+            compact,
             dump_features,
+            stats,
         } => {
-            let engine = TexspaceEngine::open(&db)?;
-            let opts = QueryOptions {
+            run_batch(
+                db,
+                overlays,
+                input,
+                output,
+                query_col,
+                threads,
                 limit,
-                include_features: dump_features,
-                ..QueryOptions::default()
-            };
-            let stdin = io::stdin();
-            let mut stdout = io::BufWriter::new(io::stdout().lock());
-            for line in stdin.lock().lines() {
-                let line = line?;
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                let req: serde_json::Value = serde_json::from_str(trimmed)?;
-                let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                let query = req.get("query").and_then(|v| v.as_str()).unwrap_or("");
-                let resp = engine.query(query, &opts)?;
-                let out = serde_json::json!({
-                    "id": id,
-                    "query": query,
-                    "total_ms": resp.timings.total_ms,
-                    "dfs_ms": resp.timings.texspace_dfs_ms,
-                    "results": resp.results,
-                });
-                serde_json::to_writer(&mut stdout, &out)?;
-                writeln!(stdout)?;
-            }
-            stdout.flush()?;
+                RankingProfile::from_str(&profile)?,
+                compact,
+                dump_features,
+                stats,
+            )?;
         }
     }
 
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_batch(
+    db: PathBuf,
+    overlays: Vec<PathBuf>,
+    input: Option<PathBuf>,
+    output: Option<PathBuf>,
+    query_col: Option<String>,
+    threads: usize,
+    limit: usize,
+    profile: RankingProfile,
+    compact: bool,
+    dump_features: bool,
+    stats: bool,
+) -> Result<()> {
+    let t0 = Instant::now();
+    let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+    let opts = QueryOptions {
+        limit,
+        profile,
+        include_features: dump_features,
+        ..QueryOptions::default()
+    };
+
+    let pool = if threads != 1 {
+        let mut builder = rayon::ThreadPoolBuilder::new();
+        if threads > 0 {
+            builder = builder.num_threads(threads);
+        }
+        Some(builder.build()?)
+    } else {
+        None
+    };
+
+    let is_csv = input.as_ref().is_some_and(|p| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+    });
+
+    if is_csv {
+        let in_path = input.unwrap();
+        let mut rdr = csv::Reader::from_path(&in_path)
+            .with_context(|| format!("opening batch CSV {}", in_path.display()))?;
+        let headers = rdr.headers()?.clone();
+        let q_col_idx = match query_col {
+            Some(ref cname) => headers
+                .iter()
+                .position(|h| h.eq_ignore_ascii_case(cname))
+                .with_context(|| format!("column '{cname}' not found in {}", in_path.display()))?,
+            None => headers
+                .iter()
+                .position(|h| {
+                    matches!(
+                        h.trim().to_ascii_lowercase().as_str(),
+                        "query" | "address" | "full_address" | "text" | "location"
+                    )
+                })
+                .unwrap_or(0),
+        };
+        let rows: Vec<csv::StringRecord> = rdr.records().collect::<std::result::Result<_, _>>()?;
+        let n = rows.len();
+
+        let geocode_row = |rec: &csv::StringRecord| -> Vec<String> {
+            let q = rec.get(q_col_idx).unwrap_or("");
+            let mut out_row: Vec<String> = rec.iter().map(String::from).collect();
+            match engine.query(q, &opts) {
+                Ok(resp) => {
+                    if let Some(top) = resp.results.first() {
+                        out_row.push(format!("{:.6}", top.lat));
+                        out_row.push(format!("{:.6}", top.lon));
+                        out_row.push(top.label.clone());
+                        out_row.push(top.layer.as_str().to_string());
+                        out_row.push(top.match_level.clone());
+                        out_row.push(format!("{:.3}", top.confidence));
+                        out_row.push(top.apn.clone().unwrap_or_default());
+                    } else {
+                        out_row.extend(std::iter::repeat_n(String::new(), 7));
+                    }
+                }
+                Err(_) => {
+                    out_row.extend(std::iter::repeat_n(String::new(), 7));
+                }
+            }
+            out_row
+        };
+
+        let out_rows: Vec<Vec<String>> = match &pool {
+            Some(tp) => tp.install(|| rows.par_iter().map(geocode_row).collect()),
+            None => rows.iter().map(geocode_row).collect(),
+        };
+
+        let mut writer: Box<dyn Write> = match output {
+            Some(ref p) => Box::new(BufWriter::new(File::create(p)?)),
+            None => Box::new(BufWriter::new(io::stdout().lock())),
+        };
+        let mut wtr = csv::Writer::from_writer(&mut writer);
+        let mut out_headers: Vec<String> = headers.iter().map(String::from).collect();
+        out_headers.extend([
+            "texspace_lat".to_string(),
+            "texspace_lon".to_string(),
+            "texspace_label".to_string(),
+            "texspace_layer".to_string(),
+            "texspace_match_level".to_string(),
+            "texspace_confidence".to_string(),
+            "texspace_apn".to_string(),
+        ]);
+        wtr.write_record(&out_headers)?;
+        for r in out_rows {
+            wtr.write_record(&r)?;
+        }
+        wtr.flush()?;
+        drop(wtr);
+        writer.flush()?;
+
+        if stats {
+            let secs = t0.elapsed().as_secs_f64().max(1e-6);
+            let qps = n as f64 / secs;
+            eprintln!(
+                "[batch CSV] geocoded {n} rows in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
+                qps * 60.0
+            );
+        }
+        return Ok(());
+    }
+
+    // NDJSON mode (stdin or --input file), preserving input ordering across parallel chunks!
+    let mut lines_in: Vec<(String, String)> = Vec::new();
+    let reader: Box<dyn BufRead> = match input {
+        Some(ref p) => Box::new(BufReader::new(
+            File::open(p).with_context(|| format!("opening batch input {}", p.display()))?,
+        )),
+        None => Box::new(BufReader::new(io::stdin().lock())),
+    };
+    for line in reader.lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: serde_json::Value = serde_json::from_str(trimmed)?;
+        let id = req
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let query = req
+            .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        lines_in.push((id, query));
+    }
+
+    let n = lines_in.len();
+    let eval_item = |(id, query): &(String, String)| -> Result<serde_json::Value> {
+        let resp = engine.query(query, &opts)?;
+        if compact {
+            let mut val = to_compact_search_json(&resp);
+            if !id.is_empty() {
+                val["id"] = serde_json::json!(id);
+            }
+            Ok(val)
+        } else {
+            Ok(serde_json::json!({
+                "id": id,
+                "query": query,
+                "total_ms": resp.timings.total_ms,
+                "dfs_ms": resp.timings.texspace_dfs_ms,
+                "results": resp.results,
+            }))
+        }
+    };
+
+    let out_vals: Vec<Result<serde_json::Value>> = match &pool {
+        Some(tp) => tp.install(|| lines_in.par_iter().map(eval_item).collect()),
+        None => lines_in.iter().map(eval_item).collect(),
+    };
+
+    let mut out_w: Box<dyn Write> = match output {
+        Some(ref p) => Box::new(BufWriter::new(File::create(p)?)),
+        None => Box::new(BufWriter::new(io::stdout().lock())),
+    };
+    for item in out_vals {
+        let v = item?;
+        serde_json::to_writer(&mut out_w, &v)?;
+        writeln!(out_w)?;
+    }
+    out_w.flush()?;
+
+    if stats {
+        let secs = t0.elapsed().as_secs_f64().max(1e-6);
+        let qps = n as f64 / secs;
+        eprintln!(
+            "[batch NDJSON] geocoded {n} queries in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
+            qps * 60.0
+        );
+    }
     Ok(())
 }
 
@@ -790,20 +1377,26 @@ fn print_search_response(resp: &texspace_engine::SearchResponse) {
         } else {
             ""
         };
+        let conflict_tag = if !r.conflicting_tokens.is_empty() {
+            format!(" conflicts={:?}", r.conflicting_tokens)
+        } else {
+            String::new()
+        };
         println!(
-            "  {}. {} [{}/{}: {}{}{}]  ({:.5}, {:.5})  score={:.2} conf={:.2}  matched={:?}",
+            "  {}. {} [{}/{}: {}{}{}]  ({:.5}, {:.5})  score={:.2} conf={:.2}  matched={:?}{}",
             i + 1,
             r.label,
             r.source.as_str(),
             r.layer.as_str(),
-            r.match_type,
+            r.match_level,
             apn_tag,
             poly_tag,
             r.lat,
             r.lon,
             r.score,
             r.confidence,
-            r.matched_attributes
+            r.matched_attributes,
+            conflict_tag
         );
     }
 }

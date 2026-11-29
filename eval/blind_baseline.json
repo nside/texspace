@@ -1,30 +1,30 @@
 {
   "total": 300,
   "top_k": 3,
-  "within_target_topk_pct": 84.33333333333333,
-  "within_target_top1_pct": 83.33333333333333,
-  "lt_50m_pct": 54.666666666666664,
-  "lt_250m_pct": 82.66666666666667,
-  "lt_2500m_pct": 87.66666666666667,
-  "mrr": 0.8383333333333334,
-  "p50_ms": 6.547084,
-  "p95_ms": 34.980790999999996,
+  "within_target_topk_pct": 85.33333333333333,
+  "within_target_top1_pct": 85.0,
+  "lt_50m_pct": 61.666666666666664,
+  "lt_250m_pct": 84.66666666666667,
+  "lt_2500m_pct": 88.0,
+  "mrr": 0.8516666666666667,
+  "p50_ms": 5.983333,
+  "p95_ms": 33.495292000000006,
   "by_category": {
     "blind_conflicting": {
       "total": 30,
       "passed_top1": 30,
       "passed_topk": 30,
-      "lt_50m": 26,
+      "lt_50m": 28,
       "lt_250m": 30,
       "lt_2500m": 30,
       "no_result": 0
     },
     "blind_hawaii": {
       "total": 40,
-      "passed_top1": 39,
-      "passed_topk": 39,
-      "lt_50m": 22,
-      "lt_250m": 36,
+      "passed_top1": 40,
+      "passed_topk": 40,
+      "lt_50m": 36,
+      "lt_250m": 40,
       "lt_2500m": 40,
       "no_result": 0
     },
@@ -32,34 +32,34 @@
       "total": 35,
       "passed_top1": 35,
       "passed_topk": 35,
-      "lt_50m": 29,
+      "lt_50m": 30,
       "lt_250m": 35,
       "lt_2500m": 35,
       "no_result": 0
     },
     "blind_noisy_messy": {
       "total": 40,
-      "passed_top1": 34,
-      "passed_topk": 36,
-      "lt_50m": 24,
-      "lt_250m": 36,
+      "passed_top1": 37,
+      "passed_topk": 37,
+      "lt_50m": 26,
+      "lt_250m": 37,
       "lt_2500m": 39,
       "no_result": 0
     },
     "blind_poi_named": {
       "total": 15,
-      "passed_top1": 8,
-      "passed_topk": 8,
-      "lt_50m": 3,
-      "lt_250m": 8,
-      "lt_2500m": 11,
+      "passed_top1": 9,
+      "passed_topk": 9,
+      "lt_50m": 5,
+      "lt_250m": 9,
+      "lt_2500m": 12,
       "no_result": 0
     },
     "blind_rural_ca": {
       "total": 35,
       "passed_top1": 34,
       "passed_topk": 34,
-      "lt_50m": 11,
+      "lt_50m": 12,
       "lt_250m": 32,
       "lt_2500m": 34,
       "no_result": 0
@@ -68,7 +68,7 @@
       "total": 35,
       "passed_top1": 32,
       "passed_topk": 32,
-      "lt_50m": 19,
+      "lt_50m": 18,
       "lt_250m": 32,
       "lt_2500m": 34,
       "no_result": 0
@@ -102,7 +102,7 @@
       "best_error_m": 16.893685229802987,
       "top1_match_type": "interpolated",
       "top1_label": "5213 Eagle Rock Boulevard, 90041",
-      "latency_ms": 17.145958999999998
+      "latency_ms": 14.968416999999999
     },
     "blind_conflict_002": {
       "id": "blind_conflict_002",
@@ -113,7 +113,7 @@
       "best_error_m": 19.616620445341294,
       "top1_match_type": "address",
       "top1_label": "11522 North Manchester Way, 91326",
-      "latency_ms": 17.924042
+      "latency_ms": 15.905292000000001
     },
     "blind_conflict_003": {
       "id": "blind_conflict_003",
@@ -124,7 +124,7 @@
       "best_error_m": 0.9460482018730628,
       "top1_match_type": "address",
       "top1_label": "7817 Sedan Avenue, 91304",
-      "latency_ms": 21.830083000000002
+      "latency_ms": 20.256875
     },
     "blind_conflict_004": {
       "id": "blind_conflict_004",
@@ -135,7 +135,7 @@
       "best_error_m": 13.686061687729193,
       "top1_match_type": "address",
       "top1_label": "5372 Candace Place, 90041",
-      "latency_ms": 18.411292
+      "latency_ms": 16.984708
     },
     "blind_conflict_005": {
       "id": "blind_conflict_005",
@@ -146,7 +146,7 @@
       "best_error_m": 8.257652378868908,
       "top1_match_type": "address",
       "top1_label": "5833 David Avenue, 90034",
-      "latency_ms": 23.593166
+      "latency_ms": 20.335666
     },
     "blind_conflict_006": {
       "id": "blind_conflict_006",
@@ -157,7 +157,7 @@
       "best_error_m": 8.774190979891161,
       "top1_match_type": "interpolated",
       "top1_label": "1108 North Westerly Terrace, 90026",
-      "latency_ms": 9.843708
+      "latency_ms": 8.296332999999999
     },
     "blind_conflict_007": {
       "id": "blind_conflict_007",
@@ -168,7 +168,7 @@
       "best_error_m": 40.2213916711397,
       "top1_match_type": "interpolated",
       "top1_label": "723 Lark Court, 90065",
-      "latency_ms": 29.708916
+      "latency_ms": 30.336458
     },
     "blind_conflict_008": {
       "id": "blind_conflict_008",
@@ -179,7 +179,7 @@
       "best_error_m": 1.5601961723486892,
       "top1_match_type": "interpolated",
       "top1_label": "3035 East Isabel Drive, 90065",
-      "latency_ms": 9.68375
+      "latency_ms": 7.672166
     },
     "blind_conflict_009": {
       "id": "blind_conflict_009",
@@ -189,8 +189,8 @@
       "top1_error_m": 28.973455606912218,
       "best_error_m": 0.9398836229322151,
       "top1_match_type": "interpolated",
-      "top1_label": "11458 West Burbank Blvd, 91601",
-      "latency_ms": 21.401792
+      "top1_label": "11458 W Burbank Blvd, 91601",
+      "latency_ms": 18.9375
     },
     "blind_conflict_010": {
       "id": "blind_conflict_010",
@@ -201,7 +201,7 @@
       "best_error_m": 12.010493175254597,
       "top1_match_type": "address",
       "top1_label": "907 West 28th Street, 90731",
-      "latency_ms": 4.578208999999999
+      "latency_ms": 3.9292909999999996
     },
     "blind_conflict_011": {
       "id": "blind_conflict_011",
@@ -212,7 +212,7 @@
       "best_error_m": 16.13125475390482,
       "top1_match_type": "address",
       "top1_label": "901 Esplanade, 95926",
-      "latency_ms": 15.129625
+      "latency_ms": 13.376584000000001
     },
     "blind_conflict_012": {
       "id": "blind_conflict_012",
@@ -223,7 +223,7 @@
       "best_error_m": 17.439683591416195,
       "top1_match_type": "address",
       "top1_label": "460 63rd Street, 94609",
-      "latency_ms": 13.995375
+      "latency_ms": 10.69725
     },
     "blind_conflict_013": {
       "id": "blind_conflict_013",
@@ -234,7 +234,7 @@
       "best_error_m": 188.4217479243482,
       "top1_match_type": "address",
       "top1_label": "1839 North Echo Avenue, 93704",
-      "latency_ms": 2.370542
+      "latency_ms": 1.394416
     },
     "blind_conflict_014": {
       "id": "blind_conflict_014",
@@ -245,7 +245,7 @@
       "best_error_m": 7.694351416369586,
       "top1_match_type": "address",
       "top1_label": "5455 West Alluvial Avenue, 93722",
-      "latency_ms": 3.216208
+      "latency_ms": 1.841
     },
     "blind_conflict_015": {
       "id": "blind_conflict_015",
@@ -256,7 +256,7 @@
       "best_error_m": 36.79464785234141,
       "top1_match_type": "address",
       "top1_label": "3232 East Fairmont Avenue, 93726",
-      "latency_ms": 2.326834
+      "latency_ms": 1.553292
     },
     "blind_conflict_016": {
       "id": "blind_conflict_016",
@@ -267,7 +267,7 @@
       "best_error_m": 135.8045823270079,
       "top1_match_type": "address",
       "top1_label": "10825 North Cedar Avenue, 93730",
-      "latency_ms": 21.345375
+      "latency_ms": 17.725875
     },
     "blind_conflict_017": {
       "id": "blind_conflict_017",
@@ -278,7 +278,7 @@
       "best_error_m": 2.6686819259778125,
       "top1_match_type": "address",
       "top1_label": "11 South Teilman Avenue, 93706",
-      "latency_ms": 15.963125000000002
+      "latency_ms": 14.049624999999999
     },
     "blind_conflict_018": {
       "id": "blind_conflict_018",
@@ -289,7 +289,7 @@
       "best_error_m": 46.47319913154536,
       "top1_match_type": "interpolated",
       "top1_label": "1025 81st Avenue, 94621",
-      "latency_ms": 11.219833
+      "latency_ms": 8.829875
     },
     "blind_conflict_019": {
       "id": "blind_conflict_019",
@@ -300,7 +300,7 @@
       "best_error_m": 25.904070367721353,
       "top1_match_type": "address",
       "top1_label": "2491 East Behymer Avenue, 93720",
-      "latency_ms": 17.854374999999997
+      "latency_ms": 15.378417
     },
     "blind_conflict_020": {
       "id": "blind_conflict_020",
@@ -311,18 +311,18 @@
       "best_error_m": 4.815408679266386,
       "top1_match_type": "address",
       "top1_label": "4140 North Augusta Street, 93726",
-      "latency_ms": 34.711208
+      "latency_ms": 28.968667
     },
     "blind_conflict_021": {
       "id": "blind_conflict_021",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 52.46208974639082,
-      "best_error_m": 52.46208974639082,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 6.922032249675566,
+      "best_error_m": 6.922032249675566,
+      "top1_match_type": "address",
       "top1_label": "1315 Kupau Street, 96734",
-      "latency_ms": 3.451708
+      "latency_ms": 0.564292
     },
     "blind_conflict_022": {
       "id": "blind_conflict_022",
@@ -333,73 +333,73 @@
       "best_error_m": 38.471816007227616,
       "top1_match_type": "address",
       "top1_label": "1010 South King Street, 96814",
-      "latency_ms": 10.513042
+      "latency_ms": 9.25025
     },
     "blind_conflict_023": {
       "id": "blind_conflict_023",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 37.04723878652502,
-      "best_error_m": 37.04723878652502,
+      "top1_error_m": 49.12607474553447,
+      "best_error_m": 49.12607474553447,
       "top1_match_type": "address",
       "top1_label": "161 Banyan Drive, 96720",
-      "latency_ms": 1.5885420000000001
+      "latency_ms": 1.0621669999999999
     },
     "blind_conflict_024": {
       "id": "blind_conflict_024",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 10.652982279156703,
-      "best_error_m": 10.652982279156703,
+      "top1_error_m": 4.36608118153933,
+      "best_error_m": 4.36608118153933,
       "top1_match_type": "address",
       "top1_label": "2332 Pio Place, 96819",
-      "latency_ms": 0.848
+      "latency_ms": 0.401084
     },
     "blind_conflict_025": {
       "id": "blind_conflict_025",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 13.806577876029625,
-      "best_error_m": 13.806577876029625,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 13.437932855717492,
+      "best_error_m": 13.437932855717492,
+      "top1_match_type": "address",
       "top1_label": "189 Anapālau Street, 96825",
-      "latency_ms": 14.416125000000001
+      "latency_ms": 11.098
     },
     "blind_conflict_026": {
       "id": "blind_conflict_026",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 67.57352438839708,
+      "top1_error_m": 42.84334136745281,
       "best_error_m": 40.099450866481234,
       "top1_match_type": "address",
       "top1_label": "1401 South Beretania Street, 96814",
-      "latency_ms": 1.5442500000000001
+      "latency_ms": 1.20275
     },
     "blind_conflict_027": {
       "id": "blind_conflict_027",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 115.082323297269,
-      "best_error_m": 115.082323297269,
-      "top1_match_type": "entity",
-      "top1_label": "Luapele Place, 96818",
-      "latency_ms": 6.478709
+      "top1_error_m": 2.8276855070083955,
+      "best_error_m": 2.8276855070083955,
+      "top1_match_type": "address",
+      "top1_label": "4496 Luapele Place, 96818",
+      "latency_ms": 0.371792
     },
     "blind_conflict_028": {
       "id": "blind_conflict_028",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 36.650153825488864,
-      "best_error_m": 36.650153825488864,
-      "top1_match_type": "entity",
-      "top1_label": "Malulani Street, 96754",
-      "latency_ms": 4.16225
+      "top1_error_m": 4.131452721879017,
+      "best_error_m": 4.131452721879017,
+      "top1_match_type": "address",
+      "top1_label": "4473 Malulani Street, 96754",
+      "latency_ms": 0.35133400000000004
     },
     "blind_conflict_029": {
       "id": "blind_conflict_029",
@@ -410,73 +410,73 @@
       "best_error_m": 13.192471662118946,
       "top1_match_type": "address",
       "top1_label": "239 Hoohana Street, 96732",
-      "latency_ms": 2.105792
+      "latency_ms": 1.317166
     },
     "blind_conflict_030": {
       "id": "blind_conflict_030",
       "category": "blind_conflicting",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 38.4319435977742,
-      "best_error_m": 38.4319435977742,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 1.3615135341138145,
+      "best_error_m": 1.3615135341138145,
+      "top1_match_type": "address",
       "top1_label": "1559 Laumaile Street, 96819",
-      "latency_ms": 14.056584
+      "latency_ms": 10.664959
     },
     "blind_hawaii_001": {
       "id": "blind_hawaii_001",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 66.31327429072743,
-      "best_error_m": 66.31327429072743,
-      "top1_match_type": "entity",
-      "top1_label": "Laukona Street, Hilo, HI, 96720",
-      "latency_ms": 20.883333
+      "top1_error_m": 21.635037494629398,
+      "best_error_m": 21.635037494629398,
+      "top1_match_type": "address",
+      "top1_label": "136 Laukona Street, Hilo, HI, 96720",
+      "latency_ms": 23.493
     },
     "blind_hawaii_002": {
       "id": "blind_hawaii_002",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.607989894381834,
-      "best_error_m": 12.607989894381834,
+      "top1_error_m": 2.758784838740881,
+      "best_error_m": 2.758784838740881,
       "top1_match_type": "address",
       "top1_label": "108 Kaniko Place, 96786, Hawaii",
-      "latency_ms": 1.907125
+      "latency_ms": 2.056167
     },
     "blind_hawaii_003": {
       "id": "blind_hawaii_003",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.845650992351441,
-      "best_error_m": 12.845650992351441,
+      "top1_error_m": 1.5934328231659953,
+      "best_error_m": 1.5934328231659953,
       "top1_match_type": "address",
       "top1_label": "450 Hookahi Street, Wailuku, HI, 96793",
-      "latency_ms": 1.295916
+      "latency_ms": 0.9244169999999999
     },
     "blind_hawaii_004": {
       "id": "blind_hawaii_004",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.913178206875093,
-      "best_error_m": 12.913178206875093,
+      "top1_error_m": 11.755181710715624,
+      "best_error_m": 11.755181710715624,
       "top1_match_type": "address",
       "top1_label": "1712 Liliha Street, Honolulu, HI, 96817",
-      "latency_ms": 37.728042
+      "latency_ms": 37.638083
     },
     "blind_hawaii_005": {
       "id": "blind_hawaii_005",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 152.04846246467093,
-      "best_error_m": 152.04846246467093,
-      "top1_match_type": "entity",
-      "top1_label": "Aliamanu Street, Honolulu, HI, 96818",
-      "latency_ms": 4.977625000000001
+      "top1_error_m": 4.550375456559226,
+      "best_error_m": 4.550375456559226,
+      "top1_match_type": "address",
+      "top1_label": "3611 Aliamanu Street, Honolulu, HI, 96818",
+      "latency_ms": 1.260458
     },
     "blind_hawaii_006": {
       "id": "blind_hawaii_006",
@@ -487,106 +487,106 @@
       "best_error_m": 8.085563824490162,
       "top1_match_type": "address",
       "top1_label": "15 Craigside Place, Honolulu, HI, 96817",
-      "latency_ms": 7.210249999999999
+      "latency_ms": 6.613917000000001
     },
     "blind_hawaii_007": {
       "id": "blind_hawaii_007",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 9.423726453288067,
-      "best_error_m": 9.423726453288067,
+      "top1_error_m": 2.9582763633178244,
+      "best_error_m": 2.9582763633178244,
       "top1_match_type": "address",
       "top1_label": "1109 Young Street, Honolulu, HI, 96814",
-      "latency_ms": 0.87825
+      "latency_ms": 0.34933400000000003
     },
     "blind_hawaii_008": {
       "id": "blind_hawaii_008",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 281.3861688004621,
-      "best_error_m": 281.3861688004621,
-      "top1_match_type": "entity",
-      "top1_label": "Palekaiko Street, Pearl City, HI, 96782",
-      "latency_ms": 5.269625
+      "top1_error_m": 3.1466912482877536,
+      "best_error_m": 3.1466912482877536,
+      "top1_match_type": "address",
+      "top1_label": "1116 Palekaiko Street, Pearl City, HI, 96782",
+      "latency_ms": 1.763583
     },
     "blind_hawaii_009": {
       "id": "blind_hawaii_009",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 23.27208306756412,
-      "best_error_m": 23.27208306756412,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 4.254889670906855,
+      "best_error_m": 4.254889670906855,
+      "top1_match_type": "address",
       "top1_label": "5962 Kawaihau Road, Kapaa, HI, 96746",
-      "latency_ms": 1.239208
+      "latency_ms": 0.7773329999999999
     },
     "blind_hawaii_010": {
       "id": "blind_hawaii_010",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 105.94609761974509,
-      "best_error_m": 105.94609761974509,
-      "top1_match_type": "entity",
-      "top1_label": "Mamaki Street, Koloa, HI, 96756",
-      "latency_ms": 1.355459
+      "top1_error_m": 1.615891902809087,
+      "best_error_m": 1.615891902809087,
+      "top1_match_type": "address",
+      "top1_label": "3787 Mamaki Street, Koloa, HI, 96756",
+      "latency_ms": 0.446541
     },
     "blind_hawaii_011": {
       "id": "blind_hawaii_011",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 11.19882174251548,
-      "best_error_m": 11.19882174251548,
+      "top1_error_m": 2.8484702204155887,
+      "best_error_m": 2.8484702204155887,
       "top1_match_type": "address",
       "top1_label": "1214 Kukila Street, Honolulu, HI, 96818",
-      "latency_ms": 0.798292
+      "latency_ms": 0.330833
     },
     "blind_hawaii_012": {
       "id": "blind_hawaii_012",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 103.42479650082835,
-      "best_error_m": 103.42479650082835,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 3.1467308279066897,
+      "best_error_m": 3.1467308279066897,
+      "top1_match_type": "address",
       "top1_label": "942 1st Street, Pearl City, HI, 96782",
-      "latency_ms": 13.952542
+      "latency_ms": 15.944041999999998
     },
     "blind_hawaii_013": {
       "id": "blind_hawaii_013",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 33.13048086323852,
-      "best_error_m": 33.13048086323852,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 1.5601737411694343,
+      "best_error_m": 1.5601737411694343,
+      "top1_match_type": "address",
       "top1_label": "2212 Lauwiliwili Street, Kapolei, HI, 96707",
-      "latency_ms": 2.631208
+      "latency_ms": 0.754375
     },
     "blind_hawaii_014": {
       "id": "blind_hawaii_014",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 54.92150054939709,
-      "best_error_m": 54.92150054939709,
-      "top1_match_type": "entity",
-      "top1_label": "Kaiholu Street, Kailua, HI, 96734",
-      "latency_ms": 10.167167
+      "top1_error_m": 13.046784881533892,
+      "best_error_m": 13.046784881533892,
+      "top1_match_type": "address",
+      "top1_label": "139 Kaiholu Street, Kailua, HI, 96734",
+      "latency_ms": 2.329792
     },
     "blind_hawaii_015": {
       "id": "blind_hawaii_015",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 37.227712034704325,
-      "best_error_m": 37.227712034704325,
+      "top1_error_m": 79.68219865026131,
+      "best_error_m": 79.68219865026131,
       "top1_match_type": "address",
       "top1_label": "7000 Hawaii Kai Drive, 96825, Hawaii",
-      "latency_ms": 3.449459
+      "latency_ms": 3.077458
     },
     "blind_hawaii_016": {
       "id": "blind_hawaii_016",
@@ -594,76 +594,76 @@
       "passed_top1": true,
       "passed_topk": true,
       "top1_error_m": 10.441782972289866,
-      "best_error_m": 10.441782972289866,
+      "best_error_m": 2.5004950013238543,
       "top1_match_type": "address",
       "top1_label": "3470 Ala Hāpuʻu Street, Honolulu, HI, 96818",
-      "latency_ms": 0.917875
+      "latency_ms": 0.7713340000000001
     },
     "blind_hawaii_017": {
       "id": "blind_hawaii_017",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 8.24549912601903,
-      "best_error_m": 8.24549912601903,
+      "top1_error_m": 12.018922645460805,
+      "best_error_m": 12.018922645460805,
       "top1_match_type": "address",
       "top1_label": "1029 Kapahulu Avenue, Honolulu, HI, 96816",
-      "latency_ms": 1.543625
+      "latency_ms": 1.0379580000000002
     },
     "blind_hawaii_018": {
       "id": "blind_hawaii_018",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.463948090952952,
-      "best_error_m": 12.463948090952952,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 0.3331878053509401,
+      "best_error_m": 0.3331878053509401,
+      "top1_match_type": "address",
       "top1_label": "2093 Kinoʻole Street, Hilo, HI, 96720",
-      "latency_ms": 1.329917
+      "latency_ms": 0.7577079999999999
     },
     "blind_hawaii_019": {
       "id": "blind_hawaii_019",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 297.89018289508135,
-      "best_error_m": 297.89018289508135,
-      "top1_match_type": "entity",
-      "top1_label": "Kikipua Street, Kaunakakai, HI, 96748",
-      "latency_ms": 5.941208
+      "top1_error_m": 1.618506736195969,
+      "best_error_m": 1.618506736195969,
+      "top1_match_type": "address",
+      "top1_label": "425 Kikipua Street, Kaunakakai, HI, 96748",
+      "latency_ms": 6.042959
     },
     "blind_hawaii_020": {
       "id": "blind_hawaii_020",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.351753009448547,
-      "best_error_m": 12.351753009448547,
+      "top1_error_m": 2.202195123904886,
+      "best_error_m": 2.202195123904886,
       "top1_match_type": "address",
       "top1_label": "5145 Likini Street, Honolulu, HI, 96818",
-      "latency_ms": 1.2201250000000001
+      "latency_ms": 0.782417
     },
     "blind_hawaii_021": {
       "id": "blind_hawaii_021",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 168.9647881330558,
-      "best_error_m": 168.9647881330558,
-      "top1_match_type": "entity",
-      "top1_label": "Lukia Street, Hilo, HI, 96720",
-      "latency_ms": 2.136583
+      "top1_error_m": 0.3332091049747875,
+      "best_error_m": 0.3332091049747875,
+      "top1_match_type": "address",
+      "top1_label": "174 Lukia Street, Hilo, HI, 96720",
+      "latency_ms": 0.714875
     },
     "blind_hawaii_022": {
       "id": "blind_hawaii_022",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 27.785403576666887,
-      "best_error_m": 27.785403576666887,
+      "top1_error_m": 1.4923447904510019,
+      "best_error_m": 1.4923447904510019,
       "top1_match_type": "address",
       "top1_label": "808 Poai Place, Kahului, HI, 96732",
-      "latency_ms": 1.184
+      "latency_ms": 0.7135410000000001
     },
     "blind_hawaii_023": {
       "id": "blind_hawaii_023",
@@ -674,7 +674,7 @@
       "best_error_m": 4.179812674993981,
       "top1_match_type": "address",
       "top1_label": "1430 Haloa Drive, Honolulu, HI, 96818",
-      "latency_ms": 1.0324170000000001
+      "latency_ms": 0.49729199999999996
     },
     "blind_hawaii_024": {
       "id": "blind_hawaii_024",
@@ -685,51 +685,51 @@
       "best_error_m": 10.470779930429842,
       "top1_match_type": "address",
       "top1_label": "130 Kailua Road, Kailua, HI, 96734",
-      "latency_ms": 18.80925
+      "latency_ms": 19.7275
     },
     "blind_hawaii_025": {
       "id": "blind_hawaii_025",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 98.33002878264726,
-      "best_error_m": 98.33002878264726,
+      "top1_error_m": 27.325132171467246,
+      "best_error_m": 27.325132171467246,
       "top1_match_type": "address",
       "top1_label": "1221 Kilauea Avenue, Hilo, HI, 96720",
-      "latency_ms": 1.785709
+      "latency_ms": 1.405667
     },
     "blind_hawaii_026": {
       "id": "blind_hawaii_026",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 177.9382955726324,
-      "best_error_m": 177.9382955726324,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 59.08770905252037,
+      "best_error_m": 59.08770905252037,
+      "top1_match_type": "address",
       "top1_label": "571 Kupuna Place, Hilo, HI",
-      "latency_ms": 1.333458
+      "latency_ms": 0.966583
     },
     "blind_hawaii_027": {
       "id": "blind_hawaii_027",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 79.92761382061765,
-      "best_error_m": 79.92761382061765,
-      "top1_match_type": "entity",
-      "top1_label": "Circle Makai Street, Wahiawa, HI",
-      "latency_ms": 14.306459
+      "top1_error_m": 0.45563123273863965,
+      "best_error_m": 0.45563123273863965,
+      "top1_match_type": "address",
+      "top1_label": "111 Circle Makai Street, Wahiawa, HI",
+      "latency_ms": 13.756833
     },
     "blind_hawaii_028": {
       "id": "blind_hawaii_028",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 22.170710262115232,
-      "best_error_m": 22.170710262115232,
+      "top1_error_m": 11.117260856383334,
+      "best_error_m": 11.117260856383334,
       "top1_match_type": "address",
       "top1_label": "1155 River Street, Honolulu, HI",
-      "latency_ms": 1.1875
+      "latency_ms": 0.657084
     },
     "blind_hawaii_029": {
       "id": "blind_hawaii_029",
@@ -740,51 +740,51 @@
       "best_error_m": 18.237093064444736,
       "top1_match_type": "address",
       "top1_label": "1184 Waimano Home Road, Pearl City, HI",
-      "latency_ms": 25.639583000000002
+      "latency_ms": 25.835333
     },
     "blind_hawaii_030": {
       "id": "blind_hawaii_030",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 84.89654949212637,
-      "best_error_m": 84.89654949212637,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 1.5734719259363696,
+      "best_error_m": 1.5734719259363696,
+      "top1_match_type": "address",
       "top1_label": "1001 North School Street, Honolulu, HI",
-      "latency_ms": 35.481832999999995
+      "latency_ms": 38.56104199999999
     },
     "blind_hawaii_031": {
       "id": "blind_hawaii_031",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 25.296050522195095,
-      "best_error_m": 25.296050522195095,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 1.4224587932443817,
+      "best_error_m": 1.4224587932443817,
+      "top1_match_type": "address",
       "top1_label": "1144 Ilima Avenue, Lanai City, HI",
-      "latency_ms": 2.934042
+      "latency_ms": 2.390125
     },
     "blind_hawaii_032": {
       "id": "blind_hawaii_032",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 247.92084439845425,
-      "best_error_m": 247.92084439845425,
-      "top1_match_type": "interpolated",
-      "top1_label": "1037c Waine'e Street, Lahaina, HI",
-      "latency_ms": 2.2130829999999997
+      "top1_error_m": 84.127504972928,
+      "best_error_m": 84.127504972928,
+      "top1_match_type": "address",
+      "top1_label": "1037c Wainee Street, Lahaina, HI",
+      "latency_ms": 1.546292
     },
     "blind_hawaii_033": {
       "id": "blind_hawaii_033",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 4.9116813514211,
-      "best_error_m": 4.9116813514211,
+      "top1_error_m": 9.53204748769216,
+      "best_error_m": 9.53204748769216,
       "top1_match_type": "address",
       "top1_label": "800 3rd Street, Pearl City, HI",
-      "latency_ms": 13.045333
+      "latency_ms": 12.826875
     },
     "blind_hawaii_034": {
       "id": "blind_hawaii_034",
@@ -795,51 +795,51 @@
       "best_error_m": 129.9461779050664,
       "top1_match_type": "address",
       "top1_label": "1103 Liliha Street, Honolulu, HI",
-      "latency_ms": 1.829083
+      "latency_ms": 1.484167
     },
     "blind_hawaii_035": {
       "id": "blind_hawaii_035",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 265.75990475244606,
-      "best_error_m": 265.75990475244606,
+      "top1_error_m": 9.33933694148738,
+      "best_error_m": 9.33933694148738,
       "top1_match_type": "interpolated",
-      "top1_label": "5164 Paanau Rd, Koloa, HI",
-      "latency_ms": 0.795625
+      "top1_label": "5164 PAANAU RD, Koloa, HI",
+      "latency_ms": 0.402083
     },
     "blind_hawaii_036": {
       "id": "blind_hawaii_036",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 32.17325487315947,
-      "best_error_m": 32.17325487315947,
+      "top1_error_m": 11.5284469925866,
+      "best_error_m": 11.5284469925866,
       "top1_match_type": "address",
       "top1_label": "1302 Victoria Street, Honolulu, HI",
-      "latency_ms": 32.148708
+      "latency_ms": 31.546
     },
     "blind_hawaii_037": {
       "id": "blind_hawaii_037",
       "category": "blind_hawaii",
-      "passed_top1": false,
-      "passed_topk": false,
-      "top1_error_m": 762.1710801405656,
-      "best_error_m": 762.1710801405656,
-      "top1_match_type": "entity",
-      "top1_label": "Makaala Drive, Wailuku, HI",
-      "latency_ms": 5.620082999999999
+      "passed_top1": true,
+      "passed_topk": true,
+      "top1_error_m": 11.051565377456052,
+      "best_error_m": 11.051565377456052,
+      "top1_match_type": "address",
+      "top1_label": "717b Makaala Drive, Wailuku, HI",
+      "latency_ms": 2.168666
     },
     "blind_hawaii_038": {
       "id": "blind_hawaii_038",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 84.36733983251584,
-      "best_error_m": 84.36733983251584,
+      "top1_error_m": 7.275046722144092,
+      "best_error_m": 7.275046722144092,
       "top1_match_type": "address",
       "top1_label": "1541 Kalākaua Avenue, Honolulu, HI",
-      "latency_ms": 1.4968329999999999
+      "latency_ms": 0.8646250000000001
     },
     "blind_hawaii_039": {
       "id": "blind_hawaii_039",
@@ -850,18 +850,18 @@
       "best_error_m": 4.013124415148065,
       "top1_match_type": "address",
       "top1_label": "1605 Philip Street, Honolulu, HI",
-      "latency_ms": 0.7862499999999999
+      "latency_ms": 0.232291
     },
     "blind_hawaii_040": {
       "id": "blind_hawaii_040",
       "category": "blind_hawaii",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 133.5340209781175,
-      "best_error_m": 133.5340209781175,
-      "top1_match_type": "interpolated",
-      "top1_label": "5230 Paanau Rd, Koloa, HI",
-      "latency_ms": 0.844417
+      "top1_error_m": 19.144124358654757,
+      "best_error_m": 19.144124358654757,
+      "top1_match_type": "address",
+      "top1_label": "5230 PAANAU RD, Koloa, HI",
+      "latency_ms": 0.323625
     },
     "blind_noisy_001": {
       "id": "blind_noisy_001",
@@ -872,7 +872,7 @@
       "best_error_m": 18.743481282944725,
       "top1_match_type": "address",
       "top1_label": "9409 Charrick Drive, Los Angeles, CA, 91042",
-      "latency_ms": 28.223083
+      "latency_ms": 27.243
     },
     "blind_noisy_002": {
       "id": "blind_noisy_002",
@@ -883,7 +883,7 @@
       "best_error_m": 54.12640262313121,
       "top1_match_type": "address",
       "top1_label": "20613 West Chestnut Circle, Los Angeles, CA, 91326",
-      "latency_ms": 13.888708
+      "latency_ms": 13.321375
     },
     "blind_noisy_003": {
       "id": "blind_noisy_003",
@@ -894,7 +894,7 @@
       "best_error_m": 15.355461540814092,
       "top1_match_type": "address",
       "top1_label": "17064 Horace Street, Los Angeles, CA, 91344",
-      "latency_ms": 30.231583999999998
+      "latency_ms": 30.645208
     },
     "blind_noisy_004": {
       "id": "blind_noisy_004",
@@ -905,7 +905,7 @@
       "best_error_m": 1.1910741324664562,
       "top1_match_type": "address",
       "top1_label": "2237 Panorama Terrace, Los Angeles, CA, 90039",
-      "latency_ms": 12.376167
+      "latency_ms": 8.224333
     },
     "blind_noisy_005": {
       "id": "blind_noisy_005",
@@ -916,7 +916,7 @@
       "best_error_m": 19.503881780985783,
       "top1_match_type": "address",
       "top1_label": "9309 Dorrington Place, Los Angeles, CA, 91331",
-      "latency_ms": 28.135834
+      "latency_ms": 29.720875
     },
     "blind_noisy_006": {
       "id": "blind_noisy_006",
@@ -927,7 +927,7 @@
       "best_error_m": 64.9686440849779,
       "top1_match_type": "interpolated",
       "top1_label": "10300 La Canada Way, Los Angeles, CA, 91040",
-      "latency_ms": 72.675125
+      "latency_ms": 68.77999999999999
     },
     "blind_noisy_007": {
       "id": "blind_noisy_007",
@@ -938,7 +938,7 @@
       "best_error_m": 15.816441335143375,
       "top1_match_type": "interpolated",
       "top1_label": "250 East Market Street, Los Angeles, CA, 90291",
-      "latency_ms": 29.186584
+      "latency_ms": 32.346167
     },
     "blind_noisy_008": {
       "id": "blind_noisy_008",
@@ -949,7 +949,7 @@
       "best_error_m": 1.036181010819024,
       "top1_match_type": "interpolated",
       "top1_label": "21200 West Ventura Boulevard, Los Angeles, CA, 91364",
-      "latency_ms": 19.011
+      "latency_ms": 17.610208
     },
     "blind_noisy_009": {
       "id": "blind_noisy_009",
@@ -960,18 +960,18 @@
       "best_error_m": 17.822154326153616,
       "top1_match_type": "interpolated",
       "top1_label": "22314 West Vanowen Street, Los Angeles, CA, 91303",
-      "latency_ms": 43.946084000000006
+      "latency_ms": 42.646625
     },
     "blind_noisy_010": {
       "id": "blind_noisy_010",
       "category": "blind_noisy_messy",
-      "passed_top1": false,
+      "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 18401.485453659956,
+      "top1_error_m": 12.866696166717311,
       "best_error_m": 12.866696166717311,
-      "top1_match_type": "address",
-      "top1_label": "509 West Washington Boulevard, Los Angeles, CA",
-      "latency_ms": 56.790042
+      "top1_match_type": "interpolated",
+      "top1_label": "509 West Washington Boulevard, Los Angeles, CA, 90015",
+      "latency_ms": 57.184582999999996
     },
     "blind_noisy_011": {
       "id": "blind_noisy_011",
@@ -982,7 +982,7 @@
       "best_error_m": 13.215215059159899,
       "top1_match_type": "interpolated",
       "top1_label": "2137 North Sunset Plaza Drive, Los Angeles, CA, 90069",
-      "latency_ms": 37.310041000000005
+      "latency_ms": 33.464459000000005
     },
     "blind_noisy_012": {
       "id": "blind_noisy_012",
@@ -993,7 +993,7 @@
       "best_error_m": 1.3516129364760532,
       "top1_match_type": "interpolated",
       "top1_label": "1902 North Redcliff Street, Los Angeles, CA, 90039",
-      "latency_ms": 23.4725
+      "latency_ms": 21.357
     },
     "blind_noisy_013": {
       "id": "blind_noisy_013",
@@ -1004,7 +1004,7 @@
       "best_error_m": 0.9793064478769249,
       "top1_match_type": "address",
       "top1_label": "4850 Via Colina, Los Angeles, CA, 90042",
-      "latency_ms": 69.73929199999999
+      "latency_ms": 70.706958
     },
     "blind_noisy_014": {
       "id": "blind_noisy_014",
@@ -1015,7 +1015,7 @@
       "best_error_m": 20.93848742656424,
       "top1_match_type": "address",
       "top1_label": "12746 Halkirk Street, Los Angeles, CA, 91604",
-      "latency_ms": 13.903125000000001
+      "latency_ms": 13.940667
     },
     "blind_noisy_015": {
       "id": "blind_noisy_015",
@@ -1026,7 +1026,7 @@
       "best_error_m": 1.1027087138932816,
       "top1_match_type": "address",
       "top1_label": "19116 Nashville Street, Los Angeles, CA, 91326",
-      "latency_ms": 37.591417
+      "latency_ms": 37.695791
     },
     "blind_noisy_016": {
       "id": "blind_noisy_016",
@@ -1037,7 +1037,7 @@
       "best_error_m": 45.70831858968439,
       "top1_match_type": "interpolated",
       "top1_label": "3550 64th Avenue, Oakland, CA, 94605",
-      "latency_ms": 1.489417
+      "latency_ms": 0.663916
     },
     "blind_noisy_017": {
       "id": "blind_noisy_017",
@@ -1048,7 +1048,7 @@
       "best_error_m": 63.83136460120943,
       "top1_match_type": "interpolated",
       "top1_label": "3730 Lincoln Avenue, Oakland, CA, 94602",
-      "latency_ms": 28.164749999999998
+      "latency_ms": 25.771875
     },
     "blind_noisy_018": {
       "id": "blind_noisy_018",
@@ -1059,7 +1059,7 @@
       "best_error_m": 554.3106548943966,
       "top1_match_type": "interpolated",
       "top1_label": "1240 18th Street, Oakland, CA, 94607",
-      "latency_ms": 2.378083
+      "latency_ms": 1.441709
     },
     "blind_noisy_019": {
       "id": "blind_noisy_019",
@@ -1070,7 +1070,7 @@
       "best_error_m": 48.586441490903965,
       "top1_match_type": "address",
       "top1_label": "2607 Myrtle Street, Oakland, CA, 94607",
-      "latency_ms": 5.942666
+      "latency_ms": 5.585625
     },
     "blind_noisy_020": {
       "id": "blind_noisy_020",
@@ -1081,7 +1081,7 @@
       "best_error_m": 50.16249435516122,
       "top1_match_type": "address",
       "top1_label": "2200 Parish Drive, Walnut Creek, CA, 94598",
-      "latency_ms": 5.06925
+      "latency_ms": 2.991333
     },
     "blind_noisy_021": {
       "id": "blind_noisy_021",
@@ -1092,7 +1092,7 @@
       "best_error_m": 10.786279369056789,
       "top1_match_type": "interpolated",
       "top1_label": "2730 Mitchell Drive, Walnut Creek, CA, 94598",
-      "latency_ms": 27.671375
+      "latency_ms": 27.04925
     },
     "blind_noisy_022": {
       "id": "blind_noisy_022",
@@ -1103,7 +1103,7 @@
       "best_error_m": 150.54264345736516,
       "top1_match_type": "interpolated",
       "top1_label": "6200 San Pablo Avenue, Oakland, CA, 94608",
-      "latency_ms": 17.149958
+      "latency_ms": 15.436
     },
     "blind_noisy_023": {
       "id": "blind_noisy_023",
@@ -1114,7 +1114,7 @@
       "best_error_m": 3.908215410492631,
       "top1_match_type": "address",
       "top1_label": "3275 Peachwillow Lane, Walnut Creek, CA, 94598",
-      "latency_ms": 10.627291000000001
+      "latency_ms": 10.228625
     },
     "blind_noisy_024": {
       "id": "blind_noisy_024",
@@ -1125,7 +1125,7 @@
       "best_error_m": 131.81043038847244,
       "top1_match_type": "interpolated",
       "top1_label": "991 14th Street, Oakland, CA, 94607",
-      "latency_ms": 5.593583
+      "latency_ms": 4.075833
     },
     "blind_noisy_025": {
       "id": "blind_noisy_025",
@@ -1136,7 +1136,7 @@
       "best_error_m": 121.2731253716772,
       "top1_match_type": "address",
       "top1_label": "2355 San Juan Avenue, Walnut Creek, CA, 94597",
-      "latency_ms": 3.0822499999999997
+      "latency_ms": 2.0874159999999997
     },
     "blind_noisy_026": {
       "id": "blind_noisy_026",
@@ -1147,7 +1147,7 @@
       "best_error_m": 113.00850409193617,
       "top1_match_type": "address",
       "top1_label": "929 2nd Street, Brentwood, CA, 94513",
-      "latency_ms": 10.003416
+      "latency_ms": 7.545208000000001
     },
     "blind_noisy_027": {
       "id": "blind_noisy_027",
@@ -1158,7 +1158,7 @@
       "best_error_m": 2672.1093584608557,
       "top1_match_type": "entity",
       "top1_label": "Martinez, CA, 94553",
-      "latency_ms": 16.602375
+      "latency_ms": 14.727374999999999
     },
     "blind_noisy_028": {
       "id": "blind_noisy_028",
@@ -1169,7 +1169,7 @@
       "best_error_m": 18.068727662285813,
       "top1_match_type": "address",
       "top1_label": "1 Santa Barbara Road, Pleasant Hill, CA, 94523",
-      "latency_ms": 27.622291
+      "latency_ms": 25.405082999999998
     },
     "blind_noisy_029": {
       "id": "blind_noisy_029",
@@ -1180,7 +1180,7 @@
       "best_error_m": 63.295781421675656,
       "top1_match_type": "address",
       "top1_label": "313 West Winton Avenue, Hayward, CA, 94544",
-      "latency_ms": 15.041333
+      "latency_ms": 14.586165999999999
     },
     "blind_noisy_030": {
       "id": "blind_noisy_030",
@@ -1191,29 +1191,29 @@
       "best_error_m": 161.61910318162316,
       "top1_match_type": "address",
       "top1_label": "1444 Williams Street, San Leandro, CA, 94577",
-      "latency_ms": 5.602
+      "latency_ms": 4.856916
     },
     "blind_noisy_031": {
       "id": "blind_noisy_031",
       "category": "blind_noisy_messy",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 108.13847013407471,
-      "best_error_m": 108.13847013407471,
-      "top1_match_type": "entity",
-      "top1_label": "Apoke Street, Hilo, HI, 96720",
-      "latency_ms": 28.704041
+      "top1_error_m": 48.959886924725694,
+      "best_error_m": 48.959886924725694,
+      "top1_match_type": "address",
+      "top1_label": "100 Apoke Street, Hilo, HI, 96720",
+      "latency_ms": 30.633750000000003
     },
     "blind_noisy_032": {
       "id": "blind_noisy_032",
       "category": "blind_noisy_messy",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 16.438201917006015,
-      "best_error_m": 16.438201917006015,
+      "top1_error_m": 42.590889093642396,
+      "best_error_m": 42.590889093642396,
       "top1_match_type": "address",
       "top1_label": "1300 North Holopono Street, Kihei, HI, 96753",
-      "latency_ms": 3.293667
+      "latency_ms": 2.627125
     },
     "blind_noisy_033": {
       "id": "blind_noisy_033",
@@ -1224,7 +1224,7 @@
       "best_error_m": 954.8888024128573,
       "top1_match_type": "entity",
       "top1_label": "D. Kalihi St, Honolulu, HI, 96819",
-      "latency_ms": 8.65375
+      "latency_ms": 9.100208
     },
     "blind_noisy_034": {
       "id": "blind_noisy_034",
@@ -1235,29 +1235,29 @@
       "best_error_m": 15.677122198794851,
       "top1_match_type": "address",
       "top1_label": "806 Iwilei Road, Honolulu, HI, 96817",
-      "latency_ms": 2.5187920000000004
+      "latency_ms": 2.247125
     },
     "blind_noisy_035": {
       "id": "blind_noisy_035",
       "category": "blind_noisy_messy",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 5.213586435012615,
-      "best_error_m": 5.213586435012615,
-      "top1_match_type": "interpolated",
+      "top1_error_m": 1.4922458227779065,
+      "best_error_m": 1.4922458227779065,
+      "top1_match_type": "address",
       "top1_label": "378 South Puunene Avenue, Kahului, HI, 96732",
-      "latency_ms": 7.489083
+      "latency_ms": 3.106583
     },
     "blind_noisy_036": {
       "id": "blind_noisy_036",
       "category": "blind_noisy_messy",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 41.94396336778102,
-      "best_error_m": 41.94396336778102,
-      "top1_match_type": "entity",
-      "top1_label": "Perry Street, Honolulu, HI, 96819",
-      "latency_ms": 24.406000000000002
+      "top1_error_m": 1.4179532788055473,
+      "best_error_m": 1.4179532788055473,
+      "top1_match_type": "address",
+      "top1_label": "1624 Perry Street, Honolulu, HI, 96819",
+      "latency_ms": 24.386083
     },
     "blind_noisy_037": {
       "id": "blind_noisy_037",
@@ -1268,7 +1268,7 @@
       "best_error_m": 15.26997833087176,
       "top1_match_type": "address",
       "top1_label": "2375 Beckwith Street, Honolulu, HI, 96822",
-      "latency_ms": 1.407375
+      "latency_ms": 0.826875
     },
     "blind_noisy_038": {
       "id": "blind_noisy_038",
@@ -1279,40 +1279,40 @@
       "best_error_m": 172.0970842709893,
       "top1_match_type": "address",
       "top1_label": "405 North Kuakini Street, Honolulu, HI, 96817",
-      "latency_ms": 3.9341669999999995
+      "latency_ms": 3.7047090000000003
     },
     "blind_noisy_039": {
       "id": "blind_noisy_039",
       "category": "blind_noisy_messy",
-      "passed_top1": false,
+      "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 1139.7549818263274,
-      "best_error_m": 33.85485515783752,
-      "top1_match_type": "entity",
-      "top1_label": "Hookena Street, Pearl City, HI, 96782",
-      "latency_ms": 11.483334
+      "top1_error_m": 3.2109849321002883,
+      "best_error_m": 3.2109849321002883,
+      "top1_match_type": "address",
+      "top1_label": "1662 Hookani Street, Pearl City, HI, 96782",
+      "latency_ms": 5.983333
     },
     "blind_noisy_040": {
       "id": "blind_noisy_040",
       "category": "blind_noisy_messy",
-      "passed_top1": false,
-      "passed_topk": false,
-      "top1_error_m": 358.38620033547727,
-      "best_error_m": 358.38620033547727,
-      "top1_match_type": "entity",
-      "top1_label": "Olopua Street, Kapa‘a, HI, 96746",
-      "latency_ms": 5.8009580000000005
+      "passed_top1": true,
+      "passed_topk": true,
+      "top1_error_m": 0.24509675974132264,
+      "best_error_m": 0.24509675974132264,
+      "top1_match_type": "address",
+      "top1_label": "5362 Olopua Street, Kapa‘a, HI, 96746",
+      "latency_ms": 1.65925
     },
     "blind_poi_001": {
       "id": "blind_poi_001",
       "category": "blind_poi_named",
-      "passed_top1": false,
-      "passed_topk": false,
-      "top1_error_m": 5060.761202649424,
-      "best_error_m": 5060.761202649424,
+      "passed_top1": true,
+      "passed_topk": true,
+      "top1_error_m": 3.7299266607376027,
+      "best_error_m": 3.7299266607376027,
       "top1_match_type": "entity",
-      "top1_label": "Dewolf Continuation High School",
-      "latency_ms": 14.207875
+      "top1_label": "Dewolf Continuation High, Fresno, CA",
+      "latency_ms": 10.115499999999999
     },
     "blind_poi_002": {
       "id": "blind_poi_002",
@@ -1323,7 +1323,7 @@
       "best_error_m": 30.781655289604338,
       "top1_match_type": "entity",
       "top1_label": "Fort Miller Middle School, Fresno, CA",
-      "latency_ms": 10.748458000000001
+      "latency_ms": 8.864208
     },
     "blind_poi_003": {
       "id": "blind_poi_003",
@@ -1334,7 +1334,7 @@
       "best_error_m": 19.188651044949545,
       "top1_match_type": "entity",
       "top1_label": "Thomas S. Hart Middle School, Pleasanton, CA",
-      "latency_ms": 2.633083
+      "latency_ms": 1.520959
     },
     "blind_poi_004": {
       "id": "blind_poi_004",
@@ -1345,7 +1345,7 @@
       "best_error_m": 57.10407795576858,
       "top1_match_type": "entity",
       "top1_label": "Leo R. Croce Elementary School, Livermore, CA",
-      "latency_ms": 1.282125
+      "latency_ms": 0.49091599999999996
     },
     "blind_poi_005": {
       "id": "blind_poi_005",
@@ -1356,7 +1356,7 @@
       "best_error_m": 72663.93510378271,
       "top1_match_type": "entity",
       "top1_label": "Santee Alternative School, San Diego, CA",
-      "latency_ms": 35.183166
+      "latency_ms": 34.63625
     },
     "blind_poi_006": {
       "id": "blind_poi_006",
@@ -1367,7 +1367,7 @@
       "best_error_m": 78.87884518617335,
       "top1_match_type": "entity",
       "top1_label": "Parkview Elementary School, Chico, CA",
-      "latency_ms": 5.354125000000001
+      "latency_ms": 4.782
     },
     "blind_poi_007": {
       "id": "blind_poi_007",
@@ -1377,8 +1377,8 @@
       "top1_error_m": 64.33824049077968,
       "best_error_m": 64.33824049077968,
       "top1_match_type": "entity",
-      "top1_label": "Wildflower Open Classroom",
-      "latency_ms": 6.441375
+      "top1_label": "Wildflower Open Classroom, Chico, CA",
+      "latency_ms": 6.744541
     },
     "blind_poi_008": {
       "id": "blind_poi_008",
@@ -1389,18 +1389,18 @@
       "best_error_m": 21.79186140646514,
       "top1_match_type": "entity",
       "top1_label": "Esperanza Elementary School, Oakland, CA",
-      "latency_ms": 3.4835000000000003
+      "latency_ms": 2.790917
     },
     "blind_poi_009": {
       "id": "blind_poi_009",
       "category": "blind_poi_named",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 67.70791638523396,
-      "best_error_m": 67.70791638523396,
+      "top1_error_m": 23.271096580224555,
+      "best_error_m": 23.271096580224555,
       "top1_match_type": "entity",
-      "top1_label": "Manzanita SEED, Oakland, CA",
-      "latency_ms": 27.774957999999998
+      "top1_label": "Manzanita Elementary School, Oakland, CA",
+      "latency_ms": 34.299167
     },
     "blind_poi_010": {
       "id": "blind_poi_010",
@@ -1411,7 +1411,7 @@
       "best_error_m": 116.22793944943407,
       "top1_match_type": "entity",
       "top1_label": "Phoenix Rising High, El Centro, CA",
-      "latency_ms": 3.106125
+      "latency_ms": 2.391959
     },
     "blind_poi_011": {
       "id": "blind_poi_011",
@@ -1422,7 +1422,7 @@
       "best_error_m": 8043.199997537177,
       "top1_match_type": "entity",
       "top1_label": "Charity Adult Residential Care Home, Hawaii",
-      "latency_ms": 60.81375
+      "latency_ms": 42.515334
     },
     "blind_poi_012": {
       "id": "blind_poi_012",
@@ -1433,18 +1433,18 @@
       "best_error_m": 1838.4101073102072,
       "top1_match_type": "entity",
       "top1_label": "Pearl City, HI, US",
-      "latency_ms": 7.866458
+      "latency_ms": 9.656834
     },
     "blind_poi_013": {
       "id": "blind_poi_013",
       "category": "blind_poi_named",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 336311.9008526162,
-      "best_error_m": 2659.5192856977155,
+      "top1_error_m": 338173.08286355395,
+      "best_error_m": 336311.9008526162,
       "top1_match_type": "entity",
-      "top1_label": "Cade Medical, Hawaii",
-      "latency_ms": 5.8887089999999995
+      "top1_label": "MCBH Medical Clinic, Hawaii",
+      "latency_ms": 45.592625
     },
     "blind_poi_014": {
       "id": "blind_poi_014",
@@ -1455,18 +1455,18 @@
       "best_error_m": 534.0144984853048,
       "top1_match_type": "entity",
       "top1_label": "Hilo, HI, US",
-      "latency_ms": 22.313583
+      "latency_ms": 23.201208
     },
     "blind_poi_015": {
       "id": "blind_poi_015",
       "category": "blind_poi_named",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 2168.4206313675936,
+      "top1_error_m": 1964.2633169081985,
       "best_error_m": 1024.7499221956189,
       "top1_match_type": "entity",
-      "top1_label": "BAYADA Oahu Home Care, Honolulu, HI",
-      "latency_ms": 33.641375000000004
+      "top1_label": "B Homecare, Honolulu, HI",
+      "latency_ms": 25.311875
     },
     "blind_rural_ca_001": {
       "id": "blind_rural_ca_001",
@@ -1477,7 +1477,7 @@
       "best_error_m": 7.331073979343274,
       "top1_match_type": "interpolated",
       "top1_label": "2292 Newburg Road, Fortuna, CA, 95540",
-      "latency_ms": 1.8028339999999998
+      "latency_ms": 1.016625
     },
     "blind_rural_ca_002": {
       "id": "blind_rural_ca_002",
@@ -1488,7 +1488,7 @@
       "best_error_m": 77.35641171447243,
       "top1_match_type": "interpolated",
       "top1_label": "428 Norman Road, Princeton, CA, 95970",
-      "latency_ms": 4.293416000000001
+      "latency_ms": 3.8566659999999997
     },
     "blind_rural_ca_003": {
       "id": "blind_rural_ca_003",
@@ -1499,7 +1499,7 @@
       "best_error_m": 77.38570076551149,
       "top1_match_type": "interpolated",
       "top1_label": "240 Pine Street, Valley Springs, CA, 95252",
-      "latency_ms": 9.074
+      "latency_ms": 8.892042
     },
     "blind_rural_ca_004": {
       "id": "blind_rural_ca_004",
@@ -1509,8 +1509,8 @@
       "top1_error_m": 6.548889978602379,
       "best_error_m": 6.548889978602379,
       "top1_match_type": "address",
-      "top1_label": "2350 West Lincoln Street, Oroville, CA, 95966",
-      "latency_ms": 3.9417920000000004
+      "top1_label": "2350 Lincoln Street, Oroville, CA, 95966",
+      "latency_ms": 3.0939579999999998
     },
     "blind_rural_ca_005": {
       "id": "blind_rural_ca_005",
@@ -1521,7 +1521,7 @@
       "best_error_m": 221.70659748452866,
       "top1_match_type": "address",
       "top1_label": "1735 Lake Tahoe Boulevard, South Lake Tahoe, CA, 96150",
-      "latency_ms": 10.5055
+      "latency_ms": 9.097833
     },
     "blind_rural_ca_006": {
       "id": "blind_rural_ca_006",
@@ -1532,7 +1532,7 @@
       "best_error_m": 24.560247891301074,
       "top1_match_type": "address",
       "top1_label": "6449 E DEWOODY AVE, Laton, CA, 93242",
-      "latency_ms": 5.69625
+      "latency_ms": 5.360875
     },
     "blind_rural_ca_007": {
       "id": "blind_rural_ca_007",
@@ -1543,7 +1543,7 @@
       "best_error_m": 79.31016851535198,
       "top1_match_type": "interpolated",
       "top1_label": "146 North Street, Maxwell, CA, 95955",
-      "latency_ms": 3.0728750000000002
+      "latency_ms": 2.470542
     },
     "blind_rural_ca_008": {
       "id": "blind_rural_ca_008",
@@ -1554,18 +1554,18 @@
       "best_error_m": 5.869235977180382,
       "top1_match_type": "address",
       "top1_label": "771 Elliott Road, Paradise, CA, 95969",
-      "latency_ms": 3.774917
+      "latency_ms": 2.952083
     },
     "blind_rural_ca_009": {
       "id": "blind_rural_ca_009",
       "category": "blind_rural_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 50.61447973261535,
-      "best_error_m": 50.61447973261535,
+      "top1_error_m": 48.49556405242109,
+      "best_error_m": 48.49556405242109,
       "top1_match_type": "address",
       "top1_label": "48 South Smith Avenue, 93657, California",
-      "latency_ms": 7.3225
+      "latency_ms": 6.429291
     },
     "blind_rural_ca_010": {
       "id": "blind_rural_ca_010",
@@ -1576,7 +1576,7 @@
       "best_error_m": 82.78642921710367,
       "top1_match_type": "address",
       "top1_label": "142 North Armstrong Avenue, Fowler, CA, 93625",
-      "latency_ms": 5.68575
+      "latency_ms": 4.933624999999999
     },
     "blind_rural_ca_011": {
       "id": "blind_rural_ca_011",
@@ -1587,7 +1587,7 @@
       "best_error_m": 115.31377025953056,
       "top1_match_type": "address",
       "top1_label": "2220 Huntsman Avenue, Selma, CA, 93662",
-      "latency_ms": 1.165917
+      "latency_ms": 0.482584
     },
     "blind_rural_ca_012": {
       "id": "blind_rural_ca_012",
@@ -1598,7 +1598,7 @@
       "best_error_m": 84.74279310453507,
       "top1_match_type": "address",
       "top1_label": "3086 West Mount Whitney Avenue, Riverdale, CA, 93656",
-      "latency_ms": 3.035417
+      "latency_ms": 2.278125
     },
     "blind_rural_ca_013": {
       "id": "blind_rural_ca_013",
@@ -1609,7 +1609,7 @@
       "best_error_m": 24.624592929015957,
       "top1_match_type": "address",
       "top1_label": "1258 Belmont Avenue, Mendota, CA, 93640",
-      "latency_ms": 13.061665999999999
+      "latency_ms": 9.878916
     },
     "blind_rural_ca_014": {
       "id": "blind_rural_ca_014",
@@ -1620,7 +1620,7 @@
       "best_error_m": 209.12473007875798,
       "top1_match_type": "interpolated",
       "top1_label": "550 Creekside Drive, Bear Valley, CA, 95223",
-      "latency_ms": 9.328709
+      "latency_ms": 8.155959000000001
     },
     "blind_rural_ca_015": {
       "id": "blind_rural_ca_015",
@@ -1631,7 +1631,7 @@
       "best_error_m": 404.91682591565973,
       "top1_match_type": "address",
       "top1_label": "2311 Sierra Street, Kingsburg, CA, 93631",
-      "latency_ms": 3.399958
+      "latency_ms": 2.746625
     },
     "blind_rural_ca_016": {
       "id": "blind_rural_ca_016",
@@ -1642,18 +1642,18 @@
       "best_error_m": 74.59068784661957,
       "top1_match_type": "address",
       "top1_label": "1801 7th Street, Sanger, CA, 93657",
-      "latency_ms": 2.946625
+      "latency_ms": 2.250792
     },
     "blind_rural_ca_017": {
       "id": "blind_rural_ca_017",
       "category": "blind_rural_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 4.67625810600688,
-      "best_error_m": 4.67625810600688,
+      "top1_error_m": 10.773488455342326,
+      "best_error_m": 10.773488455342326,
       "top1_match_type": "address",
       "top1_label": "5657 Recreation Drive, Paradise, CA, 95969",
-      "latency_ms": 1.040792
+      "latency_ms": 0.34729200000000005
     },
     "blind_rural_ca_018": {
       "id": "blind_rural_ca_018",
@@ -1664,7 +1664,7 @@
       "best_error_m": 20.57061250536577,
       "top1_match_type": "address",
       "top1_label": "15815 Cedar Creek Road, Forest Ranch, CA, 95942",
-      "latency_ms": 4.358792
+      "latency_ms": 3.707125
     },
     "blind_rural_ca_019": {
       "id": "blind_rural_ca_019",
@@ -1675,18 +1675,18 @@
       "best_error_m": 81.11808584787677,
       "top1_match_type": "address",
       "top1_label": "6116 S DANIELS AVE, Tranquillity, CA, 93668",
-      "latency_ms": 11.699334
+      "latency_ms": 10.444666999999999
     },
     "blind_rural_ca_020": {
       "id": "blind_rural_ca_020",
       "category": "blind_rural_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 116.84646229517998,
+      "top1_error_m": 193.42632129136902,
       "best_error_m": 116.84646229517998,
-      "top1_match_type": "address",
-      "top1_label": "3125 Wright, Selma, CA, 93662",
-      "latency_ms": 1.5299999999999998
+      "top1_match_type": "interpolated",
+      "top1_label": "3125 Wright Street, Selma, CA, 93662",
+      "latency_ms": 0.896375
     },
     "blind_rural_ca_021": {
       "id": "blind_rural_ca_021",
@@ -1697,7 +1697,7 @@
       "best_error_m": 126.3838463865303,
       "top1_match_type": "interpolated",
       "top1_label": "1605 Blagen Road, Arnold, CA, 95223",
-      "latency_ms": 1.21225
+      "latency_ms": 0.5754999999999999
     },
     "blind_rural_ca_022": {
       "id": "blind_rural_ca_022",
@@ -1708,7 +1708,7 @@
       "best_error_m": 82.30351840123618,
       "top1_match_type": "address",
       "top1_label": "13699 South Quince Avenue, Caruthers, CA, 93609",
-      "latency_ms": 5.150458
+      "latency_ms": 4.203333
     },
     "blind_rural_ca_023": {
       "id": "blind_rural_ca_023",
@@ -1719,7 +1719,7 @@
       "best_error_m": 26.816555104674684,
       "top1_match_type": "address",
       "top1_label": "7701 Silva Valley Parkway, El Dorado Hills, CA, 95762",
-      "latency_ms": 4.418208
+      "latency_ms": 3.792875
     },
     "blind_rural_ca_024": {
       "id": "blind_rural_ca_024",
@@ -1730,7 +1730,7 @@
       "best_error_m": 54.49519027271426,
       "top1_match_type": "address",
       "top1_label": "2269 Sylvia Street, Selma, CA, 93662",
-      "latency_ms": 1.4470830000000001
+      "latency_ms": 0.755708
     },
     "blind_rural_ca_025": {
       "id": "blind_rural_ca_025",
@@ -1741,7 +1741,7 @@
       "best_error_m": 3.488588787339051,
       "top1_match_type": "address",
       "top1_label": "3700 West Stathem Street, Riverdale, CA, 93656",
-      "latency_ms": 1.1371669999999998
+      "latency_ms": 0.417209
     },
     "blind_rural_ca_026": {
       "id": "blind_rural_ca_026",
@@ -1752,7 +1752,7 @@
       "best_error_m": 4655.479316891487,
       "top1_match_type": "entity",
       "top1_label": "Oro Bangor Highway, Bangor, CA, 95914",
-      "latency_ms": 3.828958
+      "latency_ms": 2.98775
     },
     "blind_rural_ca_027": {
       "id": "blind_rural_ca_027",
@@ -1763,7 +1763,7 @@
       "best_error_m": 20.541508012098575,
       "top1_match_type": "address",
       "top1_label": "54 Bald Mountain Road, West Point, CA, 95255",
-      "latency_ms": 15.167167000000001
+      "latency_ms": 13.684625
     },
     "blind_rural_ca_028": {
       "id": "blind_rural_ca_028",
@@ -1774,7 +1774,7 @@
       "best_error_m": 37.038833246521925,
       "top1_match_type": "address",
       "top1_label": "1810 3rd Street, Sanger, CA, 93657",
-      "latency_ms": 2.539875
+      "latency_ms": 1.797792
     },
     "blind_rural_ca_029": {
       "id": "blind_rural_ca_029",
@@ -1785,7 +1785,7 @@
       "best_error_m": 169.13353479791286,
       "top1_match_type": "address",
       "top1_label": "5051 South Frankwood Avenue, Reedley, CA, 93654",
-      "latency_ms": 2.4676250000000004
+      "latency_ms": 1.7106249999999998
     },
     "blind_rural_ca_030": {
       "id": "blind_rural_ca_030",
@@ -1796,7 +1796,7 @@
       "best_error_m": 156.69319279247728,
       "top1_match_type": "address",
       "top1_label": "501 Argonaut Lane, Jackson, CA, 95642",
-      "latency_ms": 3.281541
+      "latency_ms": 3.775708
     },
     "blind_rural_ca_031": {
       "id": "blind_rural_ca_031",
@@ -1807,7 +1807,7 @@
       "best_error_m": 86.8112477758744,
       "top1_match_type": "address",
       "top1_label": "4055 North Bryan Avenue, Fresno, CA, 93723",
-      "latency_ms": 2.696666
+      "latency_ms": 2.044917
     },
     "blind_rural_ca_032": {
       "id": "blind_rural_ca_032",
@@ -1818,7 +1818,7 @@
       "best_error_m": 67.61258502468154,
       "top1_match_type": "address",
       "top1_label": "300 Wilder Road, Carlotta, CA, 95528",
-      "latency_ms": 2.871041
+      "latency_ms": 2.225708
     },
     "blind_rural_ca_033": {
       "id": "blind_rural_ca_033",
@@ -1829,7 +1829,7 @@
       "best_error_m": 200.37402957670872,
       "top1_match_type": "address",
       "top1_label": "2045 North Dickenson Avenue, Fresno, CA",
-      "latency_ms": 4.685
+      "latency_ms": 4.013916999999999
     },
     "blind_rural_ca_034": {
       "id": "blind_rural_ca_034",
@@ -1840,7 +1840,7 @@
       "best_error_m": 52.42553938666212,
       "top1_match_type": "address",
       "top1_label": "10620 Morro, Del Rey, CA, 93616",
-      "latency_ms": 1.653
+      "latency_ms": 0.961708
     },
     "blind_rural_ca_035": {
       "id": "blind_rural_ca_035",
@@ -1851,18 +1851,18 @@
       "best_error_m": 417.42628295215394,
       "top1_match_type": "address",
       "top1_label": "3950 Mountain House Road, 94514, California",
-      "latency_ms": 3.773125
+      "latency_ms": 3.138417
     },
     "blind_suburban_ca_001": {
       "id": "blind_suburban_ca_001",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 99.65081566408996,
-      "best_error_m": 99.65081566408996,
+      "top1_error_m": 105.42520168726632,
+      "best_error_m": 105.42520168726632,
       "top1_match_type": "interpolated",
       "top1_label": "3600 Central Parkway, Dublin, CA, 94568",
-      "latency_ms": 9.970375
+      "latency_ms": 7.685917
     },
     "blind_suburban_ca_002": {
       "id": "blind_suburban_ca_002",
@@ -1873,7 +1873,7 @@
       "best_error_m": 314.3198631793987,
       "top1_match_type": "interpolated",
       "top1_label": "163 Alturas Avenue, Pittsburg, CA, 94565",
-      "latency_ms": 6.112167
+      "latency_ms": 6.054208999999999
     },
     "blind_suburban_ca_003": {
       "id": "blind_suburban_ca_003",
@@ -1884,7 +1884,7 @@
       "best_error_m": 6.320630762374349,
       "top1_match_type": "address",
       "top1_label": "1371 Detroit Avenue, Concord, CA, 94520",
-      "latency_ms": 1.473042
+      "latency_ms": 0.956709
     },
     "blind_suburban_ca_004": {
       "id": "blind_suburban_ca_004",
@@ -1895,7 +1895,7 @@
       "best_error_m": 44.026024622423186,
       "top1_match_type": "address",
       "top1_label": "29 South 6th Street, Richmond, CA, 94801",
-      "latency_ms": 4.371583
+      "latency_ms": 3.14175
     },
     "blind_suburban_ca_005": {
       "id": "blind_suburban_ca_005",
@@ -1906,7 +1906,7 @@
       "best_error_m": 9.584013768702686,
       "top1_match_type": "address",
       "top1_label": "4700 Lone Tree Way, Antioch, CA, 94531",
-      "latency_ms": 6.6133750000000004
+      "latency_ms": 5.731916999999999
     },
     "blind_suburban_ca_006": {
       "id": "blind_suburban_ca_006",
@@ -1917,7 +1917,7 @@
       "best_error_m": 91.71453175530671,
       "top1_match_type": "address",
       "top1_label": "2351 Olivera Road, Concord, CA, 94520",
-      "latency_ms": 1.598875
+      "latency_ms": 0.97825
     },
     "blind_suburban_ca_007": {
       "id": "blind_suburban_ca_007",
@@ -1928,7 +1928,7 @@
       "best_error_m": 112.58223396589692,
       "top1_match_type": "address",
       "top1_label": "21201 Independent School Road, Castro Valley, CA, 94552",
-      "latency_ms": 4.729916
+      "latency_ms": 4.2096670000000005
     },
     "blind_suburban_ca_008": {
       "id": "blind_suburban_ca_008",
@@ -1939,18 +1939,18 @@
       "best_error_m": 50.205286784648784,
       "top1_match_type": "address",
       "top1_label": "600 Driscoll Road, Fremont, CA, 94539",
-      "latency_ms": 4.059333
+      "latency_ms": 3.336541
     },
     "blind_suburban_ca_009": {
       "id": "blind_suburban_ca_009",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 61.80105313797499,
-      "best_error_m": 61.80105313797499,
+      "top1_error_m": 98.64172658196597,
+      "best_error_m": 98.64172658196597,
       "top1_match_type": "address",
       "top1_label": "2300 Panama Street, Hayward, CA, 94545",
-      "latency_ms": 1.482458
+      "latency_ms": 0.8541249999999999
     },
     "blind_suburban_ca_010": {
       "id": "blind_suburban_ca_010",
@@ -1961,7 +1961,7 @@
       "best_error_m": 162.58542489789156,
       "top1_match_type": "address",
       "top1_label": "8151 Village Parkway, Dublin, CA, 94568",
-      "latency_ms": 2.7008330000000003
+      "latency_ms": 1.947334
     },
     "blind_suburban_ca_011": {
       "id": "blind_suburban_ca_011",
@@ -1972,7 +1972,7 @@
       "best_error_m": 71.6621303023507,
       "top1_match_type": "address",
       "top1_label": "3300 Antone Way, Dublin, CA, 94568",
-      "latency_ms": 0.9374579999999999
+      "latency_ms": 0.3325
     },
     "blind_suburban_ca_012": {
       "id": "blind_suburban_ca_012",
@@ -1983,7 +1983,7 @@
       "best_error_m": 90.39887353788738,
       "top1_match_type": "address",
       "top1_label": "1000 Vintage Parkway, Oakley, CA, 94561",
-      "latency_ms": 2.028625
+      "latency_ms": 1.244792
     },
     "blind_suburban_ca_013": {
       "id": "blind_suburban_ca_013",
@@ -1994,7 +1994,7 @@
       "best_error_m": 39.34597756951084,
       "top1_match_type": "address",
       "top1_label": "1748 West Street, Concord, CA, 94521",
-      "latency_ms": 1.224791
+      "latency_ms": 0.6400410000000001
     },
     "blind_suburban_ca_014": {
       "id": "blind_suburban_ca_014",
@@ -2005,7 +2005,7 @@
       "best_error_m": 49.15205411855136,
       "top1_match_type": "address",
       "top1_label": "4325 Spaulding Street, Antioch, CA, 94531",
-      "latency_ms": 1.4189999999999998
+      "latency_ms": 0.7943330000000001
     },
     "blind_suburban_ca_015": {
       "id": "blind_suburban_ca_015",
@@ -2016,7 +2016,7 @@
       "best_error_m": 66.33657259457135,
       "top1_match_type": "address",
       "top1_label": "42875 Gatewood Street, Fremont, CA, 94538",
-      "latency_ms": 1.313333
+      "latency_ms": 0.662292
     },
     "blind_suburban_ca_016": {
       "id": "blind_suburban_ca_016",
@@ -2027,7 +2027,7 @@
       "best_error_m": 311.283204284167,
       "top1_match_type": "address",
       "top1_label": "1201 West 10th Street, Antioch, CA, 94509",
-      "latency_ms": 2.8189159999999998
+      "latency_ms": 2.10275
     },
     "blind_suburban_ca_017": {
       "id": "blind_suburban_ca_017",
@@ -2038,18 +2038,18 @@
       "best_error_m": 78.7256472236141,
       "top1_match_type": "address",
       "top1_label": "26890 Holly Hill Avenue, Hayward, CA, 94545",
-      "latency_ms": 2.881375
+      "latency_ms": 2.1469169999999997
     },
     "blind_suburban_ca_018": {
       "id": "blind_suburban_ca_018",
       "category": "blind_suburban_ca",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 2972.228677386613,
-      "best_error_m": 2972.228677386613,
+      "top1_error_m": 2502.846923140712,
+      "best_error_m": 2502.846923140712,
       "top1_match_type": "entity",
-      "top1_label": "Concord, CA, 94520",
-      "latency_ms": 1.260833
+      "top1_label": "Concord, ca, 94520",
+      "latency_ms": 0.806417
     },
     "blind_suburban_ca_019": {
       "id": "blind_suburban_ca_019",
@@ -2060,7 +2060,7 @@
       "best_error_m": 60.12407914597421,
       "top1_match_type": "address",
       "top1_label": "2700 11th Street, San Pablo, CA, 94806",
-      "latency_ms": 2.9056249999999997
+      "latency_ms": 2.182125
     },
     "blind_suburban_ca_020": {
       "id": "blind_suburban_ca_020",
@@ -2071,18 +2071,18 @@
       "best_error_m": 5.053006601631666,
       "top1_match_type": "address",
       "top1_label": "565 Wine Street, Richmond, CA, 94801",
-      "latency_ms": 3.927667
+      "latency_ms": 3.081917
     },
     "blind_suburban_ca_021": {
       "id": "blind_suburban_ca_021",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 38.4034101026538,
-      "best_error_m": 38.4034101026538,
+      "top1_error_m": 53.17391508620763,
+      "best_error_m": 53.17391508620763,
       "top1_match_type": "address",
       "top1_label": "3339 Wren Avenue, Concord, CA, 94519",
-      "latency_ms": 1.409375
+      "latency_ms": 0.820708
     },
     "blind_suburban_ca_022": {
       "id": "blind_suburban_ca_022",
@@ -2093,18 +2093,18 @@
       "best_error_m": 48.3238618198916,
       "top1_match_type": "address",
       "top1_label": "100 Lake Avenue, Piedmont, CA, 94611",
-      "latency_ms": 7.717542
+      "latency_ms": 7.311459
     },
     "blind_suburban_ca_023": {
       "id": "blind_suburban_ca_023",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 99.2073628228036,
-      "best_error_m": 99.2073628228036,
+      "top1_error_m": 101.67649491358199,
+      "best_error_m": 101.67649491358199,
       "top1_match_type": "address",
       "top1_label": "2900 Pinole Valley Road, Pinole, CA, 94564",
-      "latency_ms": 2.972209
+      "latency_ms": 2.093917
     },
     "blind_suburban_ca_024": {
       "id": "blind_suburban_ca_024",
@@ -2115,7 +2115,7 @@
       "best_error_m": 92.05103339361895,
       "top1_match_type": "interpolated",
       "top1_label": "7150 Portola Drive, El Cerrito, CA, 94530",
-      "latency_ms": 6.188583
+      "latency_ms": 5.321875
     },
     "blind_suburban_ca_025": {
       "id": "blind_suburban_ca_025",
@@ -2126,18 +2126,18 @@
       "best_error_m": 27.107657630354566,
       "top1_match_type": "address",
       "top1_label": "555 Lemos Lane, Fremont, CA, 94539",
-      "latency_ms": 4.18825
+      "latency_ms": 3.642
     },
     "blind_suburban_ca_026": {
       "id": "blind_suburban_ca_026",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 10.206021585731813,
-      "best_error_m": 10.206021585731813,
+      "top1_error_m": 22.39065237454254,
+      "best_error_m": 22.39065237454254,
       "top1_match_type": "address",
       "top1_label": "777 1st Street, Gilroy, CA, 95020",
-      "latency_ms": 4.554583
+      "latency_ms": 3.637541
     },
     "blind_suburban_ca_027": {
       "id": "blind_suburban_ca_027",
@@ -2148,7 +2148,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "4332 Omega Avenue, Castro Valley, CA, 94546",
-      "latency_ms": 2.201375
+      "latency_ms": 1.431292
     },
     "blind_suburban_ca_028": {
       "id": "blind_suburban_ca_028",
@@ -2159,7 +2159,7 @@
       "best_error_m": 0.08807283078754076,
       "top1_match_type": "address",
       "top1_label": "1530 Claremont Drive, San Bruno, CA, 94066",
-      "latency_ms": 2.709625
+      "latency_ms": 1.932834
     },
     "blind_suburban_ca_029": {
       "id": "blind_suburban_ca_029",
@@ -2170,7 +2170,7 @@
       "best_error_m": 1.2664929028146596,
       "top1_match_type": "address",
       "top1_label": "138 Hamilton Drive, Novato, CA, 94949",
-      "latency_ms": 8.600958
+      "latency_ms": 8.153583000000001
     },
     "blind_suburban_ca_030": {
       "id": "blind_suburban_ca_030",
@@ -2181,7 +2181,7 @@
       "best_error_m": 1.7077934521087381,
       "top1_match_type": "address",
       "top1_label": "175 Brill Court, San Jose, CA, 95116",
-      "latency_ms": 8.275791
+      "latency_ms": 7.614041
     },
     "blind_suburban_ca_031": {
       "id": "blind_suburban_ca_031",
@@ -2192,7 +2192,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "34 Broadway, Millbrae, CA, 94030",
-      "latency_ms": 7.250667
+      "latency_ms": 6.60125
     },
     "blind_suburban_ca_032": {
       "id": "blind_suburban_ca_032",
@@ -2203,7 +2203,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "2442 Pinehurst Court, Discovery Bay, CA, 94505",
-      "latency_ms": 3.095792
+      "latency_ms": 2.140458
     },
     "blind_suburban_ca_033": {
       "id": "blind_suburban_ca_033",
@@ -2214,18 +2214,18 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "560 San Pablo Terrace, Pacifica, CA, 94044",
-      "latency_ms": 58.48825
+      "latency_ms": 48.125625
     },
     "blind_suburban_ca_034": {
       "id": "blind_suburban_ca_034",
       "category": "blind_suburban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 0.0,
-      "best_error_m": 0.0,
+      "top1_error_m": 5.770862150744856,
+      "best_error_m": 5.770862150744856,
       "top1_match_type": "address",
       "top1_label": "372 63rd Street, Oakland, CA, 94618",
-      "latency_ms": 1.618
+      "latency_ms": 0.632292
     },
     "blind_suburban_ca_035": {
       "id": "blind_suburban_ca_035",
@@ -2236,7 +2236,7 @@
       "best_error_m": 0.3721371562495388,
       "top1_match_type": "address",
       "top1_label": "741 Welburn Avenue, Gilroy, CA, 95020",
-      "latency_ms": 3.543834
+      "latency_ms": 3.405209
     },
     "blind_unit_001": {
       "id": "blind_unit_001",
@@ -2247,7 +2247,7 @@
       "best_error_m": 53.80712331321817,
       "top1_match_type": "address",
       "top1_label": "917 DISC, Scotts Valley, CA, 95066",
-      "latency_ms": 10.911125
+      "latency_ms": 10.012041
     },
     "blind_unit_002": {
       "id": "blind_unit_002",
@@ -2258,7 +2258,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "421 Willow Street, Alameda, CA, 94501",
-      "latency_ms": 12.579208
+      "latency_ms": 12.120707999999999
     },
     "blind_unit_003": {
       "id": "blind_unit_003",
@@ -2269,7 +2269,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "1501 Chapin Avenue, Burlingame, CA, 94010",
-      "latency_ms": 6.570208
+      "latency_ms": 6.7405420000000005
     },
     "blind_unit_004": {
       "id": "blind_unit_004",
@@ -2280,7 +2280,7 @@
       "best_error_m": 85.18100203084876,
       "top1_match_type": "address",
       "top1_label": "2101 SHORELINE DR, Alameda, CA, 94501",
-      "latency_ms": 5.914042
+      "latency_ms": 5.355333
     },
     "blind_unit_005": {
       "id": "blind_unit_005",
@@ -2291,7 +2291,7 @@
       "best_error_m": 1.2064033530813767,
       "top1_match_type": "parcel",
       "top1_label": "1470 Fulton Street, San Francisco, CA, 94117",
-      "latency_ms": 11.301459
+      "latency_ms": 11.181625
     },
     "blind_unit_006": {
       "id": "blind_unit_006",
@@ -2302,7 +2302,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "1980 Olivera Road, Concord, CA, 94520",
-      "latency_ms": 6.312833
+      "latency_ms": 5.822
     },
     "blind_unit_007": {
       "id": "blind_unit_007",
@@ -2313,7 +2313,7 @@
       "best_error_m": 7.1148219744552055,
       "top1_match_type": "address",
       "top1_label": "475 Gate 5 Road, Sausalito, CA, 94965",
-      "latency_ms": 11.273833
+      "latency_ms": 13.474959
     },
     "blind_unit_008": {
       "id": "blind_unit_008",
@@ -2324,7 +2324,7 @@
       "best_error_m": 48.643863000786396,
       "top1_match_type": "address",
       "top1_label": "1 W Century Dr, Los Angeles, CA, 90067",
-      "latency_ms": 13.807458
+      "latency_ms": 12.948666
     },
     "blind_unit_009": {
       "id": "blind_unit_009",
@@ -2335,7 +2335,7 @@
       "best_error_m": 25.733016803056344,
       "top1_match_type": "address",
       "top1_label": "830 28th Street, Oakland, CA, 94608",
-      "latency_ms": 4.400708
+      "latency_ms": 4.088083
     },
     "blind_unit_010": {
       "id": "blind_unit_010",
@@ -2346,7 +2346,7 @@
       "best_error_m": 1.3088340879646336,
       "top1_match_type": "parcel",
       "top1_label": "220 Jackson Street, San Francisco, CA, 94111",
-      "latency_ms": 14.404250000000001
+      "latency_ms": 14.899208
     },
     "blind_unit_011": {
       "id": "blind_unit_011",
@@ -2357,7 +2357,7 @@
       "best_error_m": 0.0,
       "top1_match_type": "address",
       "top1_label": "7830 Cucamonga Avenue, Sacramento, CA, 95826",
-      "latency_ms": 6.881959
+      "latency_ms": 6.109917
     },
     "blind_unit_012": {
       "id": "blind_unit_012",
@@ -2368,18 +2368,18 @@
       "best_error_m": 15.406475430738512,
       "top1_match_type": "address",
       "top1_label": "4309 Hacienda Drive, Pleasanton, CA, 94588",
-      "latency_ms": 7.861541999999999
+      "latency_ms": 7.2819590000000005
     },
     "blind_unit_013": {
       "id": "blind_unit_013",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 34.30367495727599,
-      "best_error_m": 34.30367495727599,
+      "top1_error_m": 33.78037213783971,
+      "best_error_m": 33.78037213783971,
       "top1_match_type": "address",
       "top1_label": "185 Berry Street, San Francisco, CA, 94107",
-      "latency_ms": 5.522375
+      "latency_ms": 4.6703339999999995
     },
     "blind_unit_014": {
       "id": "blind_unit_014",
@@ -2390,7 +2390,7 @@
       "best_error_m": 16.072192800682313,
       "top1_match_type": "address",
       "top1_label": "218 Brush Street, Alameda, CA, 94501",
-      "latency_ms": 7.474125
+      "latency_ms": 6.560708999999999
     },
     "blind_unit_015": {
       "id": "blind_unit_015",
@@ -2401,7 +2401,7 @@
       "best_error_m": 1.11739371785109,
       "top1_match_type": "parcel",
       "top1_label": "486 40th Avenue, San Francisco, CA, 94121",
-      "latency_ms": 15.849417
+      "latency_ms": 17.745625
     },
     "blind_unit_016": {
       "id": "blind_unit_016",
@@ -2412,7 +2412,7 @@
       "best_error_m": 22.670913322974005,
       "top1_match_type": "parcel",
       "top1_label": "135 Main Street, San Francisco, CA, 94105",
-      "latency_ms": 8.108749999999999
+      "latency_ms": 7.561042
     },
     "blind_unit_017": {
       "id": "blind_unit_017",
@@ -2423,18 +2423,18 @@
       "best_error_m": 1.2693127813855485,
       "top1_match_type": "address",
       "top1_label": "26 Phillips Drive, 94965, California",
-      "latency_ms": 9.665583999999999
+      "latency_ms": 9.550082999999999
     },
     "blind_unit_018": {
       "id": "blind_unit_018",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 11.954241975828804,
-      "best_error_m": 11.954241975828804,
+      "top1_error_m": 18.18736422545185,
+      "best_error_m": 18.18736422545185,
       "top1_match_type": "interpolated",
       "top1_label": "892 31st Street, Emeryville, CA, 94608",
-      "latency_ms": 14.432958
+      "latency_ms": 12.954958000000001
     },
     "blind_unit_019": {
       "id": "blind_unit_019",
@@ -2445,7 +2445,7 @@
       "best_error_m": 4.169508004287892,
       "top1_match_type": "address",
       "top1_label": "527 Flume Street, Chico, CA, 95928",
-      "latency_ms": 2.571416
+      "latency_ms": 2.036417
     },
     "blind_unit_020": {
       "id": "blind_unit_020",
@@ -2456,18 +2456,18 @@
       "best_error_m": 83.63252233518925,
       "top1_match_type": "parcel",
       "top1_label": "38 Meadow Drive, San Francisco, CA, 94130",
-      "latency_ms": 18.845417
+      "latency_ms": 19.645375
     },
     "blind_unit_021": {
       "id": "blind_unit_021",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 79.86978981158244,
-      "best_error_m": 79.86978981158244,
+      "top1_error_m": 32.60098602726935,
+      "best_error_m": 2.2899932970039716,
       "top1_match_type": "address",
       "top1_label": "500 Ala Moana Boulevard, Honolulu, HI, 96813",
-      "latency_ms": 63.07658300000001
+      "latency_ms": 62.841207999999995
     },
     "blind_unit_022": {
       "id": "blind_unit_022",
@@ -2478,51 +2478,51 @@
       "best_error_m": 9.840154805058871,
       "top1_match_type": "address",
       "top1_label": "1660 South Beretania Street, Honolulu, HI, 96826",
-      "latency_ms": 1.751625
+      "latency_ms": 1.411791
     },
     "blind_unit_023": {
       "id": "blind_unit_023",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 4.3853927851643615,
-      "best_error_m": 4.3853927851643615,
+      "top1_error_m": 0.8249212902093154,
+      "best_error_m": 0.8249212902093154,
       "top1_match_type": "address",
       "top1_label": "3083 Akahi Street, Lihue, HI, 96766",
-      "latency_ms": 14.375375
+      "latency_ms": 7.916667
     },
     "blind_unit_024": {
       "id": "blind_unit_024",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 12.913178206875093,
-      "best_error_m": 12.913178206875093,
+      "top1_error_m": 11.755181710715624,
+      "best_error_m": 11.755181710715624,
       "top1_match_type": "address",
       "top1_label": "1712 Liliha Street, Honolulu, HI, 96817",
-      "latency_ms": 36.972792
+      "latency_ms": 33.388124999999995
     },
     "blind_unit_025": {
       "id": "blind_unit_025",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 69.90241598174546,
-      "best_error_m": 69.90241598174546,
+      "top1_error_m": 71.02219789521234,
+      "best_error_m": 71.02219789521234,
       "top1_match_type": "address",
       "top1_label": "615 Ponahawai Street, Hilo, HI, 96720",
-      "latency_ms": 2.591917
+      "latency_ms": 2.210084
     },
     "blind_unit_026": {
       "id": "blind_unit_026",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 1.6775534653200905,
-      "best_error_m": 1.6775534653200905,
+      "top1_error_m": 8.018907820006726,
+      "best_error_m": 8.018907820006726,
       "top1_match_type": "address",
       "top1_label": "159 Kalanikoa Street, Hilo, HI, 96720",
-      "latency_ms": 2.773875
+      "latency_ms": 2.650875
     },
     "blind_unit_027": {
       "id": "blind_unit_027",
@@ -2530,32 +2530,32 @@
       "passed_top1": true,
       "passed_topk": true,
       "top1_error_m": 13.287277155482583,
-      "best_error_m": 13.287277155482583,
+      "best_error_m": 1.492229218166479,
       "top1_match_type": "address",
       "top1_label": "360 Hoohana St UNITA-101, Kahului, HI, 96732",
-      "latency_ms": 27.660417
+      "latency_ms": 28.733417
     },
     "blind_unit_028": {
       "id": "blind_unit_028",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 14.885244471884468,
-      "best_error_m": 14.885244471884468,
+      "top1_error_m": 6.672508008211232,
+      "best_error_m": 6.672508008211232,
       "top1_match_type": "address",
       "top1_label": "1245 Kuala Street, Pearl City, HI, 96782",
-      "latency_ms": 26.822709
+      "latency_ms": 23.347458000000003
     },
     "blind_unit_029": {
       "id": "blind_unit_029",
       "category": "blind_multi_unit",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 33.87512631459479,
+      "top1_error_m": 38.86853488716532,
       "best_error_m": 14.97730593163399,
       "top1_match_type": "address",
       "top1_label": "1050 Queen Street, Honolulu, HI, 96814",
-      "latency_ms": 29.532125
+      "latency_ms": 27.634916
     },
     "blind_unit_030": {
       "id": "blind_unit_030",
@@ -2566,7 +2566,7 @@
       "best_error_m": 66.63923988827676,
       "top1_match_type": "address",
       "top1_label": "2049 Wells Street, Wailuku, HI, 96793",
-      "latency_ms": 1.78475
+      "latency_ms": 1.1596250000000001
     },
     "blind_unit_031": {
       "id": "blind_unit_031",
@@ -2577,7 +2577,7 @@
       "best_error_m": 1.3594927075024594,
       "top1_match_type": "address",
       "top1_label": "10808 Hortense Street, Los Angeles, CA, 91602",
-      "latency_ms": 20.156875
+      "latency_ms": 21.131416
     },
     "blind_unit_032": {
       "id": "blind_unit_032",
@@ -2588,7 +2588,7 @@
       "best_error_m": 18.60813947424945,
       "top1_match_type": "address",
       "top1_label": "107 North Swall Drive, Los Angeles, CA, 90048",
-      "latency_ms": 16.092458
+      "latency_ms": 15.399084
     },
     "blind_unit_033": {
       "id": "blind_unit_033",
@@ -2599,7 +2599,7 @@
       "best_error_m": 14.318332697173616,
       "top1_match_type": "address",
       "top1_label": "13828 Mindora Avenue, Los Angeles, CA, 91342",
-      "latency_ms": 35.3
+      "latency_ms": 33.495292000000006
     },
     "blind_unit_034": {
       "id": "blind_unit_034",
@@ -2610,7 +2610,7 @@
       "best_error_m": 11.422889608975513,
       "top1_match_type": "interpolated",
       "top1_label": "1430 South Stearns Drive, Los Angeles, CA, 90035",
-      "latency_ms": 7.580958
+      "latency_ms": 5.230208
     },
     "blind_unit_035": {
       "id": "blind_unit_035",
@@ -2621,7 +2621,7 @@
       "best_error_m": 8.580106044260459,
       "top1_match_type": "address",
       "top1_label": "514 West 48th Street, Los Angeles, CA, 90037",
-      "latency_ms": 14.569083000000001
+      "latency_ms": 13.428875
     },
     "blind_urban_ca_001": {
       "id": "blind_urban_ca_001",
@@ -2632,7 +2632,7 @@
       "best_error_m": 9.573894140391914,
       "top1_match_type": "address",
       "top1_label": "721 West 105th Street, Los Angeles, CA, 90044",
-      "latency_ms": 6.153375
+      "latency_ms": 6.777583
     },
     "blind_urban_ca_002": {
       "id": "blind_urban_ca_002",
@@ -2643,7 +2643,7 @@
       "best_error_m": 21.060705134782804,
       "top1_match_type": "interpolated",
       "top1_label": "1515 South Granville Avenue, Los Angeles, CA, 90025",
-      "latency_ms": 33.749167
+      "latency_ms": 34.631207999999994
     },
     "blind_urban_ca_003": {
       "id": "blind_urban_ca_003",
@@ -2654,7 +2654,7 @@
       "best_error_m": 34.031729605166824,
       "top1_match_type": "interpolated",
       "top1_label": "4676 North Encino Avenue, Los Angeles, CA, 91316",
-      "latency_ms": 8.232666
+      "latency_ms": 7.923625
     },
     "blind_urban_ca_004": {
       "id": "blind_urban_ca_004",
@@ -2665,7 +2665,7 @@
       "best_error_m": 1.7043161933445916,
       "top1_match_type": "interpolated",
       "top1_label": "6946 North Winnetka Avenue, Los Angeles, CA, 91306",
-      "latency_ms": 8.405958
+      "latency_ms": 7.935375
     },
     "blind_urban_ca_005": {
       "id": "blind_urban_ca_005",
@@ -2676,7 +2676,7 @@
       "best_error_m": 23.68504633590983,
       "top1_match_type": "address",
       "top1_label": "10741 Meadow Ridge Street, Los Angeles, CA, 91040",
-      "latency_ms": 26.051624999999998
+      "latency_ms": 28.079
     },
     "blind_urban_ca_006": {
       "id": "blind_urban_ca_006",
@@ -2687,7 +2687,7 @@
       "best_error_m": 14.966462697120445,
       "top1_match_type": "interpolated",
       "top1_label": "1401 North Roscomare Road, Los Angeles, CA, 90077",
-      "latency_ms": 9.880666
+      "latency_ms": 8.827584
     },
     "blind_urban_ca_007": {
       "id": "blind_urban_ca_007",
@@ -2698,7 +2698,7 @@
       "best_error_m": 14.753966439959305,
       "top1_match_type": "address",
       "top1_label": "9757 North Columbus Avenue, Los Angeles, CA, 91343",
-      "latency_ms": 2.4859999999999998
+      "latency_ms": 1.66025
     },
     "blind_urban_ca_008": {
       "id": "blind_urban_ca_008",
@@ -2709,7 +2709,7 @@
       "best_error_m": 12.572989267027237,
       "top1_match_type": "interpolated",
       "top1_label": "772 North Ocampo Drive, Los Angeles, CA, 90272",
-      "latency_ms": 5.410791
+      "latency_ms": 5.5325
     },
     "blind_urban_ca_009": {
       "id": "blind_urban_ca_009",
@@ -2720,7 +2720,7 @@
       "best_error_m": 22.238833830138812,
       "top1_match_type": "interpolated",
       "top1_label": "10452 Fernglen Avenue, Los Angeles, CA, 91042",
-      "latency_ms": 11.536083000000001
+      "latency_ms": 9.917375000000002
     },
     "blind_urban_ca_010": {
       "id": "blind_urban_ca_010",
@@ -2731,7 +2731,7 @@
       "best_error_m": 18.5589233848149,
       "top1_match_type": "address",
       "top1_label": "12112 Beaufait Avenue, Los Angeles, CA, 91326",
-      "latency_ms": 13.166125000000001
+      "latency_ms": 14.85025
     },
     "blind_urban_ca_011": {
       "id": "blind_urban_ca_011",
@@ -2742,7 +2742,7 @@
       "best_error_m": 5.728428744648076,
       "top1_match_type": "address",
       "top1_label": "12032 Tiara Street, Los Angeles, CA, 91607",
-      "latency_ms": 12.519291
+      "latency_ms": 9.673916
     },
     "blind_urban_ca_012": {
       "id": "blind_urban_ca_012",
@@ -2753,7 +2753,7 @@
       "best_error_m": 1.022554045641286,
       "top1_match_type": "address",
       "top1_label": "8721 West Sunset Plaza Terrace, Los Angeles, CA, 90069",
-      "latency_ms": 6.547084
+      "latency_ms": 5.036125
     },
     "blind_urban_ca_013": {
       "id": "blind_urban_ca_013",
@@ -2764,7 +2764,7 @@
       "best_error_m": 1.4017120725483405,
       "top1_match_type": "address",
       "top1_label": "10028 Rubio Avenue, Los Angeles, CA, 91343",
-      "latency_ms": 9.474708
+      "latency_ms": 7.5537920000000005
     },
     "blind_urban_ca_014": {
       "id": "blind_urban_ca_014",
@@ -2775,7 +2775,7 @@
       "best_error_m": 0.9998979698402789,
       "top1_match_type": "address",
       "top1_label": "19401 South Vermont Avenue, Los Angeles, CA, 90502",
-      "latency_ms": 2.787917
+      "latency_ms": 2.419791
     },
     "blind_urban_ca_015": {
       "id": "blind_urban_ca_015",
@@ -2786,7 +2786,7 @@
       "best_error_m": 15.565646235131679,
       "top1_match_type": "address",
       "top1_label": "811 South Genesee Avenue, Los Angeles, CA, 90036",
-      "latency_ms": 8.4575
+      "latency_ms": 7.592959
     },
     "blind_urban_ca_016": {
       "id": "blind_urban_ca_016",
@@ -2797,7 +2797,7 @@
       "best_error_m": 1.3084631245309284,
       "top1_match_type": "interpolated",
       "top1_label": "325 North Robinson Street, Los Angeles, CA, 90026",
-      "latency_ms": 8.085875
+      "latency_ms": 7.10725
     },
     "blind_urban_ca_017": {
       "id": "blind_urban_ca_017",
@@ -2808,7 +2808,7 @@
       "best_error_m": 1.503625092986194,
       "top1_match_type": "address",
       "top1_label": "4720 Park Encino Lane, Los Angeles, CA, 91436",
-      "latency_ms": 34.980790999999996
+      "latency_ms": 31.947041000000002
     },
     "blind_urban_ca_018": {
       "id": "blind_urban_ca_018",
@@ -2819,7 +2819,7 @@
       "best_error_m": 19.54696228406184,
       "top1_match_type": "address",
       "top1_label": "10593 Kinnard Avenue, Los Angeles, CA, 90024",
-      "latency_ms": 31.707167000000002
+      "latency_ms": 29.973542
     },
     "blind_urban_ca_019": {
       "id": "blind_urban_ca_019",
@@ -2830,7 +2830,7 @@
       "best_error_m": 14.144661032897485,
       "top1_match_type": "address",
       "top1_label": "6026 South Verdun Avenue, Los Angeles, CA, 90043",
-      "latency_ms": 1.870334
+      "latency_ms": 1.15625
     },
     "blind_urban_ca_020": {
       "id": "blind_urban_ca_020",
@@ -2841,7 +2841,7 @@
       "best_error_m": 14.279321216654823,
       "top1_match_type": "address",
       "top1_label": "6944 Beckett Street, Los Angeles, CA, 91042",
-      "latency_ms": 22.445875
+      "latency_ms": 22.032583000000002
     },
     "blind_urban_ca_021": {
       "id": "blind_urban_ca_021",
@@ -2852,7 +2852,7 @@
       "best_error_m": 61.7665961142822,
       "top1_match_type": "address",
       "top1_label": "2775 Cedro Lane, Walnut Creek, CA, 94598",
-      "latency_ms": 1.4488750000000001
+      "latency_ms": 0.854542
     },
     "blind_urban_ca_022": {
       "id": "blind_urban_ca_022",
@@ -2863,18 +2863,18 @@
       "best_error_m": 9.596257790136752,
       "top1_match_type": "address",
       "top1_label": "7171 North Sugar Pine Avenue, 93650, California",
-      "latency_ms": 8.515291
+      "latency_ms": 7.527625
     },
     "blind_urban_ca_023": {
       "id": "blind_urban_ca_023",
       "category": "blind_urban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 61.0336476512761,
-      "best_error_m": 61.0336476512761,
+      "top1_error_m": 39.6802110778191,
+      "best_error_m": 39.6802110778191,
       "top1_match_type": "address",
       "top1_label": "554 Jackson Avenue, Livermore, CA, 94550",
-      "latency_ms": 5.626667
+      "latency_ms": 5.244291
     },
     "blind_urban_ca_024": {
       "id": "blind_urban_ca_024",
@@ -2885,7 +2885,7 @@
       "best_error_m": 30.771985272045697,
       "top1_match_type": "address",
       "top1_label": "3335 N ARTHUR AVE, Fresno, CA, 93705",
-      "latency_ms": 2.5907500000000003
+      "latency_ms": 2.178834
     },
     "blind_urban_ca_025": {
       "id": "blind_urban_ca_025",
@@ -2896,18 +2896,18 @@
       "best_error_m": 114.54091500725248,
       "top1_match_type": "address",
       "top1_label": "2035 40th Avenue, Oakland, CA, 94601",
-      "latency_ms": 1.444708
+      "latency_ms": 0.82925
     },
     "blind_urban_ca_026": {
       "id": "blind_urban_ca_026",
       "category": "blind_urban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 110.90030388334341,
-      "best_error_m": 110.90030388334341,
+      "top1_error_m": 67.82905594930423,
+      "best_error_m": 67.82905594930423,
       "top1_match_type": "address",
       "top1_label": "701 105th Avenue, Oakland, CA, 94603",
-      "latency_ms": 2.829125
+      "latency_ms": 2.3024999999999998
     },
     "blind_urban_ca_027": {
       "id": "blind_urban_ca_027",
@@ -2918,18 +2918,18 @@
       "best_error_m": 2.065230550096957,
       "top1_match_type": "address",
       "top1_label": "4151 West Las Positas Boulevard, Pleasanton, CA, 94588",
-      "latency_ms": 4.413792
+      "latency_ms": 3.9169169999999998
     },
     "blind_urban_ca_028": {
       "id": "blind_urban_ca_028",
       "category": "blind_urban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 45.33437010407992,
-      "best_error_m": 45.33437010407992,
+      "top1_error_m": 55.28956439659952,
+      "best_error_m": 55.28956439659952,
       "top1_match_type": "address",
       "top1_label": "200 North 12th Street, El Centro, CA, 92243",
-      "latency_ms": 6.174958
+      "latency_ms": 5.526833
     },
     "blind_urban_ca_029": {
       "id": "blind_urban_ca_029",
@@ -2940,7 +2940,7 @@
       "best_error_m": 28.688984879800184,
       "top1_match_type": "address",
       "top1_label": "2847 Notre Dame Boulevard, Chico, CA, 95928",
-      "latency_ms": 3.9265000000000003
+      "latency_ms": 3.126334
     },
     "blind_urban_ca_030": {
       "id": "blind_urban_ca_030",
@@ -2951,7 +2951,7 @@
       "best_error_m": 19.689150087265325,
       "top1_match_type": "address",
       "top1_label": "2345 S 2nd Street, El Centro, CA, 92243",
-      "latency_ms": 5.213917
+      "latency_ms": 4.721291
     },
     "blind_urban_ca_031": {
       "id": "blind_urban_ca_031",
@@ -2962,7 +2962,7 @@
       "best_error_m": 85.79429998502457,
       "top1_match_type": "interpolated",
       "top1_label": "525 West Saginaw Way, Fresno, CA, 93705",
-      "latency_ms": 15.180667
+      "latency_ms": 14.342792
     },
     "blind_urban_ca_032": {
       "id": "blind_urban_ca_032",
@@ -2973,7 +2973,7 @@
       "best_error_m": 289.05176002478277,
       "top1_match_type": "interpolated",
       "top1_label": "314 East 10th Street, Oakland, CA, 94606",
-      "latency_ms": 8.997084000000001
+      "latency_ms": 8.478125
     },
     "blind_urban_ca_033": {
       "id": "blind_urban_ca_033",
@@ -2984,7 +2984,7 @@
       "best_error_m": 59.24206410327831,
       "top1_match_type": "interpolated",
       "top1_label": "30 Marguerite Drive, Oakland, CA, 94618",
-      "latency_ms": 6.314208
+      "latency_ms": 5.646542
     },
     "blind_urban_ca_034": {
       "id": "blind_urban_ca_034",
@@ -2995,7 +2995,7 @@
       "best_error_m": 34.86862272722312,
       "top1_match_type": "address",
       "top1_label": "4050 East Hamilton Avenue, Fresno, CA, 93702",
-      "latency_ms": 3.1180000000000003
+      "latency_ms": 2.4255829999999996
     },
     "blind_urban_ca_035": {
       "id": "blind_urban_ca_035",
@@ -3006,7 +3006,7 @@
       "best_error_m": 15.503398152373848,
       "top1_match_type": "address",
       "top1_label": "3135 North Harrison Avenue, Fresno, CA, 93704",
-      "latency_ms": 3.4055829999999996
+      "latency_ms": 3.109166
     },
     "blind_urban_ca_036": {
       "id": "blind_urban_ca_036",
@@ -3017,7 +3017,7 @@
       "best_error_m": 182.81241830552543,
       "top1_match_type": "interpolated",
       "top1_label": "2300 South Willow Avenue, Fresno, CA, 93725",
-      "latency_ms": 6.895791
+      "latency_ms": 5.82475
     },
     "blind_urban_ca_037": {
       "id": "blind_urban_ca_037",
@@ -3028,29 +3028,29 @@
       "best_error_m": 52.23389421824428,
       "top1_match_type": "address",
       "top1_label": "280 Memorial Way, Chico, CA, 95926",
-      "latency_ms": 6.387959
+      "latency_ms": 7.318584
     },
     "blind_urban_ca_038": {
       "id": "blind_urban_ca_038",
       "category": "blind_urban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 48.09618171409165,
-      "best_error_m": 48.09618171409165,
+      "top1_error_m": 75.51442800267807,
+      "best_error_m": 75.51442800267807,
       "top1_match_type": "address",
       "top1_label": "4000 Goldenbay Avenue, San Ramon, CA, 94582",
-      "latency_ms": 1.649292
+      "latency_ms": 1.0800409999999998
     },
     "blind_urban_ca_039": {
       "id": "blind_urban_ca_039",
       "category": "blind_urban_ca",
       "passed_top1": true,
       "passed_topk": true,
-      "top1_error_m": 214.30622393291873,
-      "best_error_m": 214.30622393291873,
+      "top1_error_m": 7.722014981369643,
+      "best_error_m": 7.722014981369643,
       "top1_match_type": "address",
       "top1_label": "5001 Case Avenue, Pleasanton, CA, 94566",
-      "latency_ms": 1.064875
+      "latency_ms": 0.393208
     },
     "blind_urban_ca_040": {
       "id": "blind_urban_ca_040",
@@ -3061,7 +3061,7 @@
       "best_error_m": 49.43134633097566,
       "top1_match_type": "address",
       "top1_label": "6150 West Palo Alto Avenue, Fresno, CA, 93722",
-      "latency_ms": 21.314584
+      "latency_ms": 21.196875000000002
     },
     "neg_fake_01": {
       "id": "neg_fake_01",
@@ -3072,7 +3072,7 @@
       "best_error_m": 12521839.952401588,
       "top1_match_type": "entity",
       "top1_label": "94110, San Francisco, CA, US",
-      "latency_ms": 21.441792
+      "latency_ms": 19.424542
     },
     "neg_fake_02": {
       "id": "neg_fake_02",
@@ -3083,7 +3083,7 @@
       "best_error_m": 12590806.700572604,
       "top1_match_type": "entity",
       "top1_label": "90024, Los Angeles, CA, US",
-      "latency_ms": 31.593374999999998
+      "latency_ms": 30.022958
     },
     "neg_fake_03": {
       "id": "neg_fake_03",
@@ -3094,7 +3094,7 @@
       "best_error_m": 12518637.821034847,
       "top1_match_type": "entity",
       "top1_label": "92103, San Diego, CA, US",
-      "latency_ms": 24.082375
+      "latency_ms": 22.196208
     },
     "neg_fake_04": {
       "id": "neg_fake_04",
@@ -3105,7 +3105,7 @@
       "best_error_m": 12687861.827551734,
       "top1_match_type": "entity",
       "top1_label": "95814, Sacramento, CA, US",
-      "latency_ms": 11.885041000000001
+      "latency_ms": 9.500708
     },
     "neg_fake_05": {
       "id": "neg_fake_05",
@@ -3116,7 +3116,7 @@
       "best_error_m": 12781764.296230638,
       "top1_match_type": "entity",
       "top1_label": "94612, Oakland, CA, US",
-      "latency_ms": 9.060542
+      "latency_ms": 6.3251669999999995
     },
     "neg_fake_06": {
       "id": "neg_fake_06",
@@ -3127,7 +3127,7 @@
       "best_error_m": 12786575.649961779,
       "top1_match_type": "entity",
       "top1_label": "Palo Alto Ca, 94301",
-      "latency_ms": 32.481625
+      "latency_ms": 25.209083
     },
     "neg_fake_07": {
       "id": "neg_fake_07",
@@ -3138,7 +3138,7 @@
       "best_error_m": 12521839.952401588,
       "top1_match_type": "entity",
       "top1_label": "95112, San Jose, CA, US",
-      "latency_ms": 22.306666
+      "latency_ms": 18.072125
     },
     "neg_fake_08": {
       "id": "neg_fake_08",
@@ -3146,10 +3146,10 @@
       "passed_top1": false,
       "passed_topk": false,
       "top1_error_m": 16640471.588844672,
-      "best_error_m": 12765780.640714547,
+      "best_error_m": 12772722.415728787,
       "top1_match_type": "entity",
       "top1_label": "96814, Honolulu, HI, US",
-      "latency_ms": 37.478249999999996
+      "latency_ms": 33.432167
     },
     "neg_fake_09": {
       "id": "neg_fake_09",
@@ -3160,7 +3160,7 @@
       "best_error_m": 16625925.362721452,
       "top1_match_type": "entity",
       "top1_label": "96734, HI, US",
-      "latency_ms": 3.407917
+      "latency_ms": 2.654166
     },
     "neg_fake_10": {
       "id": "neg_fake_10",
@@ -3171,40 +3171,40 @@
       "best_error_m": 16542381.795465203,
       "top1_match_type": "entity",
       "top1_label": "96720, HI, US",
-      "latency_ms": 3.112292
+      "latency_ms": 2.688041
     },
     "neg_impos_01": {
       "id": "neg_impos_01",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 12798853.189669983,
+      "top1_error_m": 12801627.974452771,
       "best_error_m": 12521839.952401588,
       "top1_match_type": "entity",
       "top1_label": "Mission Street, San Francisco, CA, 94112",
-      "latency_ms": 8.966208
+      "latency_ms": 6.159584
     },
     "neg_impos_02": {
       "id": "neg_impos_02",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 12578683.437036594,
-      "best_error_m": 12578683.437036594,
+      "top1_error_m": 12578930.995285617,
+      "best_error_m": 12578930.995285617,
       "top1_match_type": "entity",
       "top1_label": "Wilshire Boulevard, Los Angeles, CA, 90017",
-      "latency_ms": 8.297666
+      "latency_ms": 6.14
     },
     "neg_impos_03": {
       "id": "neg_impos_03",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 12785360.60659262,
-      "best_error_m": 12785360.60659262,
+      "top1_error_m": 12786796.095428044,
+      "best_error_m": 12786575.649961779,
       "top1_match_type": "entity",
       "top1_label": "University Avenue, Palo Alto, CA, 94301",
-      "latency_ms": 23.30875
+      "latency_ms": 18.759833
     },
     "neg_impos_04": {
       "id": "neg_impos_04",
@@ -3215,7 +3215,7 @@
       "best_error_m": 12518952.502007619,
       "top1_match_type": "entity",
       "top1_label": "Broadway, San Diego, CA, 92101",
-      "latency_ms": 12.493583000000001
+      "latency_ms": 10.3285
     },
     "neg_impos_05": {
       "id": "neg_impos_05",
@@ -3223,65 +3223,65 @@
       "passed_top1": false,
       "passed_topk": false,
       "top1_error_m": 12795926.020142531,
-      "best_error_m": 12518070.227442643,
+      "best_error_m": 12513154.521249235,
       "top1_match_type": "entity",
       "top1_label": "Market Street, San Francisco, CA, 94105",
-      "latency_ms": 17.845416999999998
+      "latency_ms": 13.692499999999999
     },
     "neg_impos_06": {
       "id": "neg_impos_06",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 12581800.831891082,
+      "top1_error_m": 12583191.23373104,
       "best_error_m": 12535816.039609784,
       "top1_match_type": "entity",
       "top1_label": "West Sunset Boulevard, Los Angeles, CA, 90028",
-      "latency_ms": 14.097583
+      "latency_ms": 10.378208
     },
     "neg_impos_07": {
       "id": "neg_impos_07",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 12779721.90842313,
-      "best_error_m": 12779721.90842313,
+      "top1_error_m": 12779782.985750252,
+      "best_error_m": 12779782.985750252,
       "top1_match_type": "entity",
       "top1_label": "Telegraph Avenue, Berkeley, CA, 94704",
-      "latency_ms": 12.472166999999999
+      "latency_ms": 10.216375
     },
     "neg_impos_08": {
       "id": "neg_impos_08",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 16640089.202693598,
+      "top1_error_m": 16640524.395924868,
       "best_error_m": 16639977.69811049,
       "top1_match_type": "entity",
       "top1_label": "Kalākaua Avenue, Honolulu, HI, 96815",
-      "latency_ms": 8.733042
+      "latency_ms": 8.634375
     },
     "neg_impos_09": {
       "id": "neg_impos_09",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 16628597.465508955,
+      "top1_error_m": 16628538.947125688,
       "best_error_m": 16619788.395555435,
       "top1_match_type": "entity",
-      "top1_label": "State Highway 83, Kaneohe, HI, 96744",
-      "latency_ms": 3.719875
+      "top1_label": "Kamehameha Highway, Kaneohe, HI, 96744",
+      "latency_ms": 3.2547919999999997
     },
     "neg_impos_10": {
       "id": "neg_impos_10",
       "category": "negative_unmatchable",
       "passed_top1": false,
       "passed_topk": false,
-      "top1_error_m": 16641109.418179313,
-      "best_error_m": 16640199.056160467,
+      "top1_error_m": 16640906.978307167,
+      "best_error_m": 16640389.614112182,
       "top1_match_type": "entity",
       "top1_label": "Ala Moana Boulevard, Honolulu, HI, 96814",
-      "latency_ms": 9.255332999999998
+      "latency_ms": 8.480458
     },
     "neg_junk_01": {
       "id": "neg_junk_01",
@@ -3292,7 +3292,7 @@
       "best_error_m": null,
       "top1_match_type": null,
       "top1_label": null,
-      "latency_ms": 2.5265410000000004
+      "latency_ms": 1.634167
     },
     "neg_junk_02": {
       "id": "neg_junk_02",
@@ -3303,7 +3303,7 @@
       "best_error_m": 12512325.656384353,
       "top1_match_type": "entity",
       "top1_label": "Border, San Diego, CA, US",
-      "latency_ms": 9.80525
+      "latency_ms": 7.748541
     },
     "neg_junk_03": {
       "id": "neg_junk_03",
@@ -3314,7 +3314,7 @@
       "best_error_m": 12595787.252843773,
       "top1_match_type": "entity",
       "top1_label": "TBD",
-      "latency_ms": 14.560208999999999
+      "latency_ms": 14.948875000000001
     },
     "neg_junk_04": {
       "id": "neg_junk_04",
@@ -3325,7 +3325,7 @@
       "best_error_m": null,
       "top1_match_type": null,
       "top1_label": null,
-      "latency_ms": 1.03325
+      "latency_ms": 0.178542
     },
     "neg_junk_05": {
       "id": "neg_junk_05",
@@ -3336,7 +3336,7 @@
       "best_error_m": null,
       "top1_match_type": null,
       "top1_label": null,
-      "latency_ms": 22.918666
+      "latency_ms": 24.994125
     },
     "neg_junk_06": {
       "id": "neg_junk_06",
@@ -3347,7 +3347,7 @@
       "best_error_m": 12606913.2583306,
       "top1_match_type": "entity",
       "top1_label": "CART",
-      "latency_ms": 15.363999999999999
+      "latency_ms": 15.51
     },
     "neg_junk_07": {
       "id": "neg_junk_07",
@@ -3358,7 +3358,7 @@
       "best_error_m": 12539861.125801265,
       "top1_match_type": "entity",
       "top1_label": "BILLINGS",
-      "latency_ms": 33.813833
+      "latency_ms": 36.308458
     },
     "neg_junk_08": {
       "id": "neg_junk_08",
@@ -3369,7 +3369,7 @@
       "best_error_m": null,
       "top1_match_type": null,
       "top1_label": null,
-      "latency_ms": 8.86275
+      "latency_ms": 8.299041
     },
     "neg_junk_09": {
       "id": "neg_junk_09",
@@ -3380,7 +3380,7 @@
       "best_error_m": 12624201.446295016,
       "top1_match_type": "entity",
       "top1_label": "Atlantis Court",
-      "latency_ms": 25.128458
+      "latency_ms": 23.549916
     },
     "neg_junk_10": {
       "id": "neg_junk_10",
@@ -3391,7 +3391,7 @@
       "best_error_m": null,
       "top1_match_type": null,
       "top1_label": null,
-      "latency_ms": 0.001
+      "latency_ms": 0.000709
     }
   }
 }

@@ -1,117 +1,92 @@
 # texspace3
 
-A pure-Rust implementation of the **TEXSPACE** spatial location search engine (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) using Pelias upstream open datasets, **S2 hierarchical cell-union footprints**, **exact parcel polygon indexing with street-number interpolation fallback**, and **vertically + horizontally partitioned SQLite indexes**—with zero Pelias runtime dependencies (no Elasticsearch, Node.js, `libpostal`, or C++ S2).
+A pure-Rust, sub-2ms spatial location search & geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) with **S2 hierarchical cell-union footprints**, **exact parcel polygon PIP & APN/TMK indexing**, **Tier-2.5 building-snapped rooftop precision**, **compiled pure-Rust GBDT ranking + calibrated confidence**, **pluggable private overlay shards**, **C FFI + zero-dependency Python SDK**, and a **first-class AI-agent API surface** (native stdio **MCP server**, OpenAPI 3.1, `/llms.txt`, `?format=compact`, explicit `match_level` & token diagnostics)—with zero Pelias runtime dependencies (no Elasticsearch, Node.js, `libpostal`, or C++ S2).
 
-See [ROADMAP.md](ROADMAP.md) for the multi-phase plan (sub-2ms latency, Overture Maps + rooftop snapping, reverse/autocomplete, compiled Rust GBDT ranking, multi-script global sharding, blind holdout evals, and private overlay shards).
+See [ROADMAP.md](ROADMAP.md) for verified benchmark tables and the global planet roadmap.
+
+## Verified 5-Way Strictly Blind Holdout (`eval/ca_hi_blind_holdout.json`, 300 queries — zero leakage)
+
+| Metric | `texspace3` | ArcGIS (Esri) | Google Maps | Mapbox v6 | Pelias (Geocode Earth) |
+|---|---:|---:|---:|---:|---:|
+| **Top-1 Pass (95% CI)** | **94.4%** (91.0–96.6%) | 95.2% (91.9–97.2%) | 90.0% (85.8–93.0%) | 89.3% (85.0–92.4%) | 64.4% (58.6–69.9%) |
+| **Top-3 Pass / MRR** | **94.8% / 0.946** | 95.6% / 0.954 | 90.4% / 0.902 | 89.6% / 0.894 | 64.4% / 0.644 |
+| **Median / P95 Spatial Tail** | **21.8m / 360.4m (#1 P95)** | 7.7m / 404.9m | 27.3m / 2.05km | 18.3m / 4.28km | 66.3m / 753km |
+| **Brier Score / ECE (↓)** | **0.036 (#1) / 0.033** | 0.037 / 0.029 | 0.072 / 0.128 | 0.125 / 0.199 | 0.169 / 0.217 |
+| **Hallucination FPR (↓)** | **0.0% (#1)** | 6.7% | 3.3% | 3.3% | 3.3% |
+| **Head-to-Head vs `texspace3`** | — | 5–7 (tie, `p=0.77`) | **19–7** (`p=0.029 *`) | **19–5** (`p=0.0066 **`) | **83–2** (`p=1.9e-22 ***`) |
+| **Latency p50 / Cost per 1M** | **5.2 ms / $0** | 196.5 ms / $40–$500 | 143.9 ms / $5,000 | 201.6 ms / $750–$5k | 232.0 ms / $500–$1k |
+
+Reverse geocoding (200 blind coords, native FFI): **`0.74 ms` p50 / `1.32 ms` p95**, `96.5%` ≤ 150m, `97.0%` label agreement. Autocomplete (160 queries): **`2.41 ms` p50**, `82.5%` Top-5 recall @ 12 chars (`78.1%` keystrokes saved). Bulk parallel batch: **`435 q/s` (`26,108 addr/min`)** on one laptop.
 
 ## Workspace Layout
 
-- `crates/spatial` — `Footprint` trait, S2 `CellId`/`CellUnion` with galloping intersection, conservative coarsening, signed-bit SQLite Hilbert keys, placetype-aware point radii, WKB codec, and pure-Rust WKT parser.
-- `crates/text` — Unicode NFKC + Hawaiian ʻokina/diacritic normalization, street/directional canonicalization, query-time fuzzy street-suffix recovery, `u64`-bitmask subsequence enumeration, and Roaring-bitmap trigram fuzzy matching.
-- `crates/ingest` — Strict source-ownership streaming importers for Who's On First SQLite, parallel OSM PBF (`osmpbf` with street-segment merging), OpenAddresses CSV, CSV/GeoJSON parcels (APN/TMK + WKT/GeoJSON polygons), and filtered GeoNames TSV.
-- `crates/index` — Partitioned SQLite schema: hot search `core.db`, independently rebuildable `parcels.db`, lightweight global `router.db` (`u64` attribute & APN shard bitmasks), parallel bulk builders, mmap read-only readers, and `audit`.
-- `crates/engine` — Batched two-tier subsequence mapping, in-RAM TEXSPACE DFS (zero SQLite calls in the search loop), `TexspaceEngine` shard router with parallel `rayon` fan-out, exact cross-street geometric intersection, 3-tier resolution (`ParcelExact` → `AddressExact` → `StreetInterpolated`), direct APN/TMK lookup, and Pelias GeoJSON export.
-- `crates/cli` — `texspace` binary (`build`, `build-parcels`, `build-router`, `audit`, `query`, `batch`, `repl`, `eval`, `serve`).
-
-## Partitioned Index Layout
-
-```text
-data/index/
-  router.db                   # Global attribute + APN -> u64 shard bitmask router (~10 MB)
-  shards/
-    ca/
-      core.db                 # California hot search index (WOF + OSM + OA + GeoNames)
-      parcels.db              # Independently rebuildable SF parcel polygons + APNs
-    hi/
-      core.db                 # Hawaii hot search index (~21 MB; ~1ms routed queries)
-      parcels.db              # Independently rebuildable Honolulu TMK parcel polygons
-```
+- `crates/spatial` — `Footprint` trait, S2 `CellId`/`CellUnion` galloping intersection, conservative coarsening, signed-bit SQLite Hilbert keys, WKB codec, pure-Rust WKT parser.
+- `crates/text` — Unicode NFKC + Hawaiian ʻokina/kahakō normalization, USPS street/directional/ordinal canonicalization, Double Metaphone phonetics, `u64`-bitmask subsequence enumeration, Roaring-bitmap trigram matching.
+- `crates/ingest` — Streaming importers for WOF SQLite, parallel OSM PBF, OpenAddresses/county GIS CSVs, CSV/GeoJSON parcels, Overture Places/Buildings TSVs, GeoNames TSV, and custom private overlay CSV/TSV (`overlay.rs`).
+- `crates/index` — Vertically + horizontally partitioned SQLite schema (`core.db`, `parcels.db`, `buildings.db`, `router.db` v2 with **unlimited-shard `RoaringBitmap` BLOBs**), bounded in-memory hot caches (`attributes`, `trigram_postings`, `wof_labels`), parallel bulk builders, and `audit`.
+- `crates/engine` — Persistent thread-local reader pool (`Clone + Send + Sync` `TexspaceEngine`), batched two-tier subsequence mapping, in-RAM TEXSPACE DFS, Focus-Scoped Lazy AMR Expansion, 3-tier + Tier-2.5 building-snapped rooftop resolution, compiled pure-Rust 48-tree GBDT ranker + Platt calibration, explicit `match_level` & token diagnostics, `RankingProfile` (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`), structured search, relational `nearby` engine (Paper Sec. 7), 4-tier reverse geocoding, sub-2ms autocomplete, and pluggable private overlay shards.
+- `crates/cli` — `texspace` binary (`build`, `build-parcels`, `build-buildings`, `build-overlay`, `build-router`, `audit`, `query`, `structured`, `nearby`, `reverse`, `autocomplete`, `batch`, `repl`, `eval`, `serve`, `mcp`).
+- `crates/ffi` + `python/texspace` — Pure-Rust C ABI shared library (`libtexspace_ffi.dylib`/`.so`, `crates/ffi/include/texspace.h`) and zero-dependency `ctypes` Python SDK.
 
 ## Quickstart
 
-### 1. Fetch & extract the California + Hawaii Pelias data subset
-```bash
-./scripts/fetch_subset.sh
-```
-
-### 2. Build the Rust release binary
+### 1. Build release binary & C FFI shared library
 ```bash
 cargo build --release
 ```
 
-### 3. Build partitioned CA + HI shards, standalone `parcels.db`, and `router.db`
+### 2. Query, Structured, Reverse, Autocomplete, Nearby & Overlays
 ```bash
-# California shard
-./target/release/texspace build \
-  --out data/index/shards/ca/core.db \
-  --wof data/subset/wof.sqlite \
-  --osm data/subset/california.osm.pbf \
-  --oa data/subset/oa \
-  --geonames data/subset/geonames.tsv \
-  --bbox 32.3,-124.8,42.2,-113.9 --no-audit
+# Forward search with compact agent JSON & ranking profile
+./target/release/texspace query --db data/index "4865 Mission St 94112 Oakland" --profile delivery --compact
 
-./target/release/texspace build-parcels \
-  --core data/index/shards/ca/core.db \
-  --parcels data/raw/parcels/sf_parcels.csv \
-  --out data/index/shards/ca/parcels.db
+# Field-level structured search (reports field_conflicts automatically)
+./target/release/texspace structured --db data/index --housenumber 4865 --street "Mission St" --locality Oakland --postalcode 94112 --compact
 
-# Hawaii shard
-./target/release/texspace build \
-  --out data/index/shards/hi/core.db \
-  --wof data/subset/wof.sqlite \
-  --osm data/subset/hawaii.osm.pbf \
-  --geonames data/subset/geonames.tsv \
-  --bbox 18.5,-161.0,22.8,-154.5 --no-audit
+# Relational proximity & directional search (Paper Sec. 7)
+./target/release/texspace nearby --db data/index "hospitals within 3km of SFO" --compact
+./target/release/texspace nearby --db data/index "200m north of Market St and Castro St, San Francisco" --compact
 
-./target/release/texspace build-parcels \
-  --core data/index/shards/hi/core.db \
-  --parcels data/raw/parcels/hi_honolulu_sample.geojson \
-  --out data/index/shards/hi/parcels.db
+# 4-tier Reverse Geocoding & Sub-2ms Autocomplete
+./target/release/texspace reverse --db data/index --lat 37.72047 --lon -122.43765 --compact
+./target/release/texspace autocomplete --db data/index "4865 Miss" --focus-lat 37.72 --focus-lon -122.44 --compact
 
-# Global shard router
-./target/release/texspace build-router --dir data/index
-```
-*(Monolithic single-file builds remain supported via `texspace build --out data/ca_hi.db ... --parcels ...`.)*
+# Pluggable Private Overlay Shard (zero base rebuild)
+./target/release/texspace build-overlay --input my_depots.csv -o my_depots.db
+./target/release/texspace query --db data/index --overlay my_depots.db "Depot 7 94112" --compact
 
-### 4. Query from the CLI (or interactive REPL)
-```bash
-./target/release/texspace query --db data/index "94114 San Fransisco 3042 Markett Street" --explain
-./target/release/texspace query --db data/index "4865 Mission St Honolulu" --explain
-./target/release/texspace query --db data/index "APN 6272-015B" --pelias
-./target/release/texspace query --db data/index "1-2-1-010:042" --explain
-./target/release/texspace repl --db data/index
+# Parallel Multi-Threaded Bulk CSV / NDJSON Batch Geocoding
+./target/release/texspace batch --db data/index --input addresses.csv --output geocoded.csv --threads 0 --stats
 ```
 
-### 5. Regression Suite & Baseline Gate
+### 3. Agent-Friendly HTTP Server & Native MCP Server
 ```bash
-# Tier 1 + Tier 2: unit tests + 16 hermetic partitioned end-to-end regression tests (<0.1s)
-cargo test
-
-# Tier 3: index data-hygiene assertions across all shards
-./target/release/texspace audit --db data/index --check
-
-# Tier 4: 480-query seeded CA+HI mutation benchmark gated against eval/baseline.json
-python3 scripts/generate_eval_suite.py
-./target/release/texspace eval --db data/index \
-  --queries eval/ca_hi_benchmark.json \
-  --baseline eval/baseline.json \
-  --max-drop-pct 1.0
-```
-
-### 6. Competing Geocoder Evaluation Harness
-```bash
-# Compares texspace3 against ArcGIS / Nominatim / Census / Photon (and optional Pelias, Google, Mapbox, HERE)
-# Caches every external response in eval/cache/competitors.sqlite for $0 re-runs.
-python3 scripts/bench_geocoders.py \
-  --providers texspace,arcgis,nominatim \
-  --per-category 6 \
-  --report eval/competitor_report.md
-```
-Optional commercial/hosted providers activate via environment variables:
-`PELIAS_URL` / `GEOCODE_EARTH_API_KEY`, `GOOGLE_MAPS_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `HERE_API_KEY`.
-
-### 7. Optional HTTP Server (`/v1/search`)
-```bash
+# HTTP server with OpenAPI 3.1 (/openapi.json), /llms.txt, /v1/meta, /v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch
 ./target/release/texspace serve --db data/index --port 4000
-# curl "http://127.0.0.1:4000/v1/search?text=4865+Mission+St+94112+Oakland"
+curl "http://127.0.0.1:4000/llms.txt"
+curl "http://127.0.0.1:4000/v1/search?text=4865+Mission+St+94112+Oakland&format=compact"
+
+# Native pure-Rust stdio MCP JSON-RPC 2.0 server (7 tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, index_info)
+./target/release/texspace mcp --db data/index
+```
+
+### 4. Embedded Python SDK (Zero Dependencies, In-Process Sub-ms FFI)
+```python
+from texspace import TexspaceEngine
+
+with TexspaceEngine("data/index", overlays=["my_depots.db"]) as geo:
+    print(geo.search("4865 Mission St 94112 Oakland", profile="delivery"))
+    print(geo.structured(housenumber="4865", street="Mission St", locality="San Francisco", postalcode="94112"))
+    print(geo.reverse(37.72047, -122.43765))
+    print(geo.autocomplete("4865 Miss", focus=(37.72, -122.44)))
+    print(geo.nearby(query="hospitals within 3km of SFO"))
+    print(geo.batch(["Pearl Harbor, HI", "Golden Gate Bridge, SF"]))
+```
+
+### 5. Tests & Benchmarks
+```bash
+cargo test --offline
+./target/release/texspace audit --db data/index --check
+python3 scripts/bench_geocoders.py --queries eval/ca_hi_blind_holdout.json --providers texspace,google,mapbox,pelias,arcgis --per-category 100 --report eval/blind_holdout_report.md
+python3 scripts/bench_reverse_autocomplete.py --db data/index --out eval/reverse_autocomplete_report.md
 ```
