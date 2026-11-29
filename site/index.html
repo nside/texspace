@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>texspace — Planet-Scale Pure-Rust Rooftop Geocoder</title>
+  <meta name="description" content="Deterministic S2-cell rooftop geocoding in a single Rust binary. 1.21B global spatial records, 96.4% Top-1 accuracy, 85.0% <= 10m, 0.0% hallucination FPR, and $0/1M self-hosted." />
+  <meta name="theme-color" content="#060b12" />
+
+  <!-- OpenGraph / Social Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://texspace.dev/" />
+  <meta property="og:title" content="texspace — Planet-Scale Pure-Rust Rooftop Geocoder" />
+  <meta property="og:description" content="1.21B global addresses & building footprints. 96.4% Top-1 accuracy across 6 continents, 85.0% <= 10m, 0.0% hallucination FPR. Built on OSM, Overture, OpenAddresses & GeoNames." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="texspace — Planet-Scale Pure-Rust Rooftop Geocoder" />
+  <meta name="twitter:description" content="96.4% Top-1 across 6 continents. 85.0% <= 10m. 0.0% hallucination FPR. Single Rust binary + SQLite S2 shards. Zero API keys or ToS storage bans." />
+  <meta name="twitter:image" content="https://texspace.dev/assets/og.png" />
+
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+
+  <!-- Navigation -->
+  <header class="nav">
+    <div class="container nav-inner">
+      <a href="/" class="brand">
+        <img src="./assets/favicon.svg" alt="texspace S2 reticle" />
+        <span>texspace</span>
+        <span class="brand-badge">
+          <span class="live-dot"></span>
+          <span id="nav-health-text">v0.1.0 · 127 shards</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#engine">Under the Hood</a>
+        <a href="#atlas">127 Shards</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#calculator">Cost &amp; ToS</a>
+        <a href="#interfaces">Interfaces</a>
+        <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener">crates.io</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="/demo" class="btn btn-primary btn-sm">Launch Map Demo &rarr;</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO: Nadir Cartography Plate + Live Global Geocoder Inspector -->
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hero-vignette" aria-hidden="true"></div>
+
+    <div class="container">
+      <!-- Cartographic Survey Margin / Datum Strip -->
+      <div class="datum-bar">
+        <span>DATUM: <strong>WGS84</strong> &middot; CRS: <strong>EPSG:4326</strong> &middot; INDEX: <strong>S2 L8&ndash;L22 + ROARING</strong></span>
+        <span>CURSOR: <strong id="cursor-wgs84">37.78910°N, 122.40140°W</strong> &middot; <span class="amber">MIT / APACHE-2.0</span></span>
+      </div>
+
+      <div class="hero-grid">
+        <!-- Left: Pitch + Install + Hard Telemetry -->
+        <div>
+          <div class="eyebrow">
+            <span>PURE RUST &middot; ZERO API KEYS &middot; ZERO HALLUCINATIONS</span>
+          </div>
+          <h1>Planet-scale rooftop geocoding in a <span class="hl">single Rust binary.</span></h1>
+          <p class="hero-sub">
+            Deterministic S2-cell spatial indexing over <strong>OpenStreetMap</strong>, <strong>Overture Maps</strong>, <strong>OpenAddresses</strong>, and <strong>GeoNames</strong>.
+            <strong>96.4% Top-1 accuracy</strong> across 6 continents, <strong>85.0% within 10 meters</strong>, <strong>0.0% hallucination FPR</strong>, and <strong>$0 per million queries</strong> &mdash; store and cache every coordinate forever.
+          </p>
+
+          <div class="hero-cta-row">
+            <a href="/demo" class="btn btn-primary">Open Interactive Map &amp; Batch Demo &rarr;</a>
+            <a href="#atlas" class="btn btn-ghost">Pull Pre-Built Shards</a>
+            <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener" class="btn btn-ghost">crates.io</a>
+          </div>
+
+          <div class="install-bar">
+            <code id="hero-install-cmd"><span class="prompt">$</span>cargo install texspace &amp;&amp; texspace pull gb</code>
+            <button class="copy-btn" data-copy="#hero-install-cmd">Copy</button>
+          </div>
+
+          <div class="hero-stats">
+            <div class="stat-chip">
+              <div class="num em">1.21B</div>
+              <div class="lbl">Spatial records</div>
+            </div>
+            <div class="stat-chip">
+              <div class="num cy">390.9M</div>
+              <div class="lbl">Rooftop addresses</div>
+            </div>
+            <div class="stat-chip">
+              <div class="num">750.7M</div>
+              <div class="lbl">Building footprints</div>
+            </div>
+            <div class="stat-chip">
+              <div class="num em">13.1 ms</div>
+              <div class="lbl">Planet p50 latency</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Live Global Geocode Inspector -->
+        <div class="inspector" aria-label="Live geocoder inspector">
+          <div class="inspector-head">
+            <span class="title">
+              <span class="live-dot"></span>
+              LIVE PLANET ENGINE &middot; /v1/search
+            </span>
+            <span>PELIAS GEOJSON + AMR</span>
+          </div>
+
+          <div class="inspector-body">
+            <div class="live-search-row">
+              <input
+                id="hero-query-input"
+                class="live-input"
+                type="text"
+                value="10 Downing Street, London"
+                placeholder="Type any address, Plus Code, IATA, or coords..."
+                aria-label="Address query"
+              />
+              <button id="hero-query-btn" class="btn btn-primary btn-sm">Resolve</button>
+            </div>
+
+            <div class="sample-chips" role="group" aria-label="Sample queries">
+              <button class="sample-chip active" data-q="10 Downing Street, London">10 Downing St</button>
+              <button class="sample-chip" data-q="221B Baker St, London">221B Baker St</button>
+              <button class="sample-chip" data-q="350 5th Ave Apt 4B, New York">Apt 4B (Unit)</button>
+              <button class="sample-chip" data-q="Shinjuku, Tokyo">新宿 Shinjuku</button>
+              <button class="sample-chip" data-q="SFO">SFO (IATA)</button>
+              <button class="sample-chip" data-q="849VCWC8+R9">Plus Code</button>
+              <button class="sample-chip" data-q="9999 Zyxqwk Blvd, San Francisco">Fake St (Abstain)</button>
+            </div>
+
+            <div class="result-card">
+              <div class="result-top">
+                <div id="res-label" class="result-label">10 Downing Street, Westminster, London SW1A 2AA, United Kingdom</div>
+                <span id="res-tier" class="tier-badge tier-building">interpolated building</span>
+              </div>
+
+              <div class="coord-grid">
+                <div class="coord-box">
+                  <div class="k">WGS84 Decimal</div>
+                  <div id="res-dec" class="v">51.503396, -0.127640</div>
+                </div>
+                <div class="coord-box">
+                  <div class="k">DMS / Telemetry</div>
+                  <div id="res-dms" class="v">51°30'12.2"N 0°07'39.5"W</div>
+                </div>
+              </div>
+
+              <div class="reticle-row">
+                <!-- Precision SVG Target Reticle -->
+                <svg class="reticle-svg" viewBox="0 0 112 82" aria-hidden="true">
+                  <defs>
+                    <pattern id="microgrid" width="14" height="14" patternUnits="userSpaceOnUse">
+                      <path d="M 14 0 L 0 0 0 14" fill="none" stroke="rgba(56,189,248,0.12)" stroke-width="0.6"/>
+                    </pattern>
+                  </defs>
+                  <rect width="112" height="82" fill="url(#microgrid)" />
+                  <line x1="0" y1="41" x2="112" y2="41" stroke="rgba(148,163,184,0.22)" stroke-dasharray="2 2"/>
+                  <line x1="56" y1="0" x2="56" y2="82" stroke="rgba(148,163,184,0.22)" stroke-dasharray="2 2"/>
+                  <rect x="24" y="16" width="64" height="50" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="0.9"/>
+                  <circle id="reticle-ring" cx="56" cy="41" r="11" fill="rgba(16,185,129,0.14)" stroke="#10b981" stroke-width="1.2"/>
+                  <circle id="reticle-pin" cx="56" cy="41" r="3.5" fill="#10b981"/>
+                  <text id="reticle-s2" x="6" y="76" font-family="JetBrains Mono, monospace" font-size="7.5" fill="#94a3b8">S2:48761c04</text>
+                </svg>
+
+                <div>
+                  <div id="res-pills" class="meta-pills">
+                    <span class="meta-pill"><b>house</b> 10</span>
+                    <span class="meta-pill"><b>street</b> Downing Street</span>
+                    <span class="meta-pill"><b>locality</b> London</span>
+                    <span class="meta-pill"><b>shard</b> gb_lon</span>
+                  </div>
+                  <div class="mono" style="font-size:11px; color:var(--emerald);" id="res-latency">4.8 ms · conf 0.96</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="inspector-foot">
+              <span>Deterministic SQLite + S2 &mdash; zero external calls</span>
+              <a id="res-open-demo" href="/demo?q=10%20Downing%20Street%2C%20London">Inspect on Full Map &nearr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: HOW THE ENGINE WORKS (Interactive Cartography Visualizations) -->
+  <section id="engine" class="topo-grid-bg">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">UNDER THE HOOD &middot; DETERMINISTIC SPATIAL ARCHITECTURE</div>
+        <h2>Built for cartographers, not black-box LLM guessing.</h2>
+        <p>
+          Classic open-source geocoders choke on full-planet RAM (Elasticsearch / PostgreSQL clusters) or drop interpolated pins in the middle of the road.
+          <code>texspace</code> compiles <strong>1.21 billion</strong> open spatial records into memory-mapped SQLite shards indexed by 64-bit S2 Hilbert cell IDs and Roaring bitmaps.
+        </p>
+      </div>
+
+      <div class="engine-grid">
+        <!-- Interactive Visualization A: S2 Hilbert Curve & Roaring Spatial Join -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>S2 Hilbert-Curve Spatial Join</h3>
+              <p>Every token maps to a compressed Roaring bitmap of S2 cell IDs. Intersecting street + postal + locality collapses Earth to one block in microseconds.</p>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div class="seg-control" role="group" aria-label="S2 Hilbert order">
+              <button class="seg-btn" data-hilbert="2">L8 Shard</button>
+              <button class="seg-btn active" data-hilbert="3">L14 Join</button>
+              <button class="seg-btn" data-hilbert="4">L18 Cadastre</button>
+            </div>
+            <span id="hilbert-meta" class="mono" style="font-size:11px;color:var(--cyan);">S2 Level 14 &middot; Street Spatial Join (~560 m / cell)</span>
+          </div>
+
+          <div class="canvas-box">
+            <canvas id="hilbert-canvas" width="560" height="340" aria-label="Interactive S2 Hilbert Curve Spatial Join Diagram"></canvas>
+          </div>
+        </div>
+
+        <!-- Interactive Visualization B: Tier-2.5 Building Footprint Snapping Blueprint -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>Tier-2.5 Building Footprint Snapping</h3>
+              <p>When an exact address point is missing in OSM, classic geocoders drop pins on road centerlines. <code>texspace</code> snaps straight onto the exact Overture / MS building roof.</p>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div class="seg-control" role="group" aria-label="Snapping mode">
+              <button class="seg-btn" data-snap-mode="street">Road Interpolation</button>
+              <button class="seg-btn active-em" data-snap-mode="rooftop">Tier-2.5 Building Snap</button>
+            </div>
+            <span id="snap-metric" class="mono" style="font-size:11.5px;color:var(--emerald);font-weight:700;">3.8m median rooftop error</span>
+          </div>
+
+          <div class="snap-stage">
+            <img class="snap-bg" src="./assets/rooftop-cadastre.jpg" alt="Cadastral building footprint blueprint background" />
+            <!-- Precision SVG Interactive City Block Overlay -->
+            <svg class="snap-svg" viewBox="0 0 560 350" aria-label="Interactive street interpolation versus rooftop snapping blueprint">
+              <!-- Street corridor -->
+              <rect x="0" y="150" width="560" height="50" fill="rgba(6, 11, 18, 0.72)" />
+              <line x1="0" y1="150" x2="560" y2="150" stroke="rgba(148,163,184,0.28)" stroke-width="1"/>
+              <line x1="0" y1="200" x2="560" y2="200" stroke="rgba(148,163,184,0.28)" stroke-width="1"/>
+              <!-- Road centerline -->
+              <line x1="0" y1="175" x2="560" y2="175" stroke="#64748b" stroke-width="1.6" stroke-dasharray="8 6"/>
+              <text x="16" y="170" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#94a3b8" letter-spacing="1.2">DOWNING ST &middot; OSM WAY #443129 &middot; RANGE 8&ndash;18</text>
+
+              <!-- North Row Building Footprints (Even #s) -->
+              <g fill="rgba(13, 30, 46, 0.82)" stroke="#38bdf8" stroke-width="1.4">
+                <polygon points="48,46 150,46 150,126 48,126" />
+                <polygon points="170,38 286,38 286,126 170,126" />
+                <polygon points="306,52 406,52 406,126 306,126" />
+                <polygon points="424,42 518,42 518,126 424,126" />
+              </g>
+              <!-- South Row Building Footprints (Odd #s) -->
+              <g fill="rgba(13, 30, 46, 0.82)" stroke="#38bdf8" stroke-width="1.4">
+                <polygon points="74,224 198,224 198,308 74,308" />
+                <polygon points="222,224 344,224 344,316 222,316" />
+                <polygon points="368,224 494,224 494,302 368,302" />
+              </g>
+
+              <!-- Footprint Labels -->
+              <g font-family="JetBrains Mono, monospace" font-size="9" fill="rgba(56,189,248,0.85)">
+                <text x="56" y="61">#8 OVERTURE</text>
+                <text x="178" y="53">#10 DOWNING</text>
+                <text x="314" y="67">#12 OVERTURE</text>
+                <text x="432" y="57">#14 OVERTURE</text>
+                <text x="82" y="298">#9 MS-BLDG</text>
+                <text x="230" y="305">#11 MS-BLDG</text>
+                <text x="376" y="292">#15 MS-BLDG</text>
+              </g>
+
+              <!-- Snap Vector Leader Lines (Street Centerline -> Rooftop Centroid) -->
+              <g class="snap-vector" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 3">
+                <line x1="99" y1="175" x2="99" y2="86" />
+                <line x1="228" y1="175" x2="228" y2="82" />
+                <line x1="356" y1="175" x2="356" y2="89" />
+                <line x1="471" y1="175" x2="471" y2="84" />
+                <line x1="136" y1="175" x2="136" y2="266" />
+                <line x1="283" y1="175" x2="283" y2="270" />
+                <line x1="431" y1="175" x2="431" y2="263" />
+              </g>
+
+              <!-- Ghost origins on street centerline -->
+              <g fill="#f59e0b" opacity="0.55">
+                <circle cx="99" cy="175" r="2.8"/><circle cx="228" cy="175" r="2.8"/>
+                <circle cx="356" cy="175" r="2.8"/><circle cx="471" cy="175" r="2.8"/>
+                <circle cx="136" cy="175" r="2.8"/><circle cx="283" cy="175" r="2.8"/>
+                <circle cx="431" cy="175" r="2.8"/>
+              </g>
+
+              <!-- Animated Pins (origin = centerline, translate dx/dy = exact building centroid!) -->
+              <g class="snap-pin" data-dx="0" data-dy="-89">
+                <circle class="snap-err-circle" cx="99" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="99" cy="175" r="4" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="-93">
+                <circle class="snap-err-circle" cx="228" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.4"/>
+                <circle cx="228" cy="175" r="4.8" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="-86">
+                <circle class="snap-err-circle" cx="356" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="356" cy="175" r="4" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="-91">
+                <circle class="snap-err-circle" cx="471" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="471" cy="175" r="4" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="91">
+                <circle class="snap-err-circle" cx="136" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="136" cy="175" r="4" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="95">
+                <circle class="snap-err-circle" cx="283" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="283" cy="175" r="4" fill="#10b981"/>
+              </g>
+              <g class="snap-pin" data-dx="0" data-dy="88">
+                <circle class="snap-err-circle" cx="431" cy="175" r="9" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2"/>
+                <circle cx="431" cy="175" r="4" fill="#10b981"/>
+              </g>
+
+              <!-- Graphic Cartographic Scale Bar -->
+              <g transform="translate(18, 326)" font-family="JetBrains Mono, monospace" font-size="8.5" fill="#94a3b8">
+                <rect x="0" y="6" width="32" height="3" fill="#e2e8f0"/>
+                <rect x="32" y="6" width="32" height="3" fill="#334155" stroke="#94a3b8" stroke-width="0.6"/>
+                <text x="0" y="3">0</text>
+                <text x="27" y="3">25m</text>
+                <text x="58" y="3">50m</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="snap-legend">
+            <span id="snap-mode-note">Snapped to Overture / MS building polygon centroid (750.7M buildings)</span>
+            <span>59 Tier-1 <code>buildings.db</code> sidecars</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bespoke Geodesic Globe Plate + 5-Stage Pipeline -->
+      <div class="survey-frame globe-pipeline">
+        <div class="globe-wrap">
+          <img src="./assets/s2-globe-plate.jpg" alt="Orthographic Earth geodesic S2 lattice with nocturnal rooftop density" />
+          <div class="globe-caption">
+            <span>S2 CUBED-SPHERE &middot; 6 FACES</span>
+            <span>390.9M ROOFTOPS + 750.7M BLDGS</span>
+          </div>
+        </div>
+
+        <div class="pipeline-steps">
+          <div class="pipe-step">
+            <div class="pipe-num">01</div>
+            <div>
+              <h4>Multilingual Parsing + Coordinate Fast-Path</h4>
+              <p>NFKC + CJK/Cyrillic/Arabic transliteration, sub-premise extraction (<code>Apt 4B</code>, <code>Suite 200</code>, <code>PO Box</code>), plus zero-I/O decoding for Open Location Codes (Plus Codes), DMS, and WGS84 lat/lon.</p>
+            </div>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">02</div>
+            <div>
+              <h4><code>router.db</code> v3 Sub-Millisecond Shard Dispatch</h4>
+              <p>A single 1.81 GB Roaring-bitmap global router (33.5M attributes, 4.27M Wikipedia/GeoNames places, 17,957 IATA airports) narrows 127 global SQLite shards down to 1&ndash;2 shards in &lt;0.4 ms.</p>
+            </div>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">03</div>
+            <div>
+              <h4>14 Address Matching Rules (AMR) Spatial Join</h4>
+              <p>Deterministic S2-cell intersection validates that house number, street, postal code, and locality actually co-exist in physical space &mdash; eliminating cross-city collisions and gibberish hallucinations.</p>
+            </div>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">04</div>
+            <div>
+              <h4>Rooftop + Tier-2.5 Building + Condo-Stack Resolution</h4>
+              <p>Hits 390.9M exact rooftops first; falls back to S2-clustered <code>buildings.db</code> sidecars (750.7M footprints) with parity-aware snapping; preserves sub-unit metadata on stacked multi-unit buildings.</p>
+            </div>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">05</div>
+            <div>
+              <h4>Calibrated Confidence &amp; Honest Abstention</h4>
+              <p><strong>0.034 ECE</strong> (5.7&times; better calibrated than Google, 8.4&times; better than Mapbox) and <strong>0.0% hallucination FPR</strong>. Fake streets never silently return a plausible-looking wrong rooftop.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: INTERACTIVE EQUAL EARTH 127-SHARD PLANETARY ATLAS -->
+  <section id="atlas">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">PRE-BUILT R2 SHARD CDN &middot; ZERO INGESTION REQUIRED</div>
+        <h2>Pull one city, one country, or the entire planet.</h2>
+        <p>
+          Skip the 48-hour Nominatim PostgreSQL import. Pre-built, SHA-256 verified, zstd-compressed SQLite shards stream directly from Cloudflare R2 (<strong>34.3 GB</strong> for the whole Earth, or <strong>~40 MB</strong> for Hawaii).
+          Click any preset or hover/click any of the <strong>127 real shards</strong> below.
+        </p>
+      </div>
+
+      <div class="survey-frame atlas-shell">
+        <div class="atlas-toolbar">
+          <div class="preset-pills" role="group" aria-label="Shard presets">
+            <button class="preset-pill active" data-preset="planet">Planet (127)</button>
+            <button class="preset-pill" data-preset="us">United States (52)</button>
+            <button class="preset-pill" data-preset="eu">Europe (30)</button>
+            <button class="preset-pill" data-preset="apac">APAC (19)</button>
+            <button class="preset-pill" data-preset="gb">UK &amp; IE (6)</button>
+            <button class="preset-pill" data-preset="us_ca">California</button>
+            <button class="preset-pill" data-preset="us_hi">Hawaii</button>
+          </div>
+          <span class="mono" style="font-size:11px;color:var(--muted);">PROJ: EQUAL EARTH (EPSG:8857) &middot; 7,200 REAL GEONAMES CITIES</span>
+        </div>
+
+        <div class="atlas-canvas-wrap">
+          <canvas id="atlas-canvas" width="1120" height="560" aria-label="Interactive Equal Earth projection map of 127 texspace SQLite shards"></canvas>
+          <div class="atlas-hud">HOVER OR CLICK ANY SHARD POLYGON TO INSPECT</div>
+          <div id="atlas-tooltip" class="atlas-tooltip"></div>
+        </div>
+
+        <div class="atlas-bottom">
+          <div>
+            <div id="atlas-cmd-text" class="atlas-cmd"><span class="accent">$</span> texspace pull <strong>planet</strong> --with-buildings --out ./texspace-data</div>
+            <div class="atlas-stats-inline">
+              <span>Selected: <b id="atlas-stat-count">127 shards</b></span>
+              <span>Index: <b id="atlas-stat-entities">73.3M entities</b></span>
+              <span>Download: <b id="atlas-stat-size">~34.3 GB zstd</b></span>
+            </div>
+          </div>
+          <button class="copy-btn" data-copy="#atlas-cmd-text">Copy Pull Command</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: REPRODUCIBLE BENCHMARKS & SPATIAL ERROR CDF -->
+  <section id="benchmarks" class="topo-grid-bg">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">6-CONTINENT BLIND SHOOTOUT &middot; SEED 20261201 &middot; 470 QUERIES</div>
+        <h2>Beats commercial APIs on rooftop precision &amp; calibration.</h2>
+        <p>
+          Evaluated head-to-head across 30+ countries (Americas, EU, Asia-Oceania, UK postcodes, messy typos, multilingual scripts, Plus Codes, and unmatchable negative probes) with exact McNemar significance testing.
+        </p>
+      </div>
+
+      <div class="bench-grid">
+        <!-- SVG Spatial Error CDF Chart (Exact real numbers from eval/global_blind_shootout.md) -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>Spatial Error CDF (Rooftop Distance)</h3>
+              <p>Share of queries resolved within 10m &rarr; 2.5km of ground truth. <code>texspace</code> opens an 18&ndash;21 point lead right at <strong>&le;10m</strong>.</p>
+            </div>
+          </div>
+
+          <div class="canvas-box" style="padding:14px 12px 10px;">
+            <svg viewBox="0 0 560 285" role="img" aria-label="Spatial Error CDF comparing texspace, Google, ArcGIS, and Mapbox from 10m to 2.5km">
+              <!-- Y gridlines (50% to 100%) -->
+              <g stroke="rgba(148,163,184,0.12)" stroke-width="0.8">
+                <line x1="48" y1="24" x2="536" y2="24"/>
+                <line x1="48" y1="68" x2="536" y2="68"/>
+                <line x1="48" y1="112" x2="536" y2="112"/>
+                <line x1="48" y1="156" x2="536" y2="156"/>
+                <line x1="48" y1="200" x2="536" y2="200"/>
+                <line x1="48" y1="244" x2="536" y2="244"/>
+              </g>
+              <!-- Y Axis Labels (100% down to 50%: y = 24 + (100-pct)*4.4) -->
+              <g font-family="JetBrains Mono, monospace" font-size="10" fill="#8b9bb4" text-anchor="end">
+                <text x="42" y="28">100%</text>
+                <text x="42" y="72">90%</text>
+                <text x="42" y="116">80%</text>
+                <text x="42" y="160">70%</text>
+                <text x="42" y="204">60%</text>
+                <text x="42" y="248">50%</text>
+              </g>
+
+              <!-- X Axis Verticals: <=10m(64), <=25m(142), <=50m(220), <=100m(298), <=250m(376), <=1km(454), <=2.5km(530) -->
+              <g stroke="rgba(148,163,184,0.08)" stroke-dasharray="3 3">
+                <line x1="64" y1="24" x2="64" y2="244"/>
+                <line x1="142" y1="24" x2="142" y2="244"/>
+                <line x1="220" y1="24" x2="220" y2="244"/>
+                <line x1="298" y1="24" x2="298" y2="244"/>
+                <line x1="376" y1="24" x2="376" y2="244"/>
+                <line x1="454" y1="24" x2="454" y2="244"/>
+                <line x1="530" y1="24" x2="530" y2="244"/>
+              </g>
+              <g font-family="JetBrains Mono, monospace" font-size="10" fill="#8b9bb4" text-anchor="middle">
+                <text x="64" y="262">&le;10m</text>
+                <text x="142" y="262">&le;25m</text>
+                <text x="220" y="262">&le;50m</text>
+                <text x="298" y="262">&le;100m</text>
+                <text x="376" y="262">&le;250m</text>
+                <text x="454" y="262">&le;1km</text>
+                <text x="530" y="262">&le;2.5km</text>
+              </g>
+
+              <!-- Mapbox: 63.6, 70.5, 74.3, 76.1, 78.4, 82.7, 86.4 -->
+              <polyline fill="none" stroke="#a78bfa" stroke-width="2" stroke-dasharray="5 3"
+                points="64,184.2 142,153.8 220,137.1 298,129.2 376,119.0 454,100.1 530,83.8" />
+              <!-- ArcGIS: 67.3, 73.9, 78.9, 81.6, 84.5, 88.2, 90.9 -->
+              <polyline fill="none" stroke="#f59e0b" stroke-width="2"
+                points="64,167.9 142,138.8 220,116.8 298,105.0 376,92.2 454,75.9 530,64.0" />
+              <!-- Google: 63.9, 77.5, 82.3, 84.8, 88.2, 90.7, 93.6 -->
+              <polyline fill="none" stroke="#38bdf8" stroke-width="2.2"
+                points="64,182.8 142,123.0 220,101.9 298,90.9 376,75.9 454,64.9 530,52.2" />
+              <!-- texspace: 85.0, 86.8, 87.7, 89.3, 91.1, 94.1, 95.5 -->
+              <defs>
+                <linearGradient id="texFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.24"/>
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <polygon fill="url(#texFill)"
+                points="64,90.0 142,82.1 220,78.1 298,71.1 376,63.2 454,50.0 530,43.8 530,244 64,244"/>
+              <polyline fill="none" stroke="#10b981" stroke-width="3"
+                points="64,90.0 142,82.1 220,78.1 298,71.1 376,63.2 454,50.0 530,43.8" />
+
+              <!-- Highlight dots on texspace -->
+              <g fill="#10b981" stroke="#060b12" stroke-width="1.5">
+                <circle cx="64" cy="90.0" r="4.5"/><circle cx="142" cy="82.1" r="3.5"/>
+                <circle cx="220" cy="78.1" r="3.5"/><circle cx="298" cy="71.1" r="3.5"/>
+                <circle cx="376" cy="63.2" r="3.5"/><circle cx="454" cy="50.0" r="3.5"/>
+                <circle cx="530" cy="43.8" r="4.5"/>
+              </g>
+
+              <!-- Callout annotation at <=10m -->
+              <line x1="64" y1="70" x2="64" y2="85" stroke="#10b981" stroke-width="1" stroke-dasharray="2 2"/>
+              <rect x="54" y="46" width="114" height="22" rx="4" fill="rgba(6,11,18,0.94)" stroke="#10b981" stroke-width="1"/>
+              <text x="61" y="61" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#34d399">85.0% &le; 10m</text>
+
+              <!-- Legend -->
+              <g transform="translate(148, 277)" font-family="JetBrains Mono, monospace" font-size="10">
+                <rect x="0" y="-7" width="12" height="3" fill="#10b981"/><text x="16" y="-2" fill="#e2e8f0">texspace</text>
+                <rect x="86" y="-7" width="12" height="3" fill="#38bdf8"/><text x="102" y="-2" fill="#cbd5e1">Google</text>
+                <rect x="162" y="-7" width="12" height="3" fill="#f59e0b"/><text x="178" y="-2" fill="#cbd5e1">ArcGIS</text>
+                <rect x="238" y="-7" width="12" height="3" fill="#a78bfa"/><text x="254" y="-2" fill="#cbd5e1">Mapbox</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Overall Summary Table + McNemar p-values + Honest Tradeoffs -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>Head-to-Head Summary</h3>
+              <p>440 standard queries + 30 negative unmatchable probes across 6 continents.</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Top-1</th>
+                  <th>&le;10m</th>
+                  <th>False FB</th>
+                  <th>Halluc. FPR</th>
+                  <th>ECE &darr;</th>
+                  <th>p50</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="winner">
+                  <td>texspace</td>
+                  <td class="num-hi">96.4%</td>
+                  <td class="num-hi">85.0%</td>
+                  <td class="num-hi">2.0%</td>
+                  <td class="num-hi">0.0%</td>
+                  <td class="num-hi">0.034</td>
+                  <td class="num-hi">13.1 ms</td>
+                </tr>
+                <tr>
+                  <td>Google Maps</td>
+                  <td>92.5%</td>
+                  <td>63.9%</td>
+                  <td>5.7%</td>
+                  <td>0.0%</td>
+                  <td>0.193</td>
+                  <td>90.8 ms</td>
+                </tr>
+                <tr>
+                  <td>ArcGIS</td>
+                  <td>91.6%</td>
+                  <td>67.3%</td>
+                  <td>4.0%</td>
+                  <td class="num-warn">30.0%</td>
+                  <td>0.040</td>
+                  <td>212.9 ms</td>
+                </tr>
+                <tr>
+                  <td>Mapbox</td>
+                  <td>85.9%</td>
+                  <td>63.6%</td>
+                  <td>4.8%</td>
+                  <td class="num-warn">6.7%</td>
+                  <td>0.285</td>
+                  <td>173.7 ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mono" style="display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--muted);">
+            <span>McNemar Exact:</span>
+            <span class="pval">vs Google 29&ndash;12 (p=0.0115 *)</span>
+            <span class="pval">vs ArcGIS 33&ndash;12 (p=0.0025 **)</span>
+            <span class="pval">vs Mapbox 55&ndash;9 (p=3.54e-9 ***)</span>
+          </div>
+
+          <div class="honesty-note">
+            <strong>Transparent tradeoffs:</strong> <code>texspace</code> sweeps rooftop slices (<strong>100%</strong> US/Americas, <strong>97.6%</strong> EU, <strong>100%</strong> UK postcodes, Plus Codes &amp; multilingual). Commercial engines still lead on long-tail consumer business/POI prominence (<code>global_landmark</code> 88.1% vs Google 100%), since <code>texspace</code> relies strictly on open data with zero scraped proprietary listings.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: INTERACTIVE COST & TOS FREEDOM CALCULATOR -->
+  <section id="calculator">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">ECONOMICS &amp; DATA SOVEREIGNTY</div>
+        <h2>Zero per-request taxes. Zero storage bans.</h2>
+        <p>
+          Proprietary geocoding ToS forbid caching or persisting coordinates in your own database (or charge $5/1k for "permanent" storage). Self-host <code>texspace</code> on a single NVMe box and own your geocoded data outright.
+        </p>
+      </div>
+
+      <div class="survey-frame calc-card">
+        <div class="calc-top">
+          <span class="mono" style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Monthly Geocoding Volume (Permanent / Stored)</span>
+          <span id="vol-label" class="calc-vol">5M / month</span>
+        </div>
+        <input id="vol-slider" class="geo-slider" type="range" min="0" max="9" step="1" value="5" aria-label="Monthly geocoding volume" />
+
+        <div class="cost-bars">
+          <div class="cost-col ours">
+            <div class="prov">texspace (self-hosted)</div>
+            <div id="cost-texspace" class="price">$70/mo</div>
+            <div class="tos">1&times; 8-vCPU NVMe node &middot; Permanent storage &amp; offline use allowed &middot; Zero rate limits</div>
+          </div>
+          <div class="cost-col">
+            <div class="prov">ArcGIS World (Stored)</div>
+            <div id="cost-arcgis" class="price">$2,500/mo</div>
+            <div class="tos">$0.50 / 1k stored geocodes &middot; Commercial ArcGIS license required</div>
+          </div>
+          <div class="cost-col">
+            <div class="prov">Mapbox (Permanent)</div>
+            <div id="cost-mapbox" class="price">$25,000/mo</div>
+            <div class="tos bad">$5.00 / 1k permanent tier &middot; Temporary tier forbids saving lat/lon</div>
+          </div>
+          <div class="cost-col">
+            <div class="prov">Google Maps Platform</div>
+            <div id="cost-google" class="price">$25,000/mo</div>
+            <div class="tos bad">$5.00 / 1k &middot; Strict ToS bans caching &amp; non-Google basemaps (MapLibre/OSM)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 6: DROP-IN INTERFACES (CLI, PELIAS HTTP, RUST, MCP, FFI) -->
+  <section id="interfaces" class="topo-grid-bg">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">DROP-IN INTERFACES &middot; CLI &middot; PELIAS HTTP &middot; RUST &middot; MCP &middot; FFI</div>
+        <h2>Drop it into QGIS pipelines, Pelias apps, or AI agents.</h2>
+        <p>
+          Full Pelias-compatible GeoJSON endpoints (<code>/v1/search</code>, <code>/v1/reverse</code>, <code>/v1/autocomplete</code>, <code>/v1/nearby</code>, <code>/v1/batch</code>), embedded Rust library, C FFI, and a native zero-API-key MCP server.
+        </p>
+      </div>
+
+      <div class="survey-frame code-shell">
+        <div class="code-tabs" role="tablist">
+          <button class="code-tab active" data-tab="cli">CLI &amp; CSV Batch</button>
+          <button class="code-tab" data-tab="http">Pelias HTTP / GeoJSON</button>
+          <button class="code-tab" data-tab="rust">Embedded Rust</button>
+          <button class="code-tab" data-tab="mcp">AI Agents (MCP)</button>
+        </div>
+
+        <div id="pane-cli" class="code-pane active">
+          <button class="copy-btn" data-copy="#code-cli">Copy</button>
+<pre id="code-cli"><span class="tok-c"># 1. Install the single static Rust binary from crates.io</span>
+cargo install texspace
+
+<span class="tok-c"># 2. Pull pre-built shards from R2 (e.g. gb, us_ca, eu, or planet)</span>
+texspace pull gb --with-buildings --out ./texspace-data
+
+<span class="tok-c"># 3. Geocode 100,000 addresses in parallel across all CPU cores</span>
+texspace batch --db ./texspace-data --input addresses.csv --output geocoded.csv
+
+<span class="tok-c"># 4. Or boot the Pelias-compatible HTTP API + embedded MapLibre demo UI</span>
+texspace serve --db ./texspace-data --host 0.0.0.0 --port 4000</pre>
+        </div>
+
+        <div id="pane-http" class="code-pane">
+          <button class="copy-btn" data-copy="#code-http">Copy</button>
+<pre id="code-http"><span class="tok-c"># Forward rooftop search (Pelias-compatible GeoJSON FeatureCollection)</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/search?text=10+Downing+Street,+London"</span>
+
+<span class="tok-c"># Reverse geocode any WGS84 point to nearest rooftop / street / admin</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/reverse?point.lat=51.5034&amp;point.lon=-0.1276"</span>
+
+<span class="tok-c"># Relational proximity query ("hospitals within 2km of SFO")</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/nearby?q=hospitals+within+2km+of+SFO"</span>
+
+<span class="tok-c"># Parallel bulk batch POST (Rayon multi-threaded across all cores)</span>
+curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <span class="tok-s">"Content-Type: application/json"</span> \
+  -d <span class="tok-s">'{"queries":["221B Baker St, London","350 5th Ave Apt 4B, NY","Shinjuku, Tokyo"]}'</span></pre>
+        </div>
+
+        <div id="pane-rust" class="code-pane">
+          <button class="copy-btn" data-copy="#code-rust">Copy</button>
+<pre id="code-rust"><span class="tok-c">// Cargo.toml: texspace-engine = "0.1"</span>
+<span class="tok-k">use</span> texspace_engine::{QueryOptions, TexspaceEngine};
+
+<span class="tok-k">fn</span> <span class="tok-f">main</span>() -&gt; anyhow::Result&lt;()&gt; {
+    <span class="tok-c">// Zero network calls. Opens memory-mapped SQLite shards in-process.</span>
+    <span class="tok-k">let</span> engine = TexspaceEngine::open(<span class="tok-s">"./texspace-data"</span>)?;
+    <span class="tok-k">let</span> resp = engine.search(<span class="tok-s">"221B Baker St, London"</span>, QueryOptions::default())?;
+
+    <span class="tok-k">if let</span> Some(hit) = resp.results.first() {
+        println!(<span class="tok-s">"{} =&gt; ({:.6}, {:.6}) [{:?}]"</span>, hit.label, hit.lat, hit.lon, hit.match_type);
+    }
+    Ok(())
+}</pre>
+        </div>
+
+        <div id="pane-mcp" class="code-pane">
+          <button class="copy-btn" data-copy="#code-mcp">Copy</button>
+<pre id="code-mcp"><span class="tok-c">// Give Claude, Cursor, or any MCP agent offline planet-scale spatial tools</span>
+{
+  <span class="tok-s">"mcpServers"</span>: {
+    <span class="tok-s">"texspace"</span>: {
+      <span class="tok-s">"command"</span>: <span class="tok-s">"texspace"</span>,
+      <span class="tok-s">"args"</span>: [<span class="tok-s">"mcp"</span>, <span class="tok-s">"--db"</span>, <span class="tok-s">"/var/lib/texspace"</span>]
+    }
+  }
+}
+<span class="tok-c">// Exposes geocode_search, geocode_structured, geocode_reverse,</span>
+<span class="tok-c">// geocode_nearby, geocode_batch, and index_meta — zero API keys!</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 7: OPEN GEO ECOSYSTEM & PROPER ATTRIBUTION -->
+  <section id="ecosystem">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">STANDING ON THE SHOULDERS OF OPEN MAPPERS</div>
+        <h2>100% open geospatial data. Properly credited.</h2>
+        <p>
+          <code>texspace</code> exists because thousands of mappers, cadastral agencies, and open-data foundations built the commons. Every shard ships with explicit attribution and clean open licensing.
+        </p>
+      </div>
+
+      <div class="eco-grid">
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>OpenStreetMap</h4>
+            <span class="lic">ODbL 1.0</span>
+          </div>
+          <p>Global street graph, rooftop address nodes/ways, intersections, buildings, and multilingual place names mapped by &copy; OpenStreetMap contributors.</p>
+        </div>
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>Overture Maps</h4>
+            <span class="lic">CDLA-P / ODbL</span>
+          </div>
+          <p>Global addresses, 750M+ building footprints for Tier-2.5 snapping, divisions, and high-confidence iconic landmarks.</p>
+        </div>
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>OpenAddresses</h4>
+            <span class="lic">Public / CC-BY</span>
+          </div>
+          <p>Authoritative municipal &amp; county rooftop address points and cadastral parcels across North America, Europe, and APAC.</p>
+        </div>
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>GeoNames</h4>
+            <span class="lic">CC-BY 4.0</span>
+          </div>
+          <p>69,613 Wikipedia-notoriety cities, 111,548 landmarks, 17,957 IATA airports, and international postal tables.</p>
+        </div>
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>MS Building Footprints</h4>
+            <span class="lic">ODbL</span>
+          </div>
+          <p>Global ML-derived rooftop footprints merged and S2-clustered into compact <code>buildings.db</code> sidecars for zero-road-offset snapping.</p>
+        </div>
+        <div class="eco-card">
+          <div class="eco-top">
+            <h4>Who's On First &amp; MapLibre</h4>
+            <span class="lic">CC0 / BSD</span>
+          </div>
+          <p>Administrative hierarchy gazetteer, Pelias GeoJSON schema compatibility, and open WebGL vector cartography in the live demo.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FINAL CTA -->
+  <div class="cta-band">
+    <div class="container">
+      <h2>Test any address on Earth right now.</h2>
+      <p>
+        Drop a 10,000-row CSV into the live parallel batch geocoder, click anywhere on the MapLibre dark vector map to reverse-geocode, or pull your first shard in 2 seconds.
+      </p>
+      <div class="btns">
+        <a href="/demo" class="btn btn-primary">Launch Full-Screen Map Playground &rarr;</a>
+        <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener" class="btn btn-ghost">cargo install texspace</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener" class="btn btn-ghost">View Source on GitHub</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:#e2e8f0;font-family:var(--font-display);">texspace</strong> &middot;
+        Pure-Rust engine dual-licensed <span class="mono">MIT OR Apache-2.0</span> &middot;
+        Map data &copy; OpenStreetMap contributors, Overture Maps, OpenAddresses, GeoNames.
+      </div>
+      <div class="footer-links">
+        <a href="/demo">/demo</a>
+        <a href="/openapi.json">/openapi.json</a>
+        <a href="/llms.txt">/llms.txt</a>
+        <a href="/health">/health</a>
+        <a href="https://crates.io/users/nside" target="_blank" rel="noopener">crates.io</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./assets/shards-data.js"></script>
+  <script src="./assets/world-dots.js"></script>
+  <script src="./assets/app.js"></script>
+</body>
+</html>

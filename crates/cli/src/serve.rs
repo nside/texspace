@@ -203,6 +203,7 @@ pub async fn run_server(
 
     let app = Router::new()
         .route("/", get(demo_ui))
+        .route("/demo", get(demo_ui))
         .route("/health", get(health))
         .route("/v1/meta", get(v1_meta))
         .route("/openapi.json", get(openapi_spec))

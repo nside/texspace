@@ -247,13 +247,13 @@
 <div id="app">
   <aside id="sidebar">
     <div class="header">
-      <div class="brand">
+      <a class="brand" href="/" style="text-decoration:none;color:inherit;" title="Back to texspace.dev">
         <div class="logo">T</div>
         <div>
           <h1>texspace</h1>
           <div class="sub">Pure-Rust · mmap SQLite · S2 Geometry</div>
         </div>
-      </div>
+      </a>
       <div class="status-pill" id="meta-pill"><span class="dot"></span><span>connecting...</span></div>
     </div>
 
@@ -899,8 +899,11 @@ document.getElementById('st-go').addEventListener('click', async () => {
   }
 });
 
-// Auto-run an iconic global query on load
-map.on('load', () => runSearch('350 5th Ave Apt 4B, New York, NY 10118'));
+// Auto-run query from ?q=... or an iconic global query on load
+map.on('load', () => {
+  const initQ = new URLSearchParams(window.location.search).get('q') || '350 5th Ave Apt 4B, New York, NY 10118';
+  runSearch(initQ);
+});
 </script>
 </body>
 </html>
