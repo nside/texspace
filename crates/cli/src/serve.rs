@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
-use axum::extract::{Query, State};
-use axum::http::{header, StatusCode};
-use axum::response::IntoResponse;
+use axum::extract::{Query, Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rayon::prelude::*;
@@ -184,6 +185,7 @@ pub async fn run_server(
     };
 
     let app = Router::new()
+        .route("/", get(demo_ui))
         .route("/health", get(health))
         .route("/v1/meta", get(v1_meta))
         .route("/openapi.json", get(openapi_spec))
@@ -197,16 +199,40 @@ pub async fn run_server(
         .route("/v1/reverse", get(v1_reverse))
         .route("/v1/nearby", get(v1_nearby_get).post(v1_nearby_post))
         .route("/v1/batch", post(v1_batch))
+        .layer(middleware::from_fn(cors_layer))
         .with_state(state);
 
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     info!(
         %addr,
-        "listening for Pelias + agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/meta, /openapi.json, /llms.txt)"
+        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/meta, /openapi.json, /llms.txt)"
     );
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+async fn demo_ui() -> Html<&'static str> {
+    Html(include_str!("demo.html"))
+}
+
+async fn cors_layer(req: Request, next: Next) -> Response {
+    let mut resp = if req.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(req).await
+    };
+    let h = resp.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Content-Type, Authorization"),
+    );
+    resp
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

@@ -838,10 +838,8 @@ pub fn resolve_and_rank_with_unit(
         let is_overture_poi = primary.source == Source::Overture && !is_container_layer(primary.layer);
         let overture_tiebreak = if is_overture_poi { 0.25 } else { 0.0 };
         let is_single_admin = interp.amr_indices.len() == 1 && is_container_layer(primary.layer);
-        let is_single_prominent_poi = interp.amr_indices.len() == 1
+        let is_iata_airport_hit = interp.amr_indices.len() == 1
             && matches!(primary.layer, Layer::Landmark | Layer::Campus)
-            && primary.popularity >= 0.75;
-        let is_iata_airport_hit = is_single_prominent_poi
             && tokens.len() == 1
             && tokens[0].len() == 3
             && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
@@ -850,16 +848,18 @@ pub fn resolve_and_rank_with_unit(
                 let ln = primary.name.to_ascii_lowercase();
                 ln.contains("airport") || ln.contains("aeroport") || ln.contains("flughafen")
             };
-        // For bare single-attribute admin or major landmark/airport queries (e.g. `"Paris"`,
-        // `"London"`, `"SFO"`, `"LHR"`), use a neutral compactness area and emphasize prominence
-        // so tiny hamlets or obscure 3-letter regions never outrank global metropolises or hubs.
-        let eff_focus_area = if is_single_admin || is_single_prominent_poi {
+        // For bare single-attribute admin queries (e.g. `"Paris"`, `"London"`) or 3-letter IATA
+        // airport codes (`"SFO"`, `"LHR"`), use a neutral compactness area and emphasize prominence
+        // so tiny hamlets never outrank global metropolises, and landmarks never hijack city names.
+        let eff_focus_area = if is_single_admin || is_iata_airport_hit {
             1e-6
         } else {
             interp.focus.area_steradians()
         };
-        let single_admin_pop_boost = if is_single_admin || is_single_prominent_poi {
-            primary.popularity * 1.10 + if is_iata_airport_hit { 0.55 } else { 0.0 }
+        let single_admin_pop_boost = if is_single_admin {
+            primary.popularity * 1.10
+        } else if is_iata_airport_hit {
+            primary.popularity * 1.10 + 0.55
         } else {
             0.0
         };

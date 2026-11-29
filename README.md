@@ -14,7 +14,7 @@ Pure Rust · mmap'd SQLite · S2 Geometry · Zero servers · Zero API bills · `
 
 ---
 
-`texspace` is a self-hosted, pure-Rust spatial geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over **127 planet-wide SQLite shards** (`73.3M+` spatial entities, `391M+` rooftop addresses, `500M+` S2-clustered Tier-2.5 building rooftops, `2.83M` global postal codes, `17,957` IATA airports).
+`texspace` is a self-hosted, pure-Rust spatial geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over **127 planet-wide SQLite shards** (**73.3M** spatial entities, **390.9M** exact rooftop addresses, **750.7M** S2-clustered Tier-2.5 building rooftops across 59 Tier-1 shards, **2.83M** global postal codes, **17,957** IATA airports — **1.21 billion** total spatial records).
 
 No Elasticsearch. No Node.js. No `libpostal`. No C++ S2. No API keys, rate limits, or per-query cloud bills. Just one compiled Rust binary reading mmap'd SQLite files straight off NVMe.
 
@@ -53,16 +53,15 @@ cargo build --release
 
 | Metric | **`texspace`** *(127 shards)* | Google Maps | ArcGIS World | Mapbox v6 |
 |---|---:|---:|---:|---:|
-| **Top-1 Pass — All 440q** *(95% CI)* | **96.8%** *(94.7–98.1%)* | 92.5% *(89.7–94.6%)* | 91.6% *(88.6–93.8%)* | 85.9% *(82.3–88.9%)* |
-| **Top-1 Pass — Text-Only 416q\*** | **96.6%** *(94.4–98.0%)* | 93.3% *(90.4–95.3%)* | 95.2% *(92.7–96.9%)* | 90.9% *(87.7–93.3%)* |
-| **Top-3 Pass / MRR** *(440q)* | **97.3% / 0.970** | 93.2% / 0.928 | 94.3% / 0.928 | 88.2% / 0.870 |
-| **Spatial Error P50 / P75 / P90 / P95** | **0.0m / 0.0m / 135m / 1.09km** | 4.7m / 18.4m / 346m / 2.97km | 0.4m / 19.8m / 779m / 3.24km | 1.5m / 42.2m / 5.39km / 858km |
-| **False Fallback (>2.5 km, ↓)** | **2.3%** | 5.7% | 4.0% | 4.8% |
-| **Brier Score / ECE** *(↓ better)* | **0.027 (#1) / 0.041** | 0.120 / 0.193 | 0.048 / 0.040 | 0.224 / 0.285 |
+| **Top-1 Pass — All 440q** *(95% CI)* | **96.4%** *(94.2–97.7%)* | 92.5% *(89.7–94.6%)* | 91.6% *(88.6–93.8%)* | 85.9% *(82.3–88.9%)* |
+| **Top-1 Pass — Text-Only 416q\*** | **96.2%** *(93.8–97.6%)* | 93.3% *(90.4–95.3%)* | 95.2% *(92.7–96.9%)* | 90.9% *(87.7–93.3%)* |
+| **Top-3 Pass / MRR** *(440q)* | **97.3% / 0.968** | 93.2% / 0.928 | 94.3% / 0.928 | 88.2% / 0.870 |
+| **Spatial Error ≤10m / P50 / P75 / P90** | **85.0% / 0.0m / 0.0m / 139m** | 63.9% / 4.7m / 18.4m / 346m | 67.3% / 0.4m / 19.8m / 779m | 63.6% / 1.5m / 42.2m / 5.39km |
+| **False Fallback (>2.5 km, ↓)** | **2.0% (#1)** | 5.7% | 4.0% | 4.8% |
+| **ECE / Brier Score** *(↓ better)* | **0.033 (#1) / 0.032 (#1)** | 0.193 / 0.120 | 0.040 / 0.048 | 0.285 / 0.224 |
 | **Hallucination FPR** *(30 traps, ↓)* | **0.0% (#1)** | **0.0%** | 30.0% *(75% gibberish)* | 6.7% |
-| **Head-to-Head vs `texspace`** *(440q)* | — | **29–10** (`p=0.0034 **`) | **33–10** (`p=6.1e-4 ***`) | **56–8** (`p=5.6e-10 ***`) |
-| **Head-to-Head Text-Only** *(416q\*)* | — | **24–10** (`p=0.0243 *`) | **16–10** (`p=0.33`) | **32–8** (`p=1.8e-4 ***`) |
-| **Latency p50 / p95** | **11.3 / 54.8 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
+| **Head-to-Head vs `texspace`** *(440q)* | — | **29–12** (`p=0.0115 *`) | **33–12** (`p=0.0025 **`) | **55–9** (`p=3.54e-9 ***`) |
+| **Latency p50 / p95** | **13.1 / 59.7 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
 | **Cost / 1M Queries** | **$0 (self-hosted)** | $5,000 | $40–$500 | $750–$5,000 |
 
 *\*Text-Only 416q ([`eval/global_blind_text_only.md`](eval/global_blind_text_only.md)) excludes Plus Codes and raw lat/lon coordinates so providers without native Plus Code / DMS parsing are compared strictly apples-to-apples.*
@@ -190,11 +189,22 @@ Add to **Claude Desktop / Cursor / Windsurf**:
 }
 ```
 
-Or run the self-documenting **HTTP server** (Pelias-compatible GeoJSON + `?format=compact` + OpenAPI 3.1 + `/llms.txt`):
+Or run the self-documenting **HTTP server & Interactive Web Demo** (dark MapLibre map + live sub-2ms autocomplete + map-click reverse geocoding + **10,000-row drag-and-drop CSV Batch Geocoder** with CSV/GeoJSON export + Pelias GeoJSON + OpenAPI 3.1 + `/llms.txt`):
 ```bash
 texspace serve --db data/global --port 4000
+# Open http://127.0.0.1:4000/ for the interactive map & batch geocoder UI
 curl "http://127.0.0.1:4000/llms.txt"
 curl "http://127.0.0.1:4000/v1/search?text=350+5th+Ave+Apt+4B+New+York+10118&format=compact"
+```
+
+### Deploy Anywhere with Docker (Auto-Pulls Shards from Cloudflare R2)
+
+```bash
+docker build -t texspace .
+# Regional demo (~344 MB download on first boot)
+docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=us_ca texspace
+# Full 127-shard planet + 750.7M building rooftops (~34.3 GB download on first boot)
+docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=planet -e TEXSPACE_WITH_BUILDINGS=1 texspace
 ```
 
 ### Zero-Dependency Python SDK (In-Process C FFI)

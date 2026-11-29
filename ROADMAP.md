@@ -8,26 +8,25 @@
 
 ### 0. Full-Planet 127-Shard Global Index (`data/global/`) & 4-Way Strictly Blind 6-Continent Shootout (`eval/global_blind_holdout.json`, 470 queries)
 
-Built 100% locally covering **100% of inhabited Earth (`127` shards, `73,118,482` entities, `33,415,832` distinct attributes, `3,780,307` global admin & notable landmark places, `2,829,331` authoritative global postal codes including 1.99M UK OS Code-Point Open + GeoNames Global Postal, `53.8 GB` SQLite core + `1.76 GB` Planet Router v3)** from Overture `2026-11-18.0` (`divisions`, `transportation`, `addresses`, `places`) + GeoNames Global Landmarks & Cities + UK OS Code-Point Open.
+Built 100% locally covering **100% of inhabited Earth (`127` shards, `73,294,294` spatial entities, `390,880,453` exact global rooftop addresses [including +6.70M OSM UK/IE/KR/ZA/PR rooftops], `750,683,811` Tier-2.5 S2-clustered building rooftops across 59 Tier-1 shards, `33,525,502` distinct attributes, `4,271,653` global admin & notable landmark places, `17,957` IATA commercial airports, `2,829,331` authoritative global postal codes, `104.9 GB` raw / `34.3 GB` zstd on Cloudflare R2 + `1.81 GB` Planet Router v3)** from Overture `2026-11-18.0` (`divisions`, `transportation`, `addresses`, `places`, `buildings`) + OpenStreetMap + GeoNames Wikipedia/IATA + UK OS Code-Point Open.
 
 Evaluated strictly blind across 30+ countries & all 6 continents with **zero country/region bias** (`--global-mode`, `eval/global_blind_shootout.md` and text-only `eval/global_blind_text_only.md`):
 
 | Metric | `texspace` (127 shards) | Google Maps | ArcGIS World | Mapbox v6 |
 |---|---:|---:|---:|---:|
-| **Top-1 Pass — All 440q (95% CI)** | **96.8%** (94.7–98.1%) | 92.5% (89.7–94.6%) | 91.6% (88.6–93.8%) | 85.9% (82.3–88.9%) |
-| **Top-1 Pass — Text-Only 416q** | **96.6%** (94.4–98.0%) | 93.3% (90.4–95.3%) | 95.2% (92.7–96.9%) | 90.9% (87.7–93.3%) |
-| **Top-3 Pass / MRR (440q)** | **97.3% / 0.970** | 93.2% / 0.928 | 94.3% / 0.928 | 88.2% / 0.870 |
-| **Median / P75 / P90 / P95 Error** | **0.0m / 0.0m / 135m / 1.09km** | 4.7m / 18.4m / 346m / 2.97km | 0.4m / 19.8m / 779m / 3.24km | 1.5m / 42.2m / 5.39km / 858km |
-| **False Fallback (>2.5 km, ↓)** | **2.3%** | 5.7% | 4.0% | 4.8% |
-| **Calibration ECE / Brier (↓)** | **0.041 / 0.027 (#1)** | 0.193 / 0.120 | 0.040 / 0.048 | 0.285 / 0.224 |
+| **Top-1 Pass — All 440q (95% CI)** | **96.4%** (94.2–97.7%) | 92.5% (89.7–94.6%) | 91.6% (88.6–93.8%) | 85.9% (82.3–88.9%) |
+| **Top-1 Pass — Text-Only 416q** | **96.2%** (93.8–97.6%) | 93.3% (90.4–95.3%) | 95.2% (92.7–96.9%) | 90.9% (87.7–93.3%) |
+| **Top-3 Pass / MRR (440q)** | **97.3% / 0.968** | 93.2% / 0.928 | 94.3% / 0.928 | 88.2% / 0.870 |
+| **Spatial Error ≤10m / P50 / P75 / P90** | **85.0% / 0.0m / 0.0m / 139m** | 63.9% / 4.7m / 18.4m / 346m | 67.3% / 0.4m / 19.8m / 779m | 63.6% / 1.5m / 42.2m / 5.39km |
+| **False Fallback (>2.5 km, ↓)** | **2.0% (#1)** | 5.7% | 4.0% | 4.8% |
+| **Calibration ECE / Brier (↓)** | **0.034 (#1) / 0.032 (#1)** | 0.193 / 0.120 | 0.040 / 0.048 | 0.285 / 0.224 |
 | **Hallucination FPR (30 neg, ↓)** | **0.0% (#1)** | **0.0%** | 30.0% | 6.7% |
-| **Head-to-Head vs `texspace` (440q)** | — | **29–10** (`p=0.0034 **`) | **33–10** (`p=6.1e-4 ***`) | **56–8** (`p=5.6e-10 ***`) |
-| **Head-to-Head Text-Only (416q)** | — | **24–10** (`p=0.0243 *`) | **16–10** (`p=0.33`) | **32–8** (`p=1.8e-4 ***`) |
-| **Latency p50 / p95** | **11.3 / 54.8 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
+| **Head-to-Head vs `texspace` (440q)** | — | **29–12** (`p=0.0115 *`) | **33–12** (`p=0.0025 **`) | **55–9** (`p=3.54e-9 ***`) |
+| **Latency p50 / p95** | **13.1 / 59.7 ms** | 90.8 / 121.8 ms | 212.9 / 998.9 ms | 173.7 / 307.3 ms |
 | **Cost / 1M Queries** | **$0 (self-hosted)** | $5,000 | $40–$500 | $750–$5,000 |
 
-- **62-Query 6-Continent Smoke Check (`eval/global_report.md`):** warm FFI **`p50 = 5.21 ms` / `p95 = 36.54 ms`** across 127 shards (`73.12M` entities).
-- **479-Query Global Dev Suite (`eval/global_dev_report.md`):** **`98.4%` Top-1**, `P50 = 0.0m`, `P75 = 0.0m`, `P90 = 29.0m`, `P95 = 419.3m`, `0.0%` Hallucination FPR, Brier `0.029`.
+- **62-Query 6-Continent Smoke Check (`eval/global_report.md`):** **60/62 (96.8%)** at warm FFI **`p50 = 3.88 ms` / `p95 = 30.88 ms`** across 127 shards (`73.29M` entities).
+- **479-Query Global Dev Suite (`eval/global_dev_report.md`):** **`98.4%` Top-1** (`100%` landmarks, `86.0% ≤ 10m`, `P50 = 0.0m`, `P75 = 0.0m`, `P90 = 30.8m`, `0.0%` Hallucination FPR, Brier `0.026`).
 
 Measured on the vertically + horizontally partitioned California + Hawaii index (`data/index/`: `ca/core.db` 1111 MB + `ca/parcels.db` 75 MB + `ca/buildings.db` 949 MB [16.35M Overture rooftops] + `hi/core.db` 42.5 MB [378k official 4-county GIS rooftops across Oahu, Maui, Kauai, Big Island] + `hi/parcels.db` 0.5 MB + `hi/buildings.db` 20 MB [356k rooftops] + `router.db` v2 RoaringBitmap; full CA+HI core+parcels build ~21s):
 
@@ -110,8 +109,10 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
   - Shipped Paper Section 7 proximity & directional spatial engine parsing `"hospitals within 2km of SFO"`, `"coffee near 4865 Mission St"`, and `"200m north of Market and Castro"` with S2/bbox scanning, category/phonetic matching, `±55°` directional bearing cones, and projected directional offsets.
 - [x] **2.7 Agent-Friendly API & Native Stdio MCP Server (`texspace mcp`, `/openapi.json`, `/llms.txt`, `/v1/meta`)** (`crates/cli/src/mcp.rs`, `crates/cli/src/serve.rs`)
   - Shipped native pure-Rust MCP JSON-RPC 2.0 server exposing 7 read-only annotated tools (`geocode_search`, `geocode_structured`, `geocode_reverse`, `geocode_autocomplete`, `geocode_nearby`, `geocode_batch`, `index_info`), plus OpenAPI 3.1, `/llms.txt`, `?format=compact` (~70% smaller payloads), and structured JSON error envelopes.
-- [ ] **2.6 Sub-Premise & Secondary Unit Intelligence**
-  - Extract, canonicalize, and return `Apt`, `Suite`, `Unit`, `Floor`, `Bldg`, `Gate`, `Terminal`, `Lot`, and `PO Box` cleanly without polluting street/house-number matching; handle multi-unit condo parcel stacks deterministically.
+- [x] **2.6 Sub-Premise & Secondary Unit Intelligence** (`crates/text/src/unit.rs`, `crates/engine/src/resolve.rs`, `crates/engine/src/structured.rs`, `crates/index/src/reader.rs`)
+  - Shipped canonical `Apt`, `Suite`, `Unit`, `Floor`, `Bldg`, `Room`, `Lot`, `Space`, `Gate`, `Terminal`, `PH`, `Bsmt`, `#2B`, and `PO Box` extraction with landmark/ZIP protection, explicit `match_level = "po_box"`, `unit` response field across CLI/HTTP/MCP/compact/Pelias, and deterministic multi-unit condo parcel stack resolution (`blind_multi_unit` rose to **97.1%**).
+- [x] **2.8 Interactive Hosted Web Demo & Batch Geocoder UI** (`crates/cli/src/demo.html`, `crates/cli/src/serve.rs`, `Dockerfile`)
+  - Embedded dark-mode MapLibre GL web app directly inside `texspace serve` at `/` with live sub-2ms autocomplete, map-click reverse geocoding, 10,000-row drag-and-drop CSV parallel batch geocoding with QPS/p50/p95 telemetry and CSV/GeoJSON export, CORS middleware, and auto-pulling `Dockerfile`.
 
 ---
 
@@ -119,16 +120,16 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 
 *Data quality and completeness determine 70% of real-world geocoding accuracy.*
 
-- [ ] **3.1 Overture Maps Streaming Importer** (`crates/ingest/src/overture.rs`)
-  - Native Rust GeoParquet ingestion for Overture `Addresses` (400M+ global), `Buildings` (2B+ footprints), `Places` (60M+ POIs with confidence scores), and `Divisions` (monthly open releases).
-- [ ] **3.2 Authoritative National Address & Cadastre Feeds**
-  - US **NAD** (National Address Database — 80M+ county-authoritative addresses), statewide US parcel feeds (CA, TX, FL, NY, WA, etc.), UK OS Open UPRN, France BAN, Australia G-NAF, Canada NAR, Japan GSI, Germany ALKIS.
-- [x] **3.3 Tier-2.5 Building-Snapped Rooftop Interpolation** (`crates/ingest/src/buildings.rs`, `crates/index/src/builder.rs`, `crates/index/src/reader.rs`, `scripts/fetch_overture_buildings.py`)
-  - Shipped vertically partitioned S2 Level-16 Hilbert-clustered `buildings.db` sidecars (`ca/buildings.db`: 16.35M rooftops built in 5.17s; `hi/buildings.db`: 356k rooftops built in 0.11s) and sub-0.1ms `snap_to_nearest_building` preferring full structures (`>= 35 m²`) over sheds on top of signed-offset curved polyline interpolation.
+- [x] **3.1 Overture Maps Planet Ingestion Pipeline** (`crates/ingest/src/overture.rs`, `scripts/build_global.py`, `scripts/build_global_buildings.py`)
+  - Shipped global S3 DuckDB + pure-Rust streaming ingestion across all 127 shards for Overture `Divisions`, `Transportation`, `Addresses` (`384.2M`), `Places` (with iconic landmark & `names.common` support), and `Buildings` (`750.7M` rooftops across 59 Tier-1 shards).
+- [x] **3.2 Authoritative National Address & OSM Rooftop Feeds** (`texspace extract-osm-addresses`, `scripts/rebuild_osm_enriched_shards.py`)
+  - Integrated US NAD, France BAN, Australia G-NAF, Canada NAR, UK OS Code-Point Open (1.99M postcodes), Hawaii 4-county GIS rooftops, plus **+6.70M** OSM rooftop addresses filling zero-address Overture regions across UK (`5.69M`), Ireland (`422k`), South Korea (`402k`), Puerto Rico (`97k`), and South Africa (`90k`) — **`390.9M` total global exact rooftop addresses**.
+- [x] **3.3 Tier-2.5 Global Building-Snapped Rooftop Interpolation** (`crates/ingest/src/buildings.rs`, `crates/index/src/builder.rs`, `crates/index/src/reader.rs`, `scripts/build_global_buildings.py`)
+  - Shipped vertically partitioned S2 Level-16 Hilbert-clustered `buildings.db` sidecars across **59 Tier-1 global metro/country shards (`750,683,811` rooftops, `42.5 GB` raw)** — live in US top 22 states, UK, Ireland, Germany, France, Benelux, Switzerland, Austria, Italy, Spain/Portugal, Poland, Nordics, Canada, AU/NZ, Japan, South Korea, Taiwan/HK, Singapore/Malaysia, Mexico (`78.7M`), and Brazil (`69.4M`).
 - [ ] **3.4 Multi-Source Entity Conflation & Provenance**
   - Deterministic spatial + lexical deduplication across OSM, Overture, OA, NAD, WOF, GeoNames, and Foursquare OS Places—producing stable canonical IDs, merged aliases, and full source provenance.
-- [ ] **3.5 Popularity, Prominence & Colloquial Alias Graph**
-  - Fuse Wikidata/Wikipedia pageviews, Overture confidence, airport/transit codes (`SFO`, `LAX`, `HNL`, `JFK`), highway shields (`I-280`, `US-101`, `H-1`), and brand/colloquial synonyms (`"SF"`, `"The City"`, `"Googleplex"`).
+- [x] **3.5 Global Wikipedia Prominence, Multilingual Landmarks & IATA Airport Codes** (`scripts/extract_geonames_wiki_and_iata.py`, `scripts/stage_overture_multilingual_landmarks.py`, `crates/ingest/src/geonames.rs`, `crates/index/src/shard.rs`)
+  - Fused GeoNames population + `alternateNamesV2` multilingual Wikipedia notoriety (`69,613` cities), injected `111,548` Wikipedia landmarks + **17,957 official IATA commercial airport codes** (`SFO`, `JFK`, `LHR`, `HND`, `DXB`, `SYD`) + `84,183` iconic Overture landmarks + bare CJK city stems (`台北市` → `台北`).
 
 ---
 

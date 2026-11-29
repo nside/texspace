@@ -8,13 +8,13 @@
 
 | Provider | Queries | Top-1 Pass (95% CI) | Top-3 Pass | MRR | Miss | False Fallback (>2.5km) | p50 ms | p95 ms | Est. Cost / 1M |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace** | 449 | 98.4% (96.8–99.2%) | 98.7% | 0.986 | 0.0% | 0.6% | 17.7 | 78.8 | $0 (self-hosted) |
+| **texspace** | 449 | 98.4% (96.8–99.2%) | 98.7% | 0.986 | 0.0% | 0.6% | 15.8 | 78.4 | $0 (self-hosted) |
 
 ## Spatial Error Distribution — CDF & Quantiles (Top-1, Standard Queries)
 
 | Provider | ≤10m | ≤25m | ≤50m | ≤100m | ≤250m | ≤1km | ≤2.5km | Median (P50) | P75 | P90 | P95 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace** | 85.7% | 89.3% | 90.9% | 92.0% | 93.3% | 95.8% | 98.2% | 0.0m | 0.0m | 29.0m | 604.2m |
+| **texspace** | 86.0% | 89.1% | 90.9% | 92.0% | 93.3% | 95.8% | 98.2% | 0.0m | 0.0m | 30.8m | 604.2m |
 
 ## Per-Slice Top-1 Accuracy (Within Target Error)
 

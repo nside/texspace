@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>texspace — Planet-Scale Sub-2ms Geocoding Demo</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --bg: #080c12;
+    --panel: rgba(13, 18, 28, 0.92);
+    --panel-solid: #0d121c;
+    --card: #131a28;
+    --card-hover: #1a2335;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-hi: rgba(56, 189, 248, 0.45);
+    --text: #eef2f8;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --violet: #a78bfa;
+    --rose: #fb7185;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+  #app { display: flex; height: 100vh; width: 100vw; }
+
+  /* Sidebar */
+  #sidebar {
+    width: 470px;
+    min-width: 390px;
+    max-width: 560px;
+    height: 100%;
+    background: var(--panel);
+    backdrop-filter: blur(18px);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 10;
+  }
+
+  .header {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, #38bdf8, #10b981);
+    display: grid; place-items: center; font-weight: 800; color: #051019; font-size: 15px;
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand .sub { font-size: 11px; color: var(--muted); }
+  .status-pill {
+    font-family: var(--mono); font-size: 11px; padding: 4px 9px; border-radius: 999px;
+    background: rgba(16, 185, 129, 0.12); color: var(--emerald);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+
+  /* Tabs */
+  .tabs {
+    display: flex; padding: 8px 14px 0; gap: 6px; border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    flex: 1; padding: 9px 10px; border: none; background: transparent; color: var(--muted);
+    font-size: 12.5px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .pane { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .pane.active { display: flex; }
+  .scroll { flex: 1; overflow-y: auto; padding: 14px 16px 20px; }
+  .scroll::-webkit-scrollbar { width: 6px; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.22); border-radius: 3px; }
+
+  /* Inputs */
+  .search-wrap { position: relative; margin-bottom: 10px; }
+  .search-row { display: flex; gap: 8px; }
+  input[type="text"], textarea, select {
+    width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 10px 12px; font-size: 13.5px; outline: none; font-family: var(--sans);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus, textarea:focus, select:focus {
+    border-color: var(--border-hi); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+  }
+  textarea { font-family: var(--mono); font-size: 12px; line-height: 1.5; resize: vertical; }
+
+  .btn {
+    background: linear-gradient(135deg, #0ea5e9, #10b981); color: #04131c; font-weight: 700;
+    border: none; border-radius: 9px; padding: 9px 14px; font-size: 12.5px; cursor: pointer;
+    white-space: nowrap; transition: transform 0.1s, opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.92; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-ghost {
+    background: var(--card); color: var(--text); border: 1px solid var(--border); font-weight: 600;
+  }
+  .btn-ghost:hover { background: var(--card-hover); border-color: var(--border-hi); }
+  .btn-sm { padding: 6px 10px; font-size: 11.5px; border-radius: 7px; }
+
+  /* Autocomplete dropdown */
+  #ac-list {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+    background: #101725; border: 1px solid var(--border-hi); border-radius: 10px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65); z-index: 50; display: none; overflow: hidden;
+  }
+  .ac-item {
+    padding: 9px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; border-bottom: 1px solid var(--border); font-size: 12.5px;
+  }
+  .ac-item:last-child { border-bottom: none; }
+  .ac-item:hover { background: var(--card-hover); }
+  .ac-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+
+  /* Chips */
+  .controls-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .controls-row label { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .controls-row select { width: auto; padding: 5px 8px; font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip {
+    font-size: 11px; padding: 4px 8px; border-radius: 6px; background: var(--card);
+    border: 1px solid var(--border); color: #cbd5e1; cursor: pointer; transition: all 0.12s;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--text); background: rgba(56, 189, 248, 0.1); }
+  .chip.trap { border-color: rgba(251, 113, 133, 0.35); color: #fda4af; }
+
+  /* Metrics strip */
+  .metrics {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+  }
+  .metric {
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+  }
+  .metric .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .metric .v { font-family: var(--mono); font-size: 14.5px; font-weight: 700; margin-top: 2px; color: var(--text); }
+  .metric .v.green { color: var(--emerald); }
+  .metric .v.cyan { color: var(--accent); }
+
+  /* Result cards */
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; margin-bottom: 9px; cursor: pointer; transition: all 0.14s;
+  }
+  .card:hover, .card.selected { border-color: var(--border-hi); background: var(--card-hover); }
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .card-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .badge {
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 5px; font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .b-rooftop { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16,185,129,0.3); }
+  .b-bldg { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border-color: rgba(56,189,248,0.3); }
+  .b-poi { background: rgba(167, 139, 250, 0.15); color: #c4b5fd; border-color: rgba(167,139,250,0.3); }
+  .b-pobox { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border-color: rgba(245,158,11,0.3); }
+  .b-warn { background: rgba(251, 113, 133, 0.15); color: #fda4af; border-color: rgba(251,113,133,0.35); }
+  .b-neutral { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border-color: rgba(148,163,184,0.2); }
+  .coords { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+  /* Batch dropzone & table */
+  .dropzone {
+    border: 1.5px dashed rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 10px 12px;
+    text-align: center; font-size: 12px; color: var(--muted); margin-bottom: 10px;
+    background: rgba(56, 189, 248, 0.04); cursor: pointer; transition: all 0.15s;
+  }
+  .dropzone.drag { background: rgba(56, 189, 248, 0.14); border-color: var(--accent); color: var(--text); }
+  .batch-actions { display: flex; gap: 7px; flex-wrap: wrap; margin: 10px 0 12px; align-items: center; }
+  .batch-table-wrap {
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th {
+    text-align: left; padding: 7px 8px; background: #0f1623; color: var(--muted);
+    font-weight: 600; border-bottom: 1px solid var(--border); position: sticky; top: 0;
+  }
+  td { padding: 7px 8px; border-bottom: 1px solid rgba(148,163,184,0.08); vertical-align: top; }
+  tr.row-click { cursor: pointer; }
+  tr.row-click:hover { background: var(--card-hover); }
+  .mono { font-family: var(--mono); }
+
+  /* JSON inspector */
+  details.json-box { margin-top: 12px; background: #0a0f18; border: 1px solid var(--border); border-radius: 9px; }
+  details.json-box summary {
+    padding: 8px 11px; font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  pre.json-pre {
+    padding: 10px 12px; font-family: var(--mono); font-size: 11px; color: #93c5fd;
+    overflow-x: auto; max-height: 240px; border-top: 1px solid var(--border);
+  }
+
+  /* Map container */
+  #map-wrap { flex: 1; position: relative; }
+  #map { width: 100%; height: 100%; }
+  .map-hud {
+    position: absolute; top: 14px; right: 14px; z-index: 5;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+    font-size: 11.5px; color: var(--muted); display: flex; gap: 12px; align-items: center;
+  }
+  .map-hud strong { color: var(--text); font-family: var(--mono); }
+  .legend {
+    position: absolute; bottom: 26px; right: 14px; z-index: 5;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 9px; padding: 7px 11px;
+    font-size: 11px; display: flex; gap: 10px; color: var(--muted);
+  }
+  .leg-item { display: flex; align-items: center; gap: 5px; }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  .footer {
+    padding: 9px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .footer a { color: var(--accent); text-decoration: none; }
+  .footer a:hover { text-decoration: underline; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .empty-state {
+    padding: 16px; border-radius: 10px; background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.25); font-size: 12.5px; line-height: 1.5;
+  }
+
+  @media (max-width: 860px) {
+    #app { flex-direction: column; }
+    #sidebar { width: 100%; max-width: 100%; min-width: 0; height: 55vh; border-right: none; border-bottom: 1px solid var(--border); }
+    #map-wrap { height: 45vh; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="header">
+      <div class="brand">
+        <div class="logo">T</div>
+        <div>
+          <h1>texspace</h1>
+          <div class="sub">Pure-Rust · mmap SQLite · S2 Geometry</div>
+        </div>
+      </div>
+      <div class="status-pill" id="meta-pill"><span class="dot"></span><span>connecting...</span></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="search">Search &amp; Reverse</button>
+      <button class="tab" data-tab="batch">Batch Geocoder</button>
+      <button class="tab" data-tab="structured">Structured / Nearby</button>
+    </div>
+
+    <!-- TAB 1: SEARCH -->
+    <div class="pane active" id="pane-search">
+      <div class="scroll">
+        <div class="search-wrap">
+          <div class="search-row">
+            <input id="q-input" type="text" placeholder="Address, landmark, IATA code, Plus Code, or lat,lon..." autocomplete="off" />
+            <button class="btn" id="q-go">Geocode</button>
+          </div>
+          <div id="ac-list"></div>
+        </div>
+
+        <div class="controls-row">
+          <label>Profile
+            <select id="q-profile">
+              <option value="balanced">balanced</option>
+              <option value="delivery">delivery</option>
+              <option value="real_estate">real_estate</option>
+              <option value="consumer">consumer</option>
+              <option value="emergency">emergency</option>
+            </select>
+          </label>
+          <span style="font-size:11px;color:var(--muted);">Tip: click map to reverse geocode</span>
+        </div>
+
+        <div class="chips" id="sample-chips">
+          <span class="chip" data-q="350 5th Ave Apt 4B, New York, NY 10118">NYC Apt 4B</span>
+          <span class="chip" data-q="10 Downing Street, London, SW1A 2AA">10 Downing St</span>
+          <span class="chip" data-q="221B Baker Street Suite 2, London">221B Baker St</span>
+          <span class="chip" data-q="Friedrichstraße 43, 10117 Berlin">Berlin</span>
+          <span class="chip" data-q="Shinjuku, Tokyo">Shinjuku, Tokyo</span>
+          <span class="chip" data-q="台北101">台北101</span>
+          <span class="chip" data-q="Sky Tower, Auckland">Sky Tower NZ</span>
+          <span class="chip" data-q="SFO">SFO</span>
+          <span class="chip" data-q="LHR">LHR</span>
+          <span class="chip" data-q="PO Box 1234, San Francisco, CA 94112">PO Box</span>
+          <span class="chip" data-q="8Q7XMQJ9+X7">Plus Code</span>
+          <span class="chip trap" data-q="4865 Mission St 94112 Oakland">Conflict Trap</span>
+          <span class="chip trap" data-q="9999 Zyxqwk Blv, San Francisco, CA">Fake Street Trap</span>
+        </div>
+
+        <div class="metrics" id="search-metrics" style="display:none;">
+          <div class="metric"><div class="k">Latency</div><div class="v green" id="m-ms">—</div></div>
+          <div class="metric"><div class="k">Match Level</div><div class="v cyan" id="m-lvl" style="font-size:12px;">—</div></div>
+          <div class="metric"><div class="k">Confidence</div><div class="v" id="m-conf">—</div></div>
+          <div class="metric"><div class="k">API Cost</div><div class="v green">$0</div></div>
+        </div>
+
+        <div id="search-results"></div>
+
+        <details class="json-box" id="search-json-box" style="display:none;">
+          <summary><span>API Response &amp; cURL</span><span class="mono" id="copy-curl" style="color:var(--accent);">Copy cURL</span></summary>
+          <pre class="json-pre" id="search-json"></pre>
+        </details>
+      </div>
+    </div>
+
+    <!-- TAB 2: BATCH -->
+    <div class="pane" id="pane-batch">
+      <div class="scroll">
+        <div class="dropzone" id="csv-drop">
+          Drop a <strong>.csv</strong> or <strong>.txt</strong> file here (or click to browse) — up to <strong>10,000</strong> addresses per batch
+          <input type="file" id="csv-file" accept=".csv,.txt" style="display:none;" />
+        </div>
+
+        <textarea id="batch-input" rows="7" placeholder="Paste one address per line..."></textarea>
+
+        <div class="batch-actions">
+          <button class="btn" id="batch-go">Geocode Batch</button>
+          <select id="batch-profile" style="width:auto;padding:7px 10px;font-size:12px;">
+            <option value="balanced">balanced</option>
+            <option value="delivery">delivery</option>
+            <option value="real_estate">real_estate</option>
+            <option value="emergency">emergency</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="batch-load-sample">Load 25 Global</button>
+          <button class="btn btn-ghost btn-sm" id="batch-dl-csv" disabled>CSV</button>
+          <button class="btn btn-ghost btn-sm" id="batch-dl-geojson" disabled>GeoJSON</button>
+        </div>
+
+        <div class="metrics" id="batch-metrics" style="display:none;">
+          <div class="metric"><div class="k">Total Time</div><div class="v green" id="bm-ms">—</div></div>
+          <div class="metric"><div class="k">Throughput</div><div class="v cyan" id="bm-qps">—</div></div>
+          <div class="metric"><div class="k">Matched</div><div class="v" id="bm-hit">—</div></div>
+          <div class="metric"><div class="k">p50 / p95</div><div class="v" id="bm-lat" style="font-size:12px;">—</div></div>
+        </div>
+
+        <div id="batch-results-wrap" style="display:none;">
+          <div class="batch-table-wrap">
+            <table>
+              <thead>
+                <tr><th>#</th><th>Query</th><th>Match / Label</th><th>ms</th></tr>
+              </thead>
+              <tbody id="batch-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: STRUCTURED & NEARBY -->
+    <div class="pane" id="pane-structured">
+      <div class="scroll">
+        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Relational Nearby Search</div>
+        <div class="search-row" style="margin-bottom:8px;">
+          <input id="nb-input" type="text" value="hospitals within 3km of SFO" />
+          <button class="btn" id="nb-go">Search</button>
+        </div>
+        <div class="chips" style="margin-bottom:16px;">
+          <span class="chip nb-chip" data-q="hospitals within 3km of SFO">Hospitals near SFO</span>
+          <span class="chip nb-chip" data-q="parks within 2km of Times Square, New York">Parks near Times Sq</span>
+          <span class="chip nb-chip" data-q="200m north of Market St and Castro St, San Francisco">200m N of Market &amp; Castro</span>
+        </div>
+
+        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Structured Field Geocoding</div>
+        <div class="grid2">
+          <input id="st-hn" type="text" placeholder="House # (e.g. 4865)" value="4865" />
+          <input id="st-unit" type="text" placeholder="Unit (e.g. Apt 4B)" value="ste 210" />
+        </div>
+        <div style="margin-bottom:8px;">
+          <input id="st-st" type="text" placeholder="Street (e.g. Mission St)" value="Mission St" />
+        </div>
+        <div class="grid2">
+          <input id="st-loc" type="text" placeholder="City (e.g. Oakland)" value="Oakland" />
+          <input id="st-pc" type="text" placeholder="Postcode (e.g. 94112)" value="94112" />
+        </div>
+        <button class="btn" id="st-go" style="width:100%;margin-bottom:12px;">Structured Geocode (with Conflict Detection)</button>
+        <div id="extra-results"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>API: <a href="/openapi.json" target="_blank">OpenAPI 3.1</a> · <a href="/llms.txt" target="_blank">/llms.txt</a> · <a href="/v1/meta" target="_blank">/v1/meta</a></span>
+      <span class="mono">$0 / 1M queries</span>
+    </div>
+  </aside>
+
+  <main id="map-wrap">
+    <div id="map"></div>
+    <div class="map-hud">
+      <span>Click map for <strong>&lt;1 ms reverse</strong></span>
+      <span id="hud-coord" class="mono">0.0000, 0.0000</span>
+    </div>
+    <div class="legend">
+      <span class="leg-item"><span class="leg-dot" style="background:#10b981;"></span>Parcel/Rooftop</span>
+      <span class="leg-item"><span class="leg-dot" style="background:#38bdf8;"></span>Building Snap</span>
+      <span class="leg-item"><span class="leg-dot" style="background:#a78bfa;"></span>POI/Locality</span>
+      <span class="leg-item"><span class="leg-dot" style="background:#f59e0b;"></span>PO Box</span>
+    </div>
+  </main>
+</div>
+
+<script>
+const SAMPLE_BATCH = [
+  "350 5th Ave Apt 4B, New York, NY 10118",
+  "1600 Pennsylvania Ave NW, Washington, DC 20500",
+  "4865 Mission St, San Francisco, CA 94112",
+  "4865 Mission St 94112 Oakland",
+  "2250 Kalakaua Ave, Honolulu, HI 96815",
+  "PO Box 1234, San Francisco, CA 94112",
+  "10 Downing Street, London, SW1A 2AA",
+  "221B Baker Street Suite 2, London",
+  "Friedrichstraße 43, 10117 Berlin",
+  "99 Rue de Rivoli, 75001 Paris",
+  "Tour Eiffel, Paris",
+  "Damrak 1, 1012 LG Amsterdam",
+  "Bahnhofstrasse 1, 8001 Zurich",
+  "Puerta del Sol, Madrid",
+  "Colosseo, Roma",
+  "Shinjuku, Tokyo",
+  "東京駅",
+  "서울특별시",
+  "台北101",
+  "200 George Street, Sydney",
+  "Sky Tower, Auckland",
+  "290 Bremner Blvd, Toronto",
+  "SFO",
+  "LHR",
+  "9999 Zyxqwk Blv, San Francisco, CA 94112"
+];
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: {
+    version: 8,
+    sources: {
+      carto: {
+        type: 'raster',
+        tiles: [
+          'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
+        ],
+        tileSize: 256,
+        attribution: '© OpenStreetMap contributors © CARTO'
+      }
+    },
+    layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }]
+  },
+  center: [-15, 28],
+  zoom: 2.1
+});
+map.addControl(new maplibregl.NavigationControl(), 'top-left');
+
+let markers = [];
+let lastCurl = '';
+let lastBatchRows = [];
+let csvMeta = null;
+
+function clearMarkers() {
+  markers.forEach(m => m.remove());
+  markers = [];
+  if (map.getLayer('parcel-fill')) map.removeLayer('parcel-fill');
+  if (map.getLayer('parcel-line')) map.removeLayer('parcel-line');
+  if (map.getSource('parcel-src')) map.removeSource('parcel-src');
+}
+
+function levelColor(lvl) {
+  if (!lvl) return '#94a3b8';
+  if (lvl === 'parcel' || lvl === 'rooftop') return '#10b981';
+  if (lvl === 'interpolated_building' || lvl === 'interpolated') return '#38bdf8';
+  if (lvl === 'po_box') return '#f59e0b';
+  return '#a78bfa';
+}
+
+function levelBadgeClass(lvl) {
+  if (lvl === 'parcel' || lvl === 'rooftop') return 'b-rooftop';
+  if (lvl === 'interpolated_building' || lvl === 'interpolated') return 'b-bldg';
+  if (lvl === 'po_box') return 'b-pobox';
+  return 'b-poi';
+}
+
+function addPin(lat, lon, color, popupHtml) {
+  const el = document.createElement('div');
+  el.style.cssText = `width:13px;height:13px;border-radius:50%;background:${color};border:2px solid #080c12;box-shadow:0 0 10px ${color};cursor:pointer;`;
+  const m = new maplibregl.Marker({ element: el })
+    .setLngLat([lon, lat])
+    .setPopup(new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(`<div style="color:#0d121c;font-size:12px;line-height:1.4;max-width:260px;">${popupHtml}</div>`))
+    .addTo(map);
+  markers.push(m);
+  return m;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// Load engine metadata
+fetch('/v1/meta').then(r => r.json()).then(m => {
+  const pill = document.getElementById('meta-pill');
+  const n = m.shards ? m.shards.length : 1;
+  pill.innerHTML = `<span class="dot"></span><span>${n} shard${n===1?'':'s'} · live</span>`;
+}).catch(() => {
+  document.getElementById('meta-pill').innerHTML = `<span class="dot" style="background:#fb7185"></span><span>offline</span>`;
+});
+
+// Tabs
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('pane-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// Map hover coords + click reverse geocode
+map.on('mousemove', e => {
+  document.getElementById('hud-coord').textContent = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+});
+map.on('click', async e => {
+  const { lat, lng } = e.lngLat;
+  const url = `/v1/reverse?point.lat=${lat.toFixed(6)}&point.lon=${lng.toFixed(6)}&size=5&format=compact`;
+  const r = await fetch(url).then(x => x.json());
+  clearMarkers();
+  const top = r.results && r.results[0];
+  addPin(lat, lng, top ? levelColor(top.match_level) : '#94a3b8',
+    top ? `<strong>${esc(top.label)}</strong><br/><code>${esc(top.match_level)}</code> · ${r.ms} ms` : 'No entity nearby');
+  document.getElementById('search-metrics').style.display = 'grid';
+  document.getElementById('m-ms').textContent = `${r.ms} ms`;
+  document.getElementById('m-lvl').textContent = top ? top.match_level : 'abstain';
+  document.getElementById('m-conf').textContent = top && top.distance_m != null ? `${Math.round(top.distance_m)}m` : '—';
+  renderSearchCards(r.results || [], true);
+  showJson(r, `curl "${location.origin}${url}"`);
+});
+
+function showJson(obj, curlCmd) {
+  lastCurl = curlCmd;
+  document.getElementById('search-json-box').style.display = 'block';
+  document.getElementById('search-json').textContent = JSON.stringify(obj, null, 2);
+}
+
+document.getElementById('copy-curl').addEventListener('click', e => {
+  e.preventDefault(); e.stopPropagation();
+  navigator.clipboard.writeText(lastCurl);
+  e.target.textContent = 'Copied!';
+  setTimeout(() => e.target.textContent = 'Copy cURL', 1200);
+});
+
+function renderSearchCards(results, isReverse=false, containerId='search-results') {
+  const box = document.getElementById(containerId);
+  if (!results.length) {
+    box.innerHTML = `<div class="empty-state"><strong>Honest Abstention (0 results)</strong><br/>texspace refused to hallucinate a fake street or impossible house number.</div>`;
+    return;
+  }
+  box.innerHTML = results.map((r, i) => {
+    const conflicts = (r.conflicting_tokens || r.field_conflicts || []);
+    return `<div class="card ${i===0?'selected':''}" data-idx="${i}">
+      <div class="card-top">
+        <div class="card-title">${esc(r.label)}</div>
+        <span class="badge ${levelBadgeClass(r.match_level)}">${esc(r.match_level || r.layer)}</span>
+      </div>
+      <div class="badges">
+        ${r.unit ? `<span class="badge b-pobox">${esc(r.unit)}</span>` : ''}
+        ${r.apn ? `<span class="badge b-neutral">APN ${esc(r.apn)}</span>` : ''}
+        ${r.confidence != null ? `<span class="badge b-neutral">conf ${(r.confidence*100).toFixed(0)}%</span>` : ''}
+        ${r.distance_m != null ? `<span class="badge b-neutral">${Math.round(r.distance_m)}m away</span>` : ''}
+        ${conflicts.length ? `<span class="badge b-warn">conflicts: ${esc(conflicts.join(', '))}</span>` : ''}
+      </div>
+      <div class="coords">${Number(r.lat).toFixed(6)}, ${Number(r.lon).toFixed(6)}</div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('.card').forEach(el => {
+    el.addEventListener('click', () => {
+      const r = results[Number(el.dataset.idx)];
+      box.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+      el.classList.add('selected');
+      map.flyTo({ center: [r.lon, r.lat], zoom: r.match_level === 'locality' || r.match_level === 'region' ? 11 : 16, speed: 1.8 });
+    });
+  });
+}
+
+async function runSearch(qText) {
+  const q = (qText ?? document.getElementById('q-input').value).trim();
+  if (!q) return;
+  document.getElementById('q-input').value = q;
+  document.getElementById('ac-list').style.display = 'none';
+  const profile = document.getElementById('q-profile').value;
+  const url = `/v1/search?text=${encodeURIComponent(q)}&size=5&profile=${encodeURIComponent(profile)}&format=compact`;
+  const resp = await fetch(url).then(r => r.json());
+  const results = resp.results || [];
+  const top = results[0];
+
+  document.getElementById('search-metrics').style.display = 'grid';
+  document.getElementById('m-ms').textContent = `${resp.ms} ms`;
+  document.getElementById('m-lvl').textContent = top ? top.match_level : 'abstain';
+  document.getElementById('m-conf').textContent = top ? `${(top.confidence * 100).toFixed(0)}%` : '0%';
+
+  renderSearchCards(results);
+  showJson(resp, `curl "${location.origin}${url}"`);
+
+  clearMarkers();
+  if (top) {
+    results.forEach((r, i) => {
+      const m = addPin(r.lat, r.lon, i === 0 ? levelColor(r.match_level) : '#64748b',
+        `<strong>${esc(r.label)}</strong><br/><code>${esc(r.match_level)}</code>${r.unit ? ' · ' + esc(r.unit) : ''}<br/>conf ${(r.confidence*100).toFixed(0)}%`);
+      if (i === 0) m.togglePopup();
+    });
+    const zoom = ['parcel','rooftop','interpolated_building','interpolated'].includes(top.match_level) ? 16.5 :
+                 ['poi','street','po_box','postalcode'].includes(top.match_level) ? 13.5 : 10.5;
+    map.flyTo({ center: [top.lon, top.lat], zoom, speed: 1.8 });
+  }
+}
+
+document.getElementById('q-go').addEventListener('click', () => runSearch());
+document.getElementById('q-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runSearch();
+});
+
+// Live sub-2ms autocomplete
+let acTimer = null;
+document.getElementById('q-input').addEventListener('input', e => {
+  clearTimeout(acTimer);
+  const v = e.target.value.trim();
+  const list = document.getElementById('ac-list');
+  if (v.length < 3) { list.style.display = 'none'; return; }
+  acTimer = setTimeout(async () => {
+    try {
+      const c = map.getCenter();
+      const res = await fetch(`/v1/autocomplete?text=${encodeURIComponent(v)}&size=5&focus.point.lat=${c.lat.toFixed(4)}&focus.point.lon=${c.lng.toFixed(4)}&format=compact`).then(r => r.json());
+      const items = res.results || [];
+      if (!items.length) { list.style.display = 'none'; return; }
+      list.innerHTML = items.map(it =>
+        `<div class="ac-item" data-q="${esc(it.label)}"><span>${esc(it.label)}</span><span class="ac-meta">${esc(it.match_level)} · ${res.ms}ms</span></div>`
+      ).join('');
+      list.style.display = 'block';
+      list.querySelectorAll('.ac-item').forEach(el => {
+        el.addEventListener('click', () => runSearch(el.dataset.q));
+      });
+    } catch {}
+  }, 80);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrap')) document.getElementById('ac-list').style.display = 'none';
+});
+
+document.querySelectorAll('#sample-chips .chip').forEach(c => {
+  c.addEventListener('click', () => runSearch(c.dataset.q));
+});
+
+// BATCH GEOCODER
+document.getElementById('batch-input').value = SAMPLE_BATCH.join('\n');
+document.getElementById('batch-load-sample').addEventListener('click', () => {
+  csvMeta = null;
+  document.getElementById('batch-input').value = SAMPLE_BATCH.join('\n');
+});
+
+function parseCsvSimple(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (!lines.length) return { headers: null, rows: [], queries: [] };
+  const splitRow = row => {
+    const out = []; let cur = '', inQ = false;
+    for (let i = 0; i < row.length; i++) {
+      const ch = row[i];
+      if (ch === '"') { if (inQ && row[i+1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
+      else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  };
+  const first = splitRow(lines[0]);
+  const qColIdx = first.findIndex(h => /^(address|query|full_address|text|location|street_address)$/i.test(h));
+  if (qColIdx >= 0 && lines.length > 1) {
+    const rows = lines.slice(1).map(splitRow);
+    return { headers: first, rows, queries: rows.map(r => r[qColIdx] || '') };
+  }
+  return { headers: null, rows: lines.map(l => [l]), queries: lines };
+}
+
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const parsed = parseCsvSimple(String(reader.result || ''));
+    csvMeta = parsed.headers ? parsed : null;
+    document.getElementById('batch-input').value = parsed.queries.slice(0, 10000).join('\n');
+    document.getElementById('csv-drop').innerHTML = `Loaded <strong>${esc(file.name)}</strong> (${parsed.queries.length.toLocaleString()} addresses)`;
+  };
+  reader.readAsText(file);
+}
+
+const dropzone = document.getElementById('csv-drop');
+const fileInput = document.getElementById('csv-file');
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+  handleFile(e.dataTransfer.files[0]);
+});
+
+document.getElementById('batch-go').addEventListener('click', async () => {
+  const lines = document.getElementById('batch-input').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length) return;
+  const btn = document.getElementById('batch-go');
+  btn.disabled = true; btn.textContent = `Geocoding ${lines.length}...`;
+  try {
+    const profile = document.getElementById('batch-profile').value;
+    const resp = await fetch('/v1/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ queries: lines, limit: 1, profile, format: 'compact' })
+    }).then(r => r.json());
+
+    const items = resp.results || [];
+    const lats = items.map(it => it.ms ?? 0).sort((a,b) => a - b);
+    const p50 = lats[Math.floor(lats.length * 0.5)] ?? 0;
+    const p95 = lats[Math.min(lats.length - 1, Math.floor(lats.length * 0.95))] ?? 0;
+    let hits = 0;
+
+    lastBatchRows = items.map((it, idx) => {
+      const top = (it.results && it.results[0]) || null;
+      if (top) hits++;
+      return {
+        idx: idx + 1,
+        query: it.query || lines[idx],
+        ms: it.ms ?? 0,
+        top
+      };
+    });
+
+    document.getElementById('batch-metrics').style.display = 'grid';
+    document.getElementById('bm-ms').textContent = `${resp.total_ms} ms`;
+    document.getElementById('bm-qps').textContent = `${Math.round(resp.qps || 0)} q/s`;
+    document.getElementById('bm-hit').textContent = `${hits}/${items.length}`;
+    document.getElementById('bm-lat').textContent = `${p50.toFixed(1)}/${p95.toFixed(1)}ms`;
+    document.getElementById('batch-dl-csv').disabled = false;
+    document.getElementById('batch-dl-geojson').disabled = false;
+
+    const tbody = document.getElementById('batch-tbody');
+    tbody.innerHTML = lastBatchRows.slice(0, 500).map(row => {
+      const t = row.top;
+      return `<tr class="row-click" data-i="${row.idx - 1}">
+        <td class="mono" style="color:var(--muted);">${row.idx}</td>
+        <td>${esc(row.query)}</td>
+        <td>${t
+          ? `<span class="badge ${levelBadgeClass(t.match_level)}">${esc(t.match_level)}</span> ${t.unit ? `<span class="badge b-pobox">${esc(t.unit)}</span> ` : ''}<div style="margin-top:3px;color:#cbd5e1;">${esc(t.label)}</div>`
+          : `<span class="badge b-warn">abstain (0)</span>`
+        }</td>
+        <td class="mono" style="color:var(--emerald);white-space:nowrap;">${row.ms.toFixed(1)}</td>
+      </tr>`;
+    }).join('');
+    document.getElementById('batch-results-wrap').style.display = 'block';
+
+    clearMarkers();
+    const bounds = new maplibregl.LngLatBounds();
+    let pinCount = 0;
+    lastBatchRows.forEach(row => {
+      if (!row.top) return;
+      const t = row.top;
+      if (pinCount < 500) {
+        addPin(t.lat, t.lon, levelColor(t.match_level),
+          `<strong>#${row.idx} ${esc(row.query)}</strong><br/>${esc(t.label)}<br/><code>${esc(t.match_level)}</code> · ${row.ms.toFixed(1)} ms`);
+      }
+      bounds.extend([t.lon, t.lat]);
+      pinCount++;
+    });
+    if (pinCount > 0) map.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 900 });
+
+    tbody.querySelectorAll('tr').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const row = lastBatchRows[Number(tr.dataset.i)];
+        if (row && row.top) map.flyTo({ center: [row.top.lon, row.top.lat], zoom: 16, speed: 1.8 });
+      });
+    });
+  } finally {
+    btn.disabled = false; btn.textContent = 'Geocode Batch';
+  }
+});
+
+function downloadBlob(content, filename, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = filename;
+  a.click();
+}
+
+document.getElementById('batch-dl-csv').addEventListener('click', () => {
+  const qEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = ['query','label','lat','lon','match_level','confidence','housenumber','unit','conflicting_tokens','latency_ms'];
+  const rows = [header.join(',')];
+  lastBatchRows.forEach(r => {
+    const t = r.top;
+    rows.push([
+      r.query, t?.label ?? '', t?.lat ?? '', t?.lon ?? '', t?.match_level ?? 'abstain',
+      t?.confidence ?? '', t?.housenumber ?? '', t?.unit ?? '',
+      (t?.conflicting_tokens || []).join('|'), r.ms
+    ].map(qEsc).join(','));
+  });
+  downloadBlob(rows.join('\n') + '\n', 'texspace_batch_results.csv', 'text/csv');
+});
+
+document.getElementById('batch-dl-geojson').addEventListener('click', () => {
+  const fc = {
+    type: 'FeatureCollection',
+    features: lastBatchRows.filter(r => r.top).map(r => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [r.top.lon, r.top.lat] },
+      properties: {
+        query: r.query, label: r.top.label, match_level: r.top.match_level,
+        confidence: r.top.confidence, unit: r.top.unit ?? null, latency_ms: r.ms
+      }
+    }))
+  };
+  downloadBlob(JSON.stringify(fc, null, 2), 'texspace_batch_results.geojson', 'application/geo+json');
+});
+
+// NEARBY & STRUCTURED
+async function runNearby(qText) {
+  const q = (qText ?? document.getElementById('nb-input').value).trim();
+  if (!q) return;
+  document.getElementById('nb-input').value = q;
+  const resp = await fetch(`/v1/nearby?text=${encodeURIComponent(q)}&size=10&format=compact`).then(r => r.json());
+  const results = resp.results || [];
+  renderSearchCards(results, false, 'extra-results');
+  clearMarkers();
+  const bounds = new maplibregl.LngLatBounds();
+  if (resp.anchor) {
+    addPin(resp.anchor.lat, resp.anchor.lon, '#f59e0b', `<strong>Anchor:</strong> ${esc(resp.anchor.label)}`);
+    bounds.extend([resp.anchor.lon, resp.anchor.lat]);
+  }
+  results.forEach(r => {
+    addPin(r.lat, r.lon, '#a78bfa', `<strong>${esc(r.label)}</strong><br/>${Math.round(r.distance_m || 0)}m`);
+    bounds.extend([r.lon, r.lat]);
+  });
+  if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
+}
+
+document.getElementById('nb-go').addEventListener('click', () => runNearby());
+document.querySelectorAll('.nb-chip').forEach(c => c.addEventListener('click', () => runNearby(c.dataset.q)));
+
+document.getElementById('st-go').addEventListener('click', async () => {
+  const params = new URLSearchParams({ format: 'compact', size: '5' });
+  const mapFields = [['st-hn','housenumber'],['st-st','street'],['st-unit','unit'],['st-loc','locality'],['st-pc','postalcode']];
+  mapFields.forEach(([id, k]) => {
+    const v = document.getElementById(id).value.trim();
+    if (v) params.set(k, v);
+  });
+  const resp = await fetch('/v1/search/structured?' + params.toString()).then(r => r.json());
+  const results = resp.results || [];
+  renderSearchCards(results, false, 'extra-results');
+  clearMarkers();
+  if (results[0]) {
+    addPin(results[0].lat, results[0].lon, levelColor(results[0].match_level),
+      `<strong>${esc(results[0].label)}</strong><br/><code>${esc(results[0].match_level)}</code>`);
+    map.flyTo({ center: [results[0].lon, results[0].lat], zoom: 16, speed: 1.8 });
+  }
+});
+
+// Auto-run an iconic global query on load
+map.on('load', () => runSearch('350 5th Ave Apt 4B, New York, NY 10118'));
+</script>
+</body>
+</html>
