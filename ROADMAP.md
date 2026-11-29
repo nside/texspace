@@ -220,6 +220,22 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 
 ---
 
+## Phase 9: Mobile Offline Data Packs, Edge SDKs & Continuous Freshness
+
+- [ ] **9.1 Mobile Offline Data Packs (iOS & Android)**
+  - **City & Metro Mobile Packs (`5–35 MB` zstd):** Compact single-city and metro-bbox SQLite shards (`core.db` without `buildings.db`, delta-compressed address ranges, quantized coords) built for on-demand offline download from `shards.texspace.dev` or direct bundling inside field/delivery apps.
+  - **Global Base Gazetteer Pack (`~40–60 MB`):** Worldwide cities, postcodes, IATA airports, and major landmarks bundled offline inside mobile apps, paired with on-demand regional rooftop packs (OsmAnd / Organic Maps model) and optional online fallback to `api.texspace.dev`.
+  - **Delta Shard Patching:** Monthly binary diff patches between `vYYYY.MM` shard releases so mobile and edge nodes update over cellular without re-downloading full regions.
+- [ ] **9.2 Native Mobile & Analytical SDKs (`Swift`, `Kotlin`, `WASM`, `DuckDB`)**
+  - First-class **Swift (`XCFramework`)** and **Kotlin (`JNI` / `UniFFI`)** packages wrapping `texspace-ffi` (`~5 MB` binary, `<25 MB` mmap RAM) with built-in pack manager, SHA-256 verification, and resume support.
+  - **`texspace-wasm`** for client-side browser geocoding against regional packs and a native **DuckDB extension** (`texspace_geocode(addr)`) for multi-million-row SQL enrichment without HTTP round trips.
+- [ ] **9.3 Automated Monthly Overture & OSM Shard Releases**
+  - Scheduled CI/build pipeline publishing fresh monthly `vYYYY.MM` planet shards to Cloudflare R2 (`shards.texspace.dev`) tracking upstream Overture Maps and OSM planet releases.
+- [ ] **9.4 Deeper Open POI Recall & Optional Cadastral Parcel Packs**
+  - Expand Wikidata + Overture Places prominence signals to close the remaining commercial landmark/POI gap, plus optional county/national cadastral polygon sidecars (`parcels.db`) for APN/TMK lookups.
+
+---
+
 ## Suggested Execution Sequence
 
 | Milestone | Scope | Primary Proof Point |
@@ -228,5 +244,6 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 | **M2 — Full API + Blind Eval** | Phase 2 (`2.1`, `2.2`, `2.4`) + Phase 7 (`7.1`) | Reverse + autocomplete live; beat Google/Mapbox on an *independent* CA/HI holdout CSV never ingested into `texspace` |
 | **M3 — Overture + Rooftops** | Phase 3 (`3.1`–`3.3`) | US-wide multi-shard build with Overture Addresses/Buildings/Places + NAD + building-snapped interpolation |
 | **M4 — Learned Ranker & Calibration** | Phase 4 (`4.1`–`4.4`) | Pure-Rust GBDT beats linear weights on blind holdouts with calibrated confidence (`ECE < 0.03`) |
-| **M5 — Global Planet Index** | Phase 5 + Phase 6 (`6.1`–`6.3`) | 200+ regional shards, multi-script (EU + JP + CN + IN + LATAM + AU), daily incremental freshness |
-| **M6 — Edge + Overlays** | Phase 6 (`6.4`) + Phase 8 (`8.4`) | Python/Node/C/WASM SDKs + pluggable private overlay shards |
+| **M5 — Global Planet Index** | Phase 5 + Phase 6 (`6.1`–`6.3`) | 127 regional shards, multi-script (EU + JP + CN + IN + LATAM + AU), 1.21B records |
+| **M6 — Edge + Overlays** | Phase 6 (`6.4`) + Phase 8 (`8.4`) | Python/C FFI SDKs + pluggable private overlay shards + crates.io release |
+| **M7 — Mobile Data Packs & Freshness** | Phase 9 (`9.1`–`9.4`) | `5–35 MB` mobile city packs, `~50 MB` global base gazetteer, Swift/Kotlin/DuckDB/WASM SDKs, monthly R2 delta updates |

@@ -338,6 +338,15 @@ See [ROADMAP.md](ROADMAP.md) for detailed design notes, full slice breakdowns, a
 
 ---
 
+## Roadmap
+
+- **Mobile Offline Data Packs (iOS & Android):** Slimmed `5–35 MB` city/metro packs (no `buildings.db`, delta-encoded ranges), a `~40–60 MB` global base gazetteer (cities, postcodes, IATA airports, landmarks), and on-demand regional pack downloads from `shards.texspace.dev`.
+- **Native Mobile & Analytical SDKs:** First-class Swift (`XCFramework`) and Kotlin (`JNI`/`UniFFI`) packages wrapping `texspace-ffi` (`~5 MB` binary, `<25 MB` mmap RAM), plus `texspace-wasm` for browser geocoding and a native **DuckDB extension** (`texspace_geocode(addr)`).
+- **Automated Monthly Shard Freshness & Binary Diffs:** Scheduled `vYYYY.MM` releases tracking upstream Overture Maps & OpenStreetMap with small binary diffs for edge/mobile updates.
+- **Deeper Open POI Recall & Optional Parcel Sidecars:** Expanded Wikidata/Overture Places prominence and regional APN/TMK cadastral polygon packs (`parcels.db`).
+
+---
+
 ## Licensing & Open Data Attribution
 
 - **Engine source code:** Open source (see workspace `Cargo.toml`).

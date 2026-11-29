@@ -1210,6 +1210,56 @@ input[type="range"].geo-slider::-webkit-slider-thumb {
 }
 .eco-card p { font-size: 13px; color: var(--muted); line-height: 1.5; }
 
+/* Roadmap */
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.road-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 20px;
+}
+.road-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.road-card h4 {
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.road-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+.road-tag.next {
+  color: var(--emerald);
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.road-tag.planned {
+  color: var(--amber);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+.road-card p {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.road-card p strong { color: #f8fafc; }
+
 /* Technical FAQ */
 .faq-list {
   display: grid;
@@ -1303,7 +1353,7 @@ footer {
 
 /* Responsive */
 @media (max-width: 1020px) {
-  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid, .perf-grid, .faq-list {
+  .hero-grid, .engine-grid, .globe-pipeline, .bench-grid, .perf-grid, .roadmap-grid, .faq-list {
     grid-template-columns: 1fr;
   }
   .cost-bars, .hw-tiers, .perf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -1131,6 +1131,50 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
     </div>
   </section>
 
+  <!-- SECTION 7B: ROADMAP (Mobile Offline Packs, SDKs, Freshness) -->
+  <section id="roadmap">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">ROADMAP &middot; MOBILE, EDGE &amp; CONTINUOUS FRESHNESS</div>
+        <h2>What's shipping next.</h2>
+        <p>
+          The core engine, 127-shard planet CDN, Pelias API, crates.io packages, and MCP server are live today. Here is what is next on the engineering roadmap (<a href="https://github.com/nside/texspace/blob/main/ROADMAP.md" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">full ROADMAP.md</a>).
+        </p>
+      </div>
+
+      <div class="roadmap-grid">
+        <div class="road-card">
+          <div class="road-top">
+            <h4>Mobile Offline Data Packs</h4>
+            <span class="road-tag next">NEXT</span>
+          </div>
+          <p>Slimmed <strong>5&ndash;35 MB</strong> city/metro shards (core-only, delta-encoded address ranges) + a <strong>~50 MB global base gazetteer</strong> (cities, postcodes, IATA airports) for OsmAnd-style on-demand offline packs on iOS &amp; Android.</p>
+        </div>
+        <div class="road-card">
+          <div class="road-top">
+            <h4>Swift, Kotlin, WASM &amp; DuckDB</h4>
+            <span class="road-tag next">NEXT</span>
+          </div>
+          <p>Native <code>XCFramework</code> &amp; Kotlin <code>JNI</code> mobile SDKs (~5 MB binary, &lt;25 MB mmap RAM), client-side <code>texspace-wasm</code>, and a zero-HTTP <strong>DuckDB spatial extension</strong> (<code>texspace_geocode(addr)</code>).</p>
+        </div>
+        <div class="road-card">
+          <div class="road-top">
+            <h4>Monthly Freshness &amp; Binary Diffs</h4>
+            <span class="road-tag planned">PLANNED</span>
+          </div>
+          <p>Automated monthly <code>vYYYY.MM</code> Overture + OSM shard builds on <code>shards.texspace.dev</code> with compact zstd binary diff patches so servers and mobile devices sync only changed blocks.</p>
+        </div>
+        <div class="road-card">
+          <div class="road-top">
+            <h4>Deeper Open POIs &amp; Parcel Packs</h4>
+            <span class="road-tag planned">PLANNED</span>
+          </div>
+          <p>Expanded Wikidata &amp; Overture Places prominence signals to close the commercial landmark gap, plus optional county/national <code>parcels.db</code> cadastral polygon sidecars for APN/TMK lookups.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- SECTION 8: TECHNICAL FAQ (Mirrors FAQPage JSON-LD for SEO) -->
   <section id="faq" class="topo-grid-bg">
     <div class="container">
