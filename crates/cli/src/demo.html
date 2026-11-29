@@ -443,24 +443,29 @@ const SAMPLE_BATCH = [
   "9999 Zyxqwk Blv, San Francisco, CA 94112"
 ];
 
+const STADIA_API_KEY = __STADIA_API_KEY_JSON__;
+const MAP_STYLE = STADIA_API_KEY
+  ? `https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json?api_key=${encodeURIComponent(STADIA_API_KEY)}`
+  : {
+      version: 8,
+      sources: {
+        carto: {
+          type: 'raster',
+          tiles: [
+            'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+            'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+            'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
+          ],
+          tileSize: 256,
+          attribution: '© OpenStreetMap contributors © CARTO'
+        }
+      },
+      layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }]
+    };
+
 const map = new maplibregl.Map({
   container: 'map',
-  style: {
-    version: 8,
-    sources: {
-      carto: {
-        type: 'raster',
-        tiles: [
-          'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
-        ],
-        tileSize: 256,
-        attribution: '© OpenStreetMap contributors © CARTO'
-      }
-    },
-    layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }]
-  },
+  style: MAP_STYLE,
   center: [-15, 28],
   zoom: 2.1
 });

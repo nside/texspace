@@ -212,8 +212,11 @@ pub async fn run_server(
     Ok(())
 }
 
-async fn demo_ui() -> Html<&'static str> {
-    Html(include_str!("demo.html"))
+async fn demo_ui() -> Html<String> {
+    let stadia_key = std::env::var("STADIA_API_KEY").unwrap_or_default();
+    let escaped = serde_json::to_string(stadia_key.trim()).unwrap_or_else(|_| "\"\"".to_string());
+    let html = include_str!("demo.html").replace("__STADIA_API_KEY_JSON__", &escaped);
+    Html(html)
 }
 
 async fn cors_layer(req: Request, next: Next) -> Response {

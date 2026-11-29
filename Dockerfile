@@ -27,4 +27,4 @@ ENV TEXSPACE_WITH_BUILDINGS=0
 EXPOSE 4000
 VOLUME ["/data"]
 
-ENTRYPOINT ["/bin/sh", "-c", "if [ ! -f \"$TEXSPACE_DB/router.db\" ]; then EXTRA=''; [ \"$TEXSPACE_WITH_BUILDINGS\" = '1' ] && EXTRA='--with-buildings'; texspace pull \"$TEXSPACE_PULL_PRESET\" $EXTRA --out \"$TEXSPACE_DB\"; fi && exec texspace serve --db \"$TEXSPACE_DB\" --host \"$TEXSPACE_HOST\" --port \"$TEXSPACE_PORT\""]
+ENTRYPOINT ["/bin/sh", "-c", "LISTEN_PORT=\"${PORT:-$TEXSPACE_PORT}\"; if [ ! -f \"$TEXSPACE_DB/router.db\" ]; then EXTRA=''; [ \"$TEXSPACE_WITH_BUILDINGS\" = '1' ] && EXTRA='--with-buildings'; texspace pull \"$TEXSPACE_PULL_PRESET\" $EXTRA --jobs 6 --out \"$TEXSPACE_DB\"; fi && exec texspace serve --db \"$TEXSPACE_DB\" --host \"$TEXSPACE_HOST\" --port \"$LISTEN_PORT\""]
