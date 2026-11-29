@@ -1,0 +1,11 @@
+[package]
+name = "texspace-text"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+deunicode.workspace = true
+roaring.workspace = true
+serde.workspace = true
+strsim.workspace = true
+unicode-normalization.workspace = true

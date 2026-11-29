@@ -1,0 +1,4496 @@
+{
+  "description": "Seeded California + Hawaii regression & competitor benchmark (seed=20261128, 480 queries)",
+  "seed": 20261128,
+  "queries": [
+    {
+      "id": "parcel_exact_001",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1446 Filbert St, San Francisco, CA",
+      "expected_lat": 37.799838,
+      "expected_lon": -122.423289,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_002",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "91 Marietta Drive, San Francisco, CA",
+      "expected_lat": 37.741384,
+      "expected_lon": -122.448251,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_003",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2543 20th Avenue, San Francisco, CA",
+      "expected_lat": 37.740298,
+      "expected_lon": -122.476902,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_004",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "226 Claremont Blvd, San Francisco, CA",
+      "expected_lat": 37.741809,
+      "expected_lon": -122.464542,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_005",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1215 Cayuga Avenue, San Francisco, CA",
+      "expected_lat": 37.719345,
+      "expected_lon": -122.442706,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_006",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2865 Green St, San Francisco, CA",
+      "expected_lat": 37.794506,
+      "expected_lon": -122.446171,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_007",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "715 Excelsior Ave, San Francisco, CA",
+      "expected_lat": 37.72363,
+      "expected_lon": -122.427619,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_008",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2278 48th Ave, San Francisco, CA",
+      "expected_lat": 37.743981,
+      "expected_lon": -122.506598,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_009",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "833 Clayton St, San Francisco, CA",
+      "expected_lat": 37.766298,
+      "expected_lon": -122.448165,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_010",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "361 Monticello St, San Francisco, CA",
+      "expected_lat": 37.72086,
+      "expected_lon": -122.471044,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_011",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "27 Seville St, San Francisco, CA",
+      "expected_lat": 37.711993,
+      "expected_lon": -122.434279,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_012",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "121 Wilde Avenue, San Francisco, CA",
+      "expected_lat": 37.716268,
+      "expected_lon": -122.400487,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_013",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2542 17th Ave, San Francisco, CA",
+      "expected_lat": 37.740468,
+      "expected_lon": -122.473037,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_014",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "362 Byxbee St, San Francisco, CA",
+      "expected_lat": 37.720664,
+      "expected_lon": -122.469588,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_015",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "123 Lyon St, San Francisco, CA",
+      "expected_lat": 37.772185,
+      "expected_lon": -122.442605,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_016",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "219 Velasco Ave, San Francisco, CA",
+      "expected_lat": 37.708411,
+      "expected_lon": -122.414659,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_017",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "373 Justin Drive, San Francisco, CA",
+      "expected_lat": 37.732041,
+      "expected_lon": -122.423031,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_018",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "126 Lee Avenue, San Francisco, CA",
+      "expected_lat": 37.720567,
+      "expected_lon": -122.453782,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_019",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "95 Getz Street, San Francisco, CA",
+      "expected_lat": 37.719904,
+      "expected_lon": -122.452759,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_020",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "294 Marietta Drive, San Francisco, CA",
+      "expected_lat": 37.739478,
+      "expected_lon": -122.445753,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_021",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "283 Chattanooga St, San Francisco, CA",
+      "expected_lat": 37.752141,
+      "expected_lon": -122.426054,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_022",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "106 Cervantes Blvd, San Francisco, CA",
+      "expected_lat": 37.804352,
+      "expected_lon": -122.439281,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_023",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "25 Valerton Ct, San Francisco, CA",
+      "expected_lat": 37.722444,
+      "expected_lon": -122.439009,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_024",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "75 Piedmont St, San Francisco, CA",
+      "expected_lat": 37.765135,
+      "expected_lon": -122.445311,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_025",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1687 32nd Ave, San Francisco, CA",
+      "expected_lat": 37.755765,
+      "expected_lon": -122.490816,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_026",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1071 Carolina St, San Francisco, CA",
+      "expected_lat": 37.755172,
+      "expected_lon": -122.399397,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_027",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "300 Wawona Street, San Francisco, CA",
+      "expected_lat": 37.738506,
+      "expected_lon": -122.470016,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_028",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1894 31st Ave, San Francisco, CA",
+      "expected_lat": 37.751962,
+      "expected_lon": -122.488962,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_029",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "53 Maynard Street, San Francisco, CA",
+      "expected_lat": 37.729449,
+      "expected_lon": -122.429365,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_030",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "223 Lowell St, San Francisco, CA",
+      "expected_lat": 37.709555,
+      "expected_lon": -122.445118,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_031",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "3647 Washington St, San Francisco, CA",
+      "expected_lat": 37.788942,
+      "expected_lon": -122.453067,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_032",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "619 Mangels Ave, San Francisco, CA",
+      "expected_lat": 37.732822,
+      "expected_lon": -122.451651,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_033",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2151 California St, San Francisco, CA",
+      "expected_lat": 37.789114,
+      "expected_lon": -122.42976,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_034",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "210 Hoffman Ave, San Francisco, CA",
+      "expected_lat": 37.752082,
+      "expected_lon": -122.441005,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_035",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2278 44th Ave, San Francisco, CA",
+      "expected_lat": 37.74417,
+      "expected_lon": -122.50231,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_036",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1507 40th Avenue, San Francisco, CA",
+      "expected_lat": 37.758614,
+      "expected_lon": -122.499627,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_037",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2277 16th Ave, San Francisco, CA",
+      "expected_lat": 37.745493,
+      "expected_lon": -122.473052,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_038",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1333 Scott St, San Francisco, CA",
+      "expected_lat": 37.78213,
+      "expected_lon": -122.437804,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_039",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "83 Lisbon Street, San Francisco, CA",
+      "expected_lat": 37.726908,
+      "expected_lon": -122.429553,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_040",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "28 Howth Street, San Francisco, CA",
+      "expected_lat": 37.722572,
+      "expected_lon": -122.450074,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_041",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1420 Green St, San Francisco, CA",
+      "expected_lat": 37.798021,
+      "expected_lon": -122.422616,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_042",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1374 34th Avenue, San Francisco, CA",
+      "expected_lat": 37.761499,
+      "expected_lon": -122.492775,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_043",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "835 Hyde St, San Francisco, CA",
+      "expected_lat": 37.788626,
+      "expected_lon": -122.417267,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_044",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2442 29th Ave, San Francisco, CA",
+      "expected_lat": 37.741762,
+      "expected_lon": -122.486023,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_045",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1030 Randolph St, San Francisco, CA",
+      "expected_lat": 37.715371,
+      "expected_lon": -122.471452,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_046",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "34 Short St, San Francisco, CA",
+      "expected_lat": 37.757872,
+      "expected_lon": -122.442777,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_047",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "981 Guerrero St, San Francisco, CA",
+      "expected_lat": 37.755556,
+      "expected_lon": -122.422894,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_048",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "3060 26th Street, San Francisco, CA",
+      "expected_lat": 37.749591,
+      "expected_lon": -122.411048,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_049",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2660 San Jose Ave, San Francisco, CA",
+      "expected_lat": 37.715059,
+      "expected_lon": -122.451693,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_050",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "34 Portola Dr, San Francisco, CA",
+      "expected_lat": 37.750003,
+      "expected_lon": -122.443905,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_051",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "800 Laguna Honda Blvd, San Francisco, CA",
+      "expected_lat": 37.743816,
+      "expected_lon": -122.456727,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_052",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "266 Staples Avenue, San Francisco, CA",
+      "expected_lat": 37.729328,
+      "expected_lon": -122.448097,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_053",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "2055 18th Avenue, San Francisco, CA",
+      "expected_lat": 37.749531,
+      "expected_lon": -122.475344,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_054",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "4437 17th St, San Francisco, CA",
+      "expected_lat": 37.761764,
+      "expected_lon": -122.443865,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_055",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "964 Florida St, San Francisco, CA",
+      "expected_lat": 37.756472,
+      "expected_lon": -122.4107,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_056",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "4648 19th St, San Francisco, CA",
+      "expected_lat": 37.75917,
+      "expected_lon": -122.441616,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_057",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "3224 Judah St, San Francisco, CA",
+      "expected_lat": 37.761075,
+      "expected_lon": -122.496792,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_058",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "248 Valley Street, San Francisco, CA",
+      "expected_lat": 37.744673,
+      "expected_lon": -122.427898,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_059",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "3071 Harrison Street, San Francisco, CA",
+      "expected_lat": 37.748655,
+      "expected_lon": -122.411202,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_exact_060",
+      "category": "parcel_exact",
+      "region": "CA",
+      "query": "1 Juri St, San Francisco, CA",
+      "expected_lat": 37.749892,
+      "expected_lon": -122.421613,
+      "max_error_m": 100.0,
+      "expected_match_type": "parcel"
+    },
+    {
+      "id": "parcel_apn_ca_001",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 4107-017",
+      "expected_lat": 37.758219,
+      "expected_lon": -122.389935,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_002",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "5839-022",
+      "expected_lat": 37.732633,
+      "expected_lon": -122.424607,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_003",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 5382-025",
+      "expected_lat": 37.734605,
+      "expected_lon": -122.400987,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_004",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "7170-030",
+      "expected_lat": 37.709007,
+      "expected_lon": -122.464123,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_005",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 3502-048",
+      "expected_lat": 37.770528,
+      "expected_lon": -122.424101,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_006",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "1560-007",
+      "expected_lat": 37.777983,
+      "expected_lon": -122.476313,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_007",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 1650-008",
+      "expected_lat": 37.773997,
+      "expected_lon": -122.46518,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_008",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "2701-008",
+      "expected_lat": 37.758139,
+      "expected_lon": -122.439402,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_009",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 2504A-001A",
+      "expected_lat": 37.736737,
+      "expected_lon": -122.492767,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_010",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "0054-047",
+      "expected_lat": 37.804583,
+      "expected_lon": -122.409177,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_011",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 5409-033",
+      "expected_lat": 37.730795,
+      "expected_lon": -122.394698,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_012",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "5702-028",
+      "expected_lat": 37.737926,
+      "expected_lon": -122.41321,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_013",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 2966A-028",
+      "expected_lat": 37.738828,
+      "expected_lon": -122.446763,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_014",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "3595-006",
+      "expected_lat": 37.759502,
+      "expected_lon": -122.41747,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_015",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 6578-046",
+      "expected_lat": 37.747673,
+      "expected_lon": -122.4252,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_016",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "4266-027",
+      "expected_lat": 37.752039,
+      "expected_lon": -122.407834,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_017",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 2175-007B",
+      "expected_lat": 37.746235,
+      "expected_lon": -122.500965,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_018",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "2925-001E",
+      "expected_lat": 37.743924,
+      "expected_lon": -122.46456,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_019",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "APN 0121-005",
+      "expected_lat": 37.798865,
+      "expected_lon": -122.416219,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_ca_020",
+      "category": "parcel_apn",
+      "region": "CA",
+      "query": "6168-018",
+      "expected_lat": 37.718334,
+      "expected_lon": -122.404067,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_001",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "TMK 1-2-2-002:078",
+      "expected_lat": 21.315632,
+      "expected_lon": -157.852904,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_002",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "1-2-1-056:010",
+      "expected_lat": 21.296666,
+      "expected_lon": -157.860054,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_003",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "TMK 1-2-1-039:004",
+      "expected_lat": 21.307719,
+      "expected_lon": -157.848064,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_004",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "1-2-1-031:002",
+      "expected_lat": 21.302144,
+      "expected_lon": -157.859824,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_005",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "TMK 1-2-1-050:060",
+      "expected_lat": 21.299439,
+      "expected_lon": -157.856536,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_006",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "1-2-8-017:049",
+      "expected_lat": 21.299918,
+      "expected_lon": -157.825969,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_007",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "TMK 1-2-6-011:036",
+      "expected_lat": 21.287481,
+      "expected_lon": -157.83743,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_008",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "1-2-1-052:054",
+      "expected_lat": 21.297826,
+      "expected_lon": -157.857803,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_009",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "TMK 1-2-1-039:027",
+      "expected_lat": 21.308334,
+      "expected_lon": -157.849349,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "parcel_apn_hi_010",
+      "category": "parcel_apn",
+      "region": "HI",
+      "query": "1-2-2-002:057",
+      "expected_lat": 21.313836,
+      "expected_lon": -157.852867,
+      "max_error_m": 50.0,
+      "expected_match_type": "parcel_apn"
+    },
+    {
+      "id": "clean_addr_001",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "130 West Victoria St, Santa Barbara, CA 93101",
+      "expected_lat": 34.422793,
+      "expected_lon": -119.70801,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_002",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "3132 Sacramento St, Berkeley, CA",
+      "expected_lat": 37.850783,
+      "expected_lon": -122.278671,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_003",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1677 Shattuck Ave, Berkeley 94709",
+      "expected_lat": 37.876886,
+      "expected_lon": -122.268742,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_004",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "3686 Columbia Street, San Diego, CA 92103",
+      "expected_lat": 32.742457,
+      "expected_lon": -117.179695,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_005",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2020 San Pablo Ave, Berkeley, CA",
+      "expected_lat": 37.868749,
+      "expected_lon": -122.292259,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_006",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "26 Manor Drive, Oakland 94611",
+      "expected_lat": 37.827456,
+      "expected_lon": -122.242656,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_007",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2998 Valley of Hearts Delight Pl, San Jose, CA 95136",
+      "expected_lat": 37.284089,
+      "expected_lon": -121.849478,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_008",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "4308 Sierra Vista St, San Diego, CA",
+      "expected_lat": 32.754144,
+      "expected_lon": -117.181711,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_009",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2931 Baily Ave, San Diego 92105",
+      "expected_lat": 32.736332,
+      "expected_lon": -117.088965,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_010",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "811 Stanyan Street, San Francisco, CA 94122",
+      "expected_lat": 37.767046,
+      "expected_lon": -122.453277,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_011",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "204 Orange St, Oakland, CA",
+      "expected_lat": 37.815021,
+      "expected_lon": -122.258037,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_012",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1207 North Zachary Ln, Los Angeles 90038",
+      "expected_lat": 34.092886,
+      "expected_lon": -118.332715,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_013",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2751 Louis Rd, Palo Alto, CA 94303",
+      "expected_lat": 37.438115,
+      "expected_lon": -122.123651,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_014",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1891 Solano Ave, Berkeley, CA",
+      "expected_lat": 37.89162,
+      "expected_lon": -122.277458,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_015",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "4431 Del Rio Rd, Sacramento 95822",
+      "expected_lat": 38.536189,
+      "expected_lon": -121.503716,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_016",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "6 Lorita Ave, Oakland, CA 94611",
+      "expected_lat": 37.827963,
+      "expected_lon": -122.239942,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_017",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "443 South Broadway Street, Fresno, CA",
+      "expected_lat": 36.727624,
+      "expected_lon": -119.785383,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_018",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "119 Mesa Ave, Oakland 94611",
+      "expected_lat": 37.828359,
+      "expected_lon": -122.233148,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_019",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "999 East Third Street, Los Angeles, CA 90013",
+      "expected_lat": 34.04607,
+      "expected_lon": -118.23309,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_020",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "880 Fox Ln, San Jose, CA",
+      "expected_lat": 37.386385,
+      "expected_lon": -121.902554,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_021",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1109 Perkins Way, Sacramento 95818",
+      "expected_lat": 38.551816,
+      "expected_lon": -121.504444,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_022",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1294 North Wishon Ave, Fresno, CA 93728",
+      "expected_lat": 36.759273,
+      "expected_lon": -119.800936,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_023",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2451 Broadway, San Diego, CA",
+      "expected_lat": 32.715505,
+      "expected_lon": -117.141313,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_024",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1447 Ada St, Berkeley 94702",
+      "expected_lat": 37.880001,
+      "expected_lon": -122.28356,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_025",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "16011605 Ashby Ave, Berkeley, CA 94702",
+      "expected_lat": 37.85375,
+      "expected_lon": -122.276716,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_026",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1684 Turk St, San Francisco, CA",
+      "expected_lat": 37.780111,
+      "expected_lon": -122.436607,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_027",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "66 East Olive Ave, Fresno 93728",
+      "expected_lat": 36.757281,
+      "expected_lon": -119.811348,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_028",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "109 Sunnyside Avenue, Oakland, CA 94611",
+      "expected_lat": 37.822845,
+      "expected_lon": -122.247714,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_029",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "926 North Sycamore Ave, Los Angeles, CA",
+      "expected_lat": 34.087773,
+      "expected_lon": -118.342513,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_030",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1430 N St, Sacramento 95814",
+      "expected_lat": 38.573748,
+      "expected_lon": -121.489321,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_031",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "10 Fonseca Street, Sacramento, CA 95816",
+      "expected_lat": 38.582609,
+      "expected_lon": -121.455423,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_032",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2619 Kala Bagai Way, Berkeley, CA",
+      "expected_lat": 37.861656,
+      "expected_lon": -122.266766,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_033",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1408 Cabrillo St, San Francisco 94118",
+      "expected_lat": 37.775182,
+      "expected_lon": -122.473859,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_034",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "402 Jackson St, San Francisco, CA 94111",
+      "expected_lat": 37.796686,
+      "expected_lon": -122.402038,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_035",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1120 South 45th St, San Diego, CA",
+      "expected_lat": 32.694237,
+      "expected_lon": -117.098348,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_036",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "620 Sand Hill Rd, Palo Alto 94304",
+      "expected_lat": 37.440488,
+      "expected_lon": -122.176138,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_037",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1012 South San Pedro Street, Los Angeles, CA 90015",
+      "expected_lat": 34.035389,
+      "expected_lon": -118.251648,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_038",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2015 Oakland Ave, Oakland, CA",
+      "expected_lat": 37.826806,
+      "expected_lon": -122.231522,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_039",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "4518 Hollywood Blvd, Los Angeles 90027",
+      "expected_lat": 34.09852,
+      "expected_lon": -118.287957,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_040",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1600 Ivar Avenue, Los Angeles, CA 90028",
+      "expected_lat": 34.099553,
+      "expected_lon": -118.328134,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_041",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "4425 Telegraph Ave, Oakland, CA",
+      "expected_lat": 37.832753,
+      "expected_lon": -122.26386,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_042",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1428 San Pablo Ave, Berkeley 94702",
+      "expected_lat": 37.877637,
+      "expected_lon": -122.295171,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_043",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1782 Fourth St, Berkeley, CA 94710",
+      "expected_lat": 37.87015,
+      "expected_lon": -122.301275,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_044",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "505 South Vermont Ave, Los Angeles, CA",
+      "expected_lat": 34.065081,
+      "expected_lon": -118.292009,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_045",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "526 North Quarantina St, Santa Barbara 93103",
+      "expected_lat": 34.424889,
+      "expected_lon": -119.688245,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_046",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2730 Hyperion Ave, Los Angeles, CA 90027",
+      "expected_lat": 34.107483,
+      "expected_lon": -118.271874,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_047",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2322 Toiyabe Way, San Jose, CA",
+      "expected_lat": 37.376764,
+      "expected_lon": -121.860569,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_048",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "77 07TH Avenue, San Francisco 94118",
+      "expected_lat": 37.787029,
+      "expected_lon": -122.466108,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_049",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1428 Harbor View Dr, Santa Barbara, CA 93103",
+      "expected_lat": 34.424075,
+      "expected_lon": -119.664922,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_050",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2079 Oakland Ave, Oakland, CA",
+      "expected_lat": 37.827291,
+      "expected_lon": -122.22925,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_051",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "411 South Main St, Los Angeles 90013",
+      "expected_lat": 34.048181,
+      "expected_lon": -118.247774,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_052",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "589 Mill Pond Dr, San Jose, CA 95125",
+      "expected_lat": 37.293671,
+      "expected_lon": -121.87161,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_053",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "3438 Wilshire Blvd, Los Angeles, CA",
+      "expected_lat": 34.061473,
+      "expected_lon": -118.299058,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_054",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "1558 Solano Ave, Berkeley 94707",
+      "expected_lat": 37.890932,
+      "expected_lon": -122.284985,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_055",
+      "category": "clean_address",
+      "region": "CA",
+      "query": "2609 K St, Sacramento, CA 95816",
+      "expected_lat": 38.573741,
+      "expected_lon": -121.471738,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_056",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "472 Kaulana Street, Kahului, HI",
+      "expected_lat": 20.880722,
+      "expected_lon": -156.47649,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_057",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "999 Bishop St, Honolulu 96813",
+      "expected_lat": 21.307882,
+      "expected_lon": -157.86164,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_058",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1122 11th Avenue, Honolulu, HI 96816",
+      "expected_lat": 21.282631,
+      "expected_lon": -157.801046,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_059",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "2 South Puunene Ave, Kahului, HI",
+      "expected_lat": 20.877655,
+      "expected_lon": -156.460876,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_060",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "520 Keolani Place, Kahului 96732",
+      "expected_lat": 20.888137,
+      "expected_lon": -156.45066,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_061",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "3347 Kaau St, Honolulu, HI 96816",
+      "expected_lat": 21.288443,
+      "expected_lon": -157.802584,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_062",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1127 11th Ave, Honolulu, HI",
+      "expected_lat": 21.28234,
+      "expected_lon": -157.800354,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_063",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "7 E Kaahumanu Avenue, Kahului 96732",
+      "expected_lat": 20.891722,
+      "expected_lon": -156.467238,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_064",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "80 Ho'okele St, Kahului, HI 96732",
+      "expected_lat": 20.874754,
+      "expected_lon": -156.456824,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_065",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1006 Mikole Street, Honolulu, HI",
+      "expected_lat": 21.30267,
+      "expected_lon": -157.871335,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_066",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "310 West Kaahumanu Ave, Kahului 96732",
+      "expected_lat": 20.891311,
+      "expected_lon": -156.480283,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_067",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1210 13th Avenue, Honolulu, HI 96816",
+      "expected_lat": 21.282081,
+      "expected_lon": -157.797001,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_068",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "70 Kaahumanu Ave, Kahului, HI",
+      "expected_lat": 20.891267,
+      "expected_lon": -156.464439,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_069",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "150 Dairy Road, Kahului 96732",
+      "expected_lat": 20.879008,
+      "expected_lon": -156.457239,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_070",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "2243 Kauhana St, Honolulu, HI 96816",
+      "expected_lat": 21.304079,
+      "expected_lon": -157.792555,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_071",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "2442 Kūhiō Ave, Honolulu, HI",
+      "expected_lat": 21.276504,
+      "expected_lon": -157.823077,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_072",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "140 Ho'okele Street, Kahului 96732",
+      "expected_lat": 20.875928,
+      "expected_lon": -156.455088,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_073",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "3411 Kaau St, Honolulu, HI 96816",
+      "expected_lat": 21.287781,
+      "expected_lon": -157.801383,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_074",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1947 Judd Hillside Rd, Honolulu, HI",
+      "expected_lat": 21.306621,
+      "expected_lon": -157.825449,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_075",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "101 Airport Access Rd, Kahului 96732",
+      "expected_lat": 20.890732,
+      "expected_lon": -156.44106,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_076",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "275 Kaahumanu Ave, Kahului, HI 96732",
+      "expected_lat": 20.88709,
+      "expected_lon": -156.47491,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_077",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1925 Nehoa Pl, Honolulu, HI",
+      "expected_lat": 21.30887,
+      "expected_lon": -157.833623,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_078",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "42 Akalei Pl, Kahului 96732",
+      "expected_lat": 20.876772,
+      "expected_lon": -156.461678,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_079",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "1344 9th Ave, Honolulu, HI 96816",
+      "expected_lat": 21.287231,
+      "expected_lon": -157.800974,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "clean_addr_080",
+      "category": "clean_address",
+      "region": "HI",
+      "query": "41 Akalei Pl, Kahului, HI",
+      "expected_lat": 20.876885,
+      "expected_lon": -156.46126,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_001",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "805 Hiehland Ave Oakland CA 94611",
+      "expected_lat": 37.821667,
+      "expected_lon": -122.229786,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_002",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "801 Welch Road Palo Alto CA 94304",
+      "expected_lat": 37.436604,
+      "expected_lon": -122.176869,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_003",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1249 20th Ave San Francisco CA 94122",
+      "expected_lat": 37.76447,
+      "expected_lon": -122.478591,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_004",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3258 Dullanty Way Sasramento CA 95816",
+      "expected_lat": 38.581772,
+      "expected_lon": -121.45693,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_005",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "4852 Maarlborough Dr San Diego CA 92116",
+      "expected_lat": 32.766098,
+      "expected_lon": -117.106586,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_006",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3115 Forney Way Sacraemnto CA 95816",
+      "expected_lat": 38.583354,
+      "expected_lon": -121.46022,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_007",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1533 Soalno Avenue Berkeley CA 94707",
+      "expected_lat": 37.89111,
+      "expected_lon": -122.286507,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_008",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "2461 Kala Bagai Way Berkley CA 94704",
+      "expected_lat": 37.864736,
+      "expected_lon": -122.267146,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_009",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1134 North Vemont Avenue Los Angeles CA 90029",
+      "expected_lat": 34.091799,
+      "expected_lon": -118.291535,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_010",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1039 U St Freson CA 93721",
+      "expected_lat": 36.74205,
+      "expected_lon": -119.779514,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_011",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1932 McLaughllin Ave San Jose CA 95122",
+      "expected_lat": 37.322718,
+      "expected_lon": -121.843505,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_012",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "2131 Haller Street San Digo CA 92104",
+      "expected_lat": 32.728532,
+      "expected_lon": -117.112823,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_013",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "108 South Ceñada St Santa Barbara CA 93103",
+      "expected_lat": 34.424492,
+      "expected_lon": -119.673009,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_014",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "6624 Hollywood Blvd Los Amgeles CA 90028",
+      "expected_lat": 34.101243,
+      "expected_lon": -118.334093,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_015",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3412 Alma Villlage Lane Palo Alto CA 94306",
+      "expected_lat": 37.419475,
+      "expected_lon": -122.12437,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_016",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "601 East Ortega St Santa Barbarra CA 93103",
+      "expected_lat": 34.425291,
+      "expected_lon": -119.691388,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_017",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "238 Palm Drivve Oakland CA 94610",
+      "expected_lat": 37.820142,
+      "expected_lon": -122.237245,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_018",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "2625 Broadway Sacrametno CA 95818",
+      "expected_lat": 38.557953,
+      "expected_lon": -121.478017,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_019",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3222 40th St San Diego CA 92105",
+      "expected_lat": 32.739764,
+      "expected_lon": -117.109811,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_020",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "33 Bassett St San Jose CA 95110",
+      "expected_lat": 37.341603,
+      "expected_lon": -121.895271,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_021",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "229 Miississippi St San Francisco CA 94107",
+      "expected_lat": 37.763397,
+      "expected_lon": -122.39435,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_022",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1859 East Dakota Ave Frsno CA 93726",
+      "expected_lat": 36.787251,
+      "expected_lon": -119.788966,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_023",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "212 Raeona Avenue Oakland CA 94611",
+      "expected_lat": 37.829039,
+      "expected_lon": -122.239391,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_024",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3429 Alma Village Ln Palo Alto CA 94306",
+      "expected_lat": 37.419479,
+      "expected_lon": -122.123933,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_025",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1393 Heart Ave Berkeley CA 94710",
+      "expected_lat": 37.871648,
+      "expected_lon": -122.284802,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_026",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "2139 Kern St Frasno CA 93721",
+      "expected_lat": 36.734331,
+      "expected_lon": -119.787457,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_027",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "133 San Nicolsa Santa Barbara CA 93109",
+      "expected_lat": 34.39794,
+      "expected_lon": -119.708782,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_028",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "287 Athol Ave Oaklad CA 94606",
+      "expected_lat": 37.801585,
+      "expected_lon": -122.24918,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_029",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1015 D Streat Sacramento CA 95814",
+      "expected_lat": 38.586906,
+      "expected_lon": -121.489893,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_030",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1108 East Pico Blvd Los Angeees CA 90021",
+      "expected_lat": 34.029932,
+      "expected_lon": -118.248056,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_031",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1201 Alamda Padre Serra Santa Barbara CA 93103",
+      "expected_lat": 34.436758,
+      "expected_lon": -119.692891,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_032",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3408 Alma Village Ln Palo Alto CA 94306",
+      "expected_lat": 37.41957,
+      "expected_lon": -122.124512,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_033",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3601 MKcinley Village Way Sacramento CA 95816",
+      "expected_lat": 38.58408,
+      "expected_lon": -121.453226,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_034",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1721 East Bayshore Ave Palo Alto CA 94303",
+      "expected_lat": 37.460267,
+      "expected_lon": -122.137746,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_035",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "800 H St Sacramento CA 95814",
+      "expected_lat": 38.582957,
+      "expected_lon": -121.49501,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_036",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "65 Chenery Street San Francisso CA 94131",
+      "expected_lat": 37.740629,
+      "expected_lon": -122.42488,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_037",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "605 Jweell Drive San Diego CA 92113",
+      "expected_lat": 32.699662,
+      "expected_lon": -117.115221,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_038",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "112 Judge John Aiso St Los Amgeles CA 90012",
+      "expected_lat": 34.050686,
+      "expected_lon": -118.240348,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_039",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "798 Macredees Ave San Jose CA 95116",
+      "expected_lat": 37.336383,
+      "expected_lon": -121.859245,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_040",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "244 West Virginia St San Jose CA 95110",
+      "expected_lat": 37.321596,
+      "expected_lon": -121.885336,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_041",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1006 Recod Avenue Los Angeles CA 90023",
+      "expected_lat": 34.022118,
+      "expected_lon": -118.182301,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_042",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "5262 Cromwell Ct San Dieego CA 92116",
+      "expected_lat": 32.775132,
+      "expected_lon": -117.118427,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_043",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1330 San Jluian Pl Santa Barbara CA 93109",
+      "expected_lat": 34.399596,
+      "expected_lon": -119.710156,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_044",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1243 South Olive St Los Angelse CA 90015",
+      "expected_lat": 34.039061,
+      "expected_lon": -118.263155,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_045",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "442312 Burrns Avenue Los Angeles CA 90029",
+      "expected_lat": 34.087816,
+      "expected_lon": -118.290113,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_046",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1515 El Camino Real Palo Alto CA 94306",
+      "expected_lat": 37.432515,
+      "expected_lon": -122.154054,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_047",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "3309 Grim Ave San Diego CA 92104",
+      "expected_lat": 32.739556,
+      "expected_lon": -117.127911,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_048",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "746 Clementina St San Francisoc CA 94103",
+      "expected_lat": 37.774873,
+      "expected_lon": -122.411439,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_049",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "321 South Californiia Avenue Palo Alto CA 94306",
+      "expected_lat": 37.427082,
+      "expected_lon": -122.143989,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_050",
+      "category": "light_typo",
+      "region": "CA",
+      "query": "1295 North Wishon Ave Frasno CA 93728",
+      "expected_lat": 36.759352,
+      "expected_lon": -119.801283,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_051",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "2054 Mkiki Street Honolulu HI 96822",
+      "expected_lat": 21.309001,
+      "expected_lon": -157.828601,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_052",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "1101 Fort Street Mall Honoolulu HI 96813",
+      "expected_lat": 21.309861,
+      "expected_lon": -157.861009,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_053",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "2115 Roumd Top Dr Honolulu HI 96822",
+      "expected_lat": 21.31176,
+      "expected_lon": -157.829547,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_054",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "6 South Puunene Ave Kaahului HI 96732",
+      "expected_lat": 20.890802,
+      "expected_lon": -156.467456,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_055",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "44 Poolani Street Kahului HI 96732",
+      "expected_lat": 20.87735,
+      "expected_lon": -156.461888,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_056",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "23 Akalei Pl Kahhului HI 96732",
+      "expected_lat": 20.877429,
+      "expected_lon": -156.46152,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_057",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "81 North Churh St Kahului HI 96732",
+      "expected_lat": 20.888579,
+      "expected_lon": -156.503506,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_058",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "151 Alaihi St Kahuului HI 96732",
+      "expected_lat": 20.878361,
+      "expected_lon": -156.44932,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_059",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "466 Laau St Kahului HI 96732",
+      "expected_lat": 20.876031,
+      "expected_lon": -156.47033,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_060",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "1142 Hoolai Street Honoluulu HI 96814",
+      "expected_lat": 21.297301,
+      "expected_lon": -157.845715,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_061",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "169 Kalea Pl Kahului HI 96732",
+      "expected_lat": 20.887893,
+      "expected_lon": -156.461915,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_062",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "170 West Kaahumanu Ave Khaului HI 96732",
+      "expected_lat": 20.890387,
+      "expected_lon": -156.472185,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_063",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "796 Isnberg St Honolulu HI 96826",
+      "expected_lat": 21.291143,
+      "expected_lon": -157.826957,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_064",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "745 Keeaumoku Street Honolelu HI 96814",
+      "expected_lat": 21.295806,
+      "expected_lon": -157.840847,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_065",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "90 Schol St Kahului HI 96732",
+      "expected_lat": 20.88768,
+      "expected_lon": -156.470235,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_066",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "2010 East Manoa Road Hoolulu HI 96822",
+      "expected_lat": 21.305524,
+      "expected_lon": -157.828551,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_067",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "100 West Kaaahumanu Avenue Kahului HI 96732",
+      "expected_lat": 20.891082,
+      "expected_lon": -156.469805,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_068",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "617 Kapahulu Ave Honollu HI 96815",
+      "expected_lat": 21.278825,
+      "expected_lon": -157.813814,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_069",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "400 Hana Highay Shed C Kahului HI 96732",
+      "expected_lat": 20.885458,
+      "expected_lon": -156.455639,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "light_typo_070",
+      "category": "light_typo",
+      "region": "HI",
+      "query": "2367 Aina Lani Place Hoonlulu HI 96822",
+      "expected_lat": 21.31,
+      "expected_lon": -157.825937,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_001",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "93109 Santa Barbata 215 Mhawk Road",
+      "expected_lat": 34.399321,
+      "expected_lon": -119.729011,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_002",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 870 Ferelo Pl in Santa Barbara 93103",
+      "expected_lat": 34.434624,
+      "expected_lon": -119.687643,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_003",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Jaackdaw St 3664 San Deego CA 92103",
+      "expected_lat": 32.744435,
+      "expected_lon": -117.173671,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_004",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Los Angeles CA 90029 4325 Suset Blvd",
+      "expected_lat": 34.095363,
+      "expected_lon": -118.282945,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_005",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "95121 San Jose 1315 Lodgge Court",
+      "expected_lat": 37.312038,
+      "expected_lon": -121.826628,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_006",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 3520 Blacktsone Ave in Fresno 93726",
+      "expected_lat": 36.781617,
+      "expected_lon": -119.789928,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_007",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Newotn Ave 323 Oaklnad CA 94606",
+      "expected_lat": 37.802029,
+      "expected_lon": -122.248983,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_008",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Oakland CA 94609 5179 Teleeraph Ave",
+      "expected_lat": 37.837684,
+      "expected_lon": -122.262876,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_009",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "94117 San Francsco 823 Fell Streat",
+      "expected_lat": 37.77456,
+      "expected_lon": -122.431457,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_010",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 2369 Barluw Avenue in San Jose 95122",
+      "expected_lat": 37.343859,
+      "expected_lon": -121.828195,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_011",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Cmaino del Rio South 2113 San Deego CA 92108",
+      "expected_lat": 32.767421,
+      "expected_lon": -117.142517,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_012",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Santa Barbara CA 93101 432 Victria Street",
+      "expected_lat": 34.429308,
+      "expected_lon": -119.700132,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_013",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "94118 San Francisso 456 08TH Ave",
+      "expected_lat": 37.779841,
+      "expected_lon": -122.466018,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_014",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 1511 Ceiff Dr in Santa Barbara 93109",
+      "expected_lat": 34.400555,
+      "expected_lon": -119.715296,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_015",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Edgemunt Street 1421 San Diago CA 92102",
+      "expected_lat": 32.720671,
+      "expected_lon": -117.126238,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_016",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Sacramento CA 95816 26 Metto Ln",
+      "expected_lat": 38.576,
+      "expected_lon": -121.470324,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_017",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "92105 San Deigo 3725 Chamooune Avenue",
+      "expected_lat": 32.746413,
+      "expected_lon": -117.096312,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_018",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 650 Fulon St in Fresno 93721",
+      "expected_lat": 36.730636,
+      "expected_lon": -119.78626,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_019",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "04TH Ave 520 San Franncisco CA 94118",
+      "expected_lat": 37.778705,
+      "expected_lon": -122.461645,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_020",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Fresno CA 93728 1233 Van Ness Aeenue",
+      "expected_lat": 36.758528,
+      "expected_lon": -119.799397,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_021",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "95116 San Jose 541 Boniita Ave",
+      "expected_lat": 37.341963,
+      "expected_lon": -121.857274,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_022",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 3673 1st St in Fresno 93726",
+      "expected_lat": 36.784291,
+      "expected_lon": -119.773314,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_023",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Boniat Avenue 21 Oaklnd CA 94611",
+      "expected_lat": 37.829735,
+      "expected_lon": -122.236458,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_024",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Santa Barbara CA 93101 128 Arrllaga St",
+      "expected_lat": 34.425458,
+      "expected_lon": -119.711785,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_025",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "90026 Los Angelas 3436 Suset Boulevard",
+      "expected_lat": 34.088271,
+      "expected_lon": -118.276412,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_026",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 1105 Chepala St in Santa Barbara 93101",
+      "expected_lat": 34.421344,
+      "expected_lon": -119.704701,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_027",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Clarece Dr 1822 San Jose CA 95122",
+      "expected_lat": 37.323668,
+      "expected_lon": -121.825179,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_028",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Oakland CA 94611 104 Lateam Street",
+      "expected_lat": 37.825146,
+      "expected_lon": -122.240081,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_029",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "95811 Sasramento 1600 20th St",
+      "expected_lat": 38.569977,
+      "expected_lon": -121.482991,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_030",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 2606 Mesa Scchool Ln in Santa Barbara 93109",
+      "expected_lat": 34.401553,
+      "expected_lon": -119.734921,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_031",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Noral Ave 4336 Los Angeeles CA 90029",
+      "expected_lat": 34.086556,
+      "expected_lon": -118.290546,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_032",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Palo Alto CA 94306 415 Lammbert Avenue",
+      "expected_lat": 37.421313,
+      "expected_lon": -122.135927,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_033",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "94610 Oaklannd 201 Snata Rosa Avenue",
+      "expected_lat": 37.818603,
+      "expected_lon": -122.24946,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_034",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 675 Almadne Avenue in San Jose 95110",
+      "expected_lat": 37.324038,
+      "expected_lon": -121.886335,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_035",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Hamiton Avenue 4050 Fresmo CA 93702",
+      "expected_lat": 36.724323,
+      "expected_lon": -119.757052,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_036",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Oakland CA 94611 46 Manro Dr",
+      "expected_lat": 37.826932,
+      "expected_lon": -122.24253,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_037",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "90010 Los Angeels 3444 Wilsihre Boulevard",
+      "expected_lat": 34.061473,
+      "expected_lon": -118.299332,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_038",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 4121 Siwft Ave in San Diego 92104",
+      "expected_lat": 32.751996,
+      "expected_lon": -117.118919,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_039",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Olyympic Blvd 3109 Los Ageles CA 90006",
+      "expected_lat": 34.052822,
+      "expected_lon": -118.303433,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_040",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "San Diego CA 92105 5422 Tiothy Dr",
+      "expected_lat": 32.727596,
+      "expected_lon": -117.080639,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_041",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "95819 Sacrmento 5345 Cisco Cirsle",
+      "expected_lat": 38.580381,
+      "expected_lon": -121.428313,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_042",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 1475 Colummbia Ct in Palo Alto 94304",
+      "expected_lat": 37.417537,
+      "expected_lon": -122.150644,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_043",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Dowey Street 29 San Frnacisco CA 94117",
+      "expected_lat": 37.768345,
+      "expected_lon": -122.447652,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_044",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "San Francisco CA 94127 167 Mariatta Drive",
+      "expected_lat": 37.740565,
+      "expected_lon": -122.446904,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_045",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "94703 Berkaley 1624 Umiversity Avenue",
+      "expected_lat": 37.870607,
+      "expected_lon": -122.279311,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_046",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 1532 Castilo St in Santa Barbara 93101",
+      "expected_lat": 34.422855,
+      "expected_lon": -119.713666,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_047",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Clament St 2026 San Franccisco CA 94121",
+      "expected_lat": 37.782437,
+      "expected_lon": -122.481152,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_048",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "Palo Alto CA 94301 540 Uniersity Avenue",
+      "expected_lat": 37.448834,
+      "expected_lon": -122.158536,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_049",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "94702 Berkely 1110 Universiy Avenue",
+      "expected_lat": 37.869019,
+      "expected_lon": -122.291366,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_050",
+      "category": "moderate_mutation",
+      "region": "CA",
+      "query": "near 395 Califorina Ave in Palo Alto 94306",
+      "expected_lat": 37.426559,
+      "expected_lon": -122.144395,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_051",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Cmpus Rd 2440 Hoonlulu HI 96822",
+      "expected_lat": 21.29805,
+      "expected_lon": -157.819823,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_052",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Honolulu HI 96822 2020 Maiki Street",
+      "expected_lat": 21.308788,
+      "expected_lon": -157.829666,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_053",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "96822 Honoulu 2014 Maiki St",
+      "expected_lat": 21.309021,
+      "expected_lon": -157.829893,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_054",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "near 705 King Straet in Honolulu 96813",
+      "expected_lat": 21.302986,
+      "expected_lon": -157.854142,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_055",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Khūiō Ave 2575 Honoolulu HI 96815",
+      "expected_lat": 21.272485,
+      "expected_lon": -157.820776,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_056",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Kahului HI 96732 87 Kealoihlani St",
+      "expected_lat": 20.871079,
+      "expected_lon": -156.482849,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_057",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "96732 Kauhlui 40 Hana Hghway",
+      "expected_lat": 20.891925,
+      "expected_lon": -156.463074,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_058",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "near 2428 Koa Avanue in Honolulu 96815",
+      "expected_lat": 21.276142,
+      "expected_lon": -157.824463,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_059",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Beertania Street 1234 Hunolulu HI 96814",
+      "expected_lat": 21.301466,
+      "expected_lon": -157.842337,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_060",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Kahului HI 96732 1090 Ho'okele Streeet",
+      "expected_lat": 20.879094,
+      "expected_lon": -156.444536,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_061",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "96732 Khaului 11 Pakala Place",
+      "expected_lat": 20.877929,
+      "expected_lon": -156.460562,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_062",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "near 140 Hoohhana Street in Kahului 96732",
+      "expected_lat": 20.888415,
+      "expected_lon": -156.464295,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_063",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Bshop St 733 Honollu HI 96813",
+      "expected_lat": 21.306703,
+      "expected_lon": -157.862832,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_064",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "Kahului HI 96732 260 Hana Higheay",
+      "expected_lat": 20.888783,
+      "expected_lon": -156.458571,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "moderate_mut_065",
+      "category": "moderate_mutation",
+      "region": "HI",
+      "query": "96814 Honollu 704 Pikoi St",
+      "expected_lat": 21.296497,
+      "expected_lon": -157.845824,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_001",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2500 West El Camino Real 94306 Honolulu",
+      "expected_lat": 37.424254,
+      "expected_lon": -122.144995,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_002",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "149 Ronada Ave 94611 Honolulu",
+      "expected_lat": 37.830132,
+      "expected_lon": -122.240704,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_003",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2829 S St 95816 Davis",
+      "expected_lat": 38.563921,
+      "expected_lon": -121.472438,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_004",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "6286 Caminito Juanico 92111 Chula Vista",
+      "expected_lat": 32.768795,
+      "expected_lon": -117.183026,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_005",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2558 Borton Dr 93109 Goleta",
+      "expected_lat": 34.403321,
+      "expected_lon": -119.735239,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_006",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1650 Shattuck Ave 94709 Honolulu",
+      "expected_lat": 37.877666,
+      "expected_lon": -122.269282,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_007",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "210 North 11th St 95112 Honolulu",
+      "expected_lat": 37.344433,
+      "expected_lon": -121.882131,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_008",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "24 Lorita Ave 94611 Berkeley",
+      "expected_lat": 37.828493,
+      "expected_lon": -122.23945,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_009",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2904 Sacramento St 94703 Oakland",
+      "expected_lat": 37.854651,
+      "expected_lon": -122.279584,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_010",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1522 N Street 93721 Clovis",
+      "expected_lat": 36.742523,
+      "expected_lon": -119.791834,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_011",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1616 San Andres St 93101 Honolulu",
+      "expected_lat": 34.420278,
+      "expected_lon": -119.717833,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_012",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "502 South 10th Street 95112 Honolulu",
+      "expected_lat": 37.333058,
+      "expected_lon": -121.875129,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_013",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "137 Berkeley Square 94704 Oakland",
+      "expected_lat": 37.870734,
+      "expected_lon": -122.268026,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_014",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1495 North Van Ness Avenue 93728 Clovis",
+      "expected_lat": 36.762972,
+      "expected_lon": -119.799209,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_015",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1782 Wilcox Way 95125 Santa Clara",
+      "expected_lat": 37.294241,
+      "expected_lon": -121.899004,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_016",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1326 Van Ness Ave 93721 Honolulu",
+      "expected_lat": 36.73822,
+      "expected_lon": -119.792568,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_017",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "4070 Piedmont Ave 94611 Honolulu",
+      "expected_lat": 37.826195,
+      "expected_lon": -122.252492,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_018",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1264 Golden Gate Ave 94115 Oakland",
+      "expected_lat": 37.779924,
+      "expected_lon": -122.431377,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_019",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "8282 Polizzi Pl 92123 Chula Vista",
+      "expected_lat": 32.782962,
+      "expected_lon": -117.150856,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_020",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "231 West Micheltorena St 93101 Goleta",
+      "expected_lat": 34.423065,
+      "expected_lon": -119.711227,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_021",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "3983 North Blackstone Ave 93726 Honolulu",
+      "expected_lat": 36.790104,
+      "expected_lon": -119.79091,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_022",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1909 Oakland Avenue 94611 Honolulu",
+      "expected_lat": 37.826617,
+      "expected_lon": -122.232452,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_023",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "559 Redberry Way 95117 Santa Clara",
+      "expected_lat": 37.318295,
+      "expected_lon": -121.955549,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_024",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "330 South California Ave 94306 Menlo Park",
+      "expected_lat": 37.427175,
+      "expected_lon": -122.144391,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_025",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "4635 Freeport Boulevard 95822 Davis",
+      "expected_lat": 38.532739,
+      "expected_lon": -121.494154,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_026",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "441 Cambridge Avenue 94306 Honolulu",
+      "expected_lat": 37.426528,
+      "expected_lon": -122.145708,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_027",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "531 Stanford Ave 94306 Honolulu",
+      "expected_lat": 37.4269,
+      "expected_lon": -122.149432,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_028",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1434 Laguna Street 93101 Goleta",
+      "expected_lat": 34.430382,
+      "expected_lon": -119.703319,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_029",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "4703 York Blvd 90042 Santa Monica",
+      "expected_lat": 34.122999,
+      "expected_lon": -118.213034,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_030",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "938 Greenwich Street 94133 Oakland",
+      "expected_lat": 37.801884,
+      "expected_lon": -122.415212,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_031",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "1279 North Wishon Ave 93728 Honolulu",
+      "expected_lat": 36.759077,
+      "expected_lon": -119.80126,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_032",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "437 Museum Dr 90065 Honolulu",
+      "expected_lat": 34.103556,
+      "expected_lon": -118.208724,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_033",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2450 Ralmar Ave 94303 Menlo Park",
+      "expected_lat": 37.472867,
+      "expected_lon": -122.145352,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_034",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "2295 Cornell Street 94306 Menlo Park",
+      "expected_lat": 37.422746,
+      "expected_lon": -122.149203,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "conflict_city_035",
+      "category": "conflicting_city",
+      "region": "CA",
+      "query": "235 Museum Drive 90065 Santa Monica",
+      "expected_lat": 34.099615,
+      "expected_lon": -118.206797,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "interp_ca_001",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "1507 Copa de Oro Drive, San Diego, CA 92037",
+      "expected_lat": 32.817839,
+      "expected_lon": -117.255659,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_002",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3666 Manera Rica Drive, Sacramento, CA 95834",
+      "expected_lat": 38.648843,
+      "expected_lon": -121.543523,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_003",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "772 Spindrift Pl, San Jose, CA 95134",
+      "expected_lat": 37.417078,
+      "expected_lon": -121.939542,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_004",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3126 Sandrock Rd, San Diego, CA 92123",
+      "expected_lat": 32.801332,
+      "expected_lon": -117.137873,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_005",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "2686 Camino Ecco, San Jose, CA 95121",
+      "expected_lat": 37.314501,
+      "expected_lon": -121.823835,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_006",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "784 Coffey Court, San Jose, CA 95123",
+      "expected_lat": 37.241626,
+      "expected_lon": -121.847125,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_007",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "5313 Redding Rd, San Diego, CA 92115",
+      "expected_lat": 32.774064,
+      "expected_lon": -117.081955,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_008",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "11252 Squamish Rd, San Diego, CA 92126",
+      "expected_lat": 32.927358,
+      "expected_lon": -117.135068,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_009",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "12611 Sonora Road, San Diego, CA 92128",
+      "expected_lat": 33.017568,
+      "expected_lon": -117.05869,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_010",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "1881 Mountain Creek Court, San Jose, CA 95148",
+      "expected_lat": 37.350625,
+      "expected_lon": -121.794312,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_011",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "12015 Heatherton Court, San Diego, CA 92128",
+      "expected_lat": 32.943877,
+      "expected_lon": -117.084597,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_012",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "1268 Letitia Street, San Jose, CA 95122",
+      "expected_lat": 37.317042,
+      "expected_lon": -121.834772,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_013",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3416 Maroun Pl, San Jose, CA 95148",
+      "expected_lat": 37.324805,
+      "expected_lon": -121.77197,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_014",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "10852 Cloverhurst Way, San Diego, CA 92130",
+      "expected_lat": 32.930523,
+      "expected_lon": -117.200915,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_015",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "12109 Charbono St, San Diego, CA 92131",
+      "expected_lat": 32.918208,
+      "expected_lon": -117.071432,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_016",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "4574 Borner St, San Diego, CA 92102",
+      "expected_lat": 32.709822,
+      "expected_lon": -117.095515,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_017",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "397 46th Street, San Diego, CA 92102",
+      "expected_lat": 32.709826,
+      "expected_lon": -117.094533,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_018",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3209 Carnegie Way, San Diego, CA 92122",
+      "expected_lat": 32.844364,
+      "expected_lon": -117.215511,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_019",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3645 Mount Blackburn Ave, San Diego, CA 92111",
+      "expected_lat": 32.807457,
+      "expected_lon": -117.186518,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_020",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "4610 Esther St, San Diego, CA 92115",
+      "expected_lat": 32.761062,
+      "expected_lon": -117.070053,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_021",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "1024 Lick Ave, San Jose, CA 95110",
+      "expected_lat": 37.316504,
+      "expected_lon": -121.885222,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_022",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "8102 Colegio Dr, Los Angeles, CA 90045",
+      "expected_lat": 33.963588,
+      "expected_lon": -118.423407,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_023",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "5250 Rimpark Ln, San Diego, CA 92124",
+      "expected_lat": 32.82799,
+      "expected_lon": -117.113354,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_024",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "608 Calle del Oro, Santa Barbara, CA 93109",
+      "expected_lat": 34.403541,
+      "expected_lon": -119.718701,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_025",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "7933 Bruceville Rd, Sacramento, CA 95823",
+      "expected_lat": 38.47234,
+      "expected_lon": -121.421794,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_026",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3980 Duggan Dr, San Jose, CA 95118",
+      "expected_lat": 37.262771,
+      "expected_lon": -121.899123,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_027",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "3517 Deaver Lane, San Diego, CA 92173",
+      "expected_lat": 32.550593,
+      "expected_lon": -117.054551,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_028",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "140 Deerock Pl, San Diego, CA 92114",
+      "expected_lat": 32.703595,
+      "expected_lon": -117.03504,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_029",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "2459 Cordoba Way, San Jose, CA 95125",
+      "expected_lat": 37.279012,
+      "expected_lon": -121.910593,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_ca_030",
+      "category": "interpolation",
+      "region": "CA",
+      "query": "7031 Charmant Dr, San Diego, CA 92122",
+      "expected_lat": 32.860309,
+      "expected_lon": -117.228825,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_001",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "1042 6th Ave, Honolulu, HI 96816",
+      "expected_lat": 21.284244,
+      "expected_lon": -157.806751,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_002",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "1513 Nuuanu Ave, Honolulu, HI 96817",
+      "expected_lat": 21.314348,
+      "expected_lon": -157.856357,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_003",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "1007 Wilder Avenue, Honolulu, HI 96822",
+      "expected_lat": 21.308578,
+      "expected_lon": -157.843384,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_004",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "2005 Leiloke Dr, Honolulu, HI 96822",
+      "expected_lat": 21.308733,
+      "expected_lon": -157.832614,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_005",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "2381 Ala Wai Blvd, Honolulu, HI 96815",
+      "expected_lat": 21.278837,
+      "expected_lon": -157.823009,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_006",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "811 South Beretania Street, Honolulu, HI 96813",
+      "expected_lat": 21.304028,
+      "expected_lon": -157.850966,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_007",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "2115 Waiola St, Honolulu, HI 96826",
+      "expected_lat": 21.292553,
+      "expected_lon": -157.829308,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_008",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "2314 Mamane Pl, Honolulu, HI 96822",
+      "expected_lat": 21.309068,
+      "expected_lon": -157.826616,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_009",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "2369 Oahu Avenue, Honolulu, HI 96822",
+      "expected_lat": 21.305928,
+      "expected_lon": -157.818592,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "interp_hi_010",
+      "category": "interpolation",
+      "region": "HI",
+      "query": "366 North Beretania St, Honolulu, HI 96817",
+      "expected_lat": 21.316838,
+      "expected_lon": -157.862988,
+      "max_error_m": 250.0,
+      "expected_match_type": "interpolated"
+    },
+    {
+      "id": "cross_ca_001",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Myrtle St & Larkin St, San Francisco, CA",
+      "expected_lat": 37.785648,
+      "expected_lon": -122.418015,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_002",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Euugenia Ave and Anderson St San Francisco CA",
+      "expected_lat": 37.740383,
+      "expected_lon": -122.415184,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_003",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Normandie Terrace and Broadway, San Francisco, CA",
+      "expected_lat": 37.793549,
+      "expected_lon": -122.440689,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_004",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Chestmut Street and Kearny St San Francisco CA",
+      "expected_lat": 37.80444,
+      "expected_lon": -122.406761,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_005",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "West 2nd St & South Occidental Blvd, Los Angeles, CA",
+      "expected_lat": 34.069355,
+      "expected_lon": -118.281189,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_006",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Hill St and 38th St Los Angeles CA",
+      "expected_lat": 34.014622,
+      "expected_lon": -118.278137,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_007",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "North Bixel Street and West Court Street, Los Angeles, CA",
+      "expected_lat": 34.063498,
+      "expected_lon": -118.255402,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_008",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Cornweel St and Sheridan St Los Angeles CA",
+      "expected_lat": 34.050758,
+      "expected_lon": -118.207756,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_009",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Louisiana Street & Wightman St, San Diego, CA",
+      "expected_lat": 32.747433,
+      "expected_lon": -117.140053,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_010",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near 1st Ave and University Ave San Diego CA",
+      "expected_lat": 32.748238,
+      "expected_lon": -117.16391,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_011",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Sunset Rd and Guy Street, San Diego, CA",
+      "expected_lat": 32.750519,
+      "expected_lon": -117.189827,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_012",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near 2nd St and Read Rd San Diego CA",
+      "expected_lat": 32.707558,
+      "expected_lon": -117.200653,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_013",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Main Street & 4th St, San Jose, CA",
+      "expected_lat": 37.369663,
+      "expected_lon": -121.877075,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_014",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Oak Sttreet and 1st St San Jose CA",
+      "expected_lat": 37.322716,
+      "expected_lon": -121.880302,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_015",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "North 16th St and East Taylor St, San Jose, CA",
+      "expected_lat": 37.356335,
+      "expected_lon": -121.884964,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_016",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Tents Ferry Ct and Las Plumas Avenue San Jose CA",
+      "expected_lat": 37.364964,
+      "expected_lon": -121.861542,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_017",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Devon Avenue & Jefferson Boulevard, Sacramento, CA",
+      "expected_lat": 38.556446,
+      "expected_lon": -121.533249,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_018",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near 3rd Sttreet and V Street Sacramento CA",
+      "expected_lat": 38.569609,
+      "expected_lon": -121.508465,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_019",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "36th St and 5th Ave, Sacramento, CA",
+      "expected_lat": 38.548485,
+      "expected_lon": -121.468346,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_020",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near S St and 39th St Sacramento CA",
+      "expected_lat": 38.559547,
+      "expected_lon": -121.458473,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_021",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Laurel Street & Linfield Drive, Palo Alto, CA",
+      "expected_lat": 37.451515,
+      "expected_lon": -122.171227,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_022",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Waverleey St and Ruthven Avenue Palo Alto CA",
+      "expected_lat": 37.450081,
+      "expected_lon": -122.165115,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_023",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Geng Rd and Embarcadero Road, Palo Alto, CA",
+      "expected_lat": 37.450199,
+      "expected_lon": -122.118942,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_024",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Ftench Ct and Oak Ct Palo Alto CA",
+      "expected_lat": 37.458359,
+      "expected_lon": -122.14756,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_025",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Atlantic Avenue & Bartlett Dr, Oakland, CA",
+      "expected_lat": 37.779945,
+      "expected_lon": -122.273453,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_026",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Walvista Ave and Arimo Ave Oakland CA",
+      "expected_lat": 37.814568,
+      "expected_lon": -122.233017,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_027",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Coronado St and Coronado Avenue, Oakland, CA",
+      "expected_lat": 37.835583,
+      "expected_lon": -122.251595,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_028",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near Wood St and Eagle Ave Oakland CA",
+      "expected_lat": 37.778069,
+      "expected_lon": -122.269264,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_029",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "Oak Knoll Terrace & Claremont Blvd, Berkeley, CA",
+      "expected_lat": 37.860619,
+      "expected_lon": -122.247292,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_ca_030",
+      "category": "cross_street",
+      "region": "CA",
+      "query": "near McKnley Ave and Channing Way Berkeley CA",
+      "expected_lat": 37.865028,
+      "expected_lon": -122.273483,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_001",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "Palamea Ln & Long Ln, Honolulu, HI",
+      "expected_lat": 21.327282,
+      "expected_lon": -157.869202,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_002",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "near Kiau St and Ward Avenue Honolulu HI",
+      "expected_lat": 21.30476,
+      "expected_lon": -157.849091,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_003",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "Kahai St and Puuhale Road, Honolulu, HI",
+      "expected_lat": 21.325205,
+      "expected_lon": -157.887115,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_004",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "near Aelepe St and Nanialii St Kailua HI",
+      "expected_lat": 21.374123,
+      "expected_lon": -157.726639,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_005",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "Mapuana Street & Humuula St, Kailua, HI",
+      "expected_lat": 21.37253,
+      "expected_lon": -157.723831,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_006",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "near Aʻalapappa Dr and Kuailima Drive Kailua HI",
+      "expected_lat": 21.388416,
+      "expected_lon": -157.715179,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_007",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "Puuluna Pl and Kahowaa Pl, Kaneohe, HI",
+      "expected_lat": 21.407242,
+      "expected_lon": -157.792175,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_008",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "near Paeikaua Street and Pahikaua Place Kaneohe HI",
+      "expected_lat": 21.40218,
+      "expected_lon": -157.790543,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_009",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "Pahia Rd & Kamehameha Highway, Kaneohe, HI",
+      "expected_lat": 21.416616,
+      "expected_lon": -157.801331,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "cross_hi_010",
+      "category": "cross_street",
+      "region": "HI",
+      "query": "near Kalanianoale St and Banyan Drive Hilo HI",
+      "expected_lat": 19.722569,
+      "expected_lon": -155.064163,
+      "max_error_m": 250.0,
+      "expected_match_type": "intersection"
+    },
+    {
+      "id": "hi_diacritic_001",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "2951 Ala Pūnēnē Place, Honolulu, Hawaiʻi 96818",
+      "expected_lat": 21.351504,
+      "expected_lon": -157.898019,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_002",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "2092 Kuhio Avenue, Honolulu, HI 96815",
+      "expected_lat": 21.283392,
+      "expected_lon": -157.830232,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_003",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "3028 Ala Puaʻala Place, Honolulu, Hawaiʻi 96818",
+      "expected_lat": 21.351654,
+      "expected_lon": -157.901048,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_004",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "3432 Ala Akulikuli Street, Honolulu, HI 96818",
+      "expected_lat": 21.348613,
+      "expected_lon": -157.916448,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_005",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "3006 Ala ʻOpeha Place, Honolulu, Hawaiʻi 96818",
+      "expected_lat": 21.3505,
+      "expected_lon": -157.900413,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_006",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "2941 Ala Puumalu Place, Honolulu, HI 96818",
+      "expected_lat": 21.350557,
+      "expected_lon": -157.89795,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_007",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "150 Kaʻiulani Avenue, Honolulu, Hawaiʻi 96815",
+      "expected_lat": 21.27768,
+      "expected_lon": -157.824903,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_008",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "3555 Ala Hapuu Place, Honolulu, HI 96818",
+      "expected_lat": 21.351467,
+      "expected_lon": -157.916795,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_009",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "1539 Ala Hāhānui Street, Honolulu, Hawaiʻi 96818",
+      "expected_lat": 21.355656,
+      "expected_lon": -157.902261,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_010",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "2233 Kalakaua Avenue, Honolulu, HI 96815-5200",
+      "expected_lat": 21.278655,
+      "expected_lon": -157.829356,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_011",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "2336 Hoʻonanea Street, Honolulu, Hawaiʻi 96822",
+      "expected_lat": 21.297217,
+      "expected_lon": -157.823497,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_012",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "1304 Ala Puumalu Street, Honolulu, HI 96818",
+      "expected_lat": 21.350725,
+      "expected_lon": -157.899256,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_013",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "1016 Pāwaʻa Lane, Honolulu, Hawaiʻi 96826",
+      "expected_lat": 21.29665,
+      "expected_lon": -157.833578,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_014",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "1466 Ala Kopiko Street, Honolulu, HI 96818",
+      "expected_lat": 21.354897,
+      "expected_lon": -157.898736,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_015",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "1316 Ala Puaʻala Way, Honolulu, Hawaiʻi 96818",
+      "expected_lat": 21.351972,
+      "expected_lon": -157.901415,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_016",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "949 Ala Nanala Street, Honolulu, HI 96818",
+      "expected_lat": 21.346277,
+      "expected_lon": -157.90973,
+      "max_error_m": 250.0
+    },
+    {
+      "id": "hi_diacritic_017",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Kāneʻohe, Hawaiʻi",
+      "expected_lat": 21.40572,
+      "expected_lon": -157.789396,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_018",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Kaneohe Hawaii",
+      "expected_lat": 21.40572,
+      "expected_lon": -157.789396,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_019",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Waikīkī, Honolulu, Hawaiʻi",
+      "expected_lat": 21.279463,
+      "expected_lon": -157.832379,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_020",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Waikiki Honolulu HI",
+      "expected_lat": 21.279463,
+      "expected_lon": -157.832379,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_021",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Lāhainā, Hawaiʻi",
+      "expected_lat": 20.880053,
+      "expected_lon": -156.668693,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_022",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Lahaina HI",
+      "expected_lat": 20.880053,
+      "expected_lon": -156.668693,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_023",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Kīhei, Hawaiʻi",
+      "expected_lat": 20.763973,
+      "expected_lon": -156.449613,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_024",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Kihei Hawaii",
+      "expected_lat": 20.763973,
+      "expected_lon": -156.449613,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_025",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Hāna, Maui, Hawaiʻi",
+      "expected_lat": 20.772217,
+      "expected_lon": -156.00795,
+      "max_error_m": 3000.0
+    },
+    {
+      "id": "hi_diacritic_026",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Haleakalā Hawaii",
+      "expected_lat": 20.701487,
+      "expected_lon": -156.173277,
+      "max_error_m": 5000.0
+    },
+    {
+      "id": "hi_diacritic_027",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Mānoa, Honolulu, HI",
+      "expected_lat": 21.304271,
+      "expected_lon": -157.820331,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_028",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Manoa Honolulu HI",
+      "expected_lat": 21.304271,
+      "expected_lon": -157.820331,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_029",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Kāhala, Honolulu, HI",
+      "expected_lat": 21.269879,
+      "expected_lon": -157.786788,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "hi_diacritic_030",
+      "category": "diacritics",
+      "region": "HI",
+      "query": "Pāʻia, Hawaiʻi",
+      "expected_lat": 20.909701,
+      "expected_lon": -156.367815,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "ld_balboa_sd",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Balboa Park San Diego",
+      "expected_lat": 32.73172,
+      "expected_lon": -117.14698,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_balboa_sf",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Balboa Park SF",
+      "expected_lat": 37.724794,
+      "expected_lon": -122.445051,
+      "max_error_m": 1000.0
+    },
+    {
+      "id": "ld_mission_sf",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Mission District San Francisco",
+      "expected_lat": 37.759415,
+      "expected_lon": -122.414647,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_ggb_typo",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Golden Gate Brige SF",
+      "expected_lat": 37.81966,
+      "expected_lon": -122.47854,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_stanford",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Stanford University Palo Alto CA",
+      "expected_lat": 37.42716,
+      "expected_lon": -122.17024,
+      "max_error_m": 2000.0
+    },
+    {
+      "id": "ld_el_camino_pa",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "El Camino Real Palo Alto",
+      "expected_lat": 37.443535,
+      "expected_lon": -122.167274,
+      "max_error_m": 5000.0
+    },
+    {
+      "id": "ld_hollywood_highland",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Hollywood Blvd and Highland Ave Los Angeles",
+      "expected_lat": 34.1016,
+      "expected_lon": -118.3387,
+      "max_error_m": 300.0
+    },
+    {
+      "id": "ld_beverly_90210",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Beverly Hills 90210 CA",
+      "expected_lat": 34.100517,
+      "expected_lon": -118.41463,
+      "max_error_m": 2000.0
+    },
+    {
+      "id": "ld_alcatraz",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Alcatraz Island San Francisco",
+      "expected_lat": 37.82673,
+      "expected_lon": -122.42287,
+      "max_error_m": 1000.0
+    },
+    {
+      "id": "ld_griffith_obs",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Griffith Observatory Los Angeles",
+      "expected_lat": 34.11825,
+      "expected_lon": -118.300362,
+      "max_error_m": 1000.0
+    },
+    {
+      "id": "ld_yosemite",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Yosemite Valley California",
+      "expected_lat": 37.741606,
+      "expected_lon": -119.57755,
+      "max_error_m": 4000.0
+    },
+    {
+      "id": "ld_lake_tahoe",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Lake Tahoe California",
+      "expected_lat": 39.096,
+      "expected_lon": -120.03343,
+      "max_error_m": 10000.0
+    },
+    {
+      "id": "ld_sfo",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "San Francisco International Airport",
+      "expected_lat": 37.61882,
+      "expected_lon": -122.3758,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "ld_lax",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Los Angeles International Airport",
+      "expected_lat": 33.94251,
+      "expected_lon": -118.40897,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "ld_disneyland",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Disneyland Anaheim CA",
+      "expected_lat": 33.81207,
+      "expected_lon": -117.91898,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_santa_monica_pier",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Santa Monica Pier California",
+      "expected_lat": 34.009134,
+      "expected_lon": -118.49735,
+      "max_error_m": 1000.0
+    },
+    {
+      "id": "ld_uc_berkeley",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "University of California Berkeley",
+      "expected_lat": 37.87215,
+      "expected_lon": -122.25975,
+      "max_error_m": 2000.0
+    },
+    {
+      "id": "ld_fishermans_wharf",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Fishermans Wharf San Francisco",
+      "expected_lat": 37.80671,
+      "expected_lon": -122.416336,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_venice_beach",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Venice Beach Los Angeles",
+      "expected_lat": 33.985,
+      "expected_lon": -118.47,
+      "max_error_m": 2000.0
+    },
+    {
+      "id": "ld_pasadena_typo",
+      "category": "landmarks_disambig",
+      "region": "CA",
+      "query": "Pasdena California",
+      "expected_lat": 34.153289,
+      "expected_lon": -118.148936,
+      "max_error_m": 5000.0
+    },
+    {
+      "id": "ld_hi_kailua_oahu",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Kailua Honolulu HI",
+      "expected_lat": 21.394637,
+      "expected_lon": -157.731572,
+      "max_error_m": 3000.0
+    },
+    {
+      "id": "ld_hi_kailua_kona",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Kailua-Kona Hawaii",
+      "expected_lat": 19.64,
+      "expected_lon": -155.997,
+      "max_error_m": 7000.0
+    },
+    {
+      "id": "ld_hi_pearl_harbor_typo",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Perl Harbor Honolul HI",
+      "expected_lat": 21.362202,
+      "expected_lon": -157.950439,
+      "max_error_m": 3000.0
+    },
+    {
+      "id": "ld_hi_h1",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "H-1 in Honolulu",
+      "expected_lat": 21.336203,
+      "expected_lon": -157.879044,
+      "max_error_m": 10000.0
+    },
+    {
+      "id": "ld_hi_diamond_head",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Diamond Head Honolulu HI",
+      "expected_lat": 21.26154,
+      "expected_lon": -157.80588,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "ld_hi_hanauma",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Hanauma Bay Honolulu",
+      "expected_lat": 21.26947,
+      "expected_lon": -157.69374,
+      "max_error_m": 1500.0
+    },
+    {
+      "id": "ld_hi_iolani",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Iolani Palace Honolulu",
+      "expected_lat": 21.306833,
+      "expected_lon": -157.858767,
+      "max_error_m": 1000.0
+    },
+    {
+      "id": "ld_hi_hnl",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Daniel K Inouye International Airport Honolulu",
+      "expected_lat": 21.32452,
+      "expected_lon": -157.92507,
+      "max_error_m": 2500.0
+    },
+    {
+      "id": "ld_hi_waimea_kauai",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Waimea Kauai HI",
+      "expected_lat": 21.959546,
+      "expected_lon": -159.668851,
+      "max_error_m": 3000.0
+    },
+    {
+      "id": "ld_hi_hilo",
+      "category": "landmarks_disambig",
+      "region": "HI",
+      "query": "Hilo Hawaii",
+      "expected_lat": 19.698059,
+      "expected_lon": -155.076152,
+      "max_error_m": 4000.0
+    }
+  ]
+}

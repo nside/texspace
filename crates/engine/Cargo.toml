@@ -1,0 +1,18 @@
+[package]
+name = "texspace-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+geo.workspace = true
+geojson.workspace = true
+rayon.workspace = true
+roaring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+texspace-index.workspace = true
+texspace-ingest.workspace = true
+texspace-spatial.workspace = true
+texspace-text.workspace = true
+tracing.workspace = true

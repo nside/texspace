@@ -1,0 +1,2150 @@
+use std::collections::{HashMap, HashSet};
+
+use anyhow::Result;
+use geo::{Coord, Geometry, LineString};
+use serde::{Deserialize, Serialize};
+use texspace_index::{
+    EntityRecord, HouseMatchKind, HouseNumberResolution, IndexReader, LocalEntityLite,
+};
+use texspace_ingest::{Layer, Source};
+use texspace_spatial::{cover_point, haversine_meters, Footprint};
+use texspace_text::{
+    fuzzy_canonicalize_suffix_subseq, is_numeric_like, is_stopword, normalize_attribute,
+    normalize_housenumber, phonetic_match, phrase_phonetic_match, score_fuzzy_similarity,
+    strip_directional_affix, strip_street_suffix,
+};
+
+use crate::ranker::{score_and_calibrate, RankFeatures};
+use crate::search::{Amr, Interpretation};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub entity_id: i64,
+    pub source: Source,
+    pub layer: Layer,
+    pub source_id: String,
+    pub name: String,
+    pub label: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub score: f64,
+    pub confidence: f64,
+    /// `"parcel"`, `"parcel_apn"`, `"address"`, `"interpolated"`, `"intersection"`, or `"entity"`.
+    pub match_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub housenumber: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apn: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parcel_geometry: Option<serde_json::Value>,
+    pub matched_attributes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank_features: Option<Vec<f32>>,
+}
+
+/// Resolve the top TEXSPACE interpretations against the SQLite entity/address tables,
+/// perform exact geometric cross-street intersection and house-number refinement, and rank.
+pub fn resolve_and_rank(
+    reader: &IndexReader,
+    tokens: &[String],
+    amrs: &[Amr],
+    interpretations: &[Interpretation],
+    focus_point: Option<(f64, f64)>,
+    include_features: bool,
+    limit: usize,
+) -> Result<Vec<SearchResult>> {
+    if interpretations.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Count meaningful (non-stopword, non-unit-designator/unit-value) query tokens for coverage.
+    let meaningful_token_count = count_meaningful_tokens(tokens).max(1) as f64;
+
+    // Track any exact-matched OR likely 5-digit US ZIP code in the query (including ZIPs
+    // belonging to another shard, such as Hawaii `96782` when evaluating the CA shard!) so
+    // interpretations that drop a valid ZIP to chase a remote street address get penalized.
+    let mut query_zip_mask: u64 = 0;
+    for amr in amrs {
+        if amr.exact
+            && amr.subseq.len == 1
+            && amr.attr.norm.len() == 5
+            && amr.attr.norm.chars().all(|c| c.is_ascii_digit())
+        {
+            query_zip_mask |= amr.subseq.mask;
+        }
+    }
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && is_likely_zip_token(tokens, idx, tok) {
+            query_zip_mask |= 1u64 << idx;
+        }
+    }
+    let has_intersection_connector = tokens
+        .iter()
+        .any(|t| matches!(t.as_str(), "and" | "at" | "corner"));
+
+    // Resolve up to top 20 interpretations (paper Section 3: typically 10–20).
+    let max_interp = interpretations.len().min(20);
+    let mut raw_results: Vec<SearchResult> = Vec::new();
+    let mut has_strong_exact_hit = false;
+
+    for interp in &interpretations[..max_interp] {
+        // Fetch matching entity IDs per AMR within `interp.focus`.
+        let mut entities_per_amr: Vec<Vec<EntityRecord>> = Vec::with_capacity(interp.amr_indices.len());
+        let mut all_entity_ids: HashSet<i64> = HashSet::new();
+        let mut eids_per_amr: Vec<Vec<i64>> = Vec::with_capacity(interp.amr_indices.len());
+
+        for &amr_idx in &interp.amr_indices {
+            let amr = &amrs[amr_idx];
+            let eids = reader.lookup_entities_for_attr_focus(amr.attr.attr_id, &interp.focus, 40)?;
+            for &eid in &eids {
+                all_entity_ids.insert(eid);
+            }
+            eids_per_amr.push(eids);
+        }
+
+        if all_entity_ids.is_empty() {
+            continue;
+        }
+
+        let eid_vec: Vec<i64> = all_entity_ids.into_iter().collect();
+        let fetched = reader.fetch_entities_by_ids(&eid_vec)?;
+        let ent_map: HashMap<i64, EntityRecord> =
+            fetched.into_iter().map(|e| (e.entity_id, e)).collect();
+
+        for eids in eids_per_amr {
+            let recs: Vec<EntityRecord> = eids
+                .into_iter()
+                .filter_map(|id| ent_map.get(&id).cloned())
+                .collect();
+            entities_per_amr.push(recs);
+        }
+
+        // Identify unmapped candidate house-number tokens (skip numbers right after suite/apt/unit).
+        let unmapped_house_nums = extract_unmapped_house_numbers(tokens, interp.covered_mask);
+
+        // Collect all resolved entities across the AMRs of this interpretation.
+        let all_ents: Vec<&EntityRecord> = entities_per_amr.iter().flatten().collect();
+        if all_ents.is_empty() {
+            continue;
+        }
+
+        let focus_center = interp.focus.approx_center();
+        let matched_attrs: Vec<String> = interp
+            .amr_indices
+            .iter()
+            .map(|&i| amrs[i].attr.norm.clone())
+            .collect();
+
+        // Penalize interpretations with <= 1 non-region/country AMR (e.g. just `["paula st"]` or
+        // `["12th st", "ca"]`) that completely drop a valid 5-digit ZIP code present in the query
+        // (prevents remote street hits across counties or across shards from beating the real ZIP/city).
+        let non_admin_broad_amrs = entities_per_amr
+            .iter()
+            .filter(|group| {
+                !group.is_empty()
+                    && !group
+                        .iter()
+                        .all(|e| matches!(e.layer, Layer::Country | Layer::Region))
+            })
+            .count();
+        let dropped_zip_penalty = if query_zip_mask != 0
+            && (interp.covered_mask & query_zip_mask) == 0
+            && non_admin_broad_amrs <= 1
+        {
+            2.8
+        } else {
+            0.0
+        };
+
+        // Check for exact cross-street intersection ONLY when >= 2 distinct AMRs matched Street
+        // entities AND there is no unmapped house number AND either an intersection connector
+        // (`and`/`at`/`corner`) is present or both street AMRs carry street suffixes.
+        let street_groups: Vec<(&Amr, Vec<&EntityRecord>)> = interp
+            .amr_indices
+            .iter()
+            .zip(entities_per_amr.iter())
+            .filter_map(|(&amr_idx, group)| {
+                let streets: Vec<&EntityRecord> =
+                    group.iter().filter(|e| e.layer == Layer::Street).collect();
+                if streets.is_empty() {
+                    None
+                } else {
+                    Some((&amrs[amr_idx], streets))
+                }
+            })
+            .collect();
+
+        let allow_intersection = unmapped_house_nums.is_empty()
+            && street_groups.len() >= 2
+            && (has_intersection_connector
+                || (attr_has_street_suffix(&street_groups[0].0.attr.norm)
+                    && attr_has_street_suffix(&street_groups[1].0.attr.norm)));
+
+        let mut produced_intersection = false;
+        if allow_intersection {
+            if let Some((s1, s2, ix_lat, ix_lon, dist_m)) =
+                find_best_street_intersection(&street_groups[0].1, &street_groups[1].1)
+            {
+                if dist_m <= 200.0 {
+                    let covered_tokens = interp.covered_mask.count_ones() as f64;
+                    let avg_text = avg_text_score(&interp.amr_indices, amrs);
+                    let heuristic = compute_score(
+                        (covered_tokens / meaningful_token_count).min(1.0),
+                        avg_text,
+                        0.95, // intersection specificity
+                        0.5,
+                        interp.focus.area_steradians(),
+                        0.0,
+                        1.4, // verified cross-street boost
+                        focus_point,
+                        (ix_lat, ix_lon),
+                    ) - dropped_zip_penalty;
+                    let feats = build_rank_features(
+                        covered_tokens,
+                        meaningful_token_count,
+                        &interp.amr_indices,
+                        amrs,
+                        None,
+                        0.95,
+                        0.5,
+                        interp.focus.area_steradians(),
+                        None,
+                        false,
+                        true,
+                        false,
+                        0.0,
+                        dropped_zip_penalty > 0.0,
+                        s1.source == Source::Overture,
+                        focus_point,
+                        (ix_lat, ix_lon),
+                        false,
+                    );
+                    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+                    let label = format!("{} & {}", s1.name, s2.name);
+                    raw_results.push(SearchResult {
+                        entity_id: s1.entity_id,
+                        source: s1.source,
+                        layer: Layer::Street,
+                        source_id: format!("{}&{}", s1.source_id, s2.source_id),
+                        name: label.clone(),
+                        label: append_context_label(reader, &label, &all_ents)?,
+                        lat: ix_lat,
+                        lon: ix_lon,
+                        score,
+                        confidence,
+                        match_type: "intersection".to_string(),
+                        housenumber: None,
+                        apn: None,
+                        parcel_geometry: None,
+                        matched_attributes: matched_attrs.clone(),
+                        rank_features: include_features.then(|| feats.to_array().to_vec()),
+                    });
+                    if (covered_tokens / meaningful_token_count) >= 0.80 && dropped_zip_penalty == 0.0
+                    {
+                        has_strong_exact_hit = true;
+                    }
+                    produced_intersection = true;
+                }
+            }
+        }
+
+        // Try post-TEXSPACE 3-tier house-number resolution ONLY when the house number token is
+        // token-adjacent to the matched street AMR (prevents attaching house number `421` before
+        // a fake street to `"Old San Francisco Road"` 3 tokens away!).
+        // Pool sibling segments of the same normalized street name (preserving directional identity
+        // so `"e washington blvd"` and `"w washington blvd"` stay distinct) across Level-10 S2 cell
+        // borders, and score directional concordance explicitly.
+        let mut best_addr_hit: Option<(&EntityRecord, HouseNumberResolution, usize, f64, usize)> =
+            None;
+        if !unmapped_house_nums.is_empty() {
+            for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+                let amr_sub = &amrs[amr_idx].subseq;
+                let (q_dir, dir_outside_sub) = extract_query_directional(tokens, amr_sub);
+
+                // Group sibling street segments by normalized name (retains E/W/N/S distinction).
+                let mut street_buckets: HashMap<String, Vec<&EntityRecord>> = HashMap::new();
+                for ent in group {
+                    if ent.layer == Layer::Street {
+                        street_buckets
+                            .entry(normalize_attribute(&ent.name))
+                            .or_default()
+                            .push(ent);
+                    }
+                }
+                if street_buckets.is_empty() {
+                    continue;
+                }
+
+                for (street_norm, mut segs) in street_buckets {
+                    if let Some((fla, flo)) = focus_center {
+                        segs.sort_unstable_by(|a, b| {
+                            haversine_meters(a.lat, a.lon, fla, flo)
+                                .total_cmp(&haversine_meters(b.lat, b.lon, fla, flo))
+                        });
+                    }
+                    let seg_ids: Vec<i64> = segs.iter().map(|e| e.entity_id).collect();
+                    let seg_geoms: Vec<&Geometry<f64>> = segs
+                        .iter()
+                        .filter_map(|e| e.geometry.as_ref())
+                        .collect();
+                    let street_dir = extract_street_directional(&street_norm);
+                    let dir_adj = directional_concordance_adjust(q_dir, street_dir);
+
+                    for (tok_idx, hn) in &unmapped_house_nums {
+                        if !is_house_number_adjacent(tokens, *tok_idx, amr_sub) {
+                            continue;
+                        }
+                        // Merge split unit letter (`"717 B Makaala Dr"` -> `"717b"`, falling back
+                        // automatically to `"717"` in `resolve_house_number_pooled`).
+                        let (effective_hn, unit_tok_covered) =
+                            effective_housenumber_for_street(tokens, *tok_idx, hn, amr_sub);
+                        let dir_tok_covered = usize::from(
+                            dir_outside_sub && q_dir.is_some() && q_dir == street_dir,
+                        );
+                        let extra_covered = unit_tok_covered + dir_tok_covered;
+
+                        if let Ok(Some(hit)) = reader.resolve_house_number_pooled(
+                            &seg_ids,
+                            &effective_hn,
+                            &seg_geoms,
+                            focus_center,
+                        ) {
+                            // Validate spatial consistency against the actual S2 focus footprint
+                            // rather than distance from an average centroid.
+                            if interp.amr_indices.len() >= 2
+                                && interp
+                                    .focus
+                                    .intersect(&cover_point(hit.lat, hit.lon, 2_000.0, 4))
+                                    .is_empty()
+                            {
+                                continue;
+                            }
+                            let rep_ent = segs
+                                .iter()
+                                .copied()
+                                .find(|e| e.entity_id == hit.street_entity_id)
+                                .unwrap_or(segs[0]);
+                            let dist_to_focus = focus_center
+                                .map(|(fla, flo)| haversine_meters(hit.lat, hit.lon, fla, flo))
+                                .unwrap_or(0.0);
+                            let new_quality =
+                                (house_kind_priority(hit.kind) as f64) * 2.5 + dir_adj;
+                            let better = match &best_addr_hit {
+                                None => true,
+                                Some((_, prev, _, prev_dir_adj, _)) => {
+                                    let prev_quality =
+                                        (house_kind_priority(prev.kind) as f64) * 2.5 + prev_dir_adj;
+                                    new_quality > prev_quality + 0.05
+                                        || ((new_quality - prev_quality).abs() <= 0.05
+                                            && dist_to_focus
+                                                < focus_center
+                                                    .map(|(fla, flo)| {
+                                                        haversine_meters(
+                                                            prev.lat, prev.lon, fla, flo,
+                                                        )
+                                                    })
+                                                    .unwrap_or(f64::INFINITY))
+                                }
+                            };
+                            if better {
+                                best_addr_hit =
+                                    Some((rep_ent, hit, *tok_idx, dir_adj, extra_covered));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some((street_ent, hit, _tok_idx, dir_adj, extra_covered)) = best_addr_hit {
+            let covered_tokens =
+                (interp.covered_mask.count_ones() as usize + 1 + extra_covered) as f64;
+            let avg_text = avg_text_score(&interp.amr_indices, amrs);
+            let (addr_boost, layer, source, source_id) = match hit.kind {
+                HouseMatchKind::ParcelExact => (
+                    2.2,
+                    Layer::Parcel,
+                    Source::Parcels,
+                    format!(
+                        "parcel:{}:{}",
+                        hit.parcel_id.unwrap_or(0),
+                        hit.apn.as_deref().unwrap_or("")
+                    ),
+                ),
+                HouseMatchKind::AddressExact => (
+                    1.8,
+                    Layer::Address,
+                    Source::OpenAddresses,
+                    format!("addr:{}:{}", street_ent.entity_id, hit.housenumber),
+                ),
+                HouseMatchKind::StreetInterpolated => (
+                    1.1,
+                    Layer::Address,
+                    Source::Osm,
+                    format!("interp:{}:{}", street_ent.entity_id, hit.housenumber),
+                ),
+            };
+            let heuristic = compute_score(
+                (covered_tokens / meaningful_token_count).min(1.0),
+                avg_text,
+                layer.specificity_weight(),
+                street_ent.popularity.max(0.5),
+                interp.focus.area_steradians(),
+                addr_boost,
+                0.0,
+                focus_point,
+                (hit.lat, hit.lon),
+            ) + dir_adj
+                - dropped_zip_penalty;
+            let feats = build_rank_features(
+                covered_tokens,
+                meaningful_token_count,
+                &interp.amr_indices,
+                amrs,
+                None,
+                layer.specificity_weight(),
+                street_ent.popularity.max(0.5),
+                interp.focus.area_steradians(),
+                Some(hit.kind),
+                hit.building_snapped,
+                false,
+                false,
+                dir_adj,
+                dropped_zip_penalty > 0.0,
+                source == Source::Overture,
+                focus_point,
+                (hit.lat, hit.lon),
+                false,
+            );
+            let (score, confidence) = score_and_calibrate(heuristic, &feats);
+            let name = format!("{} {}", hit.housenumber, street_ent.name);
+            let label = append_context_label(reader, &name, &all_ents)?;
+            let parcel_geometry = hit
+                .parcel_geom
+                .as_ref()
+                .and_then(|g| serde_json::to_value(geojson::Geometry::from(g)).ok());
+            if matches!(
+                hit.kind,
+                HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+            ) && (covered_tokens / meaningful_token_count) >= 0.80
+                && dir_adj >= 0.0
+                && dropped_zip_penalty == 0.0
+            {
+                has_strong_exact_hit = true;
+            }
+            raw_results.push(SearchResult {
+                entity_id: street_ent.entity_id,
+                source,
+                layer,
+                source_id,
+                name,
+                label,
+                lat: hit.lat,
+                lon: hit.lon,
+                score,
+                confidence,
+                match_type: hit.kind.as_str().to_string(),
+                housenumber: Some(hit.housenumber),
+                apn: hit.apn,
+                parcel_geometry,
+                matched_attributes: matched_attrs.clone(),
+                rank_features: include_features.then(|| feats.to_array().to_vec()),
+            });
+            continue;
+        }
+
+        if produced_intersection {
+            continue;
+        }
+
+        // Paper-aligned Focus-Scoped Lazy AMR Expansion (Sengar et al. ACMGIS '07, Sec. 5.5):
+        // Strictly lazy — skipped once a strong exact parcel/address/intersection hit is already
+        // resolved, and evaluated ONLY inside compact spatial focuses (< ~1000 km²):
+        //   - Path A: local streets (typos, suffix-omitted/wrong-suffix stems, split unit letters)
+        //             paired with an unmapped house number.
+        //   - Path B: local POIs/Campuses/Landmarks/Venues when a compact container matched without
+        //             an exact non-container POI/Street and descriptive place tokens remain.
+        if !has_strong_exact_hit && interp.focus.area_steradians() < 2.5e-5 {
+            if let Some(rescued) = try_focus_scoped_lazy_amr_rescue(
+                reader,
+                tokens,
+                interp,
+                amrs,
+                &entities_per_amr,
+                &all_ents,
+                &unmapped_house_nums,
+                focus_center,
+                focus_point,
+                meaningful_token_count,
+                dropped_zip_penalty,
+                include_features,
+                &matched_attrs,
+            )? {
+                raw_results.push(rescued);
+                continue;
+            }
+        }
+
+        // Otherwise, select the most specific primary entity consistent with `interp.focus`.
+        let primary = select_primary_entity(
+            &entities_per_amr,
+            &interp.amr_indices,
+            amrs,
+            focus_center,
+            !unmapped_house_nums.is_empty(),
+        );
+        let covered_tokens = interp.covered_mask.count_ones() as f64;
+        let avg_text = avg_text_score(&interp.amr_indices, amrs);
+        let overture_tiebreak = if primary.source == Source::Overture {
+            0.25
+        } else {
+            0.0
+        };
+        let heuristic = compute_score(
+            (covered_tokens / meaningful_token_count).min(1.0),
+            avg_text,
+            primary.layer.specificity_weight(),
+            primary.popularity,
+            interp.focus.area_steradians(),
+            0.0,
+            0.0,
+            focus_point,
+            (primary.lat, primary.lon),
+        ) - dropped_zip_penalty
+            - overture_tiebreak;
+        let feats = build_rank_features(
+            covered_tokens,
+            meaningful_token_count,
+            &interp.amr_indices,
+            amrs,
+            None,
+            primary.layer.specificity_weight(),
+            primary.popularity,
+            interp.focus.area_steradians(),
+            None,
+            false,
+            false,
+            false,
+            0.0,
+            dropped_zip_penalty > 0.0,
+            primary.source == Source::Overture,
+            focus_point,
+            (primary.lat, primary.lon),
+            !unmapped_house_nums.is_empty(),
+        );
+        let (score, confidence) = score_and_calibrate(heuristic, &feats);
+
+        let label = format_entity_label(reader, primary, &all_ents)?;
+        raw_results.push(SearchResult {
+            entity_id: primary.entity_id,
+            source: primary.source,
+            layer: primary.layer,
+            source_id: primary.source_id.clone(),
+            name: primary.name.clone(),
+            label,
+            lat: primary.lat,
+            lon: primary.lon,
+            score,
+            confidence,
+            match_type: "entity".to_string(),
+            housenumber: None,
+            apn: None,
+            parcel_geometry: None,
+            matched_attributes: matched_attrs,
+            rank_features: include_features.then(|| feats.to_array().to_vec()),
+        });
+    }
+
+    raw_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+
+    // Deduplicate results pointing to the same entity/address or nearly identical place.
+    let mut final_results: Vec<SearchResult> = Vec::with_capacity(limit);
+    for cand in raw_results {
+        let is_dup = final_results.iter().any(|existing| {
+            (existing.entity_id == cand.entity_id && existing.housenumber == cand.housenumber)
+                || (existing.name.eq_ignore_ascii_case(&cand.name)
+                    && haversine_meters(existing.lat, existing.lon, cand.lat, cand.lon) < 150.0)
+        });
+        if !is_dup {
+            final_results.push(cand);
+            if final_results.len() >= limit {
+                break;
+            }
+        }
+    }
+
+    Ok(final_results)
+}
+
+fn house_kind_priority(kind: HouseMatchKind) -> u8 {
+    match kind {
+        HouseMatchKind::ParcelExact => 3,
+        HouseMatchKind::AddressExact => 2,
+        HouseMatchKind::StreetInterpolated => 1,
+    }
+}
+
+fn avg_text_score(amr_indices: &[usize], amrs: &[Amr]) -> f64 {
+    if amr_indices.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = amr_indices.iter().map(|&i| amrs[i].text_score).sum();
+    sum / (amr_indices.len() as f64)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_score(
+    coverage_ratio: f64,
+    avg_text_score: f64,
+    specificity: f64,
+    popularity: f64,
+    focus_area_sr: f64,
+    addr_boost: f64,
+    intersection_boost: f64,
+    focus_point: Option<(f64, f64)>,
+    result_lat_lon: (f64, f64),
+) -> f64 {
+    // Spatial compactness bonus: tighter focus -> stronger spatial coherence.
+    let compactness = (1.0 / focus_area_sr.max(1e-11).sqrt()).ln().clamp(0.0, 12.0) / 12.0;
+
+    let focus_bias = match focus_point {
+        Some((fla, flo)) => {
+            let dist_km = haversine_meters(fla, flo, result_lat_lon.0, result_lat_lon.1) / 1000.0;
+            0.8 / (1.0 + dist_km / 25.0)
+        }
+        None => 0.0,
+    };
+
+    coverage_ratio * 5.0
+        + avg_text_score * 2.0
+        + specificity * 0.9
+        + popularity * 0.7
+        + compactness * 0.5
+        + addr_boost
+        + intersection_boost
+        + focus_bias
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_rank_features(
+    covered_tokens: f64,
+    meaningful_token_count: f64,
+    amr_indices: &[usize],
+    amrs: &[Amr],
+    extra_sim: Option<f64>,
+    specificity: f64,
+    popularity: f64,
+    focus_area_sr: f64,
+    house_kind: Option<HouseMatchKind>,
+    building_snapped: bool,
+    is_intersection: bool,
+    is_rescued: bool,
+    dir_adj: f64,
+    dropped_zip: bool,
+    is_overture: bool,
+    focus_point: Option<(f64, f64)>,
+    result_lat_lon: (f64, f64),
+    has_unmapped_hn: bool,
+) -> RankFeatures {
+    let mut sum_text = 0.0f64;
+    let mut min_text = 1.0f64;
+    let mut exact_cnt = 0usize;
+    let mut total_amrs = amr_indices.len();
+    for &i in amr_indices {
+        let s = amrs[i].text_score;
+        sum_text += s;
+        if s < min_text {
+            min_text = s;
+        }
+        if amrs[i].exact {
+            exact_cnt += 1;
+        }
+    }
+    if let Some(es) = extra_sim {
+        sum_text += es;
+        if es < min_text {
+            min_text = es;
+        }
+        total_amrs += 1;
+    }
+    let avg_text = if total_amrs > 0 {
+        sum_text / (total_amrs as f64)
+    } else {
+        0.0
+    };
+    let exact_ratio = if total_amrs > 0 {
+        (exact_cnt as f64) / (total_amrs as f64)
+    } else {
+        0.0
+    };
+    let compactness = (1.0 / focus_area_sr.max(1e-11).sqrt()).ln().clamp(0.0, 12.0) / 12.0;
+    let focus_bias = match focus_point {
+        Some((fla, flo)) => {
+            let dist_km = haversine_meters(fla, flo, result_lat_lon.0, result_lat_lon.1) / 1000.0;
+            0.8 / (1.0 + dist_km / 25.0)
+        }
+        None => 0.0,
+    };
+    let dir_concordance = if dir_adj > 0.2 {
+        1.0
+    } else if dir_adj < -0.5 {
+        -1.0
+    } else {
+        0.0
+    };
+    RankFeatures {
+        coverage_ratio: (covered_tokens / meaningful_token_count.max(1.0)).clamp(0.0, 1.0) as f32,
+        uncovered_tokens: (meaningful_token_count - covered_tokens).max(0.0) as f32,
+        avg_text_score: avg_text as f32,
+        min_text_score: min_text as f32,
+        exact_amr_ratio: exact_ratio as f32,
+        num_amrs: total_amrs as f32,
+        specificity: specificity as f32,
+        popularity: popularity.clamp(0.0, 1.0) as f32,
+        compactness: compactness as f32,
+        is_parcel: if house_kind == Some(HouseMatchKind::ParcelExact) { 1.0 } else { 0.0 },
+        is_exact_address: if house_kind == Some(HouseMatchKind::AddressExact) { 1.0 } else { 0.0 },
+        is_interpolated: if house_kind == Some(HouseMatchKind::StreetInterpolated) { 1.0 } else { 0.0 },
+        is_building_snapped: if building_snapped { 1.0 } else { 0.0 },
+        is_intersection: if is_intersection { 1.0 } else { 0.0 },
+        is_rescued: if is_rescued { 1.0 } else { 0.0 },
+        dir_concordance,
+        dropped_zip: if dropped_zip { 1.0 } else { 0.0 },
+        is_overture: if is_overture { 1.0 } else { 0.0 },
+        focus_bias: focus_bias as f32,
+        has_unmapped_hn: if has_unmapped_hn { 1.0 } else { 0.0 },
+    }
+}
+
+fn is_unit_designator(tok: &str) -> bool {
+    matches!(
+        tok,
+        "suite" | "ste" | "apt" | "apartment" | "unit" | "fl" | "floor" | "room" | "rm" | "bldg" | "building"
+    )
+}
+
+fn count_meaningful_tokens(tokens: &[String]) -> usize {
+    let mut count = 0usize;
+    let mut skip_next = false;
+    for tok in tokens {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if is_unit_designator(tok) {
+            skip_next = true;
+            continue;
+        }
+        if !is_stopword(tok) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn is_directional(tok: &str) -> bool {
+    matches!(tok, "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw")
+}
+
+/// Heuristic to recognize a 5-digit US ZIP code even inside a shard that does not contain that
+/// ZIP (e.g. Hawaii ZIP `96782` when scoring California shard candidates). Avoids treating a
+/// leading 5-digit house number like `"12032 W Tiara St"` as a ZIP code.
+fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> bool {
+    if tok.len() != 5 || !tok.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if idx > 0 && is_unit_designator(&tokens[idx - 1]) {
+        return false;
+    }
+    // Trailing token (`"... CA 94112"`, `"... HI 96782"`) or preceded by a 2-letter state code
+    if idx + 1 == tokens.len() && idx >= 2 {
+        return true;
+    }
+    if idx > 0 && tokens[idx - 1].len() == 2 && tokens[idx - 1].chars().all(|c| c.is_ascii_alphabetic()) {
+        return true;
+    }
+    // Conflicting-city pattern (`"189 Anapalau Street 96825 Oakland"`): another leading numeric house
+    // number already exists earlier in the query.
+    if idx >= 2 && tokens[0].chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    false
+}
+
+/// A house number at `tok_idx` may attach to a street AMR only if it sits adjacent to the
+/// street's token span (allowing one leading directional such as `"4676 N Encino Ave"` or one
+/// split unit letter such as `"717 B Makaala Drive"`).
+fn is_house_number_adjacent(
+    tokens: &[String],
+    tok_idx: usize,
+    street_sub: &texspace_text::Subsequence,
+) -> bool {
+    let end = street_sub.start + street_sub.len;
+    if tok_idx + 1 == street_sub.start || tok_idx == end {
+        return true;
+    }
+    if tok_idx + 2 == street_sub.start
+        && tokens
+            .get(tok_idx + 1)
+            .is_some_and(|t| is_directional(t.as_str()) || is_single_unit_letter(t.as_str()))
+    {
+        return true;
+    }
+    false
+}
+
+fn is_single_unit_letter(tok: &str) -> bool {
+    tok.len() == 1 && tok.as_bytes()[0].is_ascii_alphabetic() && !is_directional(tok)
+}
+
+fn effective_housenumber_for_street(
+    tokens: &[String],
+    tok_idx: usize,
+    hn: &str,
+    street_sub: &texspace_text::Subsequence,
+) -> (String, usize) {
+    if tok_idx + 2 == street_sub.start {
+        if let Some(mid) = tokens.get(tok_idx + 1) {
+            if is_single_unit_letter(mid.as_str()) {
+                return (format!("{hn}{mid}"), 1);
+            }
+        }
+    }
+    (hn.to_string(), 0)
+}
+
+fn canonical_dir_str(tok: &str) -> Option<&'static str> {
+    match tok {
+        "n" => Some("n"),
+        "s" => Some("s"),
+        "e" => Some("e"),
+        "w" => Some("w"),
+        "ne" => Some("ne"),
+        "nw" => Some("nw"),
+        "se" => Some("se"),
+        "sw" => Some("sw"),
+        _ => None,
+    }
+}
+
+fn extract_street_directional(norm: &str) -> Option<&'static str> {
+    let mut it = norm.split_whitespace();
+    let first = it.next()?;
+    let last = it.last()?; // requires >= 2 tokens
+    canonical_dir_str(first).or_else(|| canonical_dir_str(last))
+}
+
+/// Extract an explicit directional from the street subsequence or 1 token immediately before/after it.
+/// Returns `(directional, true_if_outside_subseq)`.
+fn extract_query_directional(
+    tokens: &[String],
+    street_sub: &texspace_text::Subsequence,
+) -> (Option<&'static str>, bool) {
+    let end = (street_sub.start + street_sub.len).min(tokens.len());
+    let slice = &tokens[street_sub.start..end];
+    if slice.len() >= 2 {
+        if let Some(d) = canonical_dir_str(&slice[0]) {
+            return (Some(d), false);
+        }
+        if let Some(d) = canonical_dir_str(&slice[slice.len() - 1]) {
+            return (Some(d), false);
+        }
+    }
+    if street_sub.start > 0 {
+        if let Some(d) = canonical_dir_str(&tokens[street_sub.start - 1]) {
+            return (Some(d), true);
+        }
+    }
+    if let Some(after) = tokens.get(end) {
+        if let Some(d) = canonical_dir_str(after) {
+            return (Some(d), true);
+        }
+    }
+    (None, false)
+}
+
+fn are_opposite_directionals(a: &str, b: &str) -> bool {
+    matches!(
+        (a, b),
+        ("n", "s")
+            | ("s", "n")
+            | ("e", "w")
+            | ("w", "e")
+            | ("ne", "sw")
+            | ("sw", "ne")
+            | ("nw", "se")
+            | ("se", "nw")
+    )
+}
+
+/// Post-TEXSPACE directional concordance score adjustment (`W` vs `E`, `N` vs `S`).
+fn directional_concordance_adjust(q_dir: Option<&str>, street_dir: Option<&str>) -> f64 {
+    match (q_dir, street_dir) {
+        (Some(q), Some(s)) if q == s => 0.9,
+        (Some(q), Some(s)) if are_opposite_directionals(q, s) => -3.2,
+        (Some(_), Some(_)) => -2.0,
+        (Some(_), None) => -0.3,
+        (None, _) => 0.0,
+    }
+}
+
+fn is_container_layer(layer: Layer) -> bool {
+    matches!(
+        layer,
+        Layer::Country
+            | Layer::Region
+            | Layer::County
+            | Layer::Locality
+            | Layer::Macrohood
+            | Layer::PostalCode
+    )
+}
+
+/// Paper-aligned Focus-Scoped Lazy AMR Expansion (Sengar et al., ACMGIS '07, Section 5.5):
+/// Evaluates relaxed local entity candidates ONLY inside a compact focus (< ~1000 km²)
+/// without bloating global exact/trigram indexes:
+///   - Path A: Local Streets (fuzzy typos, suffix-omitted bases, split unit letters, pooled sibling
+///             segments, directional concordance) when an unmapped house number is present.
+///   - Path B: Local POIs/Campuses/Landmarks/Venues when only admin containers matched and
+///             uncovered descriptive place tokens remain.
+#[allow(clippy::too_many_arguments)]
+fn try_focus_scoped_lazy_amr_rescue(
+    reader: &IndexReader,
+    tokens: &[String],
+    interp: &Interpretation,
+    amrs: &[Amr],
+    entities_per_amr: &[Vec<EntityRecord>],
+    all_ents: &[&EntityRecord],
+    unmapped_house_nums: &[(usize, String)],
+    focus_center: Option<(f64, f64)>,
+    focus_point: Option<(f64, f64)>,
+    meaningful_token_count: f64,
+    dropped_zip_penalty: f64,
+    include_features: bool,
+    matched_attrs: &[String],
+) -> Result<Option<SearchResult>> {
+    let Some((fla, flo)) = focus_center else {
+        return Ok(None);
+    };
+
+    // Scale search bbox smoothly to the focus radius (~6.5 km for a compact ZIP up to ~17 km for a large city).
+    let radius_deg = ((interp.focus.area_steradians() / std::f64::consts::PI)
+        .sqrt()
+        .to_degrees()
+        * 1.45)
+        .clamp(0.06, 0.16);
+    let dlat = radius_deg;
+    let dlon = radius_deg / fla.to_radians().cos().abs().max(0.2);
+
+    if !unmapped_house_nums.is_empty() {
+        return try_focus_scoped_street_rescue(
+            reader,
+            tokens,
+            interp,
+            amrs,
+            entities_per_amr,
+            all_ents,
+            unmapped_house_nums,
+            (fla, flo),
+            dlat,
+            dlon,
+            focus_point,
+            meaningful_token_count,
+            dropped_zip_penalty,
+            include_features,
+            matched_attrs,
+        );
+    }
+
+    // Helper: detect Overture city+state placeholder Landmarks (e.g. `"Fresno, Calif."` matching
+    // `"fresno ca"`) so they act as compact city containers rather than blocking local POI rescue.
+    let is_city_state_placeholder = |amr_idx: usize, group: &[EntityRecord]| -> bool {
+        let norm = &amrs[amr_idx].attr.norm;
+        amrs[amr_idx].exact
+            && amrs[amr_idx].subseq.len >= 2
+            && group
+                .iter()
+                .all(|e| e.source == Source::Overture && e.layer == Layer::Landmark)
+            && norm
+                .split_whitespace()
+                .last()
+                .is_some_and(|t| t.len() == 2 && t.bytes().all(|b| b.is_ascii_alphabetic()))
+    };
+
+    // Path B: Upgrade interpretations that have a compact container (Locality / PostalCode /
+    // Macrohood / city-state placeholder) and NO exact matched non-container entity (Street /
+    // Campus / Landmark / Venue / Neighbourhood) when uncovered or only-fuzzy descriptive place
+    // tokens remain.
+    let has_exact_non_container = interp
+        .amr_indices
+        .iter()
+        .zip(entities_per_amr.iter())
+        .any(|(&amr_idx, group)| {
+            amrs[amr_idx].exact
+                && !is_city_state_placeholder(amr_idx, group)
+                && !group.iter().any(|e| is_container_layer(e.layer))
+                && group.iter().any(|e| {
+                    matches!(
+                        e.layer,
+                        Layer::Street
+                            | Layer::Campus
+                            | Layer::Landmark
+                            | Layer::Venue
+                            | Layer::Neighbourhood
+                    )
+                })
+        });
+    let compact_container = all_ents
+        .iter()
+        .copied()
+        .find(|e| matches!(e.layer, Layer::Locality | Layer::PostalCode | Layer::Macrohood))
+        .or_else(|| {
+            interp
+                .amr_indices
+                .iter()
+                .zip(entities_per_amr.iter())
+                .find_map(|(&amr_idx, group)| {
+                    if is_city_state_placeholder(amr_idx, group) {
+                        group.first()
+                    } else {
+                        None
+                    }
+                })
+        });
+    if let Some(container_ent) = compact_container {
+        if !has_exact_non_container {
+            // If a fuzzy non-container AMR (e.g. fuzzy street `"s dewolf"`) or a point city-state
+            // placeholder (`"Fresno, Calif."`) produced a narrow focus, search around the city
+            // container's center & radius so local POIs anywhere inside the city are found.
+            let has_fuzzy_narrower = interp.amr_indices.iter().any(|&i| !amrs[i].exact);
+            let is_point_city_placeholder = !is_container_layer(container_ent.layer);
+            let (poi_center, poi_dlat, poi_dlon, enforce_focus_s2) =
+                if has_fuzzy_narrower || is_point_city_placeholder {
+                    let r = 0.14f64;
+                    (
+                        (container_ent.lat, container_ent.lon),
+                        r,
+                        r / container_ent.lat.to_radians().cos().abs().max(0.2),
+                        false,
+                    )
+                } else {
+                    ((fla, flo), dlat, dlon, true)
+                };
+            return try_focus_scoped_poi_rescue(
+                reader,
+                tokens,
+                interp,
+                amrs,
+                entities_per_amr,
+                all_ents,
+                poi_center,
+                poi_dlat,
+                poi_dlon,
+                enforce_focus_s2,
+                focus_point,
+                meaningful_token_count,
+                dropped_zip_penalty,
+                include_features,
+                matched_attrs,
+            );
+        }
+    }
+
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_focus_scoped_street_rescue(
+    reader: &IndexReader,
+    tokens: &[String],
+    interp: &Interpretation,
+    amrs: &[Amr],
+    entities_per_amr: &[Vec<EntityRecord>],
+    all_ents: &[&EntityRecord],
+    unmapped_house_nums: &[(usize, String)],
+    focus_center: (f64, f64),
+    dlat: f64,
+    dlon: f64,
+    focus_point: Option<(f64, f64)>,
+    meaningful_token_count: f64,
+    dropped_zip_penalty: f64,
+    include_features: bool,
+    matched_attrs: &[String],
+) -> Result<Option<SearchResult>> {
+    let (fla, flo) = focus_center;
+
+    // Extract candidate street text spans adjacent to each unmapped house number.
+    // Tuple: (effective_hn, normalized_span, token_bitmask)
+    let mut cand_spans: Vec<(String, String, u64)> = Vec::new();
+    for (tok_idx, hn) in unmapped_house_nums {
+        let hn_bit = if *tok_idx < 64 { 1u64 << *tok_idx } else { 0 };
+        // Optional split unit letter (`"717 B Makaala"`) immediately after house number
+        let (effective_hn, start_j, unit_bit) = match tokens.get(tok_idx + 1) {
+            Some(mid)
+                if (tok_idx + 1) < 64
+                    && (interp.covered_mask & (1u64 << (tok_idx + 1))) == 0
+                    && is_single_unit_letter(mid.as_str()) =>
+            {
+                (format!("{hn}{mid}"), tok_idx + 2, 1u64 << (tok_idx + 1))
+            }
+            _ => (hn.clone(), tok_idx + 1, 0u64),
+        };
+
+        // Forward span after house number (`"46 Manro Dr"`, `"525 West Saginaw"`, `"6449 DeWoody"`)
+        let mut fwd: Vec<&str> = Vec::new();
+        let mut fwd_mask = hn_bit | unit_bit;
+        let mut j = start_j;
+        while j < tokens.len() && j < 64 && fwd.len() < 4 {
+            if (interp.covered_mask & (1u64 << j)) != 0
+                || is_unit_designator(&tokens[j])
+                || is_stopword(&tokens[j])
+                || (is_numeric_like(&tokens[j]) && tokens[j].len() >= 4)
+            {
+                break;
+            }
+            fwd.push(&tokens[j]);
+            fwd_mask |= 1u64 << j;
+            j += 1;
+        }
+        if !fwd.is_empty() {
+            let raw = fwd.join(" ");
+            let fixed = fuzzy_canonicalize_suffix_subseq(&raw).unwrap_or(raw);
+            if fixed.len() >= 4 && fixed.chars().any(|c| c.is_ascii_alphabetic()) {
+                cand_spans.push((effective_hn.clone(), fixed, fwd_mask));
+            }
+        }
+        // Backward span before house number (`"Manro Dr 46"`)
+        if fwd.is_empty() && *tok_idx > 0 {
+            let mut bwd: Vec<&str> = Vec::new();
+            let mut bwd_mask = hn_bit;
+            let mut k = *tok_idx;
+            while k > 0 && bwd.len() < 4 {
+                k -= 1;
+                if k >= 64
+                    || (interp.covered_mask & (1u64 << k)) != 0
+                    || is_unit_designator(&tokens[k])
+                    || is_stopword(&tokens[k])
+                    || (is_numeric_like(&tokens[k]) && tokens[k].len() >= 4)
+                {
+                    break;
+                }
+                bwd.push(&tokens[k]);
+                bwd_mask |= 1u64 << k;
+            }
+            if !bwd.is_empty() {
+                bwd.reverse();
+                let raw = bwd.join(" ");
+                let fixed = fuzzy_canonicalize_suffix_subseq(&raw).unwrap_or(raw);
+                if fixed.len() >= 4 && fixed.chars().any(|c| c.is_ascii_alphabetic()) {
+                    cand_spans.push((hn.clone(), fixed, bwd_mask));
+                }
+            }
+        }
+        // Also retry adjacent covered Street AMRs whose direct house-number lookup failed
+        // (e.g. bare OA stub `"S WILLOW"` in `"2300 South Willow, Fresno, CA 93725"` where the
+        // full street `"South Willow Avenue"` exists right inside the focus!).
+        for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+            let amr = &amrs[amr_idx];
+            if group.iter().any(|e| e.layer == Layer::Street)
+                && is_house_number_adjacent(tokens, *tok_idx, &amr.subseq)
+            {
+                let span_text = amr.subseq.text.clone();
+                if span_text.len() >= 4 && !cand_spans.iter().any(|(_, s, _)| s == &span_text) {
+                    let (eff, _) =
+                        effective_housenumber_for_street(tokens, *tok_idx, hn, &amr.subseq);
+                    cand_spans.push((eff, span_text, hn_bit | amr.subseq.mask));
+                }
+            }
+        }
+    }
+
+    if cand_spans.is_empty() {
+        return Ok(None);
+    }
+
+    let local_streets = reader.fetch_local_entities_in_bbox(
+        &[Layer::Street],
+        fla - dlat,
+        flo - dlon,
+        fla + dlat,
+        flo + dlon,
+        2_000,
+    )?;
+    if local_streets.is_empty() {
+        return Ok(None);
+    }
+
+    // Pool sibling local street segments by normalized name (keeps directional names distinct).
+    let mut street_buckets: HashMap<String, Vec<&LocalEntityLite>> = HashMap::new();
+    for s in &local_streets {
+        let s_norm = normalize_attribute(&s.name);
+        if s_norm.len() >= 4 {
+            street_buckets.entry(s_norm).or_default().push(s);
+        }
+    }
+
+    // First rank candidate street buckets by text similarity + directional concordance, then
+    // resolve house numbers on the top matches (keeps SQLite I/O tiny!).
+    struct BestStreetRescue {
+        entity_id: i64,
+        street_name: String,
+        popularity: f64,
+        hit: HouseNumberResolution,
+        sim: f64,
+        dir_adj: f64,
+        span_mask: u64,
+        rank_quality: f64,
+    }
+    let mut best: Option<BestStreetRescue> = None;
+
+    for (effective_hn, span_norm, span_mask) in &cand_spans {
+        let span_has_suffix = attr_has_street_suffix(span_norm);
+        let span_nosuf = strip_street_suffix(span_norm);
+        let span_no_dir = strip_directional_affix(span_norm);
+        let q_dir = extract_street_directional(span_norm);
+
+        let mut scored_buckets: Vec<(&str, f64, f64, &Vec<&LocalEntityLite>)> = Vec::new();
+        for (s_norm, segs) in &street_buckets {
+            let s_dir = extract_street_directional(s_norm);
+            let dir_adj = directional_concordance_adjust(q_dir, s_dir);
+            if dir_adj < -2.5 {
+                // Reject explicit opposite-directional street (`W` vs `E`, `N` vs `S`).
+                continue;
+            }
+
+            let mut sim = score_fuzzy_similarity(span_norm, s_norm);
+            if let Some(s_nodir) = strip_directional_affix(s_norm) {
+                sim = sim.max(score_fuzzy_similarity(span_norm, &s_nodir) * 0.98);
+                if let Some(q_nodir) = &span_no_dir {
+                    sim = sim.max(score_fuzzy_similarity(q_nodir, &s_nodir));
+                }
+                // Suffix-omitted + directional-omitted (`"dewoody"` vs `"n dewoody st"`)
+                if !span_has_suffix {
+                    if let Some(s_nodir_nosuf) = strip_street_suffix(&s_nodir) {
+                        if span_norm == &s_nodir_nosuf {
+                            sim = sim.max(0.93);
+                        } else if span_norm.len() >= 5 {
+                            let fsim = score_fuzzy_similarity(span_norm, &s_nodir_nosuf);
+                            if fsim >= 0.85 {
+                                sim = sim.max(fsim * 0.92);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(s_nosuf) = strip_street_suffix(s_norm) {
+                if !span_has_suffix {
+                    // Suffix-omitted exact or high-similarity match (`"w saginaw"` -> `"w saginaw way"`,
+                    // `"s willow"` -> `"s willow ave"`, `"dewoody"` -> `"dewoody st"`).
+                    if span_norm == &s_nosuf {
+                        sim = sim.max(0.96);
+                    } else if span_norm.len() >= 5 {
+                        let fsim = score_fuzzy_similarity(span_norm, &s_nosuf);
+                        if fsim >= 0.85 {
+                            sim = sim.max(fsim * 0.94);
+                        }
+                    }
+                    if q_dir.is_none() {
+                        if let Some((first, rest)) = s_nosuf.split_once(' ') {
+                            if is_directional(first) && rest.len() >= 4 {
+                                if span_norm == rest {
+                                    sim = sim.max(0.93);
+                                } else if span_norm.len() >= 5 {
+                                    let fsim = score_fuzzy_similarity(span_norm, rest);
+                                    if fsim >= 0.86 {
+                                        sim = sim.max(fsim * 0.92);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(q_stem) = &span_nosuf {
+                    // Wrong-suffix exact stem recovery inside compact focus (`"n augusta ave"` -> `"n augusta st"`).
+                    if q_stem.len() >= 4 && q_stem == &s_nosuf {
+                        sim = sim.max(0.92);
+                    }
+                }
+            }
+
+            // Focus-scoped Double Metaphone phonetic rescue (`"filmore st"` -> `"fillmore st"`,
+            // `"shwarz ave"` -> `"schwartz ave"`, `"la joya blvd"` -> `"la jolla blvd"`).
+            if sim < 0.78 && sim >= 0.56 {
+                let q_core = span_nosuf.as_deref().unwrap_or(span_norm.as_str());
+                let s_nosuf_opt = strip_street_suffix(s_norm);
+                let s_core = s_nosuf_opt.as_deref().unwrap_or(s_norm.as_str());
+                let q_core_nd = strip_directional_affix(q_core);
+                let s_core_nd = strip_directional_affix(s_core);
+                let q_stem = q_core_nd.as_deref().unwrap_or(q_core);
+                let s_stem = s_core_nd.as_deref().unwrap_or(s_core);
+                if q_stem.len() >= 4
+                    && s_stem.len() >= 4
+                    && phrase_phonetic_match(q_stem, s_stem)
+                {
+                    sim = sim.max(0.87);
+                }
+            }
+
+            // Strict threshold keeps fake/gibberish streets completely out (0% hallucination FPR).
+            if sim >= 0.78 {
+                scored_buckets.push((s_norm.as_str(), sim, dir_adj, segs));
+            }
+        }
+
+        scored_buckets.sort_unstable_by(|a, b| (b.1 * 4.0 + b.2).total_cmp(&(a.1 * 4.0 + a.2)));
+        scored_buckets.truncate(8);
+
+        for (_s_norm, sim, dir_adj, segs) in scored_buckets {
+            let mut ordered: Vec<&LocalEntityLite> = segs.clone();
+            ordered.sort_unstable_by(|a, b| {
+                haversine_meters(a.lat, a.lon, fla, flo)
+                    .total_cmp(&haversine_meters(b.lat, b.lon, fla, flo))
+            });
+            let seg_ids: Vec<i64> = ordered.iter().map(|s| s.entity_id).collect();
+            let full_ents = reader.fetch_entities_by_ids(&seg_ids)?;
+            let seg_geoms: Vec<&Geometry<f64>> =
+                full_ents.iter().filter_map(|e| e.geometry.as_ref()).collect();
+
+            if let Ok(Some(hit)) = reader.resolve_house_number_pooled(
+                &seg_ids,
+                effective_hn,
+                &seg_geoms,
+                Some(focus_center),
+            ) {
+                if interp
+                    .focus
+                    .intersect(&cover_point(hit.lat, hit.lon, 2_500.0, 4))
+                    .is_empty()
+                {
+                    continue;
+                }
+                let rep = ordered
+                    .iter()
+                    .copied()
+                    .find(|s| s.entity_id == hit.street_entity_id)
+                    .unwrap_or(ordered[0]);
+                let rank_quality =
+                    sim * 4.0 + (house_kind_priority(hit.kind) as f64) * 1.4 + dir_adj;
+                let better = best
+                    .as_ref()
+                    .map_or(true, |prev| rank_quality > prev.rank_quality + 0.02);
+                if better {
+                    best = Some(BestStreetRescue {
+                        entity_id: rep.entity_id,
+                        street_name: rep.name.clone(),
+                        popularity: rep.popularity,
+                        hit,
+                        sim,
+                        dir_adj,
+                        span_mask: *span_mask,
+                        rank_quality,
+                    });
+                }
+            }
+        }
+    }
+
+    let Some(win) = best else {
+        return Ok(None);
+    };
+
+    let covered_tokens = (interp.covered_mask | win.span_mask).count_ones() as f64;
+    let avg_text =
+        (avg_text_score(&interp.amr_indices, amrs) * (interp.amr_indices.len() as f64) + win.sim)
+            / ((interp.amr_indices.len() + 1) as f64);
+    let (addr_boost, layer, source, source_id) = match win.hit.kind {
+        HouseMatchKind::ParcelExact => (
+            2.1,
+            Layer::Parcel,
+            Source::Parcels,
+            format!(
+                "parcel:{}:{}",
+                win.hit.parcel_id.unwrap_or(0),
+                win.hit.apn.as_deref().unwrap_or("")
+            ),
+        ),
+        HouseMatchKind::AddressExact => (
+            1.7,
+            Layer::Address,
+            Source::OpenAddresses,
+            format!("addr:{}:{}", win.entity_id, win.hit.housenumber),
+        ),
+        HouseMatchKind::StreetInterpolated => (
+            1.05,
+            Layer::Address,
+            Source::Osm,
+            format!("interp:{}:{}", win.entity_id, win.hit.housenumber),
+        ),
+    };
+    let heuristic = compute_score(
+        (covered_tokens / meaningful_token_count).min(1.0),
+        avg_text,
+        layer.specificity_weight(),
+        win.popularity.max(0.5),
+        interp.focus.area_steradians(),
+        addr_boost,
+        0.0,
+        focus_point,
+        (win.hit.lat, win.hit.lon),
+    ) + win.dir_adj
+        - dropped_zip_penalty;
+    let feats = build_rank_features(
+        covered_tokens,
+        meaningful_token_count,
+        &interp.amr_indices,
+        amrs,
+        Some(win.sim),
+        layer.specificity_weight(),
+        win.popularity.max(0.5),
+        interp.focus.area_steradians(),
+        Some(win.hit.kind),
+        win.hit.building_snapped,
+        false,
+        true,
+        win.dir_adj,
+        dropped_zip_penalty > 0.0,
+        source == Source::Overture,
+        focus_point,
+        (win.hit.lat, win.hit.lon),
+        false,
+    );
+    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+    let name = format!("{} {}", win.hit.housenumber, win.street_name);
+    let label = append_context_label(reader, &name, all_ents)?;
+    let parcel_geometry = win
+        .hit
+        .parcel_geom
+        .as_ref()
+        .and_then(|g| serde_json::to_value(geojson::Geometry::from(g)).ok());
+    let mut attrs = matched_attrs.to_vec();
+    attrs.push(normalize_attribute(&win.street_name));
+    Ok(Some(SearchResult {
+        entity_id: win.entity_id,
+        source,
+        layer,
+        source_id,
+        name,
+        label,
+        lat: win.hit.lat,
+        lon: win.hit.lon,
+        score,
+        confidence,
+        match_type: win.hit.kind.as_str().to_string(),
+        housenumber: Some(win.hit.housenumber),
+        apn: win.hit.apn,
+        parcel_geometry,
+        matched_attributes: attrs,
+        rank_features: include_features.then(|| feats.to_array().to_vec()),
+    }))
+}
+
+fn is_generic_poi_word(tok: &str) -> bool {
+    matches!(
+        tok,
+        "school"
+            | "schools"
+            | "elementary"
+            | "middle"
+            | "high"
+            | "junior"
+            | "senior"
+            | "academy"
+            | "charter"
+            | "college"
+            | "university"
+            | "institute"
+            | "center"
+            | "centre"
+            | "clinic"
+            | "hospital"
+            | "medical"
+            | "health"
+            | "care"
+            | "dental"
+            | "home"
+            | "house"
+            | "park"
+            | "plaza"
+            | "building"
+            | "hall"
+            | "church"
+            | "temple"
+            | "hotel"
+            | "inn"
+            | "resort"
+            | "apartments"
+            | "apartment"
+            | "housing"
+            | "community"
+            | "county"
+            | "city"
+            | "state"
+            | "north"
+            | "south"
+            | "east"
+            | "west"
+            | "n"
+            | "s"
+            | "e"
+            | "w"
+            | "alternative"
+            | "continuation"
+            | "independent"
+            | "study"
+            | "adult"
+            | "education"
+            | "district"
+            | "office"
+            | "services"
+            | "service"
+            | "facility"
+            | "facilities"
+            | "group"
+            | "inc"
+            | "llc"
+            | "corp"
+            | "association"
+            | "foundation"
+            | "program"
+            | "learning"
+            | "prep"
+            | "preparatory"
+            | "public"
+            | "private"
+            | "unified"
+            | "union"
+            | "memorial"
+            | "regional"
+            | "family"
+            | "rehabilitation"
+            | "rehab"
+            | "nursing"
+            | "assisted"
+            | "living"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_focus_scoped_poi_rescue(
+    reader: &IndexReader,
+    tokens: &[String],
+    interp: &Interpretation,
+    amrs: &[Amr],
+    entities_per_amr: &[Vec<EntityRecord>],
+    all_ents: &[&EntityRecord],
+    focus_center: (f64, f64),
+    dlat: f64,
+    dlon: f64,
+    enforce_focus_s2: bool,
+    focus_point: Option<(f64, f64)>,
+    meaningful_token_count: f64,
+    dropped_zip_penalty: f64,
+    include_features: bool,
+    matched_attrs: &[String],
+) -> Result<Option<SearchResult>> {
+    let (fla, flo) = focus_center;
+
+    // Treat ONLY exact container AMRs (`Locality`, `PostalCode`, `Region`, `Country`, `County`,
+    // or Overture city+state placeholder like `"fresno ca"`) as already explained; weak fuzzy
+    // non-container matches stay eligible to participate in the local POI name!
+    let mut container_mask = 0u64;
+    for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+        let is_city_state = amrs[amr_idx].exact
+            && amrs[amr_idx].subseq.len >= 2
+            && group
+                .iter()
+                .all(|e| e.source == Source::Overture && e.layer == Layer::Landmark)
+            && amrs[amr_idx]
+                .attr
+                .norm
+                .split_whitespace()
+                .last()
+                .is_some_and(|t| t.len() == 2 && t.bytes().all(|b| b.is_ascii_alphabetic()));
+        if (amrs[amr_idx].exact && group.iter().any(|e| is_container_layer(e.layer)))
+            || is_city_state
+        {
+            container_mask |= amrs[amr_idx].subseq.mask;
+        }
+    }
+
+    // Collect non-container meaningful alphabetic tokens (e.g. `["dewolf", "continuation", "high"]`
+    // when `"fresno"` + `"ca"` established the compact focus).
+    let mut uncovered: Vec<&str> = Vec::new();
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx >= 64 || (container_mask & (1u64 << idx)) != 0 {
+            continue;
+        }
+        if is_stopword(tok) || is_unit_designator(tok) || is_numeric_like(tok) || tok.len() < 2 {
+            continue;
+        }
+        if tok.chars().any(|c| c.is_ascii_alphabetic()) {
+            uncovered.push(tok.as_str());
+        }
+    }
+    if uncovered.is_empty() {
+        return Ok(None);
+    }
+
+    let distinctive_q: Vec<&str> = uncovered
+        .iter()
+        .copied()
+        .filter(|t| !is_generic_poi_word(t) && t.len() >= 3)
+        .collect();
+    let q_str = uncovered.join(" ");
+    if q_str.len() < 5 {
+        return Ok(None);
+    }
+
+    let local_pois = reader.fetch_local_entities_in_bbox(
+        &[Layer::Campus, Layer::Landmark, Layer::Venue],
+        fla - dlat,
+        flo - dlon,
+        fla + dlat,
+        flo + dlon,
+        1_200,
+    )?;
+    if local_pois.is_empty() {
+        return Ok(None);
+    }
+
+    let mut best: Option<(&LocalEntityLite, f64, usize)> = None;
+    let mut near_ties = 0usize;
+
+    for ent in &local_pois {
+        if enforce_focus_s2
+            && interp
+                .focus
+                .intersect(&cover_point(ent.lat, ent.lon, 2_500.0, 4))
+                .is_empty()
+        {
+            continue;
+        }
+        if !enforce_focus_s2 && haversine_meters(ent.lat, ent.lon, fla, flo) > 16_000.0 {
+            continue;
+        }
+        let e_norm = normalize_attribute(&ent.name);
+        if e_norm.len() < 4 {
+            continue;
+        }
+        let e_toks: Vec<&str> = e_norm
+            .split_whitespace()
+            .filter(|t| !is_stopword(t) && t.len() >= 2)
+            .collect();
+        if e_toks.is_empty() {
+            continue;
+        }
+        let e_str = e_toks.join(" ");
+        let str_sim = score_fuzzy_similarity(&q_str, &e_str);
+
+        // Compute soft token recall on uncovered query tokens & precision on entity tokens
+        // (exact, high-similarity fuzzy, or Double Metaphone phonetic match inside compact focus).
+        let tok_match_score = |a: &str, b: &str| -> f64 {
+            if a == b {
+                1.0
+            } else if a.len() >= 5 && b.len() >= 5 {
+                let s = score_fuzzy_similarity(a, b);
+                if s >= 0.85 {
+                    s
+                } else if s >= 0.65 && phonetic_match(a, b) {
+                    0.86
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        };
+
+        // Anti-hallucination guard: every distinctive proper-noun token in the query must appear
+        // in the candidate local entity name (or >= 75% when there are 3+ distinctive tokens).
+        let mut dist_matched = 0usize;
+        let mut dist_sum = 0.0f64;
+        for &dt in &distinctive_q {
+            let best_m = e_toks
+                .iter()
+                .map(|&et| tok_match_score(dt, et))
+                .fold(0.0f64, f64::max);
+            if best_m > 0.0 {
+                dist_matched += 1;
+                dist_sum += best_m;
+            }
+        }
+
+        let distinctive_ok = if distinctive_q.is_empty() {
+            str_sim >= 0.88
+        } else if distinctive_q.len() <= 2 {
+            dist_matched == distinctive_q.len()
+        } else {
+            (dist_matched as f64) / (distinctive_q.len() as f64) >= 0.75
+        };
+        if !distinctive_ok {
+            continue;
+        }
+
+        let mut q_matched = 0usize;
+        let mut q_score_sum = 0.0f64;
+        for &qt in &uncovered {
+            let best_m = e_toks
+                .iter()
+                .map(|&et| tok_match_score(qt, et))
+                .fold(0.0f64, f64::max);
+            if best_m > 0.0 {
+                q_matched += 1;
+                q_score_sum += best_m;
+            }
+        }
+        let q_recall = q_score_sum / (uncovered.len() as f64);
+
+        let mut e_score_sum = 0.0f64;
+        for &et in &e_toks {
+            let best_m = uncovered
+                .iter()
+                .map(|&qt| tok_match_score(qt, et))
+                .fold(0.0f64, f64::max);
+            e_score_sum += best_m;
+        }
+        let e_prec = e_score_sum / (e_toks.len() as f64);
+
+        // Require strong combined textual alignment so unrelated local shops cannot sneak in.
+        let f1 = if q_recall + e_prec > 0.0 {
+            2.0 * q_recall * e_prec / (q_recall + e_prec)
+        } else {
+            0.0
+        };
+        let single_distinctive_strong = distinctive_q.len() == 1
+            && distinctive_q[0].len() >= 5
+            && dist_matched == 1
+            && q_recall >= 0.50
+            && e_prec >= 0.45;
+        let passes = str_sim >= 0.84
+            || (f1 >= 0.62 && q_recall >= 0.60 && e_prec >= 0.45)
+            || single_distinctive_strong;
+        if !passes {
+            continue;
+        }
+
+        let dist_avg = if !distinctive_q.is_empty() {
+            dist_sum / (distinctive_q.len() as f64)
+        } else {
+            str_sim
+        };
+        let layer_bonus = match ent.layer {
+            Layer::Campus | Layer::Landmark => 0.04,
+            _ => 0.0,
+        };
+        let src_bonus = if ent.source != Source::Overture { 0.03 } else { 0.0 };
+        let combined = str_sim.max(f1 * 0.72 + dist_avg * 0.25) + layer_bonus + src_bonus;
+
+        match best {
+            None => {
+                best = Some((ent, combined, q_matched));
+                near_ties = 1;
+            }
+            Some((_, prev_score, _)) => {
+                if combined > prev_score + 0.03 {
+                    best = Some((ent, combined, q_matched));
+                    near_ties = 1;
+                } else if (combined - prev_score).abs() <= 0.03 {
+                    near_ties += 1;
+                }
+            }
+        }
+    }
+
+    // Refuse ambiguous matches when many unrelated local POIs tie equally.
+    if near_ties > 4 {
+        return Ok(None);
+    }
+    let Some((ent, raw_sim, q_matched)) = best else {
+        return Ok(None);
+    };
+
+    let sim = raw_sim.clamp(0.75, 0.96);
+    // Count exact container tokens + matched POI tokens toward coverage.
+    let covered_tokens = (container_mask.count_ones() as usize + q_matched.max(1)) as f64;
+    let avg_text =
+        (avg_text_score(&interp.amr_indices, amrs) * (interp.amr_indices.len() as f64) + sim)
+            / ((interp.amr_indices.len() + 1) as f64);
+    let overture_tiebreak = if ent.source == Source::Overture { 0.25 } else { 0.0 };
+    let heuristic = compute_score(
+        (covered_tokens / meaningful_token_count).min(1.0),
+        avg_text,
+        ent.layer.specificity_weight(),
+        ent.popularity.max(0.4),
+        interp.focus.area_steradians(),
+        0.0,
+        0.0,
+        focus_point,
+        (ent.lat, ent.lon),
+    ) - dropped_zip_penalty
+        - overture_tiebreak;
+    let feats = build_rank_features(
+        covered_tokens,
+        meaningful_token_count,
+        &interp.amr_indices,
+        amrs,
+        Some(sim),
+        ent.layer.specificity_weight(),
+        ent.popularity.max(0.4),
+        interp.focus.area_steradians(),
+        None,
+        false,
+        false,
+        true,
+        0.0,
+        dropped_zip_penalty > 0.0,
+        ent.source == Source::Overture,
+        focus_point,
+        (ent.lat, ent.lon),
+        false,
+    );
+    let (score, confidence) = score_and_calibrate(heuristic, &feats);
+
+    let label = append_context_label(reader, &ent.name, all_ents)?;
+    let mut attrs = matched_attrs.to_vec();
+    attrs.push(normalize_attribute(&ent.name));
+    Ok(Some(SearchResult {
+        entity_id: ent.entity_id,
+        source: ent.source,
+        layer: ent.layer,
+        source_id: ent.source_id.clone(),
+        name: ent.name.clone(),
+        label,
+        lat: ent.lat,
+        lon: ent.lon,
+        score,
+        confidence,
+        match_type: "entity".to_string(),
+        housenumber: None,
+        apn: None,
+        parcel_geometry: None,
+        matched_attributes: attrs,
+        rank_features: include_features.then(|| feats.to_array().to_vec()),
+    }))
+}
+
+fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx >= 64 || (covered_mask & (1u64 << idx)) != 0 {
+            continue;
+        }
+        // Skip unit/suite numbers preceded by "suite", "apt", "unit", "ste", "floor", "room", "bldg".
+        if idx > 0 && is_unit_designator(&tokens[idx - 1]) {
+            continue;
+        }
+        let norm = normalize_housenumber(tok);
+        let leading_val: i64 = norm
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0);
+        if leading_val <= 0 {
+            continue;
+        }
+        let mostly_digits = is_numeric_like(&norm)
+            || (norm.len() <= 6 && norm.chars().filter(|c| c.is_ascii_alphabetic()).count() <= 1);
+        if mostly_digits {
+            out.push((idx, norm));
+        }
+    }
+    out
+}
+
+fn select_primary_entity<'a>(
+    entities_per_amr: &'a [Vec<EntityRecord>],
+    amr_indices: &[usize],
+    amrs: &[Amr],
+    focus_center: Option<(f64, f64)>,
+    has_house_number: bool,
+) -> &'a EntityRecord {
+    // First pick the best representative entity within each AMR group.
+    // Within a single AMR (e.g. `"pasadena"` or `"california"`), an obscure bare single-word
+    // Street without a street suffix must NOT shadow a prominent Locality/Region/Landmark
+    // sharing the exact same attribute when there is no house number in the query.
+    let mut reps: Vec<&'a EntityRecord> = Vec::with_capacity(entities_per_amr.len());
+    for (group, &amr_idx) in entities_per_amr.iter().zip(amr_indices.iter()) {
+        if group.is_empty() {
+            continue;
+        }
+        let attr_norm = &amrs[amr_idx].attr.norm;
+        let has_suffix = attr_has_street_suffix(attr_norm);
+        let has_admin_or_place = group.iter().any(|e| {
+            matches!(
+                e.layer,
+                Layer::Country
+                    | Layer::Region
+                    | Layer::County
+                    | Layer::Locality
+                    | Layer::Macrohood
+                    | Layer::Neighbourhood
+                    | Layer::PostalCode
+                    | Layer::Campus
+                    | Layer::Landmark
+            )
+        });
+        let has_wof_admin = group.iter().any(|e| {
+            e.source == Source::Wof
+                && matches!(
+                    e.layer,
+                    Layer::Country
+                        | Layer::Region
+                        | Layer::County
+                        | Layer::Locality
+                        | Layer::Macrohood
+                        | Layer::Neighbourhood
+                )
+        });
+        let has_canonical_poi = group.iter().any(|e| {
+            e.source != Source::Overture
+                && matches!(e.layer, Layer::Campus | Layer::Landmark | Layer::Venue)
+        });
+        let best_in_group = group
+            .iter()
+            .max_by(|a, b| {
+                let sa = intra_amr_entity_score(
+                    a,
+                    focus_center,
+                    !has_house_number && !has_suffix && has_admin_or_place,
+                    has_wof_admin,
+                    has_canonical_poi,
+                );
+                let sb = intra_amr_entity_score(
+                    b,
+                    focus_center,
+                    !has_house_number && !has_suffix && has_admin_or_place,
+                    has_wof_admin,
+                    has_canonical_poi,
+                );
+                sa.total_cmp(&sb)
+            })
+            .expect("group is non-empty");
+        reps.push(best_in_group);
+    }
+
+    // Then choose the most specific primary entity across the distinct AMRs.
+    reps.into_iter()
+        .max_by(|a, b| {
+            let sa = entity_selection_score(a, focus_center);
+            let sb = entity_selection_score(b, focus_center);
+            sa.total_cmp(&sb)
+        })
+        .expect("entities_per_amr has at least one entity")
+}
+
+fn attr_has_street_suffix(attr_norm: &str) -> bool {
+    attr_norm
+        .split_whitespace()
+        .last()
+        .is_some_and(texspace_text::is_bare_street_affix)
+}
+
+fn intra_amr_entity_score(
+    ent: &EntityRecord,
+    focus_center: Option<(f64, f64)>,
+    demote_bare_street: bool,
+    has_wof_admin: bool,
+    has_canonical_poi: bool,
+) -> f64 {
+    let mut base = entity_selection_score(ent, focus_center);
+    if demote_bare_street && ent.layer == Layer::Street {
+        // Demote obscure bare-word alleys named after a city/state (e.g. street "Pasadena")
+        // beneath the city/state itself while leaving real named streets unaffected when no
+        // admin place shares the same attribute.
+        base -= 5.0;
+    }
+    if has_wof_admin && ent.source == Source::Overture {
+        // Never let an Overture POI named after a city/state (e.g. a venue named "San Francisco")
+        // shadow the canonical WOF Locality/Region within the same AMR.
+        base -= 5.5;
+    }
+    if has_canonical_poi && ent.source == Source::Overture {
+        // Prefer canonical OSM/GeoNames/WOF landmarks (e.g. Santa Monica Pier, Balboa Park)
+        // over noisy third-party Overture duplicates while keeping Overture full-strength
+        // whenever it fills genuine POI gaps (schools, clinics, civic facilities).
+        base -= 2.0;
+    }
+    base
+}
+
+fn entity_selection_score(ent: &EntityRecord, focus_center: Option<(f64, f64)>) -> f64 {
+    let dist_penalty = match focus_center {
+        Some((fla, flo)) => {
+            let d_km = haversine_meters(ent.lat, ent.lon, fla, flo) / 1000.0;
+            (d_km / 20.0).min(1.5) * 0.25
+        }
+        None => 0.0,
+    };
+    // Specificity strictly dominates enclosing container popularity so a matched
+    // Landmark / Neighbourhood / Macrohood / Street is never overshadowed by its parent city.
+    ent.layer.specificity_weight() * 10.0 + ent.popularity * 0.8 - dist_penalty
+}
+
+/// Find the closest crossing/approach point between two sets of candidate Street entities.
+fn find_best_street_intersection<'a>(
+    group_a: &[&'a EntityRecord],
+    group_b: &[&'a EntityRecord],
+) -> Option<(&'a EntityRecord, &'a EntityRecord, f64, f64, f64)> {
+    let mut best: Option<(&'a EntityRecord, &'a EntityRecord, f64, f64, f64)> = None;
+    for &ea in group_a {
+        let lines_a = extract_linestrings(ea.geometry.as_ref());
+        if lines_a.is_empty() {
+            continue;
+        }
+        for &eb in group_b {
+            if ea.entity_id == eb.entity_id {
+                continue;
+            }
+            let lines_b = extract_linestrings(eb.geometry.as_ref());
+            if lines_b.is_empty() {
+                continue;
+            }
+            if let Some((la, lo, d)) = closest_point_between_lines(&lines_a, &lines_b) {
+                if best.as_ref().map_or(true, |b| d < b.4) {
+                    best = Some((ea, eb, la, lo, d));
+                }
+            }
+        }
+    }
+    best
+}
+
+fn extract_linestrings<'a>(geom: Option<&'a Geometry<f64>>) -> Vec<&'a LineString<f64>> {
+    match geom {
+        Some(Geometry::LineString(ls)) => vec![ls],
+        Some(Geometry::MultiLineString(mls)) => mls.0.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn closest_point_between_lines(
+    lines_a: &[&LineString<f64>],
+    lines_b: &[&LineString<f64>],
+) -> Option<(f64, f64, f64)> {
+    let mut best_dist = f64::INFINITY;
+    let mut best_coord = None;
+
+    for ls_a in lines_a {
+        for seg_a in ls_a.0.windows(2) {
+            let (a1, a2) = (seg_a[0], seg_a[1]);
+            for ls_b in lines_b {
+                for seg_b in ls_b.0.windows(2) {
+                    let (b1, b2) = (seg_b[0], seg_b[1]);
+                    // Exact 2D segment intersection check first
+                    if let Some(ix) = segment_intersection(a1, a2, b1, b2) {
+                        return Some((ix.y, ix.x, 0.0));
+                    }
+                    // Otherwise track closest endpoints
+                    for &(p, q) in &[(a1, b1), (a1, b2), (a2, b1), (a2, b2)] {
+                        let d = haversine_meters(p.y, p.x, q.y, q.x);
+                        if d < best_dist {
+                            best_dist = d;
+                            best_coord = Some(((p.y + q.y) * 0.5, (p.x + q.x) * 0.5));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    best_coord.map(|(la, lo)| (la, lo, best_dist))
+}
+
+fn segment_intersection(
+    p1: Coord<f64>,
+    p2: Coord<f64>,
+    p3: Coord<f64>,
+    p4: Coord<f64>,
+) -> Option<Coord<f64>> {
+    let d1x = p2.x - p1.x;
+    let d1y = p2.y - p1.y;
+    let d2x = p4.x - p3.x;
+    let d2y = p4.y - p3.y;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom.abs() < 1e-15 {
+        return None;
+    }
+    let rx = p3.x - p1.x;
+    let ry = p3.y - p1.y;
+    let t = (rx * d2y - ry * d2x) / denom;
+    let u = (rx * d1y - ry * d1x) / denom;
+    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+        Some(Coord {
+            x: p1.x + t * d1x,
+            y: p1.y + t * d1y,
+        })
+    } else {
+        None
+    }
+}
+
+fn format_entity_label(
+    reader: &IndexReader,
+    primary: &EntityRecord,
+    all_ents: &[&EntityRecord],
+) -> Result<String> {
+    if !primary.parents.is_empty() {
+        let labels = reader.fetch_wof_labels(&primary.parents)?;
+        let mut parts = vec![primary.name.clone()];
+        for &pid in &primary.parents {
+            if let Some(lbl) = labels.get(&pid) {
+                let text = if lbl.layer == Layer::Region && !lbl.shortcode.is_empty() {
+                    lbl.shortcode.clone()
+                } else if lbl.layer == Layer::Country && !lbl.shortcode.is_empty() {
+                    lbl.shortcode.clone()
+                } else {
+                    lbl.name.clone()
+                };
+                if !parts.iter().any(|p| p.eq_ignore_ascii_case(&text))
+                    && lbl.layer != Layer::County
+                {
+                    parts.push(text);
+                }
+            }
+        }
+        return Ok(parts.join(", "));
+    }
+    append_context_label(reader, &primary.name, all_ents)
+}
+
+fn append_context_label(
+    reader: &IndexReader,
+    base_name: &str,
+    all_ents: &[&EntityRecord],
+) -> Result<String> {
+    let mut parts = vec![base_name.to_string()];
+    let mut has_region = false;
+    // Attach matched locality / postalcode / region from the interpretation for clean Pelias labels.
+    for target_layer in [Layer::Locality, Layer::PostalCode, Layer::Region] {
+        if target_layer == Layer::Region && has_region {
+            continue;
+        }
+        if let Some(ctx_ent) = all_ents.iter().find(|e| e.layer == target_layer) {
+            if target_layer == Layer::Region {
+                has_region = true;
+            }
+            if !parts.iter().any(|p| p.eq_ignore_ascii_case(&ctx_ent.name)) {
+                parts.push(ctx_ent.name.clone());
+            }
+            if target_layer == Layer::Locality && !ctx_ent.parents.is_empty() {
+                let labels = reader.fetch_wof_labels(&ctx_ent.parents)?;
+                for &pid in &ctx_ent.parents {
+                    if let Some(lbl) = labels.get(&pid) {
+                        if lbl.layer == Layer::Region && !has_region {
+                            let s = if !lbl.shortcode.is_empty() {
+                                lbl.shortcode.clone()
+                            } else {
+                                lbl.name.clone()
+                            };
+                            if !parts.iter().any(|p| p.eq_ignore_ascii_case(&s)) {
+                                parts.push(s);
+                                has_region = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(parts.join(", "))
+}

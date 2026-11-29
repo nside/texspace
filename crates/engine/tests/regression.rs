@@ -1,0 +1,834 @@
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use geo::{Coord, Geometry, LineString, Point, Polygon};
+use texspace_engine::ranker::{evaluate_gbdt, RankFeatures};
+use texspace_engine::{
+    to_pelias_geojson, to_pelias_reverse_geojson, QueryOptions, ReverseOptions, TexspaceEngine,
+};
+use texspace_index::shard::{build_router_db, ShardInput};
+use texspace_index::{BuildConfig, IndexBuilder};
+use texspace_ingest::{Layer, RawAddress, RawBuilding, RawEntity, RawParcel, Source};
+use texspace_spatial::haversine_meters;
+use texspace_text::{normalize_attribute, strip_directional_affix};
+
+fn rect_poly(min_lat: f64, min_lon: f64, max_lat: f64, max_lon: f64) -> Geometry<f64> {
+    Geometry::Polygon(Polygon::new(
+        LineString::from(vec![
+            (min_lon, min_lat),
+            (max_lon, min_lat),
+            (max_lon, max_lat),
+            (min_lon, max_lat),
+            (min_lon, min_lat),
+        ]),
+        vec![],
+    ))
+}
+
+fn line_geom(pts: &[(f64, f64)]) -> Geometry<f64> {
+    Geometry::LineString(LineString::new(
+        pts.iter().map(|&(la, lo)| Coord { x: lo, y: la }).collect(),
+    ))
+}
+
+fn street_entity(id: &str, name: &str, extra_attrs: &[&str], pts: &[(f64, f64)]) -> RawEntity {
+    let mut attrs = vec![normalize_attribute(name)];
+    if let Some(s) = strip_directional_affix(&attrs[0]) {
+        attrs.push(s);
+    }
+    for &e in extra_attrs {
+        attrs.push(normalize_attribute(e));
+    }
+    attrs.sort();
+    attrs.dedup();
+    let mid = pts[pts.len() / 2];
+    RawEntity {
+        source: Source::Osm,
+        layer: Layer::Street,
+        source_id: id.to_string(),
+        name: name.to_string(),
+        shortcode: String::new(),
+        lat: mid.0,
+        lon: mid.1,
+        popularity: 0.4,
+        attributes: attrs,
+        parents: Vec::new(),
+        geometry: line_geom(pts),
+        point_radius_m: 150.0,
+    }
+}
+
+fn wof_poly(
+    wof_id: i64,
+    layer: Layer,
+    name: &str,
+    shortcode: &str,
+    aliases: &[&str],
+    lat: f64,
+    lon: f64,
+    pop: f64,
+    parents: Vec<i64>,
+    bbox: (f64, f64, f64, f64),
+) -> RawEntity {
+    let mut attrs = vec![normalize_attribute(name)];
+    if !shortcode.is_empty() {
+        attrs.push(normalize_attribute(shortcode));
+    }
+    for &a in aliases {
+        attrs.push(normalize_attribute(a));
+    }
+    attrs.sort();
+    attrs.dedup();
+    RawEntity {
+        source: Source::Wof,
+        layer,
+        source_id: format!("wof:{wof_id}"),
+        name: name.to_string(),
+        shortcode: shortcode.to_string(),
+        lat,
+        lon,
+        popularity: pop,
+        attributes: attrs,
+        parents,
+        geometry: rect_poly(bbox.0, bbox.1, bbox.2, bbox.3),
+        point_radius_m: layer.default_point_radius_m(),
+    }
+}
+
+fn landmark_point(id: &str, name: &str, aliases: &[&str], lat: f64, lon: f64) -> RawEntity {
+    let mut attrs = vec![normalize_attribute(name)];
+    for &a in aliases {
+        attrs.push(normalize_attribute(a));
+    }
+    attrs.sort();
+    attrs.dedup();
+    RawEntity {
+        source: Source::Geonames,
+        layer: Layer::Landmark,
+        source_id: id.to_string(),
+        name: name.to_string(),
+        shortcode: String::new(),
+        lat,
+        lon,
+        popularity: 0.5,
+        attributes: attrs,
+        parents: Vec::new(),
+        geometry: Geometry::Point(Point::new(lon, lat)),
+        point_radius_m: 300.0,
+    }
+}
+
+/// Build a hermetic 2-shard (CA + HI) vertically + horizontally partitioned index in temp dir once.
+fn partitioned_fixture_dir() -> &'static PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let base = std::env::temp_dir().join(format!("texspace3_reg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let ca_dir = base.join("shards/ca");
+        let hi_dir = base.join("shards/hi");
+        std::fs::create_dir_all(&ca_dir).unwrap();
+        std::fs::create_dir_all(&hi_dir).unwrap();
+
+        // --- California Shard ---
+        let ca_entities = vec![
+            wof_poly(85633793, Layer::Country, "United States", "US", &["USA"], 39.8, -98.5, 0.95, vec![], (24.0, -125.0, 50.0, -66.0)),
+            wof_poly(85688637, Layer::Region, "California", "CA", &[], 37.2, -119.5, 0.90, vec![85633793], (32.4, -124.6, 42.1, -114.0)),
+            wof_poly(85922583, Layer::Locality, "San Francisco", "SF", &["San Fran"], 37.7780, -122.4313, 0.80, vec![85688637, 85633793], (37.70, -122.52, 37.82, -122.35)),
+            wof_poly(85921881, Layer::Locality, "Oakland", "", &[], 37.7852, -122.1978, 0.72, vec![85688637, 85633793], (37.72, -122.32, 37.87, -122.12)),
+            wof_poly(85922351, Layer::Locality, "Palo Alto", "", &[], 37.4312, -122.1273, 0.65, vec![85688637, 85633793], (37.39, -122.20, 37.47, -122.10)),
+            wof_poly(85922352, Layer::Locality, "Menlo Park", "", &[], 37.4530, -122.1817, 0.58, vec![85688637, 85633793], (37.445, -122.22, 37.49, -122.14)),
+            wof_poly(85922353, Layer::Locality, "Mountain View", "", &[], 37.4050, -122.0800, 0.62, vec![85688637, 85633793], (37.36, -122.12, 37.44, -122.04)),
+            wof_poly(85923517, Layer::Locality, "Los Angeles", "LA", &[], 34.0551, -118.2570, 0.88, vec![85688637, 85633793], (33.90, -118.55, 34.25, -118.10)),
+            wof_poly(85922227, Layer::Locality, "San Diego", "", &[], 32.7279, -117.1553, 0.82, vec![85688637, 85633793], (32.60, -117.30, 32.90, -117.00)),
+            wof_poly(1108830809, Layer::Macrohood, "Mission District", "", &[], 37.7594, -122.4146, 0.35, vec![85922583, 85688637, 85633793], (37.748, -122.426, 37.770, -122.405)),
+            wof_poly(554784676, Layer::PostalCode, "94112", "", &[], 37.7205, -122.4430, 0.40, vec![85922583, 85688637, 85633793], (37.708, -122.460, 37.734, -122.425)),
+            wof_poly(554784677, Layer::PostalCode, "94114", "", &[], 37.7580, -122.4350, 0.40, vec![85922583, 85688637, 85633793], (37.750, -122.450, 37.770, -122.425)),
+            wof_poly(554784727, Layer::PostalCode, "94301", "", &[], 37.4441, -122.1499, 0.40, vec![85922351, 85688637, 85633793], (37.435, -122.170, 37.458, -122.135)),
+            // Streets
+            street_entity("osm:s1", "Ocean Avenue", &[], &[(37.7318, -122.4950), (37.7318, -122.4880)]),
+            street_entity("osm:s2", "Mission Street", &[], &[(37.7180, -122.4400), (37.7230, -122.4360)]),
+            street_entity("osm:s3", "Market Street", &[], &[(37.7600, -122.4450), (37.7640, -122.4330)]),
+            street_entity("osm:s4", "University Avenue", &[], &[(37.4480, -122.1600), (37.4500, -122.1560)]),
+            street_entity("osm:s5", "Amphitheatre Parkway", &[], &[(37.4210, -122.0880), (37.4240, -122.0830)]),
+            street_entity("osm:s6", "Hollywood Boulevard", &[], &[(34.1015, -118.3450), (34.1015, -118.3320)]),
+            street_entity("osm:s7", "North Highland Avenue", &[], &[(34.0980, -118.3387), (34.1050, -118.3387)]),
+            street_entity("osm:s8", "El Camino Real", &[], &[(37.4350, -122.1650), (37.4450, -122.1600)]),
+            // Landmarks / trap entities
+            landmark_point("gn:sd_bp", "Balboa Park", &[], 32.7317, -117.1470),
+            landmark_point("gn:sf_bp", "Balboa Park", &[], 37.7249, -122.4455),
+            landmark_point("osm:pa_st", "Palo Alto", &[], 37.4435, -122.1652),
+            // Regression trap: Spanish "Ave" on a neighbourhood must never hijack street suffix queries
+            wof_poly(999001, Layer::Neighbourhood, "Birds", "", &["Ave"], 37.5675, -122.2576, 0.30, vec![85688637, 85633793], (37.560, -122.265, 37.575, -122.250)),
+            // Regression traps: Pasadena locality + obscure bare street named "Pasadena"
+            // + wide 18km LA arterial ("South Vermont Avenue") where address is >10km from midpoint
+            // + fake-street trap ("Old San Francisco Road") + spatial-rescue trap (Oakland 94611 Manor Dr vs remote Maro Dr)
+            wof_poly(85923599, Layer::Locality, "Pasadena", "", &[], 34.1478, -118.1445, 0.72, vec![85688637, 85633793], (34.11, -118.20, 34.19, -118.08)),
+            wof_poly(554784999, Layer::PostalCode, "94611", "", &[], 37.8260, -122.2300, 0.40, vec![85922585, 85688637, 85633793], (37.80, -122.27, 37.86, -122.19)),
+            wof_poly(85922661, Layer::Locality, "Fresno", "", &[], 36.7500, -119.7700, 0.75, vec![85688637, 85633793], (36.68, -119.88, 36.86, -119.68)),
+            wof_poly(554784901, Layer::PostalCode, "90015", "", &[], 34.0360, -118.2640, 0.40, vec![85923517, 85688637, 85633793], (34.025, -118.285, 34.050, -118.245)),
+            wof_poly(554784926, Layer::PostalCode, "93726", "", &[], 36.7940, -119.7790, 0.40, vec![85922661, 85688637, 85633793], (36.775, -119.805, 36.815, -119.750)),
+            street_entity("osm:s_pas_bare", "Pasadena", &[], &[(33.7318, -117.7630), (33.7320, -117.7625)]),
+            street_entity("osm:s_vermont", "South Vermont Avenue", &[], &[(33.8900, -118.2919), (33.9800, -118.2919), (34.0700, -118.2919)]),
+            street_entity("osm:s_old_sf", "Old San Francisco Road", &[], &[(37.3680, -122.0300), (37.3685, -122.0200)]),
+            street_entity("osm:s_manor", "Manor Drive", &[], &[(37.8250, -122.2320), (37.8270, -122.2280)]),
+            street_entity("osm:s_maro", "Maro Drive", &[], &[(37.3400, -121.8400), (37.3420, -121.8360)]),
+            // Directional concordance fixtures (West vs East Washington Blvd in LA 90015)
+            street_entity("osm:s_w_wash", "West Washington Boulevard", &[], &[(34.0365, -118.2780), (34.0365, -118.2660)]),
+            street_entity("osm:s_e_wash", "East Washington Boulevard", &[], &[(34.0315, -118.2620), (34.0315, -118.2500)]),
+            // Suffix-omitted & wrong-suffix local street rescue fixtures in Fresno
+            street_entity("osm:s_saginaw", "West Saginaw Way", &[], &[(36.7870, -119.8180), (36.7870, -119.8020)]),
+            street_entity("osm:s_augusta", "North Augusta Street", &[], &[(36.7900, -119.7790), (36.8000, -119.7790)]),
+            // Outlier-filtered interpolation & numbered-street digit-lock fixtures in Oakland
+            street_entity("osm:s_e10th", "East 10th Street", &[], &[(37.7948, -122.2584), (37.7944, -122.2568)]),
+            street_entity("osm:s_31st", "31st Street", &[], &[(37.8210, -122.2770), (37.8220, -122.2750)]),
+            street_entity("osm:s_41st", "41st Street", &[], &[(37.8315, -122.2740), (37.8317, -122.2720)]),
+            // Building-snapped rooftop interpolation & Double Metaphone phonetic fixtures
+            street_entity("osm:s_elm_snap", "Elmwood Avenue", &[], &[(37.4520, -122.1550), (37.4520, -122.1510)]),
+            street_entity("osm:s_fillmore", "Fillmore Street", &[], &[(37.7560, -122.4330), (37.7620, -122.4330)]),
+            // Focus-scoped POI rescue fixtures (Fresno campus vs remote partial-match school)
+            RawEntity {
+                source: Source::Osm,
+                layer: Layer::Campus,
+                source_id: "osm:dewolf_hs".into(),
+                name: "Dewolf Continuation High School".into(),
+                shortcode: String::new(),
+                lat: 36.7688,
+                lon: -119.7870,
+                popularity: 0.45,
+                attributes: vec!["dewolf continuation high school".into()],
+                parents: Vec::new(),
+                geometry: Geometry::Point(Point::new(-119.7870, 36.7688)),
+                point_radius_m: 300.0,
+            },
+            landmark_point("gn:remote_cont_hs", "Continuation High School", &["continuation high"], 37.9682, -122.3245),
+        ];
+        // Add 55 "Pasadena <k> Street" extensions to stress trigram tie-breaking on "Pasdena"
+        let mut ca_entities = ca_entities;
+        for k in 1..=55 {
+            ca_entities.push(street_entity(
+                &format!("osm:s_pas_ext_{k}"),
+                &format!("Pasadena Ext{k} Street"),
+                &[],
+                &[(34.12 + (k as f64) * 0.0005, -118.15), (34.12 + (k as f64) * 0.0005, -118.14)],
+            ));
+        }
+
+        let ca_addresses = vec![
+            RawAddress { street_norm: "mission st".into(), street_display: "Mission Street".into(), housenumber: "4865".into(), lat: 37.72047, lon: -122.43765, postcode: "94112".into(), city: "San Francisco".into() },
+            RawAddress { street_norm: "market st".into(), street_display: "Market Street".into(), housenumber: "3042".into(), lat: 37.76129, lon: -122.44217, postcode: "94114".into(), city: "San Francisco".into() },
+            RawAddress { street_norm: "amphitheatre pkwy".into(), street_display: "Amphitheatre Parkway".into(), housenumber: "1600".into(), lat: 37.42230, lon: -122.08565, postcode: "94043".into(), city: "Mountain View".into() },
+            // Address 10km north of South Vermont Ave midpoint (must NOT be dropped by focus-centroid check!)
+            RawAddress { street_norm: "s vermont ave".into(), street_display: "South Vermont Avenue".into(), housenumber: "505".into(), lat: 34.06500, lon: -118.29190, postcode: "90020".into(), city: "Los Angeles".into() },
+            // Fake-street trap + spatial-constrained fuzzy rescue trap
+            RawAddress { street_norm: "old san francisco rd".into(), street_display: "Old San Francisco Road".into(), housenumber: "421".into(), lat: 37.3682, lon: -122.0274, postcode: "94086".into(), city: "Sunnyvale".into() },
+            RawAddress { street_norm: "manor dr".into(), street_display: "Manor Drive".into(), housenumber: "46".into(), lat: 37.8260, lon: -122.2300, postcode: "94611".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "maro dr".into(), street_display: "Maro Drive".into(), housenumber: "46".into(), lat: 37.3410, lon: -121.8380, postcode: "95127".into(), city: "San Jose".into() },
+            // Two University Ave anchors (550 and 560) with NO 552 -> tests interpolation fallback!
+            RawAddress { street_norm: "university ave".into(), street_display: "University Avenue".into(), housenumber: "550".into(), lat: 37.44880, lon: -122.15900, postcode: "94301".into(), city: "Palo Alto".into() },
+            RawAddress { street_norm: "university ave".into(), street_display: "University Avenue".into(), housenumber: "560".into(), lat: 37.44980, lon: -122.15700, postcode: "94301".into(), city: "Palo Alto".into() },
+            // West vs East Washington Blvd directional concordance addresses
+            RawAddress { street_norm: "w washington blvd".into(), street_display: "West Washington Boulevard".into(), housenumber: "509".into(), lat: 34.03650, lon: -118.27050, postcode: "90015".into(), city: "Los Angeles".into() },
+            RawAddress { street_norm: "e washington blvd".into(), street_display: "East Washington Boulevard".into(), housenumber: "509".into(), lat: 34.03150, lon: -118.25700, postcode: "90015".into(), city: "Los Angeles".into() },
+            // Suffix-omitted & wrong-suffix local rescue addresses
+            RawAddress { street_norm: "w saginaw way".into(), street_display: "West Saginaw Way".into(), housenumber: "525".into(), lat: 36.78705, lon: -119.81100, postcode: "93705".into(), city: "Fresno".into() },
+            RawAddress { street_norm: "n augusta st".into(), street_display: "North Augusta Street".into(), housenumber: "4140".into(), lat: 36.79485, lon: -119.77915, postcode: "93726".into(), city: "Fresno".into() },
+            // Outlier spike (320 placed 3km away!) between good anchors 301, 402, 406 on East 10th Street
+            RawAddress { street_norm: "e 10th st".into(), street_display: "East 10th Street".into(), housenumber: "301".into(), lat: 37.79474, lon: -122.25817, postcode: "94606".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "e 10th st".into(), street_display: "East 10th Street".into(), housenumber: "320".into(), lat: 37.77563, lon: -122.23402, postcode: "94606".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "e 10th st".into(), street_display: "East 10th Street".into(), housenumber: "402".into(), lat: 37.79452, lon: -122.25722, postcode: "94606".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "e 10th st".into(), street_display: "East 10th Street".into(), housenumber: "406".into(), lat: 37.79448, lon: -122.25714, postcode: "94606".into(), city: "Oakland".into() },
+            // Numbered-street digit-lock trap (31st St interpolated vs 41st St exact 892)
+            RawAddress { street_norm: "31st st".into(), street_display: "31st Street".into(), housenumber: "800".into(), lat: 37.82110, lon: -122.27680, postcode: "94608".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "31st st".into(), street_display: "31st Street".into(), housenumber: "900".into(), lat: 37.82190, lon: -122.27520, postcode: "94608".into(), city: "Oakland".into() },
+            RawAddress { street_norm: "41st st".into(), street_display: "41st Street".into(), housenumber: "892".into(), lat: 37.83161, lon: -122.27312, postcode: "94608".into(), city: "Oakland".into() },
+            // Building-snapped rooftop interpolation anchors (100 & 120 -> 110 snaps to building at 37.45218, -122.15300)
+            RawAddress { street_norm: "elmwood ave".into(), street_display: "Elmwood Avenue".into(), housenumber: "100".into(), lat: 37.45200, lon: -122.15400, postcode: "94301".into(), city: "Palo Alto".into() },
+            RawAddress { street_norm: "elmwood ave".into(), street_display: "Elmwood Avenue".into(), housenumber: "120".into(), lat: 37.45200, lon: -122.15200, postcode: "94301".into(), city: "Palo Alto".into() },
+            // Phonetic rescue fixture (`"1500 Filmore St SanFrancisco 94114"` -> `"Fillmore Street"`)
+            RawAddress { street_norm: "fillmore st".into(), street_display: "Fillmore Street".into(), housenumber: "1500".into(), lat: 37.75850, lon: -122.43300, postcode: "94114".into(), city: "San Francisco".into() },
+        ];
+
+        let ca_core = ca_dir.join("core.db");
+        IndexBuilder::new(BuildConfig::default())
+            .build(&ca_core, ca_entities, ca_addresses, vec![])
+            .unwrap();
+
+        let ca_parcels = vec![
+            RawParcel {
+                apn_norm: "7261001".into(),
+                apn_display: "7261-001".into(),
+                street_norm: Some("ocean ave".into()),
+                street_display: Some("Ocean Avenue".into()),
+                from_number: Some("4501".into()),
+                to_number: Some("4501".into()),
+                lat: 37.73184,
+                lon: -122.49169,
+                postcode: "94132".into(),
+                geometry: rect_poly(37.73179, -122.49185, 37.73189, -122.49152),
+            },
+            RawParcel {
+                apn_norm: "6272015b".into(),
+                apn_display: "6272-015B".into(),
+                street_norm: Some("mission st".into()),
+                street_display: Some("Mission Street".into()),
+                from_number: Some("4865".into()),
+                to_number: Some("4865".into()),
+                lat: 37.72047,
+                lon: -122.43765,
+                postcode: "94112".into(),
+                geometry: rect_poly(37.72042, -122.43772, 37.72052, -122.43758),
+            },
+        ];
+        let ca_parcels_db = ca_dir.join("parcels.db");
+        IndexBuilder::build_parcels_db(&ca_core, &ca_parcels_db, ca_parcels).unwrap();
+
+        // Build vertically partitioned `buildings.db` sidecar for CA (tests Tier-2.5 rooftop snapping!)
+        let ca_buildings = vec![
+            RawBuilding {
+                lat: 37.45218,
+                lon: -122.15300,
+                area_m2: 185.0,
+            },
+            RawBuilding {
+                lat: 37.45208,
+                lon: -122.15300,
+                area_m2: 18.0, // tiny backyard shed — must prefer real building (185 m²) over shed!
+            },
+        ];
+        IndexBuilder::build_buildings_db(&ca_dir.join("buildings.db"), &ca_buildings).unwrap();
+
+        // --- Hawaii Shard ---
+        let hi_entities = vec![
+            wof_poly(85633793, Layer::Country, "United States", "US", &["USA"], 39.8, -98.5, 0.95, vec![], (18.0, -161.0, 50.0, -66.0)),
+            wof_poly(85688671, Layer::Region, "Hawaii", "HI", &["Hawaiʻi", "Hawai‘i"], 20.8, -156.5, 0.85, vec![85633793], (18.8, -160.3, 22.3, -154.7)),
+            wof_poly(85937601, Layer::Locality, "Honolulu", "", &[], 21.3306, -157.8372, 0.78, vec![85688671, 85633793], (21.24, -157.96, 21.41, -157.75)),
+            wof_poly(85854131, Layer::Neighbourhood, "Waikiki", "", &[], 21.2795, -157.8324, 0.55, vec![85937601, 85688671, 85633793], (21.270, -157.845, 21.290, -157.818)),
+            wof_poly(85937585, Layer::Locality, "Kāneʻohe", "", &["Kaneohe"], 21.4057, -157.7894, 0.55, vec![85688671, 85633793], (21.38, -157.82, 21.43, -157.76)),
+            wof_poly(85937587, Layer::Locality, "Kailua", "", &[], 21.3946, -157.7316, 0.56, vec![85688671, 85633793], (21.36, -157.77, 21.43, -157.70)),
+            wof_poly(85937433, Layer::Locality, "Kailua", "", &["Kailua-Kona", "Kona"], 19.6637, -155.9439, 0.52, vec![85688671, 85633793], (19.60, -156.02, 19.72, -155.90)),
+            street_entity("osm:hi_h1", "Queen Liliʻuokalani Freeway", &["I H-1", "h 1", "h1"], &[(21.300, -157.880), (21.335, -157.820)]),
+            street_entity("osm:hi_kal", "Kalākaua Avenue", &[], &[(21.275, -157.833), (21.282, -157.824)]),
+            street_entity("osm:hi_sea", "Seaside Avenue", &[], &[(21.276, -157.8285), (21.282, -157.8285)]),
+        ];
+        let hi_core = hi_dir.join("core.db");
+        IndexBuilder::new(BuildConfig::default())
+            .build(&hi_core, hi_entities, vec![], vec![])
+            .unwrap();
+
+        let hi_parcels = vec![RawParcel {
+            apn_norm: "121010042".into(),
+            apn_display: "1-2-1-010:042".into(),
+            street_norm: None,
+            street_display: None,
+            from_number: None,
+            to_number: None,
+            lat: 21.31021,
+            lon: -157.85974,
+            postcode: "96813".into(),
+            geometry: rect_poly(21.3100, -157.8600, 21.3104, -157.8595),
+        }];
+        let hi_parcels_db = hi_dir.join("parcels.db");
+        IndexBuilder::build_parcels_db(&hi_core, &hi_parcels_db, hi_parcels).unwrap();
+
+        // Build global router.db across both shards
+        let router_path = base.join("router.db");
+        build_router_db(
+            &[
+                ShardInput { name: "ca".into(), core_path: ca_core, parcels_path: Some(ca_parcels_db) },
+                ShardInput { name: "hi".into(), core_path: hi_core, parcels_path: Some(hi_parcels_db) },
+            ],
+            &router_path,
+        )
+        .unwrap();
+
+        base
+    })
+}
+
+fn engine() -> TexspaceEngine {
+    TexspaceEngine::open(partitioned_fixture_dir()).unwrap()
+}
+
+fn query_explain(q: &str) -> texspace_engine::SearchResponse {
+    engine()
+        .query(
+            q,
+            &QueryOptions {
+                limit: 5,
+                explain: true,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn exact_parcel_hit_returns_apn_polygon_and_routes_to_single_shard() {
+    let resp = query_explain("4501 Ocean Ave San Francisco");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "parcel");
+    assert_eq!(top.apn.as_deref(), Some("7261-001"));
+    assert!(top.parcel_geometry.is_some());
+    assert!(haversine_meters(top.lat, top.lon, 37.73184, -122.49169) < 20.0);
+    assert_eq!(resp.explain.unwrap().routed_shards, vec!["ca"]);
+}
+
+#[test]
+fn direct_apn_and_hawaii_tmk_route_to_exact_shard() {
+    let ca_resp = query_explain("7261-001");
+    assert_eq!(ca_resp.results[0].match_type, "parcel_apn");
+    assert_eq!(ca_resp.results[0].apn.as_deref(), Some("7261-001"));
+    assert!(ca_resp.results[0].parcel_geometry.is_some());
+    assert_eq!(ca_resp.explain.unwrap().routed_shards, vec!["ca"]);
+
+    let hi_resp = query_explain("TMK 1-2-1-010:042 Honolulu");
+    assert_eq!(hi_resp.results[0].match_type, "parcel_apn");
+    assert_eq!(hi_resp.results[0].apn.as_deref(), Some("1-2-1-010:042"));
+    assert!(hi_resp.results[0].parcel_geometry.is_some());
+    assert_eq!(hi_resp.explain.unwrap().routed_shards, vec!["hi"]);
+}
+
+#[test]
+fn exact_address_fallback_when_no_parcel_loaded() {
+    let resp = query_explain("1600 Amphitheatre Pkwy Mountain View CA");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert!(top.apn.is_none());
+    assert!(haversine_meters(top.lat, top.lon, 37.42230, -122.08565) < 20.0);
+}
+
+#[test]
+fn street_interpolation_fallback_when_no_parcel_or_exact_address() {
+    // Anchors exist at 550 (37.4488, -122.1590) and 560 (37.4498, -122.1570).
+    // Target 552 => t = 0.2 => (37.4490, -122.1586).
+    let resp = query_explain("552 University Ave Palo Alto 94301");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "interpolated");
+    assert!(
+        haversine_meters(top.lat, top.lon, 37.4490, -122.1586) < 25.0,
+        "unexpected interpolated coords ({}, {})",
+        top.lat,
+        top.lon
+    );
+}
+
+#[test]
+fn conflicting_city_same_shard_and_cross_shard() {
+    for q in [
+        "4865 Mission St 94112 Oakland",
+        "4865 Mission St 94112 Honolulu",
+    ] {
+        let resp = query_explain(q);
+        let top = &resp.results[0];
+        assert_eq!(top.match_type, "parcel", "failed for query: {q}");
+        assert!(
+            haversine_meters(top.lat, top.lon, 37.72047, -122.43765) < 25.0,
+            "wrong location for {q}: {:?}",
+            top
+        );
+    }
+}
+
+#[test]
+fn typo_and_transposed_zip_address() {
+    let resp = query_explain("94114 San Fransisco 3042 Markett Street");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert!(haversine_meters(top.lat, top.lon, 37.76129, -122.44217) < 25.0);
+}
+
+#[test]
+fn cross_street_directional_omission_and_typo() {
+    let resp = query_explain("places near Hollwood Blvd and Highland Ave Los Angeles");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "intersection");
+    assert!(
+        haversine_meters(top.lat, top.lon, 34.1015, -118.3387) < 50.0,
+        "got {:?}",
+        top
+    );
+}
+
+#[test]
+fn content_word_typo_not_broken_by_abbreviation() {
+    let resp = query_explain("550 Univrsity Ave 94301 Menlo Park");
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert!(haversine_meters(top.lat, top.lon, 37.4488, -122.1590) < 25.0);
+}
+
+#[test]
+fn bare_street_suffix_never_matches_spanish_birds_noise() {
+    let resp = query_explain("Kalakaua Ave and Seaside Ave Waikiki");
+    assert_eq!(resp.results[0].match_type, "intersection");
+    assert!(!resp.results.iter().any(|r| r.name == "Birds"));
+}
+
+#[test]
+fn specificity_beats_enclosing_city_and_landmark_station() {
+    let r1 = query_explain("Mission District San Francisco");
+    assert_eq!(r1.results[0].name, "Mission District");
+    assert!(!r1.results[0].label.contains("EU"));
+
+    let r2 = query_explain("El Camino Real Palo Alto");
+    assert_eq!(r2.results[0].name, "El Camino Real");
+}
+
+#[test]
+fn hawaiian_diacritics_and_ih1_route_to_hawaii_shard() {
+    let r1 = query_explain("Kāneʻohe, Hawaiʻi");
+    assert!(haversine_meters(r1.results[0].lat, r1.results[0].lon, 21.4057, -157.7894) < 50.0);
+    assert_eq!(r1.explain.unwrap().routed_shards, vec!["hi"]);
+
+    let r2 = query_explain("H-1 in Honolulu");
+    assert_eq!(r2.results[0].name, "Queen Liliʻuokalani Freeway");
+    assert_eq!(r2.explain.unwrap().routed_shards, vec!["hi"]);
+}
+
+#[test]
+fn cross_region_and_island_disambiguation() {
+    let sd = query_explain("Balboa Park San Diego");
+    assert!(haversine_meters(sd.results[0].lat, sd.results[0].lon, 32.7317, -117.1470) < 50.0);
+
+    let sf = query_explain("Balboa Park SF");
+    assert!(haversine_meters(sf.results[0].lat, sf.results[0].lon, 37.7249, -122.4455) < 50.0);
+
+    let kona = query_explain("Kailua Kona HI");
+    assert!(haversine_meters(kona.results[0].lat, kona.results[0].lon, 19.6637, -155.9439) < 50.0);
+}
+
+#[test]
+fn boundary_rect_restricts_routing_and_pelias_geojson_includes_parcel_geometry() {
+    let resp = engine()
+        .query(
+            "4501 Ocean Ave San Francisco",
+            &QueryOptions {
+                limit: 3,
+                boundary_rect: Some((37.0, -123.0, 38.5, -121.5)),
+                explain: true,
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(resp.explain.as_ref().unwrap().routed_shards, vec!["ca"]);
+    let gj = to_pelias_geojson(&resp);
+    let feat = &gj["features"][0];
+    assert_eq!(feat["properties"]["match_type"], "parcel");
+    assert_eq!(feat["properties"]["apn"], "7261-001");
+    assert_eq!(feat["properties"]["parcel_geometry"]["type"], "Polygon");
+}
+
+#[test]
+fn wide_focus_long_street_address_survives_s2_focus_check() {
+    let resp = query_explain("505 South Vermont Ave, Los Angeles, CA");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert_eq!(top.housenumber.as_deref(), Some("505"));
+    assert!(haversine_meters(top.lat, top.lon, 34.0650, -118.2919) < 25.0);
+}
+
+#[test]
+fn street_suffix_typo_recovers_canonical_street() {
+    let resp = query_explain("4865 Mission Streat San Francisco 94112");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "parcel");
+    assert_eq!(top.apn.as_deref(), Some("6272-015B"));
+}
+
+#[test]
+fn dense_trigram_tiebreak_and_bare_street_never_shadows_city() {
+    let resp = query_explain("Pasdena California");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.name, "Pasadena");
+    assert_eq!(top.layer, Layer::Locality);
+    assert!(haversine_meters(top.lat, top.lon, 34.1478, -118.1445) < 50.0);
+}
+
+#[test]
+fn fake_street_never_hallucinates_address_on_city_road() {
+    let resp = query_explain("421 Zylophonix Blvd, San Francisco, CA 94112");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    // Must NOT attach house number 421 to "Old San Francisco Road" — must fall back honestly to ZIP 94112
+    assert_eq!(top.match_type, "entity");
+    assert_eq!(top.layer, Layer::PostalCode);
+    assert_eq!(top.name, "94112");
+}
+
+#[test]
+fn hash_unit_marker_does_not_hijack_house_number() {
+    let resp = query_explain("4865 Mission St #305, San Francisco, CA 94112");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "parcel");
+    assert_eq!(top.housenumber.as_deref(), Some("4865"));
+    assert_eq!(top.apn.as_deref(), Some("6272-015B"));
+}
+
+#[test]
+fn spatial_constrained_local_fuzzy_rescue_beats_remote_drop_zip_address() {
+    let resp = query_explain("Oakland CA 94611 46 Manro Dr");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert_eq!(top.housenumber.as_deref(), Some("46"));
+    assert!(
+        haversine_meters(top.lat, top.lon, 37.8260, -122.2300) < 50.0,
+        "expected Oakland 46 Manor Dr, got {} ({}, {})",
+        top.label,
+        top.lat,
+        top.lon
+    );
+}
+
+#[test]
+fn directional_concordance_prefers_west_over_east_on_fuzzy_street() {
+    let resp = query_explain("90015 Los Angeles 509 W Washngton Blvd");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "address");
+    assert_eq!(top.name, "509 West Washington Boulevard");
+    assert!(
+        haversine_meters(top.lat, top.lon, 34.03650, -118.27050) < 25.0,
+        "expected 509 W Washington Blvd, got {} ({}, {})",
+        top.name,
+        top.lat,
+        top.lon
+    );
+}
+
+#[test]
+fn suffix_omitted_and_wrong_suffix_local_street_rescue() {
+    let r1 = query_explain("525 West Saginaw, Fresno, CA");
+    assert!(!r1.results.is_empty());
+    assert_eq!(r1.results[0].match_type, "address");
+    assert_eq!(r1.results[0].name, "525 West Saginaw Way");
+    assert!(haversine_meters(r1.results[0].lat, r1.results[0].lon, 36.78705, -119.81100) < 25.0);
+
+    let r2 = query_explain("4140 North Augusta Ave 93726");
+    assert!(!r2.results.is_empty());
+    assert_eq!(r2.results[0].match_type, "address");
+    assert_eq!(r2.results[0].name, "4140 North Augusta Street");
+    assert!(haversine_meters(r2.results[0].lat, r2.results[0].lon, 36.79485, -119.77915) < 25.0);
+}
+
+#[test]
+fn alphanumeric_and_split_unit_letter_house_number_fallback() {
+    let r1 = query_explain("3042C Market Street San Francisco 94114");
+    assert!(!r1.results.is_empty());
+    assert_eq!(r1.results[0].match_type, "address");
+    assert!(haversine_meters(r1.results[0].lat, r1.results[0].lon, 37.76129, -122.44217) < 25.0);
+
+    let r2 = query_explain("4865 B Mission St San Francisco 94112");
+    assert!(!r2.results.is_empty());
+    assert_eq!(r2.results[0].match_type, "parcel");
+    assert_eq!(r2.results[0].apn.as_deref(), Some("6272-015B"));
+}
+
+#[test]
+fn outlier_filtered_interpolation_and_zero_impossible_number_abstention() {
+    // 320 is a 3km outlier spike; 314 must reject it and interpolate cleanly between 301 and 402.
+    let r = query_explain("314 East Tenth St., Oakland, CA");
+    assert!(!r.results.is_empty());
+    assert_eq!(r.results[0].match_type, "interpolated");
+    assert!(
+        haversine_meters(r.results[0].lat, r.results[0].lon, 37.79471, -122.25805) < 80.0,
+        "outlier contaminated interpolation: ({}, {})",
+        r.results[0].lat,
+        r.results[0].lon
+    );
+
+    // Zero & impossible house numbers must never interpolate or hallucinate an address.
+    for bad in [
+        "00000 East Tenth St., Oakland, CA",
+        "999999 East Tenth St., Oakland, CA",
+    ] {
+        let br = query_explain(bad);
+        assert!(!br.results.is_empty());
+        assert_eq!(
+            br.results[0].match_type, "entity",
+            "hallucinated address for {bad}: {:?}",
+            br.results[0]
+        );
+    }
+}
+
+#[test]
+fn numeric_digit_lock_never_swaps_numbered_streets() {
+    let resp = query_explain("892 31st St Apt A, Oakland, CA");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "interpolated");
+    assert_eq!(top.name, "892 31st Street");
+    assert!(
+        haversine_meters(top.lat, top.lon, 37.82184, -122.27533) < 50.0,
+        "wrongly swapped numbered street: {} ({}, {})",
+        top.name,
+        top.lat,
+        top.lon
+    );
+}
+
+#[test]
+fn focus_scoped_poi_rescue_beats_remote_partial_match_without_hallucinating() {
+    let r = query_explain("Dewolf Continuation High, Fresno, CA");
+    assert!(!r.results.is_empty());
+    assert_eq!(r.results[0].name, "Dewolf Continuation High School");
+    assert!(
+        haversine_meters(r.results[0].lat, r.results[0].lon, 36.7688, -119.7870) < 50.0,
+        "expected Fresno Dewolf HS, got {} ({}, {})",
+        r.results[0].name,
+        r.results[0].lat,
+        r.results[0].lon
+    );
+
+    // Non-existent POI inside Fresno must NEVER hallucinate an unrelated local school.
+    let neg = query_explain("Quantum Unicorn Observatory, Fresno, CA");
+    assert!(!neg.results.is_empty());
+    assert_eq!(neg.results[0].layer, Layer::Locality);
+    assert_eq!(neg.results[0].name, "Fresno");
+}
+
+#[test]
+fn building_snapped_rooftop_interpolation_prefers_building_over_centerline_and_shed() {
+    // 110 Elmwood Ave interpolates to centerline (37.45200, -122.15300) and snaps onto the
+    // 185 m² building rooftop (37.45218, -122.15300) in `buildings.db` rather than the tiny 18 m² shed.
+    let resp = query_explain("110 Elmwood Ave Palo Alto 94301");
+    assert!(!resp.results.is_empty());
+    let top = &resp.results[0];
+    assert_eq!(top.match_type, "interpolated");
+    assert!(
+        haversine_meters(top.lat, top.lon, 37.45218, -122.15300) < 5.0,
+        "expected building rooftop snap (37.45218, -122.15300), got ({}, {})",
+        top.lat,
+        top.lon
+    );
+}
+
+#[test]
+fn reverse_geocoding_parcel_pip_exact_address_and_pelias_geojson() {
+    // 1. Exact SF parcel polygon PIP -> routed strictly to CA shard, distance 0.0m, full hierarchy.
+    let sf = engine()
+        .reverse(37.72047, -122.43765, &ReverseOptions::default())
+        .unwrap();
+    assert_eq!(sf.routed_shards, vec!["ca"]);
+    assert!(!sf.results.is_empty());
+    assert_eq!(sf.results[0].match_type, "parcel");
+    assert_eq!(sf.results[0].apn.as_deref(), Some("6272-015B"));
+    assert_eq!(sf.results[0].distance_m, 0.0);
+    assert_eq!(sf.results[0].hierarchy.locality.as_deref(), Some("San Francisco"));
+    assert_eq!(sf.results[0].hierarchy.region.as_deref(), Some("CA"));
+    assert!(sf.results[0].parcel_geometry.is_some());
+
+    let gj = to_pelias_reverse_geojson(&sf);
+    assert_eq!(gj["features"][0]["properties"]["apn"], "6272-015B");
+    assert_eq!(gj["features"][0]["properties"]["locality"], "San Francisco");
+
+    // 2. Exact Honolulu TMK parcel polygon PIP -> routed strictly to HI shard.
+    let hi = engine()
+        .reverse(21.31021, -157.85974, &ReverseOptions::default())
+        .unwrap();
+    assert_eq!(hi.routed_shards, vec!["hi"]);
+    assert!(!hi.results.is_empty());
+    assert_eq!(hi.results[0].match_type, "parcel");
+    assert_eq!(hi.results[0].apn.as_deref(), Some("1-2-1-010:042"));
+
+    // 3. Exact address reverse outside parcel coverage (Mountain View).
+    let mv = engine()
+        .reverse(37.42230, -122.08565, &ReverseOptions::default())
+        .unwrap();
+    assert!(!mv.results.is_empty());
+    assert_eq!(mv.results[0].match_type, "address");
+    assert_eq!(mv.results[0].housenumber.as_deref(), Some("1600"));
+    assert_eq!(mv.results[0].hierarchy.locality.as_deref(), Some("Mountain View"));
+}
+
+#[test]
+fn autocomplete_address_prefix_with_focus_and_place_prefix() {
+    // 1. Address prefix + SF focus -> immediately surfaces 4865 Mission Street parcel.
+    let addr_ac = engine()
+        .autocomplete(
+            "4865 Miss",
+            &QueryOptions {
+                limit: 5,
+                focus_point: Some((37.75, -122.43)),
+                ..QueryOptions::default()
+            },
+        )
+        .unwrap();
+    assert!(!addr_ac.results.is_empty());
+    assert_eq!(addr_ac.results[0].name, "4865 Mission Street");
+    assert_eq!(addr_ac.results[0].apn.as_deref(), Some("6272-015B"));
+
+    // 2. City prefix across shards -> San Francisco #1, Honolulu #1.
+    let sf_ac = engine()
+        .autocomplete("San Fran", &QueryOptions { limit: 5, ..QueryOptions::default() })
+        .unwrap();
+    assert!(!sf_ac.results.is_empty());
+    assert_eq!(sf_ac.results[0].name, "San Francisco");
+    assert_eq!(sf_ac.results[0].layer, Layer::Locality);
+
+    let hi_ac = engine()
+        .autocomplete("Honol", &QueryOptions { limit: 5, ..QueryOptions::default() })
+        .unwrap();
+    assert!(!hi_ac.results.is_empty());
+    assert_eq!(hi_ac.results[0].name, "Honolulu");
+    assert_eq!(hi_ac.results[0].layer, Layer::Locality);
+}
+
+#[test]
+fn phonetic_and_compound_token_rescue() {
+    // Combines merged compound city (`SanFrancisco` -> `san francisco`) + Double Metaphone street
+    // phonetic rescue (`Filmore` -> `Fillmore Street`) in one query!
+    let r1 = query_explain("1500 Filmore St SanFrancisco 94114");
+    assert!(!r1.results.is_empty());
+    assert_eq!(r1.results[0].match_type, "address");
+    assert_eq!(r1.results[0].name, "1500 Fillmore Street");
+    assert!(haversine_meters(r1.results[0].lat, r1.results[0].lon, 37.75850, -122.43300) < 25.0);
+
+    // Merged compound street name (`ElCamino` -> `el camino`).
+    let r2 = query_explain("ElCamino Real Palo Alto");
+    assert!(!r2.results.is_empty());
+    assert_eq!(r2.results[0].name, "El Camino Real");
+}
+
+#[test]
+fn compiled_gbdt_ranker_separates_exact_parcel_from_low_coverage_fallback() {
+    let strong = RankFeatures {
+        coverage_ratio: 1.0,
+        uncovered_tokens: 0.0,
+        avg_text_score: 1.0,
+        min_text_score: 1.0,
+        exact_amr_ratio: 1.0,
+        num_amrs: 3.0,
+        specificity: 1.0,
+        popularity: 0.6,
+        compactness: 0.9,
+        is_parcel: 1.0,
+        ..RankFeatures::default()
+    };
+    let weak = RankFeatures {
+        coverage_ratio: 0.4,
+        uncovered_tokens: 3.0,
+        avg_text_score: 0.8,
+        min_text_score: 0.8,
+        exact_amr_ratio: 0.5,
+        num_amrs: 2.0,
+        specificity: 0.55,
+        popularity: 0.4,
+        compactness: 0.6,
+        has_unmapped_hn: 1.0,
+        ..RankFeatures::default()
+    };
+    let (strong_logit, strong_conf) = evaluate_gbdt(&strong);
+    let (weak_logit, weak_conf) = evaluate_gbdt(&weak);
+    assert!(
+        strong_logit > weak_logit + 2.0,
+        "expected strong_logit ({strong_logit}) >> weak_logit ({weak_logit})"
+    );
+    assert!(strong_conf >= 0.85, "expected high calibrated confidence, got {strong_conf}");
+    assert!(weak_conf <= 0.45, "expected low calibrated confidence, got {weak_conf}");
+}

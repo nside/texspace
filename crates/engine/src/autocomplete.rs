@@ -1,0 +1,541 @@
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use anyhow::Result;
+use geo::{Contains, Geometry, Point};
+use texspace_index::{EntityRecord, HouseMatchKind, IndexReader};
+use texspace_ingest::{Layer, Source};
+use texspace_spatial::haversine_meters;
+use texspace_text::{
+    is_bare_street_affix, normalize_attribute, normalize_housenumber, strip_directional_affix,
+    tokenize,
+};
+
+use crate::{execute_query, QueryOptions, QueryTimingsMs, SearchResponse, SearchResult};
+
+/// Sub-3ms incremental typeahead / autocomplete engine:
+///   - Address prefix mode (`"4865 Miss"`, `"4865 Mission St San F"`): viewport-local & B-tree
+///     attribute prefix street scan + immediate 3-tier parcel/address/interpolation resolution.
+///   - Place/POI/Street/ZIP prefix mode (`"San Fran"`, `"Golden G"`, `"Honol"`, `"9411"`):
+///     SQLite B-tree prefix range scan (`norm >= prefix AND norm < upper`) + viewport focus bias
+///     + popularity/specificity ranking, with typo-tolerant TEXSPACE fallback when prefix misses.
+pub fn execute_autocomplete(
+    reader: &IndexReader,
+    text: &str,
+    opts: &QueryOptions,
+) -> Result<SearchResponse> {
+    let t0 = Instant::now();
+    let limit = if opts.limit == 0 { 5 } else { opts.limit };
+    let tokens = tokenize(text);
+    if tokens.is_empty() {
+        return Ok(SearchResponse {
+            query: text.to_string(),
+            results: Vec::new(),
+            timings: QueryTimingsMs {
+                subsequence_ms: 0.0,
+                texspace_dfs_ms: 0.0,
+                resolve_rank_ms: 0.0,
+                total_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            },
+            explain: None,
+        });
+    }
+
+    let mut raw: Vec<SearchResult> = Vec::new();
+
+    // Mode 1: Leading house number + street prefix (`"4865 Miss"`, `"1600 Amph"`, `"4865 Mission St San F"`)
+    let leading_hn = parse_positive_housenumber(&tokens[0]);
+    if let (Some(hn), true) = (leading_hn, tokens.len() >= 2) {
+        let rest = &tokens[1..];
+        let (street_prefix, context_prefix) = split_street_and_context_prefix(rest);
+        if street_prefix.len() >= 2 {
+            // 1a. Fast viewport-local street prefix scan when `focus_point` is given (< 0.4 ms).
+            if let Some((fla, flo)) = opts.focus_point {
+                let dlat = 0.12;
+                let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
+                let local_streets = reader.fetch_local_entities_in_bbox(
+                    &[Layer::Street],
+                    fla - dlat,
+                    flo - dlon,
+                    fla + dlat,
+                    flo + dlon,
+                    1_500,
+                )?;
+                let mut by_name: HashMap<String, Vec<i64>> = HashMap::new();
+                let mut rep_info: HashMap<String, (String, f64, f64, f64)> = HashMap::new();
+                for s in &local_streets {
+                    if !in_boundary_rect(opts.boundary_rect, s.lat, s.lon) {
+                        continue;
+                    }
+                    let sn = normalize_attribute(&s.name);
+                    let matches_pref = sn.starts_with(&street_prefix)
+                        || strip_directional_affix(&sn)
+                            .is_some_and(|nd| nd.starts_with(&street_prefix));
+                    if matches_pref {
+                        by_name.entry(sn.clone()).or_default().push(s.entity_id);
+                        rep_info
+                            .entry(sn)
+                            .or_insert_with(|| (s.name.clone(), s.lat, s.lon, s.popularity));
+                    }
+                }
+                let mut matched_names: Vec<(String, f64)> = rep_info
+                    .iter()
+                    .map(|(sn, (_, la, lo, _))| {
+                        (sn.clone(), haversine_meters(fla, flo, *la, *lo))
+                    })
+                    .collect();
+                matched_names.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+                matched_names.truncate(limit * 3);
+
+                for (sn, dist_m) in matched_names {
+                    let ids = &by_name[&sn];
+                    let (st_name, _, _, pop) = &rep_info[&sn];
+                    if let Ok(Some(hit)) =
+                        reader.resolve_house_number_pooled(ids, &hn, &[], opts.focus_point)
+                    {
+                        if !in_boundary_rect(opts.boundary_rect, hit.lat, hit.lon) {
+                            continue;
+                        }
+                        let res = build_address_suggestion(
+                            reader,
+                            hit.street_entity_id,
+                            st_name,
+                            *pop,
+                            hit,
+                            &street_prefix,
+                            &sn,
+                            Some(dist_m / 1000.0),
+                            context_prefix.as_deref(),
+                        )?;
+                        if let Some(r) = res {
+                            raw.push(r);
+                        }
+                    }
+                }
+            }
+
+            // 1b. Global B-tree prefix scan on `attributes(norm)` (fills out suggestions when no
+            //     focus_point is provided or when user typed a city prefix like `"4865 Mission St San F"`).
+            if raw.len() < limit {
+                let prefix_attrs = reader.lookup_attributes_by_prefix(&street_prefix, 18)?;
+                let mut cand_eids: Vec<i64> = Vec::new();
+                let mut eid_to_attr: HashMap<i64, String> = HashMap::new();
+                for (aid, anorm, _cnt) in &prefix_attrs {
+                    for eid in reader.lookup_entities_for_attr(*aid, 8)? {
+                        if eid_to_attr.insert(eid, anorm.clone()).is_none() {
+                            cand_eids.push(eid);
+                        }
+                    }
+                }
+                let ents = reader.fetch_entities_by_ids(&cand_eids)?;
+                let mut by_key: HashMap<(String, i64), Vec<&EntityRecord>> = HashMap::new();
+                for e in &ents {
+                    if e.layer != Layer::Street
+                        || !in_boundary_rect(opts.boundary_rect, e.lat, e.lon)
+                    {
+                        continue;
+                    }
+                    let tile = ((e.lat * 20.0).round() as i64) * 100_000
+                        + ((e.lon * 20.0).round() as i64);
+                    by_key
+                        .entry((normalize_attribute(&e.name), tile))
+                        .or_default()
+                        .push(e);
+                }
+
+                for ((sn, _tile), segs) in by_key {
+                    let ids: Vec<i64> = segs.iter().map(|s| s.entity_id).collect();
+                    let geoms: Vec<_> = segs.iter().filter_map(|s| s.geometry.as_ref()).collect();
+                    if let Ok(Some(hit)) =
+                        reader.resolve_house_number_pooled(&ids, &hn, &geoms, opts.focus_point)
+                    {
+                        let rep = segs
+                            .iter()
+                            .copied()
+                            .find(|s| s.entity_id == hit.street_entity_id)
+                            .unwrap_or(segs[0]);
+                        let dist_km = opts
+                            .focus_point
+                            .map(|(fla, flo)| haversine_meters(fla, flo, hit.lat, hit.lon) / 1000.0);
+                        if let Some(r) = build_address_suggestion(
+                            reader,
+                            rep.entity_id,
+                            &rep.name,
+                            rep.popularity,
+                            hit,
+                            &street_prefix,
+                            &sn,
+                            dist_km,
+                            context_prefix.as_deref(),
+                        )? {
+                            raw.push(r);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Mode 2: Place / City / Landmark / Street / PostalCode prefix (`"San Fran"`, `"Golden G"`, `"9411"`).
+    if raw.len() < limit {
+        let norm_prefix = tokens.join(" ");
+        if norm_prefix.len() >= 2 {
+            let prefix_attrs = reader.lookup_attributes_by_prefix(&norm_prefix, 28)?;
+            let mut cand_eids: Vec<i64> = Vec::new();
+            let mut eid_to_attr: HashMap<i64, String> = HashMap::new();
+            for (aid, anorm, _cnt) in &prefix_attrs {
+                for eid in reader.lookup_entities_for_attr(*aid, 6)? {
+                    if eid_to_attr.insert(eid, anorm.clone()).is_none() {
+                        cand_eids.push(eid);
+                    }
+                }
+            }
+            if !cand_eids.is_empty() {
+                let ents = reader.fetch_entities_by_ids(&cand_eids)?;
+                for ent in ents {
+                    if !in_boundary_rect(opts.boundary_rect, ent.lat, ent.lon) {
+                        continue;
+                    }
+                    let anorm = eid_to_attr
+                        .get(&ent.entity_id)
+                        .cloned()
+                        .unwrap_or_else(|| normalize_attribute(&ent.name));
+                    let completeness =
+                        (norm_prefix.len() as f64 / anorm.len().max(1) as f64).min(1.0);
+                    let exact_bonus = if anorm == norm_prefix { 1.4 } else { 0.0 };
+                    let focus_bias = match opts.focus_point {
+                        Some((fla, flo)) => {
+                            let d_km = haversine_meters(fla, flo, ent.lat, ent.lon) / 1000.0;
+                            2.2 / (1.0 + d_km / 25.0)
+                        }
+                        None => 0.0,
+                    };
+                    let wof_loc_bonus =
+                        if ent.source == Source::Wof && ent.layer == Layer::Locality {
+                            1.6
+                        } else {
+                            0.0
+                        };
+                    let overture_pen = if ent.source == Source::Overture { 1.1 } else { 0.0 };
+                    let score = completeness * 2.4
+                        + exact_bonus
+                        + ent.popularity * 2.8
+                        + layer_autocomplete_weight(ent.layer)
+                        + wof_loc_bonus
+                        + focus_bias
+                        - overture_pen;
+                    let label = format_autocomplete_entity_label(reader, &ent)?;
+                    raw.push(SearchResult {
+                        entity_id: ent.entity_id,
+                        source: ent.source,
+                        layer: ent.layer,
+                        source_id: ent.source_id,
+                        name: ent.name,
+                        label,
+                        lat: ent.lat,
+                        lon: ent.lon,
+                        score,
+                        confidence: (score / 9.5).clamp(0.25, 0.99),
+                        match_type: "autocomplete".to_string(),
+                        housenumber: None,
+                        apn: None,
+                        parcel_geometry: None,
+                        matched_attributes: vec![anorm],
+                        rank_features: None,
+                    });
+                }
+            }
+
+            // Viewport-local POI/Street prefix boost when `focus_point` is set.
+            if let Some((fla, flo)) = opts.focus_point {
+                let dlat = 0.08;
+                let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
+                let locals = reader.fetch_local_entities_in_bbox(
+                    &[Layer::Campus, Layer::Landmark, Layer::Venue, Layer::Street],
+                    fla - dlat,
+                    flo - dlon,
+                    fla + dlat,
+                    flo + dlon,
+                    600,
+                )?;
+                for ent in locals {
+                    if !in_boundary_rect(opts.boundary_rect, ent.lat, ent.lon) {
+                        continue;
+                    }
+                    let en = normalize_attribute(&ent.name);
+                    if !en.starts_with(&norm_prefix) {
+                        continue;
+                    }
+                    let d_km = haversine_meters(fla, flo, ent.lat, ent.lon) / 1000.0;
+                    let completeness =
+                        (norm_prefix.len() as f64 / en.len().max(1) as f64).min(1.0);
+                    let score = completeness * 2.6
+                        + ent.popularity * 2.0
+                        + layer_autocomplete_weight(ent.layer)
+                        + 2.4 / (1.0 + d_km / 10.0)
+                        - if ent.source == Source::Overture { 0.35 } else { 0.0 };
+                    raw.push(SearchResult {
+                        entity_id: ent.entity_id,
+                        source: ent.source,
+                        layer: ent.layer,
+                        source_id: ent.source_id,
+                        name: ent.name.clone(),
+                        label: ent.name,
+                        lat: ent.lat,
+                        lon: ent.lon,
+                        score,
+                        confidence: (score / 9.5).clamp(0.25, 0.99),
+                        match_type: "autocomplete".to_string(),
+                        housenumber: None,
+                        apn: None,
+                        parcel_geometry: None,
+                        matched_attributes: vec![en],
+                        rank_features: None,
+                    });
+                }
+            }
+        }
+    }
+
+    // Mode 3: Typo-tolerant fallback if prefix scans returned fewer than 2 hits on a >= 5 char query.
+    if raw.len() < 2 && text.trim().len() >= 5 {
+        let mut fallback_opts = opts.clone();
+        fallback_opts.limit = limit;
+        fallback_opts.explain = false;
+        if let Ok(sr) = execute_query(reader, text, &fallback_opts) {
+            raw.extend(sr.results);
+        }
+    }
+
+    raw.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut results = Vec::with_capacity(limit);
+    for cand in raw {
+        if !seen_ids.insert(cand.source_id.clone()) {
+            continue;
+        }
+        let dup_label = results.iter().any(|existing: &SearchResult| {
+            existing.label.eq_ignore_ascii_case(&cand.label)
+                && haversine_meters(existing.lat, existing.lon, cand.lat, cand.lon) < 200.0
+        });
+        if !dup_label {
+            results.push(cand);
+            if results.len() >= limit {
+                break;
+            }
+        }
+    }
+
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    Ok(SearchResponse {
+        query: text.to_string(),
+        results,
+        timings: QueryTimingsMs {
+            subsequence_ms: 0.0,
+            texspace_dfs_ms: 0.0,
+            resolve_rank_ms: elapsed_ms,
+            total_ms: elapsed_ms,
+        },
+        explain: None,
+    })
+}
+
+fn parse_positive_housenumber(tok: &str) -> Option<String> {
+    let norm = normalize_housenumber(tok);
+    let val: i64 = norm
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .ok()?;
+    if (1..=99_999).contains(&val)
+        && norm.len() <= 6
+        && norm.chars().filter(|c| c.is_ascii_alphabetic()).count() <= 1
+    {
+        Some(norm)
+    } else {
+        None
+    }
+}
+
+/// Split tokens after a house number into `(street_prefix, optional_trailing_context_prefix)`.
+/// E.g. `["mission", "st", "san", "f"]` -> `("mission st", Some("san f"))`,
+/// `["miss"]` -> `("miss", None)`.
+fn split_street_and_context_prefix(rest: &[String]) -> (String, Option<String>) {
+    for (i, tok) in rest.iter().enumerate() {
+        if i >= 1 && is_bare_street_affix(tok) && !matches!(tok.as_str(), "n" | "s" | "e" | "w") {
+            let street = rest[..=i].join(" ");
+            let ctx = if i + 1 < rest.len() {
+                Some(rest[i + 1..].join(" "))
+            } else {
+                None
+            };
+            return (street, ctx);
+        }
+    }
+    (rest.join(" "), None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_address_suggestion(
+    reader: &IndexReader,
+    street_entity_id: i64,
+    street_name: &str,
+    popularity: f64,
+    hit: texspace_index::HouseNumberResolution,
+    street_prefix: &str,
+    street_norm: &str,
+    dist_km: Option<f64>,
+    context_prefix: Option<&str>,
+) -> Result<Option<SearchResult>> {
+    let name = format!("{} {}", hit.housenumber, street_name);
+    let mut label = name.clone();
+    // Enrich with postcode & enclosing locality (preferring exact WKB polygon containment).
+    let mut ctx_parts: Vec<String> = Vec::new();
+    if let Ok(admins) = reader.fetch_entities_by_layers_in_bbox(
+        &[Layer::Locality],
+        hit.lat - 0.18,
+        hit.lon - 0.22,
+        hit.lat + 0.18,
+        hit.lon + 0.22,
+        24,
+    ) {
+        let pt = Point::new(hit.lon, hit.lat);
+        let chosen = admins
+            .iter()
+            .find(|a| match &a.geometry {
+                Some(Geometry::Polygon(p)) => p.contains(&pt),
+                Some(Geometry::MultiPolygon(mp)) => mp.contains(&pt),
+                _ => false,
+            })
+            .or_else(|| {
+                admins.iter().min_by(|a, b| {
+                    haversine_meters(hit.lat, hit.lon, a.lat, a.lon)
+                        .total_cmp(&haversine_meters(hit.lat, hit.lon, b.lat, b.lon))
+                })
+            });
+        if let Some(loc) = chosen {
+            ctx_parts.push(loc.name.clone());
+        }
+    }
+    if !hit.postcode.is_empty() {
+        ctx_parts.push(hit.postcode.clone());
+    }
+    if !ctx_parts.is_empty() {
+        label = format!("{}, {}", name, ctx_parts.join(", "));
+    }
+
+    // If caller typed a trailing city/ZIP prefix (`"4865 Mission St San F"`), filter to matching context.
+    let mut ctx_bonus = 0.0;
+    if let Some(cp) = context_prefix {
+        let lbl_norm = normalize_attribute(&label);
+        if lbl_norm.contains(cp) {
+            ctx_bonus = 2.0;
+        } else {
+            return Ok(None);
+        }
+    }
+
+    let completeness = (street_prefix.len() as f64 / street_norm.len().max(1) as f64).min(1.0);
+    let tier_bonus = match hit.kind {
+        HouseMatchKind::ParcelExact => 2.4,
+        HouseMatchKind::AddressExact => 2.0,
+        HouseMatchKind::StreetInterpolated => 1.2,
+    };
+    let focus_bias = dist_km.map(|d| 2.5 / (1.0 + d / 15.0)).unwrap_or(0.0);
+    let score = 3.2 + completeness * 2.4 + tier_bonus + popularity.max(0.4) + focus_bias + ctx_bonus;
+    let (layer, source, source_id) = match hit.kind {
+        HouseMatchKind::ParcelExact => (
+            Layer::Parcel,
+            Source::Parcels,
+            format!(
+                "parcel:{}:{}",
+                hit.parcel_id.unwrap_or(0),
+                hit.apn.as_deref().unwrap_or("")
+            ),
+        ),
+        HouseMatchKind::AddressExact => (
+            Layer::Address,
+            Source::OpenAddresses,
+            format!("addr:{}:{}", street_entity_id, hit.housenumber),
+        ),
+        HouseMatchKind::StreetInterpolated => (
+            Layer::Address,
+            Source::Osm,
+            format!("interp:{}:{}", street_entity_id, hit.housenumber),
+        ),
+    };
+    let parcel_geometry = hit
+        .parcel_geom
+        .as_ref()
+        .and_then(|g| serde_json::to_value(geojson::Geometry::from(g)).ok());
+    Ok(Some(SearchResult {
+        entity_id: street_entity_id,
+        source,
+        layer,
+        source_id,
+        name,
+        label,
+        lat: hit.lat,
+        lon: hit.lon,
+        score,
+        confidence: (score / 10.5).clamp(0.35, 0.99),
+        match_type: hit.kind.as_str().to_string(),
+        housenumber: Some(hit.housenumber),
+        apn: hit.apn,
+        parcel_geometry,
+        matched_attributes: vec![street_norm.to_string()],
+        rank_features: None,
+    }))
+}
+
+fn format_autocomplete_entity_label(reader: &IndexReader, ent: &EntityRecord) -> Result<String> {
+    if ent.parents.is_empty() {
+        return Ok(ent.name.clone());
+    }
+    let labels = reader.fetch_wof_labels(&ent.parents)?;
+    let mut parts = vec![ent.name.clone()];
+    for &pid in &ent.parents {
+        if let Some(lbl) = labels.get(&pid) {
+            if lbl.layer == Layer::County {
+                continue;
+            }
+            let txt = if matches!(lbl.layer, Layer::Region | Layer::Country)
+                && !lbl.shortcode.is_empty()
+            {
+                lbl.shortcode.clone()
+            } else {
+                lbl.name.clone()
+            };
+            if !parts.iter().any(|p| p.eq_ignore_ascii_case(&txt)) {
+                parts.push(txt);
+            }
+        }
+    }
+    Ok(parts.join(", "))
+}
+
+fn layer_autocomplete_weight(layer: Layer) -> f64 {
+    match layer {
+        Layer::Locality => 2.2,
+        Layer::Region => 1.8,
+        Layer::PostalCode => 1.6,
+        Layer::Landmark | Layer::Campus => 1.7,
+        Layer::Macrohood | Layer::Neighbourhood => 1.5,
+        Layer::Venue => 1.1,
+        Layer::Street => 0.9,
+        Layer::County => 0.7,
+        Layer::Country => 0.5,
+        _ => 1.0,
+    }
+}
+
+fn in_boundary_rect(rect: Option<(f64, f64, f64, f64)>, lat: f64, lon: f64) -> bool {
+    match rect {
+        Some((min_la, min_lo, max_la, max_lo)) => {
+            lat >= min_la && lat <= max_la && lon >= min_lo && lon <= max_lo
+        }
+        None => true,
+    }
+}
