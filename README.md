@@ -2,8 +2,8 @@
 
 # 🌍 texspace
 
-**Planet-scale & offline mobile rooftop geocoding in pure Rust.**  
-From a **4.4 MB offline iOS/Android SDK** (`9.8 MB` RAM) to a **127-shard planet cluster** (`4–16 GB` RAM) · Zero API bills · `0.0%` Hallucination FPR
+**Self-hosted and offline-mobile rooftop geocoding in pure Rust.**  
+mmap SQLite · S2 Geometry · Servers, Laptops, iOS & Android · Zero API bills
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-texspace.dev-10b981.svg)](https://texspace.dev)
 [![GitHub Release](https://img.shields.io/github/v/release/nside/texspace?color=38bdf8)](https://github.com/nside/texspace/releases)
@@ -12,15 +12,15 @@ From a **4.4 MB offline iOS/Android SDK** (`9.8 MB` RAM) to a **127-shard planet
 [![MCP](https://img.shields.io/badge/AI_Agents-Native_MCP_+_OpenAPI_3.1-purple.svg)](#ai-agents--mcp-server)
 [![Cost](https://img.shields.io/badge/Cost-$0_%2F_1M_queries-brightgreen.svg)](#blind-6-continent-global-shootout)
 
-**[Live Demo &rarr; texspace.dev](https://texspace.dev)** &middot; **[Map &amp; Batch Playground &rarr; texspace.dev/demo](https://texspace.dev/demo)** &middot; **[Pre-Built Releases (7 Platforms) &rarr; GitHub Releases](https://github.com/nside/texspace/releases)** &middot; **[crates.io](https://crates.io/crates/texspace)**
+**[Live Demo &rarr; texspace.dev](https://texspace.dev)** &middot; **[Map &amp; Batch Playground &rarr; texspace.dev/demo](https://texspace.dev/demo)** &middot; **[Pre-Built Releases &rarr; GitHub Releases](https://github.com/nside/texspace/releases)** &middot; **[crates.io](https://crates.io/crates/texspace)**
 
 </div>
 
 ---
 
-`texspace` is a self-hosted & offline-mobile pure-Rust spatial geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over **127 planet-wide SQLite shards** (**73.3M** spatial entities, **390.9M** exact rooftop addresses, **750.7M** S2-clustered Tier-2.5 building rooftops across 59 Tier-1 shards, **2.83M** global postal codes, **17,957** IATA airports — **1.21 billion** total spatial records) **plus 17 ultra-compact mobile offline packs** (`5.1–43.6 MB` zstd per metro + `31.7 MB` `world_base.db`).
+`texspace` is a pure-Rust geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over memory-mapped SQLite shards built from OpenStreetMap, Overture Maps, OpenAddresses, and GeoNames (1.21B spatial records across 127 shards).
 
-No Elasticsearch. No Node.js. No `libpostal`. No C++ S2. No API keys, rate limits, or per-query cloud bills. Just one compiled Rust binary or **`4.4 MB` native mobile library** reading mmap'd SQLite files straight off NVMe or flash storage.
+Run the entire planet on a single 4–16 GB RAM server, or embed the 4.5 MB native library inside iOS and Android apps with geo-aware offline city packs (5–44 MB per metro, 9.8 MB peak memory). No Elasticsearch, no PostgreSQL, no `libpostal`, and no API keys.
 
 ### 30-Second Quickstart (Server, Laptop, or Mobile)
 

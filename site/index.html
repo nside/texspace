@@ -163,18 +163,17 @@
         <!-- Left: Pitch + Install + Hard Telemetry -->
         <div>
           <div class="eyebrow">
-            <span>PURE RUST &middot; SERVER, IOS &amp; ANDROID &middot; 1.9 MS REVERSE &middot; ZERO API KEYS</span>
+            <span>PURE RUST &middot; MMAP SQLITE &middot; S2 GEOMETRY &middot; ZERO API KEYS</span>
           </div>
           <h1>Planet-scale rooftop geocoding in a <span class="hl">single Rust binary.</span></h1>
           <p class="hero-sub">
-            Scale from a <strong>4.4 MB offline iOS/Android SDK</strong> (<strong>9.8 MB</strong> RAM, 5&ndash;44 MB city packs) all the way to the <strong>entire 1.21B-record planet in 4&ndash;16 GB RAM</strong> (vs. 64&ndash;128 GB for Nominatim/Pelias).
-            Memory-mapped SQLite + S2 over <strong>OSM</strong>, <strong>Overture</strong>, <strong>OpenAddresses</strong> &amp; <strong>GeoNames</strong>: <strong>96.4% Top-1</strong>, <strong>7&ndash;16&times; faster</strong> than cloud APIs, and <strong>$0/1M queries</strong>.
+            Self-hosted geocoding built on OpenStreetMap, Overture, OpenAddresses, and GeoNames &mdash; with no clusters, daemons, or per-query API bills. Run the whole planet on a single VPS, or embed offline city packs inside iOS and Android apps.
           </p>
 
           <div class="hero-cta-row">
-            <a href="/demo" class="btn btn-primary">Open Interactive Map &amp; Batch Demo &rarr;</a>
-            <a href="#mobile" class="btn btn-ghost">Offline Mobile SDKs</a>
-            <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-ghost">v0.2.0 Releases</a>
+            <a href="/demo" class="btn btn-primary">Try Live Demo &rarr;</a>
+            <a href="#mobile" class="btn btn-ghost">Mobile SDKs</a>
+            <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-ghost">Releases</a>
           </div>
 
           <div class="install-bar">
@@ -189,7 +188,7 @@
             </div>
             <div class="stat-chip">
               <div class="num cy">4&ndash;16 GB</div>
-              <div class="lbl">Planet RAM (65MB idle)</div>
+              <div class="lbl">Planet RAM &middot; 10 MB mobile</div>
             </div>
             <div class="stat-chip">
               <div class="num">1.21B</div>
@@ -957,10 +956,10 @@
   <section id="mobile" class="topo-grid-bg">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">NEW IN v0.2.0 &middot; OFFLINE MOBILE &amp; EDGE GEOCODING (iOS &amp; ANDROID)</div>
-        <h2>Offline rooftop geocoding inside your mobile app. 4.4 MB SDK. 9.8 MB RAM.</h2>
+        <div class="section-kicker">OFFLINE MOBILE &amp; EDGE &middot; iOS SWIFT &amp; ANDROID KOTLIN</div>
+        <h2>Offline rooftop geocoding on iOS &amp; Android.</h2>
         <p>
-          Cloud geocoders break in parking garages, rural delivery routes, aircraft cockpits, and air-gapped field ops &mdash; and bill per lookup. <code>texspace</code> runs natively on <strong>iOS (Swift / XCFramework)</strong> and <strong>Android (Kotlin / JNI)</strong> using an OsmAnd-style hybrid pack model: mount a <strong>31.7 MB global gazetteer</strong> alongside on-demand <strong>5&ndash;44 MB city rooftop packs</strong> with zero on-device indexing.
+          Cloud geocoders break in parking garages, rural delivery routes, and air-gapped field ops &mdash; and bill per lookup. Embed <code>texspace</code> directly inside mobile apps with a 4.5 MB native Rust library, 9.8 MB peak memory, and geo-aware city packs downloaded on demand.
         </p>
       </div>
 
