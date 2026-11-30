@@ -23,12 +23,16 @@ Pull either compact mobile city packs (`5–44 MB` compressed) or full server sh
 texspace pull --mobile world_base,sf_city --out data/mobile
 texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
 
-# Or pull a regional server shard (e.g. California ~344 MB core + 262 MB buildings)
-texspace pull us_ca --with-buildings --out data/us_ca
+# Or pull a regional server shard (e.g. California + buildings + parcels + GeoIP + timezone)
+texspace pull us_ca --with-buildings --with-parcels --with-geoip --with-tz --out data/us_ca
 texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
 
-# Or pull the full 128-shard planet (~34.3 GB compressed, ~98 GiB uncompressed, 99.984% of world cities >=50k)
-texspace pull planet --with-buildings --out data/planet
+# Or pull the full 128-shard planet with all optional sidecars (buildings, parcels, GeoIP, timezone)
+texspace pull planet --with-all --out data/planet
+
+# Incrementally update any existing data directory (SHA-256 diff + atomic swap)
+texspace update --db data/planet --check
+texspace update --db data/planet --prune-delta
 ```
 
 Example output:
@@ -122,7 +126,21 @@ with TexspaceEngine("data/global") as geo:
     print(geo.timezone(37.7749, -122.4194))
 ```
 
-Pre-built `libtexspace_ffi` libraries and `include/texspace.h` are attached to each release.
+Pre-built `libtexspace_ffi` libraries, `include/texspace.h`, and native DuckDB extensions (`texspace.duckdb_extension`) are attached to each release.
+
+### DuckDB SQL extension
+
+```sql
+LOAD 'texspace.duckdb_extension';
+
+SELECT id, g.label, g.lat, g.lon, g.match_level, g.confidence, g.apn
+FROM (
+  SELECT id, texspace_geocode('data/global', address) AS g
+  FROM my_addresses
+);
+```
+
+See [duckdb/README.md](duckdb/README.md) for all 6 vectorized SQL functions (`texspace_geocode`, `texspace_geocode_json`, `texspace_reverse`, `texspace_geoip`, `texspace_timezone`, `texspace_version`).
 
 ### Offline mobile packs (iOS & Android)
 
@@ -156,12 +174,12 @@ docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=us_ca tex
 
 - **Live incremental OSM diff replication:** `texspace sync-osm` (or `texspace serve --osm-sync minute|hour|day`) streams official OpenStreetMap `.osc.gz` changefiles in pure Rust and atomically hot-reloads `<db>/osm_delta.db` (including `<delete>` tombstones against immutable base shards) with zero server downtime. Offline `.osc` / `.osc.gz` files can also be applied via `texspace apply-osc`.
 - **Automatic non-Latin romanization:** `crates/text/src/romanize.rs` deterministically romanizes Chinese Hanzi (Pinyin), Japanese Kana (Hepburn), Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai at both index build time and focus-scoped query time (so native-only streets like `建国门外大街` in Beijing or `Тверская улица` in Moscow resolve when queried in Latin script even without upstream `name:en`). Japanese Kanji readings without Kana/aliases still depend on upstream `name:en` where available.
-- **Global rooftop & cadastral parcel coverage:** All **128 / 128** planet shards carry rooftop address coverage (**416.2M** rooftop points total, zero zero-rooftop shards) combining Overture Maps, OpenAddresses, and Geofabrik OSM PBF extracts (`scripts/enrich_osm_addresses.py` across 44 global regions including Russia, Ukraine/Belarus, Greece/Turkey/Cyprus, Gulf/Levant, Egypt/North/West/East/Southern Africa, Central Asia, India, Southeast Asia, China, Central America/Caribbean, Taiwan, Brazil, and Western/Central Europe). Nine shards also bundle `parcels.db` cadastral polygon sidecars (**12.4M** polygons across all 6 French shards via Cadastre Etalab, Vancouver `ca_bc`, California `us_ca`, and Hawaii `us_hi`; extensible via `texspace build-parcels` and `scripts/build_parcels.py`). Regions with sparser upstream OSM `addr:*` tagging can be supplemented with custom overlays (`texspace build-overlay`).
+- **Global rooftop & cadastral parcel coverage:** All **128 / 128** planet shards carry rooftop address coverage (**416.2M** rooftop points total, zero zero-rooftop shards) combining Overture Maps, OpenAddresses, and Geofabrik OSM PBF extracts (`scripts/enrich_osm_addresses.py` across 44 global regions). Twelve shards also bundle `parcels.db` cadastral polygon sidecars (**18.56M** polygons across Texas StratMap `us_tx`, NYC MapPLUTO `us_ny`, Washington DC `us_dc`, California `us_ca`, Hawaii `us_hi`, Vancouver `ca_bc`, and all 6 French shards via Cadastre Etalab; extensible via `texspace build-parcels` and `scripts/build_parcels.py`). Regions with sparser upstream OSM `addr:*` tagging can be supplemented with custom overlays (`texspace build-overlay`).
 
 ## Tests & evaluation
 
 ```bash
-# Offline unit and integration tests
+# Offline unit, integration & property-fuzz tests
 cargo test --offline
 
 # Verify shard integrity
@@ -170,14 +188,15 @@ texspace audit --db data/global --check
 
 Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](scripts/) (`scripts/bench_global.py`, `scripts/bench_geocoders.py`, `scripts/build_third_party_global_eval.py`). On the strictly untouched 440-query, 9-country, 5-continent third-party civic holdout (`eval/third_party_global_holdout.json`, sourced exclusively from independent municipal/national open-data portals with zero Overture/OSM/OpenAddresses/GeoNames sampling and zero country bias):
 
-- **`texspace` ($0, offline):** `93.4%` Top-1, `95.2%` Top-3, `13.7 m` median error (`44.8%` ≤10 m), ECE `0.021`, `23.7 ms` p50.
-- **Google Maps ($5,000/1M):** `93.6%` Top-1 (McNemar exact `p = 1.0000`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, `170.7 ms` p50.
-- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +5.9 pp, `p = 1.56e-4`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
-- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +16.8 pp, `p = 5.93e-15`), `77.0%` Top-3, `23.4 m` median error, `258.2 ms` p50.
+- **`texspace` ($0, offline):** `94.8%` Top-1, `96.1%` Top-3, `12.7 m` median error (`46.8%` ≤10 m, `105.8 m` P90, `268.9 m` P95), ECE `0.030`, Brier `0.045`, `28.1 ms` p50.
+- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 1.0000`, `10` vs `11` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
+- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.2 pp, `14` vs `9`, `p = 0.40`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
+- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +7.3 pp, `p = 9.43e-7`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
+- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.2 pp, `p = 3.67e-18`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
 
-Full 6-provider results (including ArcGIS and Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
+Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
 
 ## License & data attribution
 
 - Source code: licensed under the [MIT License](LICENSE).
-- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, cadastral, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).
+- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, cadastral, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).

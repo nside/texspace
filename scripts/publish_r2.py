@@ -152,9 +152,16 @@ def main() -> None:
     parser.add_argument("--upload-workers", type=int, default=12)
     parser.add_argument("--include-buildings", action="store_true", default=True)
     parser.add_argument("--no-buildings", dest="include_buildings", action="store_false")
+    parser.add_argument("--include-parcels", action="store_true", default=True)
+    parser.add_argument("--no-parcels", dest="include_parcels", action="store_false")
+    parser.add_argument("--include-geoip", action="store_true", default=True)
+    parser.add_argument("--no-geoip", dest="include_geoip", action="store_false")
+    parser.add_argument("--include-tz", action="store_true", default=True)
+    parser.add_argument("--no-tz", dest="include_tz", action="store_false")
     parser.add_argument("--only-shards", type=str, default="", help="Optional comma-separated subset of shards")
     parser.add_argument("--skip-router", action="store_true")
     parser.add_argument("--compress-only", action="store_true")
+    parser.add_argument("--upload-only", action="store_true", help="Reuse existing compressed .zst files and manifest.json in stage_dir without re-hashing")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -183,6 +190,12 @@ def main() -> None:
     router_src = args.dir / "router.db"
     if not args.skip_router and router_src.exists():
         jobs.append(("router.db.zst", router_src, stage_dir / "router.db.zst"))
+    geoip_src = args.dir / "geoip.db"
+    if args.include_geoip and geoip_src.exists() and geoip_src.stat().st_size > 4096:
+        jobs.append(("geoip.db.zst", geoip_src, stage_dir / "geoip.db.zst"))
+    tz_src = args.dir / "tz.db"
+    if args.include_tz and tz_src.exists() and tz_src.stat().st_size > 4096:
+        jobs.append(("tz.db.zst", tz_src, stage_dir / "tz.db.zst"))
 
     for sid in target_ids:
         core_src = shards_root / sid / "core.db"
@@ -196,60 +209,83 @@ def main() -> None:
                     stage_dir / "shards" / sid / "buildings.db.zst",
                 )
             )
-
-    t0 = time.perf_counter()
-    print(
-        f"[r2] compressing {len(jobs)} artifacts (level={args.zstd_level}, workers={args.compress_workers})...",
-        flush=True,
-    )
-    meta_by_rel: dict[str, dict] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.compress_workers) as pool:
-        futs = {
-            pool.submit(compress_one, src, dst, args.zstd_level, args.force): (rel, dst)
-            for rel, src, dst in jobs
-        }
-        done = 0
-        for fut in concurrent.futures.as_completed(futs):
-            rel, _ = futs[fut]
-            info = fut.result()
-            meta_by_rel[rel] = info
-            done += 1
-            if done % 25 == 0 or done == len(jobs):
-                print(f"  compressed {done}/{len(jobs)} ({time.perf_counter()-t0:.1f}s)", flush=True)
-
-    total_raw = sum(v["raw_bytes"] for v in meta_by_rel.values())
-    total_comp = sum(v["compressed_bytes"] for v in meta_by_rel.values())
-    print(
-        f"[r2] compressed {len(jobs)} files: {total_raw/1e9:.2f} GB -> {total_comp/1e9:.2f} GB "
-        f"({total_raw/max(total_comp,1):.2f}x ratio) in {time.perf_counter()-t0:.1f}s",
-        flush=True,
-    )
-
-    manifest: dict = {
-        "schema_version": 1,
-        "release": args.release,
-        "license": "ODbL-1.0 AND CDLA-Permissive-2.0 AND CC-BY-4.0",
-        "mirrors": [f"{public_url}/{args.release}"] if public_url else [],
-        "presets": build_presets(target_ids),
-        "router": None,
-        "shards": {},
-    }
-    if "router.db.zst" in meta_by_rel:
-        manifest["router"] = {"path": "router.db.zst", **meta_by_rel["router.db.zst"]}
-
-    for sid in target_ids:
-        entry: dict = {
-            "bbox": bbox_by_id.get(sid, []),
-            "core": {"path": f"shards/{sid}/core.db.zst", **meta_by_rel[f"shards/{sid}/core.db.zst"]},
-        }
-        bkey = f"shards/{sid}/buildings.db.zst"
-        if bkey in meta_by_rel:
-            entry["buildings"] = {"path": bkey, **meta_by_rel[bkey]}
-        manifest["shards"][sid] = entry
+        parcel_src = shards_root / sid / "parcels.db"
+        if args.include_parcels and parcel_src.exists() and parcel_src.stat().st_size > 4096:
+            jobs.append(
+                (
+                    f"shards/{sid}/parcels.db.zst",
+                    parcel_src,
+                    stage_dir / "shards" / sid / "parcels.db.zst",
+                )
+            )
 
     manifest_path = stage_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"[r2] wrote {manifest_path}", flush=True)
+    if args.upload_only:
+        if not manifest_path.exists():
+            raise SystemExit(f"Missing {manifest_path}; run with --compress-only first")
+        print(f"[r2] reusing existing compressed artifacts and {manifest_path} ({len(jobs)} files)", flush=True)
+    else:
+        t0 = time.perf_counter()
+        print(
+            f"[r2] compressing {len(jobs)} artifacts (level={args.zstd_level}, workers={args.compress_workers})...",
+            flush=True,
+        )
+        meta_by_rel: dict[str, dict] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.compress_workers) as pool:
+            futs = {
+                pool.submit(compress_one, src, dst, args.zstd_level, args.force): (rel, dst)
+                for rel, src, dst in jobs
+            }
+            done = 0
+            for fut in concurrent.futures.as_completed(futs):
+                rel, _ = futs[fut]
+                info = fut.result()
+                meta_by_rel[rel] = info
+                done += 1
+                if done % 25 == 0 or done == len(jobs):
+                    print(f"  compressed {done}/{len(jobs)} ({time.perf_counter()-t0:.1f}s)", flush=True)
+
+        total_raw = sum(v["raw_bytes"] for v in meta_by_rel.values())
+        total_comp = sum(v["compressed_bytes"] for v in meta_by_rel.values())
+        print(
+            f"[r2] compressed {len(jobs)} files: {total_raw/1e9:.2f} GB -> {total_comp/1e9:.2f} GB "
+            f"({total_raw/max(total_comp,1):.2f}x ratio) in {time.perf_counter()-t0:.1f}s",
+            flush=True,
+        )
+
+        manifest: dict = {
+            "schema_version": 1,
+            "release": args.release,
+            "license": "ODbL-1.0 AND CDLA-Permissive-2.0 AND CC-BY-4.0 AND Licence-Ouverte-2.0",
+            "mirrors": [f"{public_url}/{args.release}"] if public_url else [],
+            "presets": build_presets(target_ids),
+            "router": None,
+            "geoip": None,
+            "tz": None,
+            "shards": {},
+        }
+        if "router.db.zst" in meta_by_rel:
+            manifest["router"] = {"path": "router.db.zst", **meta_by_rel["router.db.zst"]}
+        if "geoip.db.zst" in meta_by_rel:
+            manifest["geoip"] = {"path": "geoip.db.zst", **meta_by_rel["geoip.db.zst"]}
+        if "tz.db.zst" in meta_by_rel:
+            manifest["tz"] = {"path": "tz.db.zst", **meta_by_rel["tz.db.zst"]}
+
+        for sid in target_ids:
+            entry: dict = {
+                "bbox": bbox_by_id.get(sid, []),
+                "core": {"path": f"shards/{sid}/core.db.zst", **meta_by_rel[f"shards/{sid}/core.db.zst"]},
+            }
+            bkey = f"shards/{sid}/buildings.db.zst"
+            if bkey in meta_by_rel:
+                entry["buildings"] = {"path": bkey, **meta_by_rel[bkey]}
+            pkey = f"shards/{sid}/parcels.db.zst"
+            if pkey in meta_by_rel:
+                entry["parcels"] = {"path": pkey, **meta_by_rel[pkey]}
+            manifest["shards"][sid] = entry
+
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+        print(f"[r2] wrote {manifest_path}", flush=True)
 
     if args.compress_only:
         return

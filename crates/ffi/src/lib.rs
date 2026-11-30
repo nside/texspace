@@ -1,9 +1,11 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -601,6 +603,450 @@ pub extern "C" fn texspace_timezone_batch_json(
             json_to_c(&json!({ "count": results.len(), "results": results }))
         }
         Err(e) => err_to_c("timezone_failed", e.to_string()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Thread-safe cached engine pool + vectorized Rayon batch FFI (DuckDB / SQL)
+// ---------------------------------------------------------------------------
+
+static ENGINE_CACHE: OnceLock<RwLock<HashMap<String, Arc<TexspaceEngine>>>> = OnceLock::new();
+
+fn cached_engine(db_path: &str) -> Result<Arc<TexspaceEngine>, String> {
+    let cache = ENGINE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some(eng) = guard.get(db_path) {
+            return Ok(Arc::clone(eng));
+        }
+    }
+    let opened = Arc::new(
+        TexspaceEngine::open(&PathBuf::from(db_path))
+            .map_err(|e| format!("failed to open texspace index `{db_path}`: {e}"))?,
+    );
+    if let Ok(mut guard) = cache.write() {
+        let entry = guard
+            .entry(db_path.to_string())
+            .or_insert_with(|| Arc::clone(&opened));
+        return Ok(Arc::clone(entry));
+    }
+    Ok(opened)
+}
+
+/// Flat C struct representing one top-1 geocoding result for vectorized DuckDB STRUCT output.
+#[repr(C)]
+pub struct TexspaceGeocodeRow {
+    pub found: u8,
+    pub lat: f64,
+    pub lon: f64,
+    pub confidence: f64,
+    pub label: *mut c_char,
+    pub match_level: *mut c_char,
+    pub housenumber: *mut c_char,
+    pub unit: *mut c_char,
+    pub apn: *mut c_char,
+}
+
+fn opt_str_to_c(opt: Option<String>) -> *mut c_char {
+    match opt {
+        Some(s) if !s.is_empty() => to_c_string(s),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+fn read_str_slice(ptrs: *const *const c_char, lens: *const usize, count: usize) -> Vec<Option<String>> {
+    if ptrs.is_null() || lens.is_null() || count == 0 {
+        return Vec::new();
+    }
+    let p_slice = unsafe { std::slice::from_raw_parts(ptrs, count) };
+    let l_slice = unsafe { std::slice::from_raw_parts(lens, count) };
+    (0..count)
+        .map(|i| {
+            let p = p_slice[i];
+            if p.is_null() {
+                return None;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(p as *const u8, l_slice[i]) };
+            std::str::from_utf8(bytes).ok().map(str::to_string)
+        })
+        .collect()
+}
+
+/// Vectorized Rayon batch top-1 geocoding backed by the global cached engine pool.
+/// Returns `0` on success and writes `count` rows into `out_rows`; returns non-zero and writes an
+/// owned error string into `*out_err` if an engine cannot be opened.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_cached_geocode_batch(
+    db_ptrs: *const *const c_char,
+    db_lens: *const usize,
+    q_ptrs: *const *const c_char,
+    q_lens: *const usize,
+    count: usize,
+    out_rows: *mut TexspaceGeocodeRow,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if count == 0 || out_rows.is_null() {
+        return 0;
+    }
+    let dbs = read_str_slice(db_ptrs, db_lens, count);
+    let queries = read_str_slice(q_ptrs, q_lens, count);
+
+    // Pre-open all distinct non-null db paths up front so any open error fails fast.
+    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    for db_opt in &dbs {
+        if let Some(p) = db_opt {
+            if !engines.contains_key(p) {
+                match cached_engine(p) {
+                    Ok(eng) => {
+                        engines.insert(p.clone(), eng);
+                    }
+                    Err(msg) => {
+                        if !out_err.is_null() {
+                            unsafe { *out_err = to_c_string(msg) };
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+
+    struct OwnedGeoRow {
+        found: u8,
+        lat: f64,
+        lon: f64,
+        confidence: f64,
+        label: Option<String>,
+        match_level: Option<String>,
+        housenumber: Option<String>,
+        unit: Option<String>,
+        apn: Option<String>,
+    }
+    let empty_row = || OwnedGeoRow {
+        found: 0,
+        lat: 0.0,
+        lon: 0.0,
+        confidence: 0.0,
+        label: None,
+        match_level: None,
+        housenumber: None,
+        unit: None,
+        apn: None,
+    };
+    let opts = QueryOptions {
+        limit: 1,
+        ..QueryOptions::default()
+    };
+    let rows: Vec<OwnedGeoRow> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let (Some(db), Some(q)) = (&dbs[i], &queries[i]) else {
+                return empty_row();
+            };
+            let trimmed = q.trim();
+            if trimmed.is_empty() {
+                return empty_row();
+            }
+            let eng = &engines[db];
+            match eng.query(trimmed, &opts) {
+                Ok(resp) => match resp.results.into_iter().next() {
+                    Some(top) => OwnedGeoRow {
+                        found: 1,
+                        lat: top.lat,
+                        lon: top.lon,
+                        confidence: top.confidence,
+                        label: Some(top.label),
+                        match_level: Some(top.match_level),
+                        housenumber: top.housenumber,
+                        unit: top.unit,
+                        apn: top.apn,
+                    },
+                    None => empty_row(),
+                },
+                Err(_) => empty_row(),
+            }
+        })
+        .collect();
+
+    let out_slice = unsafe { std::slice::from_raw_parts_mut(out_rows, count) };
+    for (dst, src) in out_slice.iter_mut().zip(rows.into_iter()) {
+        *dst = TexspaceGeocodeRow {
+            found: src.found,
+            lat: src.lat,
+            lon: src.lon,
+            confidence: src.confidence,
+            label: opt_str_to_c(src.label),
+            match_level: opt_str_to_c(src.match_level),
+            housenumber: opt_str_to_c(src.housenumber),
+            unit: opt_str_to_c(src.unit),
+            apn: opt_str_to_c(src.apn),
+        };
+    }
+    0
+}
+
+/// Free all heap-allocated strings inside an array of `TexspaceGeocodeRow`.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_free_geocode_rows(rows: *mut TexspaceGeocodeRow, count: usize) {
+    if rows.is_null() || count == 0 {
+        return;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(rows, count) };
+    for r in slice {
+        texspace_free_string(r.label);
+        texspace_free_string(r.match_level);
+        texspace_free_string(r.housenumber);
+        texspace_free_string(r.unit);
+        texspace_free_string(r.apn);
+        r.label = std::ptr::null_mut();
+        r.match_level = std::ptr::null_mut();
+        r.housenumber = std::ptr::null_mut();
+        r.unit = std::ptr::null_mut();
+        r.apn = std::ptr::null_mut();
+    }
+}
+
+/// Vectorized Rayon batch compact-JSON geocoding (`out_jsons[i]` is NULL on NULL input).
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_cached_geocode_json_batch(
+    db_ptrs: *const *const c_char,
+    db_lens: *const usize,
+    q_ptrs: *const *const c_char,
+    q_lens: *const usize,
+    count: usize,
+    out_jsons: *mut *mut c_char,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if count == 0 || out_jsons.is_null() {
+        return 0;
+    }
+    let dbs = read_str_slice(db_ptrs, db_lens, count);
+    let queries = read_str_slice(q_ptrs, q_lens, count);
+    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    for db_opt in &dbs {
+        if let Some(p) = db_opt {
+            if !engines.contains_key(p) {
+                match cached_engine(p) {
+                    Ok(eng) => {
+                        engines.insert(p.clone(), eng);
+                    }
+                    Err(msg) => {
+                        if !out_err.is_null() {
+                            unsafe { *out_err = to_c_string(msg) };
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    let opts = QueryOptions {
+        limit: 3,
+        ..QueryOptions::default()
+    };
+    let outs: Vec<Option<String>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let (Some(db), Some(q)) = (&dbs[i], &queries[i]) else {
+                return None;
+            };
+            let v = match engines[db].query(q.trim(), &opts) {
+                Ok(resp) => to_compact_search_json(&resp),
+                Err(e) => json!({ "error": { "code": "query_failed", "message": e.to_string() } }),
+            };
+            Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
+        })
+        .collect();
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
+    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+        *slot = opt_str_to_c(s);
+    }
+    0
+}
+
+/// Vectorized Rayon batch reverse geocoding (`out_jsons[i]` is NULL if `valid[i] == 0`).
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_cached_reverse_batch(
+    db_ptrs: *const *const c_char,
+    db_lens: *const usize,
+    lats: *const f64,
+    lons: *const f64,
+    valid: *const u8,
+    count: usize,
+    out_jsons: *mut *mut c_char,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if count == 0 || out_jsons.is_null() || lats.is_null() || lons.is_null() || valid.is_null() {
+        return 0;
+    }
+    let dbs = read_str_slice(db_ptrs, db_lens, count);
+    let lat_s = unsafe { std::slice::from_raw_parts(lats, count) };
+    let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
+    let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
+    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    for db_opt in &dbs {
+        if let Some(p) = db_opt {
+            if !engines.contains_key(p) {
+                match cached_engine(p) {
+                    Ok(eng) => {
+                        engines.insert(p.clone(), eng);
+                    }
+                    Err(msg) => {
+                        if !out_err.is_null() {
+                            unsafe { *out_err = to_c_string(msg) };
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    let opts = ReverseOptions {
+        max_radius_m: 250.0,
+        limit: 1,
+    };
+    let outs: Vec<Option<String>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            if val_s[i] == 0 {
+                return None;
+            }
+            let db = dbs[i].as_deref()?;
+            let v = match engines[db].reverse(lat_s[i], lon_s[i], &opts) {
+                Ok(resp) => to_compact_reverse_json(&resp),
+                Err(e) => json!({ "error": { "code": "reverse_failed", "message": e.to_string() } }),
+            };
+            Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
+        })
+        .collect();
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
+    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+        *slot = opt_str_to_c(s);
+    }
+    0
+}
+
+/// Vectorized Rayon batch offline GeoIP lookup.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_cached_geoip_batch(
+    db_ptrs: *const *const c_char,
+    db_lens: *const usize,
+    ip_ptrs: *const *const c_char,
+    ip_lens: *const usize,
+    count: usize,
+    out_jsons: *mut *mut c_char,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if count == 0 || out_jsons.is_null() {
+        return 0;
+    }
+    let dbs = read_str_slice(db_ptrs, db_lens, count);
+    let ips = read_str_slice(ip_ptrs, ip_lens, count);
+    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    for db_opt in &dbs {
+        if let Some(p) = db_opt {
+            if !engines.contains_key(p) {
+                match cached_engine(p) {
+                    Ok(eng) => {
+                        engines.insert(p.clone(), eng);
+                    }
+                    Err(msg) => {
+                        if !out_err.is_null() {
+                            unsafe { *out_err = to_c_string(msg) };
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    let outs: Vec<Option<String>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let (Some(db), Some(ip)) = (&dbs[i], &ips[i]) else {
+                return None;
+            };
+            let v = match engines[db].geoip(ip.trim()) {
+                Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "error": { "code": "geoip_failed", "message": e.to_string() } }),
+            };
+            Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
+        })
+        .collect();
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
+    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+        *slot = opt_str_to_c(s);
+    }
+    0
+}
+
+/// Vectorized Rayon batch offline IANA timezone lookup.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_cached_timezone_batch(
+    db_ptrs: *const *const c_char,
+    db_lens: *const usize,
+    lats: *const f64,
+    lons: *const f64,
+    valid: *const u8,
+    count: usize,
+    out_jsons: *mut *mut c_char,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if count == 0 || out_jsons.is_null() || lats.is_null() || lons.is_null() || valid.is_null() {
+        return 0;
+    }
+    let dbs = read_str_slice(db_ptrs, db_lens, count);
+    let lat_s = unsafe { std::slice::from_raw_parts(lats, count) };
+    let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
+    let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
+    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    for db_opt in &dbs {
+        if let Some(p) = db_opt {
+            if !engines.contains_key(p) {
+                match cached_engine(p) {
+                    Ok(eng) => {
+                        engines.insert(p.clone(), eng);
+                    }
+                    Err(msg) => {
+                        if !out_err.is_null() {
+                            unsafe { *out_err = to_c_string(msg) };
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    let outs: Vec<Option<String>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            if val_s[i] == 0 {
+                return None;
+            }
+            let db = dbs[i].as_deref()?;
+            let v = match engines[db].timezone(lat_s[i], lon_s[i], None) {
+                Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "error": { "code": "timezone_failed", "message": e.to_string() } }),
+            };
+            Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
+        })
+        .collect();
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
+    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+        *slot = opt_str_to_c(s);
+    }
+    0
+}
+
+/// Free an array of `*mut c_char` strings returned by the cached batch helpers.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_free_string_array(arr: *mut *mut c_char, count: usize) {
+    if arr.is_null() || count == 0 {
+        return;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(arr, count) };
+    for p in slice {
+        texspace_free_string(*p);
+        *p = std::ptr::null_mut();
     }
 }
 

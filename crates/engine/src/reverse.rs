@@ -6,6 +6,7 @@ use geo::{Contains, Coord, Geometry, LineString, Point};
 use serde::{Deserialize, Serialize};
 use texspace_index::{EntityRecord, IndexReader};
 use texspace_ingest::{Layer, Source};
+use texspace_spatial::cover::is_valid_lat_lon;
 use texspace_spatial::haversine_meters;
 
 #[derive(Clone, Debug)]
@@ -86,6 +87,15 @@ pub fn execute_reverse(
     opts: &ReverseOptions,
 ) -> Result<ReverseResponse> {
     let t0 = Instant::now();
+    if !is_valid_lat_lon(lat, lon) {
+        return Ok(ReverseResponse {
+            lat,
+            lon,
+            results: Vec::new(),
+            total_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            routed_shards: Vec::new(),
+        });
+    }
     let limit = if opts.limit == 0 { 5 } else { opts.limit };
     let max_radius_m = if opts.max_radius_m <= 0.0 {
         2_500.0

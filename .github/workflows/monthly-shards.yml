@@ -1,0 +1,67 @@
+name: Monthly Planet Shard Refresh
+
+on:
+  schedule:
+    # Run on the 3rd of every month at 04:00 UTC (tracks monthly Overture Maps releases)
+    - cron: "0 4 3 * *"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Shard release tag (e.g. v2026.12; defaults to current YYYY.MM)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Compress and verify locally without publishing to Cloudflare R2"
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  refresh-metadata-and-sidecars:
+    name: Refresh GeoIP, Timezone & Open Parcel Sidecars
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system GIS & compression tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd gdal-bin awscli curl
+      - name: Build release texspace binary
+        run: cargo build --release --bin texspace
+      - name: Resolve release tag
+        id: rel
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then
+            TAG="v$(date -u +%Y.%m)"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Using release tag: ${TAG}"
+      - name: Rebuild offline GeoIP (DB-IP City Lite + IPtoASN)
+        run: python3 scripts/build_geoip.py --out data/global/geoip.db
+      - name: Rebuild offline IANA Timezone (timezone-boundary-builder + TZDB)
+        run: python3 scripts/build_tz.py --out data/global/tz.db
+      - name: Smoke-test fresh GeoIP & Timezone artifacts
+        run: |
+          ./target/release/texspace geoip --db data/global 8.8.8.8 1.1.1.1
+          ./target/release/texspace timezone --db data/global --lat 37.7749 --lon -122.4194
+          ./target/release/texspace timezone --db data/global --lat 35.6762 --lon 139.6503
+      - name: Publish updated sidecars to Cloudflare R2 (when enabled)
+        if: ${{ inputs.dry_run != true }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          if [[ -z "${R2_ENDPOINT:-}" ]]; then
+            echo "::warning::R2 credentials not configured; skipping upload."
+            exit 0
+          fi
+          zstd -9 -T0 -f data/global/geoip.db -o /tmp/geoip.db.zst
+          zstd -9 -T0 -f data/global/tz.db -o /tmp/tz.db.zst
+          AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto \
+            aws s3 cp /tmp/geoip.db.zst "s3://${R2_BUCKET}/${{ steps.rel.outputs.tag }}/geoip.db.zst" --endpoint-url "$R2_ENDPOINT"
+          AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto \
+            aws s3 cp /tmp/tz.db.zst "s3://${R2_BUCKET}/${{ steps.rel.outputs.tag }}/tz.db.zst" --endpoint-url "$R2_ENDPOINT"

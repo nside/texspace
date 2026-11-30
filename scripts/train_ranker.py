@@ -22,6 +22,7 @@ Pipeline:
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import random
@@ -34,8 +35,23 @@ from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
-SEED = 77777
+SEED = 20261201
 OUT_RS = Path("crates/engine/src/gbdt_model.rs")
+
+GLOBAL_TRAIN_SHARDS = [
+    ("us_ca", "California", "US"),
+    ("us_ny", "New York", "US"),
+    ("us_tx", "Texas", "US"),
+    ("ca_bc", "British Columbia", "Canada"),
+    ("gb_lon", "London", "UK"),
+    ("fr_idf", "Paris", "France"),
+    ("de_be", "Berlin", "Germany"),
+    ("au_vic", "Victoria", "Australia"),
+    ("nl_nl", "Netherlands", "Netherlands"),
+    ("br_se", "Brazil", "Brazil"),
+    ("es_pt", "Spain", "Spain"),
+    ("tw_hk_mo", "Taiwan", "Taiwan"),
+]
 
 
 def hav_m(a: float, b: float, c: float, d: float) -> float:
@@ -342,14 +358,188 @@ def compile_to_rust(clf: GradientBoostingClassifier, platt: LogisticRegression) 
     return "\n".join(lines)
 
 
+def sample_global_training_queries(db_dir: Path) -> list[dict]:
+    """Sample ~2,600 strictly leak-free global synthetic queries across 12 diverse shards."""
+    rng = random.Random(SEED)
+    queries: list[dict] = []
+    suffixes = ["Street", "Avenue", "Boulevard", "Drive", "Road", "Lane", "Way", "Rue", "Straße", "Calle"]
+
+    for sid, region_label, country_label in GLOBAL_TRAIN_SHARDS:
+        core_path = db_dir / "shards" / sid / "core.db"
+        if not core_path.exists():
+            continue
+        conn = sqlite3.connect(f"file:{core_path}?mode=ro", uri=True)
+        locs = conn.execute(
+            "SELECT name, lat, lon FROM entities WHERE layer IN (3, 4) AND length(name) BETWEEN 3 AND 35 LIMIT 3000"
+        ).fetchall()
+        streets = conn.execute(
+            "SELECT entity_id, name, lat, lon FROM entities WHERE layer = 9 LIMIT 30000"
+        ).fetchall()
+        rng.shuffle(streets)
+
+        sampled_addrs = []
+        for eid, st_name, sla, slo in streets:
+            if len(sampled_addrs) >= 140:
+                break
+            row = conn.execute(
+                "SELECT housenumber, lat, lon, postcode FROM addresses WHERE street_entity_id = ? AND postcode != '' LIMIT 1",
+                (eid,),
+            ).fetchone()
+            if row and row[0].isdigit() and 1 <= int(row[0]) <= 50000:
+                sampled_addrs.append((st_name, row[0], row[1], row[2], row[3]))
+
+        for idx, (st_name, hn, lat, lon, pc) in enumerate(sampled_addrs):
+            near_loc = (
+                min(locs, key=lambda l: (l[1] - lat) ** 2 + (l[2] - lon) ** 2)[0]
+                if locs
+                else region_label
+            )
+            mode = idx % 8
+            if mode == 0:
+                q = f"{hn} {st_name}, {near_loc}, {pc}, {country_label}"
+            elif mode == 1:
+                q = f"{st_name} {hn}, {pc} {near_loc}, {country_label}"
+            elif mode == 2:
+                parts = st_name.split()
+                if parts:
+                    parts[0] = typo_word(parts[0], rng)
+                q = f"{hn} {' '.join(parts)}, {near_loc} {pc}"
+            elif mode == 3:
+                parts = st_name.split()
+                if len(parts) >= 2 and parts[-1] in suffixes:
+                    q = f"{hn} {' '.join(parts[:-1])}, {near_loc} {pc}"
+                else:
+                    q = f"{hn} {st_name}, {near_loc}"
+            elif mode == 4:
+                q = f"{hn} {st_name} Apt 4B, {near_loc}, {pc}"
+            elif mode == 5:
+                hn_int = max(2, int(hn) + rng.choice([-2, 2, 4]))
+                q = f"{hn_int} {st_name}, {near_loc} {pc}"
+            elif mode == 6:
+                other_loc = rng.choice(locs)[0] if len(locs) > 1 else "Springfield"
+                q = f"{hn} {st_name}, {pc}, {other_loc}"
+            else:
+                q = f"{pc} {hn} {st_name}, {country_label}"
+
+            queries.append(
+                {
+                    "id": f"syn_{sid}_addr_{idx}",
+                    "query": q,
+                    "lat": lat,
+                    "lon": lon,
+                    "max_err": 300.0 if mode != 5 else 450.0,
+                    "is_neg": False,
+                }
+            )
+
+        # Sample linked parcels where available
+        pp = db_dir / "shards" / sid / "parcels.db"
+        if pp.exists():
+            pconn = sqlite3.connect(f"file:{pp}?mode=ro", uri=True)
+            prows = pconn.execute(
+                "SELECT street_entity_id, from_number, lat, lon, postcode FROM parcels "
+                "WHERE street_entity_id IS NOT NULL AND from_number != '' LIMIT 15000"
+            ).fetchall()
+            pconn.close()
+            rng.shuffle(prows)
+            for idx, (seid, hn, lat, lon, pc) in enumerate(prows[:45]):
+                st = conn.execute("SELECT name FROM entities WHERE entity_id = ?", (seid,)).fetchone()
+                if not st:
+                    continue
+                q = f"{hn} {st[0]}, {region_label} {pc}"
+                queries.append(
+                    {
+                        "id": f"syn_{sid}_par_{idx}",
+                        "query": q,
+                        "lat": lat,
+                        "lon": lon,
+                        "max_err": 150.0,
+                        "is_neg": False,
+                    }
+                )
+
+        # Sample POIs/Landmarks + Localities
+        pois = conn.execute(
+            "SELECT name, lat, lon FROM entities WHERE layer IN (10, 11, 12) AND length(name) BETWEEN 5 AND 45 LIMIT 12000"
+        ).fetchall()
+        rng.shuffle(pois)
+        for idx, (pname, plat, plon) in enumerate(pois[:40]):
+            near_loc = (
+                min(locs, key=lambda l: (l[1] - plat) ** 2 + (l[2] - plon) ** 2)[0]
+                if locs
+                else region_label
+            )
+            q = f"{pname}, {near_loc}, {country_label}"
+            queries.append(
+                {
+                    "id": f"syn_{sid}_poi_{idx}",
+                    "query": q,
+                    "lat": plat,
+                    "lon": plon,
+                    "max_err": 600.0,
+                    "is_neg": False,
+                }
+            )
+        conn.close()
+
+    # Global synthetic unmatchable / hard-negative queries
+    fake_streets = [
+        "Xyloquest", "Brambleflop", "Quizzletop", "Vortexia", "Wombatsville",
+        "Zephyrmint", "Gobbledygook", "Kryptonville", "Flannelcake", "Bamboozler",
+    ]
+    fake_cities = [
+        ("San Francisco", "94112", "US"), ("London", "SW1A 2AA", "UK"),
+        ("Paris", "75001", "France"), ("Berlin", "10117", "Germany"),
+        ("Melbourne", "3000", "Australia"), ("Toronto", "M5V 2T6", "Canada"),
+    ]
+    for i in range(180):
+        fs = rng.choice(fake_streets)
+        suf = rng.choice(["Blvd", "Ave", "St", "Road", "Rue", "Straße"])
+        city, pc, country = rng.choice(fake_cities)
+        hn = rng.randint(100, 9999)
+        queries.append(
+            {
+                "id": f"syn_gneg_{i}",
+                "query": f"{hn} {fs} {suf}, {city}, {pc}, {country}",
+                "lat": 0.0,
+                "lon": 0.0,
+                "max_err": 0.0,
+                "is_neg": True,
+            }
+        )
+    for i in range(80):
+        queries.append(
+            {
+                "id": f"syn_ggib_{i}",
+                "query": f"{rng.choice(['zzx','qqv','kkj'])}{i} {rng.choice(['wxy','plm','tgb'])} {rng.randint(10,999)}",
+                "lat": 0.0,
+                "lon": 0.0,
+                "max_err": 0.0,
+                "is_neg": True,
+            }
+        )
+    rng.shuffle(queries)
+    return queries
+
+
 def main() -> None:
-    print("[train_ranker] generating strictly leak-free synthetic CA+HI training queries...")
-    queries = sample_synthetic_training_queries()
+    ap = argparse.ArgumentParser(description="Train leak-free GBDT ranker & Platt calibrator")
+    ap.add_argument("--db", type=Path, default=Path("data/global"))
+    ap.add_argument("--ca-hi-only", action="store_true", help="Legacy CA+HI local training mode")
+    ap.add_argument("--dry-run", action="store_true", help="Evaluate metrics without overwriting gbdt_model.rs")
+    args = ap.parse_args()
+
+    if args.ca_hi_only:
+        print("[train_ranker] generating strictly leak-free synthetic CA+HI training queries...")
+        queries = sample_synthetic_training_queries()
+    else:
+        print(f"[train_ranker] generating strictly leak-free GLOBAL synthetic training queries from {args.db}...")
+        queries = sample_global_training_queries(args.db)
     print(f"[train_ranker] generated {len(queries)} synthetic queries (zero blind-holdout overlap)")
 
     inp = "\n".join(json.dumps({"id": q["id"], "query": q["query"]}) for q in queries) + "\n"
     out = subprocess.check_output(
-        ["./target/release/texspace", "batch", "--db", "data/index", "--limit", "6", "--dump-features"],
+        ["./target/release/texspace", "batch", "--db", str(args.db), "--limit", "6", "--dump-features", "--threads", "0"],
         input=inp,
         text=True,
     )
@@ -436,6 +626,9 @@ def main() -> None:
     imps = sorted(zip(feat_names, clf.feature_importances_), key=lambda x: -x[1])
     print("[train_ranker] Top features:", ", ".join(f"{k}={v:.3f}" for k, v in imps[:8]))
 
+    if args.dry_run:
+        print("[train_ranker] --dry-run set; leaving crates/engine/src/gbdt_model.rs unchanged")
+        return
     rust_src = compile_to_rust(clf, platt)
     OUT_RS.write_text(rust_src)
     print(f"[train_ranker] wrote compiled pure-Rust GBDT model -> {OUT_RS} ({len(rust_src):,} bytes)")

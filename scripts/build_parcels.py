@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import gzip
 import json
 import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -49,7 +51,98 @@ FRANCE_CADASTRE_SHARDS: dict[str, list[str]] = {
     "fr_center": ["45", "63"],            # Orléans + Clermont-Ferrand
 }
 
-ALL_TARGETS = ["us_ny", "us_pa", "us_ma", "ca_bc", *FRANCE_CADASTRE_SHARDS.keys()]
+# Texas 2026 TxGIO StratMap Land Parcels (major metro counties, Public Domain)
+TX_STRATMAP_2026_COUNTIES: dict[str, str] = {
+    "48453": "travis",      # Austin
+    "48201": "harris",      # Houston
+    "48113": "dallas",      # Dallas
+    "48029": "bexar",       # San Antonio
+    "48439": "tarrant",     # Fort Worth
+    "48491": "williamson",  # Round Rock / Pflugerville
+    "48085": "collin",      # Plano / Frisco
+    "48121": "denton",      # Denton
+}
+TX_STRATMAP_BASE = "https://data.geographic.texas.gov/1d33dafb-6e9c-40ac-887d-f4577909ed9b/resources"
+
+ALL_TARGETS = ["us_tx", "us_ny", "us_dc", "nl_nl", "us_pa", "us_ma", "ca_bc", *FRANCE_CADASTRE_SHARDS.keys()]
+
+
+def download_arcgis_featureserver(
+    base_url: str,
+    out_fields: str,
+    dest_gz: Path,
+    force: bool = False,
+    page_size: int = 2000,
+    workers: int = 10,
+) -> bool:
+    """Download an entire ArcGIS FeatureServer layer in parallel as WGS84 GeoJSONSeq (.ndjson.gz)."""
+    dest_gz.parent.mkdir(parents=True, exist_ok=True)
+    if not force and dest_gz.exists() and dest_gz.stat().st_size > 1_000_000:
+        print(f"[cache]    {dest_gz.name} ({dest_gz.stat().st_size / (1024*1024):.1f} MB)", flush=True)
+        return True
+
+    t0 = time.perf_counter()
+    # Query exact objectIds via returnIdsOnly=true (universal across all ArcGIS FeatureServers and
+    # skips sparse OID gaps automatically!).
+    ids_params = urllib.parse.urlencode({"where": "1=1", "returnIdsOnly": "true", "f": "json"})
+    req = urllib.request.Request(f"{base_url}/query?{ids_params}", headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        id_doc = json.loads(resp.read().decode("utf-8"))
+    oids = sorted(id_doc.get("objectIds") or [])
+    if not oids:
+        return False
+    cnt = len(oids)
+    ranges = [(oids[i], oids[min(i + page_size - 1, cnt - 1)]) for i in range(0, cnt, page_size)]
+    print(f"[arcgis]   {dest_gz.name}: {cnt:,} features across {len(ranges)} OID ranges ({workers} workers)...", flush=True)
+
+    def fetch_range(lo_hi: tuple[int, int]) -> list[str]:
+        lo, hi = lo_hi
+        params = urllib.parse.urlencode({
+            "where": f"OBJECTID >= {lo} AND OBJECTID <= {hi}",
+            "outFields": out_fields,
+            "outSR": "4326",
+            "geometryPrecision": "6",
+            "f": "geojson",
+        })
+        url = f"{base_url}/query?{params}"
+        for attempt in range(4):
+            try:
+                r = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(r, timeout=90) as resp:
+                    doc = json.loads(resp.read().decode("utf-8"))
+                feats = doc.get("features") or []
+                return [json.dumps(f, separators=(",", ":")) for f in feats]
+            except Exception:
+                if attempt == 3:
+                    return []
+                time.sleep(1.0 * (attempt + 1))
+        return []
+
+    tmp = dest_gz.with_suffix(".gz.tmp")
+    written = 0
+    done = 0
+    with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as out_f:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for lines in pool.map(fetch_range, ranges):
+                for ln in lines:
+                    out_f.write(ln)
+                    out_f.write("\n")
+                    written += 1
+                done += 1
+                if done % 50 == 0 or done == len(ranges):
+                    print(
+                        f"  [{dest_gz.name}] {done}/{len(ranges)} chunks ({written:,} feats, {time.perf_counter()-t0:.1f}s)",
+                        flush=True,
+                    )
+    if written < 1000:
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(dest_gz)
+    print(
+        f"[download] {dest_gz.name}: {written:,} features ({dest_gz.stat().st_size / (1024*1024):.1f} MB in {time.perf_counter()-t0:.1f}s)",
+        flush=True,
+    )
+    return True
 
 
 def download_file(url: str, dest: Path, force: bool = False, min_bytes: int = 10_000) -> bool:
@@ -86,31 +179,37 @@ def download_target(target: str, cache_dir: Path, force: bool) -> bool:
     tdir = cache_dir / target
     tdir.mkdir(parents=True, exist_ok=True)
 
+    if target == "us_tx":
+        ok_any = False
+        for fips, cname in TX_STRATMAP_2026_COUNTIES.items():
+            url = f"{TX_STRATMAP_BASE}/stratmap26-landparcels_{fips}_lp.zip"
+            if download_file(url, tdir / f"tx_{fips}_{cname}.zip", force=force, min_bytes=500_000):
+                ok_any = True
+        return ok_any
+
     if target == "us_ny":
-        dest = tdir / "nyc_mappluto_shp.zip"
-        if not force and dest.exists() and dest.stat().st_size > 20_000_000:
-            print(f"[cache]    {dest.name} ({dest.stat().st_size / (1024*1024):.1f} MB)", flush=True)
-            return True
-        # Scrape latest official Shapefile .zip link from NYC Planning MapPLUTO page
-        import re
-        try:
-            req = urllib.request.Request(
-                "https://www.nyc.gov/content/planning/pages/resources/datasets/mappluto",
-                headers={"User-Agent": USER_AGENT},
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                html = resp.read().decode("utf-8", "ignore")
-            matches = re.findall(r'https://[^"\']+mappluto[^"\']*shp\.zip', html, re.I)
-            for url in matches:
-                if download_file(url, dest, force=force, min_bytes=20_000_000):
-                    return True
-        except Exception as exc:
-            print(f"[skip]     NYC MapPLUTO page lookup failed: {exc}", flush=True)
-        for ver in ("26v2", "26v1", "25v4", "25v3_1", "25v3", "25v2_1", "25v2", "25v1", "24v4", "24v3", "24v2", "24v1"):
-            url = f"https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_mappluto_{ver}_shp.zip"
-            if download_file(url, dest, force=force, min_bytes=20_000_000):
-                return True
-        return False
+        return download_arcgis_featureserver(
+            "https://services5.arcgis.com/GfwWNkhOj9bNBqoJ/arcgis/rest/services/MAPPLUTO/FeatureServer/0",
+            "BBL,Address,ZipCode",
+            tdir / "nyc_mappluto.ndjson.gz",
+            force=force,
+            page_size=2000,
+            workers=12,
+        )
+
+    if target == "us_dc":
+        return download_arcgis_featureserver(
+            "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Property_and_Land_WebMercator/FeatureServer/40",
+            "SSL,PREMISEADD,CITYSTZIP",
+            tdir / "dc_parcels.ndjson.gz",
+            force=force,
+            page_size=2000,
+            workers=10,
+        )
+
+    if target == "nl_nl":
+        url = "https://api.pdok.nl/kadaster/brk-kadastrale-kaart/download/v5_0/full/predefined/kadastralekaart-gml-nl-nohist.zip"
+        return download_file(url, tdir / "kadastralekaart-gml-nl-nohist.zip", force=force, min_bytes=50_000_000)
 
     if target == "us_pa":
         url = "https://hub.arcgis.com/api/v3/datasets/1c57dd1b3ff84449a4b0e3fb29d3cafd_0/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1"
@@ -140,7 +239,64 @@ def prepare_inputs(target: str, cache_dir: Path, force: bool) -> list[Path]:
     if not tdir.exists():
         return []
 
+    if target == "us_tx":
+        out_files: list[Path] = []
+        for zpath in sorted(tdir.glob("tx_*.zip")):
+            ext_dir = tdir / f"ext_{zpath.stem}"
+            if not ext_dir.exists():
+                ext_dir.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(zpath, "r") as zf:
+                    zf.extractall(ext_dir)
+            # Prefer .shp files (Harris County splits into east/west .shp); only fall back to .gpkg/.gdb if no .shp
+            sources = sorted(ext_dir.rglob("*.shp"))
+            if not sources:
+                sources = sorted(
+                    list(ext_dir.rglob("*.gpkg"))
+                    + [p for p in ext_dir.rglob("*.gdb") if p.is_dir()]
+                )
+            if not sources:
+                continue
+            for idx_src, src_vec in enumerate(sources):
+                ndjson = tdir / (f"{zpath.stem}.ndjson" if len(sources) == 1 else f"{zpath.stem}_{idx_src}_{src_vec.stem}.ndjson")
+                # Reuse existing legacy single-file output for the largest shapefile (e.g. harris-west)
+                legacy = tdir / f"{zpath.stem}.ndjson"
+                if (
+                    not force
+                    and len(sources) > 1
+                    and "west" in src_vec.stem.lower()
+                    and legacy.exists()
+                    and legacy.stat().st_size > 100_000
+                    and legacy.stat().st_mtime >= zpath.stat().st_mtime
+                    and not ndjson.exists()
+                ):
+                    out_files.append(legacy)
+                    continue
+                if not force and ndjson.exists() and ndjson.stat().st_size > 100_000 and ndjson.stat().st_mtime >= zpath.stat().st_mtime:
+                    out_files.append(ndjson)
+                    continue
+                tmp_out = ndjson.with_suffix(".ndjson.tmp")
+                t0 = time.perf_counter()
+                print(f"[ogr2ogr] converting {zpath.stem} ({src_vec.name}) -> WGS84 GeoJSONSeq ...", flush=True)
+                info = subprocess.run(["ogrinfo", "-so", "-al", str(src_vec)], capture_output=True, text=True, check=False).stdout
+                keep_candidates = ["Prop_ID", "PROP_ID", "GEO_ID", "situs_addr", "SITUS_ADDR", "situs_num", "SITUS_NUM", "situs_stre", "SITUS_STRE", "situs_zip", "SITUS_ZIP"]
+                present = [f for f in keep_candidates if f"{f}:" in info or f"{f} " in info]
+                cmd = [
+                    "ogr2ogr", "-f", "GeoJSONSeq", "-t_srs", "EPSG:4326",
+                    "-lco", "COORDINATE_PRECISION=6", "-lco", "RS=NO",
+                ]
+                if present:
+                    cmd += ["-select", ",".join(present)]
+                cmd += [str(tmp_out), str(src_vec)]
+                subprocess.run(cmd, check=True)
+                tmp_out.replace(ndjson)
+                print(f"[ogr2ogr] {ndjson.name} ready ({ndjson.stat().st_size / (1024*1024):.1f} MB in {time.perf_counter()-t0:.1f}s)", flush=True)
+                out_files.append(ndjson)
+        return out_files
+
     if target == "us_ny":
+        gz = tdir / "nyc_mappluto.ndjson.gz"
+        if gz.exists() and gz.stat().st_size > 1_000_000:
+            return [gz]
         zpath = tdir / "nyc_mappluto_shp.zip"
         if not zpath.exists():
             return []
@@ -181,6 +337,54 @@ def prepare_inputs(target: str, cache_dir: Path, force: bool) -> list[Path]:
             f"[ogr2ogr] nyc_mappluto.ndjson ready ({ndjson.stat().st_size / (1024*1024):.1f} MB in {time.perf_counter()-t0:.1f}s)",
             flush=True,
         )
+        return [ndjson]
+
+    if target == "us_dc":
+        gz = tdir / "dc_parcels.ndjson.gz"
+        return [gz] if gz.exists() else []
+
+    if target == "nl_nl":
+        zpath = tdir / "kadastralekaart-gml-nl-nohist.zip"
+        if not zpath.exists():
+            return []
+        ndjson = tdir / "nl_perceel.ndjson"
+        if not force and ndjson.exists() and ndjson.stat().st_size > 50_000_000 and ndjson.stat().st_mtime >= zpath.stat().st_mtime:
+            return [ndjson]
+        ext_dir = tdir / "extracted_nl"
+        ext_dir.mkdir(parents=True, exist_ok=True)
+        gmls = list(ext_dir.rglob("*perceel*.gml"))
+        if not gmls:
+            with zipfile.ZipFile(zpath, "r") as zf:
+                for m in zf.namelist():
+                    if "perceel" in m.lower() and m.lower().endswith(".gml"):
+                        zf.extract(m, ext_dir)
+            gmls = list(ext_dir.rglob("*perceel*.gml"))
+        if not gmls:
+            raise RuntimeError(f"No perceel GML found inside {zpath}")
+        gml = sorted(gmls, key=lambda p: p.stat().st_size, reverse=True)[0]
+        tmp_out = ndjson.with_suffix(".ndjson.tmp")
+        t0 = time.perf_counter()
+        print(f"[ogr2ogr] converting {gml.name} -> WGS84 GeoJSONSeq ...", flush=True)
+        subprocess.run(
+            [
+                "ogr2ogr",
+                "-f",
+                "GeoJSONSeq",
+                "-t_srs",
+                "EPSG:4326",
+                "-lco",
+                "COORDINATE_PRECISION=6",
+                "-lco",
+                "RS=NO",
+                "-select",
+                "lokaalID,perceelnummer",
+                str(tmp_out),
+                str(gml),
+            ],
+            check=True,
+        )
+        tmp_out.replace(ndjson)
+        print(f"[ogr2ogr] nl_perceel.ndjson ready ({ndjson.stat().st_size / (1024*1024):.1f} MB in {time.perf_counter()-t0:.1f}s)", flush=True)
         return [ndjson]
 
     if target == "us_ma":

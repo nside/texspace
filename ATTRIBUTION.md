@@ -15,3 +15,7 @@ Pre-built geographic index shards distributed via `texspace pull` (Cloudflare R2
 - **IANA Time Zone Database (TZDB / TZif v2/v3 rules)** (historical, current, and future DST transition rules embedded inside `tz.db`): Public Domain. Source: https://www.iana.org/time-zones
 - **Cadastre de France (Etalab / DGFiP)** (cadastral parcel polygons compiled into French `parcels.db` sidecars): Licensed under **Licence Ouverte / Open Licence 2.0**. Source: https://cadastre.data.gouv.fr/
 - **City of Vancouver Open Data** (property parcel polygons compiled into `ca_bc/parcels.db`): Licensed under the **Open Government Licence – Vancouver**. Source: https://opendata.vancouver.ca/
+- **Texas Geographic Information Office (TxGIO StratMap Land Parcels)** (cadastral parcel polygons compiled into `us_tx/parcels.db`): Public Domain / Open Government Data. Source: https://data.geographic.texas.gov/
+- **NYC Department of City Planning (MapPLUTO)** (tax lot parcel polygons compiled into `us_ny/parcels.db`): NYC Open Data. Source: https://www.nyc.gov/content/planning/pages/resources/datasets/mappluto-pluto-change
+- **Open Data DC (Office of the Chief Technology Officer)** (property ownership parcel polygons compiled into `us_dc/parcels.db`): Creative Commons Zero (CC0) / Open Government Data. Source: https://opendata.dc.gov/
+- **Kadaster / PDOK (Basisregistratie Kadaster — Kadastrale Kaart)** (Dutch national cadastral parcel polygons compiled into `nl_nl/parcels.db`): Creative Commons Zero (CC0). Source: https://www.pdok.nl/

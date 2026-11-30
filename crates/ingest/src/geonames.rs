@@ -118,6 +118,7 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                         | "TOWR"
                         | "OPRA"
                         | "RSTN"
+                        | "MTRO"
                         | "PAL"
                         | "CSTL"
                         | "GATE"
@@ -226,7 +227,7 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         } else if matches!(
             fcode,
             "AIRP" | "UNIV" | "VLC" | "VAL" | "PRK" | "BAY" | "HBR" | "TOWR" | "OPRA" | "RSTN"
-                | "MNMT" | "STDM" | "MUS" | "PAL" | "CSTL" | "SQR" | "BDG" | "CH" | "CTHD"
+                | "MTRO" | "MNMT" | "STDM" | "MUS" | "PAL" | "CSTL" | "SQR" | "BDG" | "CH" | "CTHD"
                 | "MSQE" | "TMPL" | "RUIN" | "AMTH" | "PYR"
         ) {
             0.48

@@ -2614,3 +2614,183 @@ fn offline_timezone_auto_discovery_and_geoip_timezone_enrichment() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn single_postcode_anchor_snap_locality_containment_and_apn_guard() {
+    let dir = std::env::temp_dir().join(format!("texspace_postcode_loc_apn_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("core.db");
+    let parcels_db = dir.join("parcels.db");
+
+    let builder = IndexBuilder::new(BuildConfig::default());
+    builder
+        .build(
+            &db,
+            vec![
+                wof_poly(
+                    95001,
+                    Layer::Country,
+                    "Testland",
+                    "TL",
+                    &[],
+                    50.0,
+                    5.0,
+                    0.9,
+                    vec![],
+                    (49.0, 4.0, 51.0, 6.0),
+                ),
+                // Compact locality polygon around (50.00, 5.00)
+                wof_poly(
+                    95002,
+                    Layer::Locality,
+                    "Southville",
+                    "",
+                    &[],
+                    50.000,
+                    5.000,
+                    0.50,
+                    vec![95001],
+                    (49.990, 4.990, 50.010, 5.010),
+                ),
+                wof_poly(
+                    95003,
+                    Layer::PostalCode,
+                    "2012ST",
+                    "",
+                    &[],
+                    50.002,
+                    5.002,
+                    0.40,
+                    vec![95001, 95002],
+                    (49.995, 4.995, 50.008, 5.008),
+                ),
+                // Street entity spanning Southville + neighboring Northville (4 km north)
+                street_entity(
+                    "tl:oak",
+                    "Oak Lane",
+                    &[],
+                    &[(50.001, 5.001), (50.003, 5.003)],
+                ),
+            ],
+            vec![
+                // Single address inside exact postcode `2012ST` / Southville (`#5`)
+                RawAddress {
+                    street_norm: "oak ln".into(),
+                    street_display: "Oak Lane".into(),
+                    housenumber: "5".into(),
+                    lat: 50.0020,
+                    lon: 5.0020,
+                    postcode: "2012ST".into(),
+                    city: "Southville".into(),
+                },
+                // Conflicting-postcode outlier 4 km north in Northville (`#1`, `2082BE`)
+                RawAddress {
+                    street_norm: "oak ln".into(),
+                    street_display: "Oak Lane".into(),
+                    housenumber: "1".into(),
+                    lat: 50.0400,
+                    lon: 5.0020,
+                    postcode: "2082BE".into(),
+                    city: "Northville".into(),
+                },
+                // Same-postcode outlier 4 km north outside Southville polygon (`#35`, `2012ST`)
+                RawAddress {
+                    street_norm: "oak ln".into(),
+                    street_display: "Oak Lane".into(),
+                    housenumber: "35".into(),
+                    lat: 50.0420,
+                    lon: 5.0020,
+                    postcode: "2012ST".into(),
+                    city: "Northville".into(),
+                },
+                // Second in-locality anchor (`#30`, `2012ST`)
+                RawAddress {
+                    street_norm: "oak ln".into(),
+                    street_display: "Oak Lane".into(),
+                    housenumber: "30".into(),
+                    lat: 50.0025,
+                    lon: 5.0025,
+                    postcode: "2012ST".into(),
+                    city: "Southville".into(),
+                },
+            ],
+            vec![],
+        )
+        .unwrap();
+
+    // Add 6-digit APNs `114686` and `156292` to verify CJK/range queries never hijack as APN!
+    IndexBuilder::build_parcels_db(
+        &db,
+        &parcels_db,
+        vec![
+            RawParcel {
+                apn_norm: "114686".into(),
+                apn_display: "114686".into(),
+                street_norm: None,
+                street_display: None,
+                from_number: Some("1".into()),
+                to_number: Some("1".into()),
+                lat: 50.005,
+                lon: 5.005,
+                postcode: "2012ST".into(),
+                geometry: rect_poly(50.0049, 5.0049, 50.0051, 5.0051),
+            },
+            RawParcel {
+                apn_norm: "156292".into(),
+                apn_display: "156292".into(),
+                street_norm: None,
+                street_display: None,
+                from_number: Some("2".into()),
+                to_number: Some("2".into()),
+                lat: 50.006,
+                lon: 5.006,
+                postcode: "2012ST".into(),
+                geometry: rect_poly(50.0059, 5.0059, 50.0061, 5.0061),
+            },
+        ],
+    )
+    .unwrap();
+
+    let engine = TexspaceEngine::open(&db).unwrap();
+    let opts = QueryOptions {
+        limit: 3,
+        ..Default::default()
+    };
+
+    // 1. Out-of-locality `#35` (4 km north) must be rejected in favor of in-locality interpolation near `#30`
+    let r35 = engine.query("35 Oak Lane, 2012ST Southville", &opts).unwrap();
+    assert!(!r35.results.is_empty());
+    let d35 = haversine_meters(r35.results[0].lat, r35.results[0].lon, 50.0025, 5.0025);
+    assert!(
+        d35 < 500.0,
+        "expected in-locality resolution near Southville, got dist={d35:.1}m ({}, {})",
+        r35.results[0].lat,
+        r35.results[0].lon
+    );
+
+    // 2. CJK query with digits `114` + `68` + `6` must NEVER hijack as 6-digit APN `114686`
+    let r_cjk = engine.query("114臺北市內湖區瑞光路68號6樓", &opts).unwrap();
+    assert!(
+        r_cjk.results.iter().all(|r| r.match_level != "parcel_apn"),
+        "CJK address must not falsely match 6-digit APN: {:?}",
+        r_cjk.results
+    );
+
+    // 3. Ascending house-number range `156-292 Oak Lane` must NEVER hijack as APN `156292`
+    let r_rng = engine
+        .query("156-292 Oak Lane, 2012ST Southville", &opts)
+        .unwrap();
+    assert!(
+        r_rng.results.iter().all(|r| r.match_level != "parcel_apn"),
+        "ascending house-number range must not falsely match APN: {:?}",
+        r_rng.results
+    );
+
+    // 4. Explicit prefixed `APN 114686` MUST still resolve directly!
+    let r_apn = engine.query("APN 114686", &opts).unwrap();
+    assert_eq!(r_apn.results[0].match_level, "parcel_apn");
+    assert_eq!(r_apn.results[0].apn.as_deref(), Some("114686"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

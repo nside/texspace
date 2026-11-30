@@ -133,15 +133,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             lib: libtexspace_ffi.so
+            duckdb_platform: linux_amd64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             lib: libtexspace_ffi.so
+            duckdb_platform: linux_arm64
           - os: macos-latest
             target: aarch64-apple-darwin
             lib: libtexspace_ffi.dylib
+            duckdb_platform: osx_arm64
           - os: macos-latest
             target: x86_64-apple-darwin
             lib: libtexspace_ffi.dylib
+            duckdb_platform: osx_amd64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -151,6 +155,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build release CLI & FFI library
         run: cargo build --release -p texspace -p texspace-ffi --target ${{ matrix.target }}
+      - name: Build native DuckDB extension (native host targets)
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          mkdir -p target/release
+          cp "target/${{ matrix.target }}/release/libtexspace_ffi.a" target/release/libtexspace_ffi.a
+          python3 duckdb/build.py --skip-cargo --platform "${{ matrix.duckdb_platform }}" --version "${{ github.ref_name }}" --out "texspace-${{ github.ref_name }}-${{ matrix.duckdb_platform }}.duckdb_extension"
       - name: Package release tarball
         run: |
           STAGE="texspace-${{ github.ref_name }}-${{ matrix.target }}"
@@ -158,6 +168,9 @@ jobs:
           cp "target/${{ matrix.target }}/release/texspace" "$STAGE/"
           cp "target/${{ matrix.target }}/release/${{ matrix.lib }}" "$STAGE/"
           cp "target/${{ matrix.target }}/release/libtexspace_ffi.a" "$STAGE/"
+          if [[ -f "texspace-${{ github.ref_name }}-${{ matrix.duckdb_platform }}.duckdb_extension" ]]; then
+            cp "texspace-${{ github.ref_name }}-${{ matrix.duckdb_platform }}.duckdb_extension" "$STAGE/texspace.duckdb_extension"
+          fi
           cp crates/ffi/include/texspace.h "$STAGE/include/"
           cp README.md LICENSE ATTRIBUTION.md "$STAGE/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"

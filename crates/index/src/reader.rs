@@ -142,6 +142,7 @@ const WOF_LABEL_CACHE_CAP: usize = 8_192;
 pub struct IndexReader {
     conn: Connection,
     parcels_conn: Option<Connection>,
+    has_linked_parcels: bool,
     buildings_conn: Option<Connection>,
     attr_cache: RefCell<HashMap<String, Option<AttributeRow>>>,
     trigram_cache: RefCell<HashMap<u32, Option<RoaringBitmap>>>,
@@ -229,14 +230,23 @@ impl IndexReader {
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )
                 .with_context(|| format!("opening parcels.db {}", pp.display()))?;
-                // Keep smaller cache on cold parcel polygons so core.db stays hot in page cache.
+                // Keep smaller cache on cold parcel polygons so core.db stays hot in page cache,
+                // while enabling mmap so reverse PIP / APN B-tree seeks avoid syscall thrashing.
                 pc.execute_batch(
-                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32768;",
+                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 2147483648; PRAGMA cache_size = -32768;",
                 )?;
                 Some(pc)
             }
             _ => None,
         };
+        let parcels_db_ref = parcels_conn.as_ref().unwrap_or(&conn);
+        let has_linked_parcels = parcels_db_ref
+            .query_row(
+                "SELECT 1 FROM parcels WHERE street_entity_id IS NOT NULL LIMIT 1",
+                [],
+                |_| Ok(()),
+            )
+            .is_ok();
 
         let buildings_conn = match buildings_path {
             Some(bp) if bp.exists() => {
@@ -256,6 +266,7 @@ impl IndexReader {
         Ok(Self {
             conn,
             parcels_conn,
+            has_linked_parcels,
             buildings_conn,
             attr_cache: RefCell::new(HashMap::with_capacity(2048)),
             trigram_cache: RefCell::new(HashMap::with_capacity(1024)),
@@ -1066,9 +1077,9 @@ impl IndexReader {
             .is_some_and(|b| b != housenumber);
 
         // Tier 1a: Exact parcel string match on `from_number` (exact, then alphanumeric base fallback).
-        // For multi-unit condo parcel stacks sharing `(street_entity_id, from_number)`, deterministically
-        // select postcode-concordant parcels closest to the stack centroid (tie-broken by lowest `parcel_id`).
-        {
+        // Skip entirely when this shard's `parcels.db` carries polygon-only/APN-only records with no
+        // `street_entity_id` links (avoids hundreds of futile cold B-tree probes on multi-million-parcel shards).
+        if self.has_linked_parcels {
             let mut stmt = self.parcels_db().prepare_cached(
                 "SELECT parcel_id, apn_display, lat, lon, postcode, geom_wkb
                  FROM parcels
@@ -1158,7 +1169,7 @@ impl IndexReader {
         }
 
         // Tier 1b: Exact parcel range match (e.g. multi-door building parcel spanning 100-104)
-        if let Some(tnum) = target_num {
+        if let Some(tnum) = target_num.filter(|_| self.has_linked_parcels) {
             let mut stmt = self.parcels_db().prepare_cached(
                 "SELECT parcel_id, apn_display, from_num_int, to_num_int, lat, lon, postcode, geom_wkb
                  FROM parcels
@@ -1281,7 +1292,7 @@ impl IndexReader {
         };
 
         let mut anchors: Vec<(i64, f64, f64, String)> = Vec::new();
-        {
+        if self.has_linked_parcels {
             let mut stmt = self.parcels_db().prepare_cached(
                 "SELECT from_num_int, lat, lon, postcode FROM parcels
                  WHERE street_entity_id = ?1 AND from_num_int IS NOT NULL
@@ -1324,10 +1335,6 @@ impl IndexReader {
             }
         }
 
-        if anchors.len() < 2 {
-            return Ok(wrong_pc_exact_fallback);
-        }
-
         // If the query included explicit postcodes and >= 2 anchors share one, interpolate strictly
         // on the postcode-concordant anchors so distant sibling streets never skew interpolation.
         let pc_anchors: Vec<(i64, f64, f64, String)> = if !preferred_postcodes.is_empty() {
@@ -1339,6 +1346,36 @@ impl IndexReader {
         } else {
             Vec::new()
         };
+        // When a single rooftop on this street matches the exact query postcode (e.g. a 6-character
+        // block postcode like Dutch `2012ST` on a merged multi-municipality street) and sits within
+        // 40 house numbers of the requested number, snap to it rather than jumping kilometers away
+        // to a conflicting-postcode exact match or street centroid.
+        if pc_anchors.len() == 1 {
+            let (n, mut lat, mut lon, ref pc) = pc_anchors[0];
+            if (n - tnum).abs() <= 40 {
+                let mut building_snapped = false;
+                if let Ok(Some((bla, blo, _d))) = self.snap_to_nearest_building(lat, lon, 45.0) {
+                    lat = bla;
+                    lon = blo;
+                    building_snapped = true;
+                }
+                return Ok(Some(HouseNumberResolution {
+                    kind: HouseMatchKind::StreetInterpolated,
+                    street_entity_id: street_entity_ids[0],
+                    housenumber: housenumber.to_string(),
+                    lat,
+                    lon,
+                    postcode: pc.clone(),
+                    parcel_id: None,
+                    apn: None,
+                    parcel_geom: None,
+                    building_snapped,
+                }));
+            }
+        }
+        if anchors.len() < 2 {
+            return Ok(wrong_pc_exact_fallback);
+        }
         if pc_anchors.len() < 2 && wrong_pc_exact_fallback.is_some() {
             return Ok(wrong_pc_exact_fallback);
         }
@@ -1375,6 +1412,245 @@ impl IndexReader {
             }));
         }
         Ok(wrong_pc_exact_fallback)
+    }
+
+    /// Re-interpolate a house number strictly from anchors on `street_entity_ids` that satisfy
+    /// `keep(lat, lon)` (e.g. inside a matched compact locality polygon when a merged street
+    /// entity contains outlier addresses in an adjacent municipality sharing the same postcode).
+    pub fn resolve_house_number_with_spatial_filter<F>(
+        &self,
+        street_entity_ids: &[i64],
+        housenumber: &str,
+        street_geoms: &[&Geometry<f64>],
+        focus_center: Option<(f64, f64)>,
+        preferred_postcodes: &[String],
+        mut keep: F,
+    ) -> Result<Option<HouseNumberResolution>>
+    where
+        F: FnMut(f64, f64) -> bool,
+    {
+        if street_entity_ids.is_empty() {
+            return Ok(None);
+        }
+        let Some(tnum) = parse_leading_int(housenumber).filter(|&n| n > 0 && n <= 99_999) else {
+            return Ok(None);
+        };
+        let mut anchors: Vec<(i64, f64, f64, String)> = Vec::new();
+        if self.has_linked_parcels {
+            let mut stmt = self.parcels_db().prepare_cached(
+                "SELECT from_num_int, lat, lon, postcode FROM parcels
+                 WHERE street_entity_id = ?1 AND from_num_int IS NOT NULL
+                 LIMIT 2000",
+            )?;
+            for &sid in street_entity_ids {
+                let rows = stmt.query_map(rusqlite::params![sid], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, f64>(1)?,
+                        r.get::<_, f64>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                })?;
+                for r in rows {
+                    let (n, la, lo, pc) = r?;
+                    if keep(la, lo) {
+                        anchors.push((n, la, lo, pc));
+                    }
+                }
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT housenumber, lat, lon, postcode FROM addresses
+                 WHERE street_entity_id = ?1 LIMIT 2000",
+            )?;
+            for &sid in street_entity_ids {
+                let rows = stmt.query_map(rusqlite::params![sid], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, f64>(1)?,
+                        r.get::<_, f64>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                })?;
+                for r in rows {
+                    let (hn, la, lo, pc) = r?;
+                    if keep(la, lo) {
+                        if let Some(n) = parse_leading_int(&hn) {
+                            anchors.push((n, la, lo, pc));
+                        }
+                    }
+                }
+            }
+        }
+        if anchors.is_empty() {
+            return Ok(None);
+        }
+        let pc_anchors: Vec<(i64, f64, f64, String)> = if !preferred_postcodes.is_empty() {
+            anchors
+                .iter()
+                .filter(|(_, _, _, pc)| postcode_matches_any(pc, preferred_postcodes))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let eff_anchors = if !pc_anchors.is_empty() {
+            &pc_anchors
+        } else {
+            &anchors
+        };
+        let coords = if eff_anchors.len() >= 2 {
+            resolve_interpolated_from_anchors(eff_anchors, tnum, street_geoms, focus_center)
+                .or_else(|| {
+                    // Nearest in-locality anchor within 40 house numbers when bracket/extrap fails
+                    eff_anchors
+                        .iter()
+                        .min_by_key(|(n, _, _, _)| (n - tnum).abs())
+                        .filter(|(n, _, _, _)| (n - tnum).abs() <= 40)
+                        .map(|(_, la, lo, pc)| (*la, *lo, pc.clone()))
+                })
+        } else {
+            let (n, la, lo, ref pc) = eff_anchors[0];
+            if (n - tnum).abs() <= 40 {
+                Some((la, lo, pc.clone()))
+            } else {
+                None
+            }
+        };
+        if let Some((mut lat, mut lon, postcode)) = coords {
+            let mut building_snapped = false;
+            if let Ok(Some((bla, blo, _d))) = self.snap_to_nearest_building(lat, lon, 45.0) {
+                lat = bla;
+                lon = blo;
+                building_snapped = true;
+            }
+            return Ok(Some(HouseNumberResolution {
+                kind: HouseMatchKind::StreetInterpolated,
+                street_entity_id: street_entity_ids[0],
+                housenumber: housenumber.to_string(),
+                lat,
+                lon,
+                postcode,
+                parcel_id: None,
+                apn: None,
+                parcel_geom: None,
+                building_snapped,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Fallback house-number lookup across geometrically coincident alias streets (e.g. OSM
+    /// `6th Avenue` vs OpenAddresses/parcel `Avenue of the Americas`, or `FM 685` vs
+    /// `Farm to Market 685`). Verifies collinearity (>= 60% of sampled addresses on the alias
+    /// street lie within 85 m of `street_geoms`) so perpendicular cross-streets are rejected.
+    pub fn resolve_house_number_via_coincident_alias_streets(
+        &self,
+        exclude_ids: &[i64],
+        housenumber: &str,
+        street_geoms: &[&Geometry<f64>],
+        focus_center: Option<(f64, f64)>,
+        preferred_postcodes: &[String],
+    ) -> Result<Option<HouseNumberResolution>> {
+        let Some((min_lat, min_lon, max_lat, max_lon)) = polyline_geoms_bbox(street_geoms) else {
+            return Ok(None);
+        };
+        if (max_lat - min_lat) > 0.5 || (max_lon - min_lon) > 0.5 {
+            return Ok(None);
+        }
+        let pad = 0.0012;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT entity_id, source, lat, lon FROM entities
+             WHERE layer = 9
+               AND lat BETWEEN ?1 AND ?2
+               AND lon BETWEEN ?3 AND ?4
+             LIMIT 1000",
+        )?;
+        let rows = stmt.query_map(
+            rusqlite::params![min_lat - pad, max_lat + pad, min_lon - pad, max_lon + pad],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, f64>(2)?,
+                    r.get::<_, f64>(3)?,
+                ))
+            },
+        )?;
+        let mut near_cands: Vec<(u8, f64, i64)> = Vec::new();
+        for r in rows {
+            let (eid, src, la, lo) = r?;
+            if exclude_ids.contains(&eid) {
+                continue;
+            }
+            if let Some(d) = min_distance_to_polylines(street_geoms, (la, lo)) {
+                if d <= 120.0 {
+                    // Prioritize OpenAddresses alias streets (source=2) ahead of OSM cross-streets.
+                    let prio = if src == 2 { 0 } else { 1 };
+                    near_cands.push((prio, d, eid));
+                }
+            }
+        }
+        if near_cands.is_empty() {
+            return Ok(None);
+        }
+        near_cands.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        near_cands.truncate(48);
+
+        let mut addr_sample_stmt = self.conn.prepare_cached(
+            "SELECT lat, lon FROM addresses WHERE street_entity_id = ?1 LIMIT 12",
+        )?;
+        let mut alias_ids: Vec<i64> = Vec::new();
+        for (_, _, eid) in near_cands {
+            let mut pts: Vec<(f64, f64)> = Vec::new();
+            let arows = addr_sample_stmt.query_map(rusqlite::params![eid], |r| {
+                Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?))
+            })?;
+            for ar in arows {
+                pts.push(ar?);
+            }
+            if pts.len() < 2 && self.has_linked_parcels {
+                let mut pstmt = self.parcels_db().prepare_cached(
+                    "SELECT lat, lon FROM parcels WHERE street_entity_id = ?1 LIMIT 12",
+                )?;
+                let prows = pstmt.query_map(rusqlite::params![eid], |r| {
+                    Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?))
+                })?;
+                for pr in prows {
+                    pts.push(pr?);
+                }
+            }
+            if pts.len() < 2 {
+                continue;
+            }
+            let aligned = pts
+                .iter()
+                .filter(|&&(la, lo)| {
+                    min_distance_to_polylines(street_geoms, (la, lo)).is_some_and(|d| d <= 85.0)
+                })
+                .count();
+            if aligned * 5 >= pts.len() * 3 {
+                alias_ids.push(eid);
+            }
+        }
+        if alias_ids.is_empty() {
+            return Ok(None);
+        }
+        if let Some(hit) = self.resolve_house_number_pooled_with_postcodes(
+            &alias_ids,
+            housenumber,
+            street_geoms,
+            focus_center,
+            preferred_postcodes,
+        )? {
+            if min_distance_to_polylines(street_geoms, (hit.lat, hit.lon))
+                .is_some_and(|d| d <= 100.0)
+            {
+                return Ok(Some(hit));
+            }
+        }
+        Ok(None)
     }
 
     /// Backwards-compatible wrapper over `resolve_house_number`.
@@ -1879,6 +2155,55 @@ fn point_at_arc_length(ls: &LineString<f64>, target_s: f64) -> Option<(f64, f64,
         cum_s += seg_len;
     }
     last_valid
+}
+
+fn polyline_geoms_bbox(geoms: &[&Geometry<f64>]) -> Option<(f64, f64, f64, f64)> {
+    let mut min_lat = f64::INFINITY;
+    let mut min_lon = f64::INFINITY;
+    let mut max_lat = f64::NEG_INFINITY;
+    let mut max_lon = f64::NEG_INFINITY;
+    let mut found = false;
+    for &g in geoms {
+        let lines: Vec<&LineString<f64>> = match g {
+            Geometry::LineString(ls) => vec![ls],
+            Geometry::MultiLineString(mls) => mls.0.iter().collect(),
+            _ => continue,
+        };
+        for ls in lines {
+            for c in &ls.0 {
+                if c.y.is_finite() && c.x.is_finite() {
+                    min_lat = min_lat.min(c.y);
+                    min_lon = min_lon.min(c.x);
+                    max_lat = max_lat.max(c.y);
+                    max_lon = max_lon.max(c.x);
+                    found = true;
+                }
+            }
+        }
+    }
+    found.then_some((min_lat, min_lon, max_lat, max_lon))
+}
+
+fn min_distance_to_polylines(geoms: &[&Geometry<f64>], p: (f64, f64)) -> Option<f64> {
+    let mut best = f64::INFINITY;
+    for &g in geoms {
+        let lines: Vec<&LineString<f64>> = match g {
+            Geometry::LineString(ls) => vec![ls],
+            Geometry::MultiLineString(mls) => mls.0.iter().collect(),
+            _ => continue,
+        };
+        for ls in lines {
+            if ls.0.len() < 2 {
+                continue;
+            }
+            if let Some((_, d, _)) = project_point_on_linestring(ls, p) {
+                if d < best {
+                    best = d;
+                }
+            }
+        }
+    }
+    best.is_finite().then_some(best)
 }
 
 fn map_attr_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AttributeRow> {

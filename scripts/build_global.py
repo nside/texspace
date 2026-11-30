@@ -200,7 +200,7 @@ def stage_global_geonames_once(staging_root: Path, force: bool = False) -> Path 
     keep_l = {"PRK", "RES", "RESN", "RESW", "AMUS"}
     keep_s = {
         "UNIV", "AIRP", "BDG", "PIER", "MNMT", "STDM", "MUS", "OBS", "LTHSE",
-        "TOWR", "OPRA", "RSTN", "PAL", "CSTL", "GATE", "ARCH", "SQR", "ZOO", "THTR",
+        "TOWR", "OPRA", "RSTN", "MTRO", "PAL", "CSTL", "GATE", "ARCH", "SQR", "ZOO", "THTR",
     }
     notable_s = {
         "CH", "CTHD", "MSQE", "TMPL", "SHRN", "CAPI", "GOVL", "RUIN", "AMTH",

@@ -420,6 +420,11 @@ pub fn resolve_and_rank_with_unit(
                                 .total_cmp(&haversine_meters(b.lat, b.lon, fla, flo))
                         });
                     }
+                    // Bound per-street segment probing so high-frequency names (e.g. 200+ rural
+                    // French "Rue Émile Zola" segments) keep worst-case resolve latency bounded.
+                    if segs.len() > 24 {
+                        segs.truncate(24);
+                    }
                     let seg_ids: Vec<i64> = segs.iter().map(|e| e.entity_id).collect();
                     let seg_geoms: Vec<&Geometry<f64>> = segs
                         .iter()
@@ -526,6 +531,8 @@ pub fn resolve_and_rank_with_unit(
                                     end_hn.as_str(),
                                     if prefers_block_lot { -0.20 } else { 0.25 },
                                 ));
+                                let mut start_endpoint: Option<HouseNumberResolution> = None;
+                                let mut end_endpoint: Option<HouseNumberResolution> = None;
                                 for (cand_hn, tie_bias) in cands {
                                     if let Ok(Some(hit)) = reader
                                         .resolve_house_number_pooled_with_postcodes(
@@ -536,6 +543,11 @@ pub fn resolve_and_rank_with_unit(
                                             &query_postcodes,
                                         )
                                     {
+                                        if cand_hn == effective_hn.as_str() {
+                                            start_endpoint = Some(hit.clone());
+                                        } else if cand_hn == end_hn.as_str() {
+                                            end_endpoint = Some(hit.clone());
+                                        }
                                         let pc_adj = postcode_concordance_adjust(
                                             &hit.postcode,
                                             &query_postcodes,
@@ -551,7 +563,24 @@ pub fn resolve_and_rank_with_unit(
                                         }
                                     }
                                 }
-                                if let Some((hit, _, used_hn)) = best_cand {
+                                // For wide same-parity street building ranges (e.g. `156-292 Grattan St`),
+                                // when both endpoints resolve on the same street span (<1.5 km apart),
+                                // return the span midpoint instead of a single corner endpoint.
+                                let is_wide_same_parity = !prefers_block_lot
+                                    && n2 > n1
+                                    && (n1 % 2 == n2 % 2)
+                                    && (n2 - n1) >= 10;
+                                if let Some((mut hit, _, used_hn)) = best_cand {
+                                    if is_wide_same_parity {
+                                        if let (Some(a), Some(b)) = (&start_endpoint, &end_endpoint) {
+                                            let span_m = haversine_meters(a.lat, a.lon, b.lat, b.lon);
+                                            if span_m > 20.0 && span_m < 1_500.0 {
+                                                hit.lat = 0.5 * (a.lat + b.lat);
+                                                hit.lon = 0.5 * (a.lon + b.lon);
+                                                hit.housenumber = range_hn.clone();
+                                            }
+                                        }
+                                    }
                                     lookup_hn_for_sibling = used_hn;
                                     resolved_hit = Some(hit);
                                 }
@@ -652,6 +681,9 @@ pub fn resolve_and_rank_with_unit(
                                     h.kind == HouseMatchKind::StreetInterpolated
                                         || postcode_concordance_adjust(&h.postcode, &query_postcodes)
                                             < 0.0
+                                        || is_outside_matched_locality_polygon(
+                                            &all_ents, h.lat, h.lon,
+                                        )
                                 }
                             };
                         if needs_sibling_expansion {
@@ -716,6 +748,16 @@ pub fn resolve_and_rank_with_unit(
                                                     let take_exp = match &resolved_hit {
                                                         None => true,
                                                         Some(cur) => {
+                                                            let cur_out = if is_outside_matched_locality_polygon(&all_ents, cur.lat, cur.lon) {
+                                                                -2.0
+                                                            } else {
+                                                                0.0
+                                                            };
+                                                            let exp_out = if is_outside_matched_locality_polygon(&all_ents, exp_hit.lat, exp_hit.lon) {
+                                                                -2.0
+                                                            } else {
+                                                                0.0
+                                                            };
                                                             let cur_q = (house_kind_priority(
                                                                 cur.kind,
                                                             )
@@ -724,12 +766,14 @@ pub fn resolve_and_rank_with_unit(
                                                                 + postcode_concordance_adjust(
                                                                     &cur.postcode,
                                                                     &query_postcodes,
-                                                                );
+                                                                )
+                                                                + cur_out;
                                                             let exp_q =
                                                                 (house_kind_priority(exp_hit.kind)
                                                                     as f64)
                                                                     * 2.5
-                                                                    + exp_pc_adj;
+                                                                    + exp_pc_adj
+                                                                    + exp_out;
                                                             exp_q > cur_q + 0.05
                                                         }
                                                     };
@@ -759,6 +803,56 @@ pub fn resolve_and_rank_with_unit(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Locality-polygon containment guard: if the resolved house number landed
+                        // outside a matched compact locality polygon (> 1.2 km from anchor, e.g.
+                        // an adjacent commune sharing a multi-town postcode on a merged street),
+                        // re-interpolate strictly among anchors inside the matched locality polygon.
+                        if let Some(ref hit) = resolved_hit {
+                            let far_from_anchor = anchor_center.is_some_and(|(fla, flo)| {
+                                haversine_meters(hit.lat, hit.lon, fla, flo) > 1_200.0
+                            });
+                            if far_from_anchor
+                                && is_outside_matched_locality_polygon(&all_ents, hit.lat, hit.lon)
+                            {
+                                if let Ok(Some(in_loc_hit)) = reader
+                                    .resolve_house_number_with_spatial_filter(
+                                        &seg_ids,
+                                        &lookup_hn_for_sibling,
+                                        &seg_geoms,
+                                        anchor_center,
+                                        &query_postcodes,
+                                        |la, lo| !is_outside_matched_locality_polygon(&all_ents, la, lo),
+                                    )
+                                {
+                                    resolved_hit = Some(in_loc_hit);
+                                }
+                            }
+                        }
+
+                        // Geometric coincident alias-street fallback: when a street polyline had
+                        // no attached rooftop/parcel match (e.g. OSM `6th Avenue` vs OpenAddresses
+                        // `Avenue of the Americas`, or `FM 685` vs `Farm to Market 685`), resolve
+                        // through collinear street entities whose addresses run along this polyline.
+                        if resolved_hit.is_none() && !seg_geoms.is_empty() {
+                            if let Ok(Some(alias_hit)) = reader
+                                .resolve_house_number_via_coincident_alias_streets(
+                                    &seg_ids,
+                                    &lookup_hn_for_sibling,
+                                    &seg_geoms,
+                                    anchor_center,
+                                    &query_postcodes,
+                                )
+                            {
+                                let alias_pc_adj = postcode_concordance_adjust(
+                                    &alias_hit.postcode,
+                                    &query_postcodes,
+                                );
+                                if alias_pc_adj >= 0.0 {
+                                    resolved_hit = Some(alias_hit);
                                 }
                             }
                         }

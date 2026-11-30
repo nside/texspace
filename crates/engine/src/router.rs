@@ -13,7 +13,7 @@ use texspace_index::{
 };
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::haversine_meters;
-use texspace_text::{extract_sub_premise, parse_direct_coordinate, tokenize};
+use texspace_text::{extract_sub_premise, normalize_attribute, parse_direct_coordinate, tokenize};
 
 use crate::{
     execute_autocomplete, execute_query, execute_reverse, extract_apn_candidates, ExplainTrace,
@@ -1461,20 +1461,69 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
 
     all_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
     let mut deduped: Vec<SearchResult> = Vec::with_capacity(limit);
+    let mut deduped_norms: Vec<String> = Vec::with_capacity(limit);
     for cand in all_results {
-        let is_dup = deduped.iter().any(|existing| {
-            existing.source_id == cand.source_id
-                || (existing.name.eq_ignore_ascii_case(&cand.name)
-                    && existing.layer == cand.layer
-                    && haversine_meters(existing.lat, existing.lon, cand.lat, cand.lon) < 150.0)
-        });
-        if !is_dup {
+        let cand_norm = normalize_attribute(&cand.name);
+        let cand_is_addr = matches!(cand.layer, Layer::Parcel | Layer::Address);
+        let cand_is_poi = matches!(cand.layer, Layer::Landmark | Layer::Venue | Layer::Campus);
+
+        let mut merged_into_existing = false;
+        for (existing, ex_norm) in deduped.iter_mut().zip(deduped_norms.iter()) {
+            let same_source_id = existing.source_id == cand.source_id;
+            let ex_is_addr = matches!(existing.layer, Layer::Parcel | Layer::Address);
+            let ex_is_poi = matches!(existing.layer, Layer::Landmark | Layer::Venue | Layer::Campus);
+            let same_name = !cand_norm.is_empty() && *ex_norm == cand_norm;
+            let dist_m = haversine_meters(existing.lat, existing.lon, cand.lat, cand.lon);
+
+            let same_addr = same_name && cand_is_addr && ex_is_addr && dist_m < 250.0;
+            let same_ent = same_name
+                && ((existing.layer == cand.layer) || (cand_is_poi && ex_is_poi))
+                && dist_m < 150.0;
+
+            if same_source_id || same_addr || same_ent {
+                // Multi-source conflation: promote an address hit to Tier-1 official cadastral
+                // parcel polygon/centroid/APN when a Parcel shard resolves the same address within 250m.
+                if same_addr && existing.layer == Layer::Address && cand.layer == Layer::Parcel {
+                    existing.entity_id = cand.entity_id;
+                    existing.source = cand.source;
+                    existing.layer = Layer::Parcel;
+                    existing.source_id = cand.source_id.clone();
+                    existing.lat = cand.lat;
+                    existing.lon = cand.lon;
+                    existing.match_type = cand.match_type.clone();
+                    existing.match_level = cand.match_level.clone();
+                    existing.apn = cand.apn.clone();
+                    existing.parcel_geometry = cand.parcel_geometry.clone();
+                    existing.score = existing.score.max(cand.score);
+                    existing.confidence = existing.confidence.max(cand.confidence);
+                } else if same_ent
+                    && existing.source == Source::Overture
+                    && matches!(cand.source, Source::Osm | Source::Geonames)
+                    && cand.score + 0.35 >= existing.score
+                {
+                    existing.entity_id = cand.entity_id;
+                    existing.source = cand.source;
+                    existing.source_id = cand.source_id.clone();
+                    existing.lat = cand.lat;
+                    existing.lon = cand.lon;
+                    existing.score = existing.score.max(cand.score);
+                    existing.confidence = existing.confidence.max(cand.confidence);
+                }
+                merged_into_existing = true;
+                break;
+            }
+        }
+        if !merged_into_existing {
             deduped.push(cand);
-            if deduped.len() >= limit {
+            deduped_norms.push(cand_norm);
+            // Allow scanning slightly past `limit` so a slightly lower-scored Parcel shard can
+            // still conflate into an existing top-`limit` Address hit before final truncation.
+            if deduped.len() >= limit.saturating_mul(2).max(10) {
                 break;
             }
         }
     }
+    deduped.truncate(limit);
     deduped
 }
 

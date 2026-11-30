@@ -4,26 +4,20 @@ Design notes, completed milestones, and open work for `texspace`.
 
 ## Implemented
 
-- **Spatial-first core (`crates/spatial`, `crates/text`, `crates/engine`):** S2 `CellUnion` footprints stored with sign-bit-flipped Hilbert keys in read-only mmap SQLite; contiguous `u64`-bitmask subsequence mapping; in-RAM galloping intersection DFS; focus-scoped lazy rescue for street typos, omitted suffixes, Double Metaphone phonetics, and local POIs.
-- **4-tier address resolution (`crates/index/src/reader.rs`):** Situs parcel polygons (`parcels.db`), exact rooftop points (`addresses`), S2 Level-16 building-snapped interpolation (`buildings.db`), and curved polyline interpolation with outlier filtering.
+- **Spatial-first core (`crates/spatial`, `crates/text`, `crates/engine`):** S2 `CellUnion` footprints stored with sign-bit-flipped Hilbert keys in read-only mmap SQLite; contiguous `u64`-bitmask subsequence mapping; in-RAM galloping intersection DFS with explicit state, depth, and microsecond wall-clock bounds; deterministic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai); focus-scoped lazy rescue for street typos, omitted suffixes, Double Metaphone phonetics, and local POIs.
+- **4-tier address resolution & multi-source conflation (`crates/index/src/reader.rs`, `crates/engine/src/router.rs`):** Situs parcel polygons (`parcels.db`), exact rooftop points (`addresses`), S2 Level-16 building-snapped interpolation (`buildings.db`), curved polyline interpolation with wide-range midpoints, and deterministic cross-shard/multi-source conflation (automatically promoting overlapping address hits to authoritative Tier-1 cadastral polygons and preferring OSM/GeoNames over noisy POI duplicates).
 - **Ranking & diagnostics (`crates/engine/src/ranker.rs`, `gbdt_model.rs`):** Compiled depth-3 GBDT ranker with Platt confidence calibration, selectable ranking profiles (`balanced`, `delivery`, `real_estate`, `consumer`, `emergency`), explicit `match_level`, and token conflict reporting.
-- **Global sharded index (`crates/ingest`, `crates/index/src/shard.rs`):** 127 geographic shards behind `router.db` (`RoaringBitmap` shard postings, GeoNames population/Wikipedia prominence hints, global admin/landmark trigrams) built from Overture Maps, OSM, OpenAddresses/NAD/BAN/G-NAF/NAR, and GeoNames.
-- **Query & server surface (`crates/cli`, `crates/ffi`):** Forward, structured, reverse, prefix autocomplete, relational `nearby`, parallel CSV/NDJSON batch, private overlay shards (`--overlay`), Pelias-compatible HTTP server + embedded MapLibre demo, stdio MCP server, C ABI, and Python ctypes bindings.
+- **Global sharded index (`crates/ingest`, `crates/index/src/shard.rs`):** **128** geographic shards behind `router.db` (`RoaringBitmap` shard postings, GeoNames population/Wikipedia/transit-station prominence hints, global admin/landmark trigrams) with **416.2M** rooftop points across **128/128** shards (zero zero-rooftop shards) and **18.5M+** cadastral parcel polygons (`us_ca`, `us_hi`, `us_ny`, `us_tx`, `us_dc`, `ca_bc`, all 6 French shards; extensible with `nl_nl` and more).
+- **Live incremental OSM replication (`crates/ingest/src/osm_diff.rs`, `crates/index/src/delta.rs`):** Pure-Rust minutely/hourly/daily `.osc.gz` streaming into atomic hot-reloading `osm_delta.db` with `<delete>` tombstone suppression.
+- **Bundled offline GeoIP & IANA Timezone (`crates/index/src/geoip.rs`, `timezone.rs`):** Sub-millisecond IPv4/IPv6 + BGP ASN lookups (`geoip.db`, `focus.ip=auto` biasing) and all 444 IANA timezone polygons + embedded RFC 8536 TZif v2/v3 DST rules (`tz.db`), wired across Rust, CLI, HTTP, MCP, FFI, Python, and DuckDB.
+- **Query, server & analytics surface (`crates/cli`, `crates/ffi`, `duckdb/`):** Forward, structured, reverse, prefix autocomplete, relational `nearby`, parallel CSV/NDJSON batch, private overlay shards (`--overlay`), Pelias-compatible HTTP server + embedded OpenFreeMap demo, stdio MCP server (9 tools), C ABI, Python ctypes SDK, and **native vectorized DuckDB C-API extension** (`texspace.duckdb_extension`).
 - **Offline mobile packs (`crates/index/src/mobile.rs`, `mobile/`):** Chord-thinned city/metro SQLite packs, S2-coarsened `world_base.db`, router-less `multi_pack` mode, built-in `ruzstd` decompression in `libtexspace_ffi`, geo-aware pack selection (`--near` / `ensureEngine`), iOS Swift Package, Android Kotlin/JNI library, and 51 pre-built packs on Cloudflare R2.
+- **Hardening, incremental updates & automation (`crates/engine/tests/fuzz_properties.rs`, `texspace update`, `.github/workflows/`):** One-command incremental `texspace update --db <dir>` (`.texspace-manifest.json` SHA-256 diffing, `--check` dry-run, `--prune-delta`, atomic per-file swap & regional router rebuild, legacy directory auto-inference), 2,000+ deterministic adversarial Unicode/query/coordinate property-fuzz tests, worst-case S2 DFS bounds, CI DuckDB extension build checks, and scheduled monthly `vYYYY.MM` shard/sidecar refresh workflows.
 
-## In progress / open work
+## Open work
 
-- **Real-world edge cases & international address quality:**
-  - Continue tightening suburb/locality polygon hierarchy rules (e.g., `Macrohood` suburbs vs. regional LGA centroids) and postal/street conventions across non-US registries.
-  - Expand romanization and transliteration coverage for native-script street records (CJK, Cyrillic, Arabic, Greek) that lack upstream `name:en` aliases.
-  - Split remaining large engine modules (`resolve.rs`, `router.rs`) and replace ad-hoc heuristic penalties with cleaner general scoring features.
-- **Multi-source entity conflation:**
-  - Deterministic spatial + lexical deduplication across OSM, Overture, OpenAddresses, WOF, and GeoNames with stable canonical IDs and merged source provenance.
-- **Incremental freshness:**
-  - Automated monthly shard builds (`vYYYY.MM`) tracking upstream Overture Maps and OSM snapshots, plus binary diff updates for mobile packs.
-- **Fuzzing & regression gates:**
-  - Property-based fuzzing for worst-case DFS branching, malformed Unicode, and memory bounds, paired with automated CI regression gates.
-- **Additional targets:**
-  - Browser WASM build (`texspace-wasm`) against mobile packs.
-  - Native DuckDB extension (`texspace_geocode(addr)`) for in-SQL batch geocoding.
-  - Broader optional parcel sidecars (`parcels.db`) where open county/national cadastral data is available.
+- **Zero-downtime base-shard hot-reload in `texspace serve`:** Reload updated `router.db`, `core.db`, `geoip.db`, and `tz.db` live on `SIGHUP` or file watch after `texspace update` without restarting the server process.
+- **Binary delta patches (`zstd --patch-from`) for server shards & mobile packs:** Ship zstd dictionary diffs between monthly releases to cut update bandwidth by ~85–95%.
+- **Browser WASM target (`texspace-wasm`):** Run compact offline city/metro packs directly inside browsers via WebAssembly + OPFS/HTTP Range requests.
+- **Broader global open cadastral coverage:** Expand `scripts/build_parcels.py` with additional open national/state cadastres (Florida statewide, Spain Catastro INSPIRE, Poland/Finland national cadastres, UK INSPIRE).
+- **Modular engine cleanup:** Continue splitting large modules (`resolve.rs`, `router.rs`) into smaller cohesive submodules.

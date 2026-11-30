@@ -213,7 +213,22 @@ pub fn execute_query(
         });
     }
 
-    let tokens = tokenize(query);
+    // Bound adversarial/malformed query inputs (e.g. 10 KB accidental paste or 200-token essay)
+    // at a valid UTF-8 char boundary and <= 32 tokens so subsequence enumeration & u64 bitmasks
+    // remain O(1) memory and bounded latency.
+    let bounded_query = if query.len() > 512 {
+        let mut end = 512;
+        while end > 0 && !query.is_char_boundary(end) {
+            end -= 1;
+        }
+        &query[..end]
+    } else {
+        query
+    };
+    let mut tokens = tokenize(bounded_query);
+    if tokens.len() > 32 {
+        tokens.truncate(32);
+    }
     if tokens.is_empty() {
         return Ok(SearchResponse {
             query: query.to_string(),
@@ -230,9 +245,9 @@ pub fn execute_query(
 
     // 0b. Sub-premise & secondary unit extraction (`Apt 4B`, `Suite 300`, `#2B`, `Floor 3`, `PO Box 1234`),
     //     plus mid-query parenthetical bridge mask (`Hammersmith (H&C Line) Underground Station`).
-    let sub_premise = extract_sub_premise(query, &tokens);
+    let sub_premise = extract_sub_premise(bounded_query, &tokens);
     let unit_skip_mask = sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0);
-    let paren_mask = subsequence::compute_mid_paren_mask(query, &tokens);
+    let paren_mask = subsequence::compute_mid_paren_mask(bounded_query, &tokens);
 
     // 1. Subsequence Mapping -> candidate AMRs (skipping sub-premise tokens so units never pollute AMRs)
     let t1 = Instant::now();
@@ -427,17 +442,81 @@ pub fn to_compact_search_json(resp: &SearchResponse) -> serde_json::Value {
     root
 }
 
-/// Extract candidate APN/TMK tokens from a raw query (`"7261-001"`, `"1-2-1-010:042"`, `"121010042"`).
+/// Extract candidate APN/TMK/cadastral ID tokens from a raw query
+/// (`"APN 7261-001"`, `"1-2-1-010:042"`, `"75104000AE0003"`, `"121010042"`).
+///
+/// Strict lexical guards prevent CJK addresses (whose ASCII digits would otherwise collapse into a
+/// 6-digit number) and hyphenated street house-number ranges (`"156-292 Grattan St"`) from ever
+/// hijacking forward geocoding as spurious parcel APN lookups.
 pub(crate) fn extract_apn_candidates(raw_query: &str) -> Vec<String> {
+    let raw_words: Vec<&str> = raw_query.split_whitespace().collect();
+    if raw_words.is_empty() {
+        return Vec::new();
+    }
+    let has_explicit_prefix = raw_words.iter().any(|w| {
+        let lw = w
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+            .to_ascii_lowercase();
+        matches!(
+            lw.as_str(),
+            "apn"
+                | "tmk"
+                | "parcel"
+                | "parcelle"
+                | "bbl"
+                | "ssl"
+                | "pin"
+                | "cadastre"
+                | "cadastral"
+                | "folio"
+                | "ain"
+        )
+    });
+    // Without an explicit APN/parcel prefix word, only treat short identifier queries (<= 3 tokens)
+    // as potential bare APN lookups — never a full multi-token street address.
+    if !has_explicit_prefix && raw_words.len() > 3 {
+        return Vec::new();
+    }
+
     let mut cands = Vec::new();
-    for raw_tok in raw_query.split_whitespace() {
-        let trimmed = raw_tok.trim_matches(|c: char| matches!(c, ',' | ';' | '(' | ')'));
+    for raw_tok in raw_words {
+        let trimmed = raw_tok.trim_matches(|c: char| matches!(c, ',' | ';' | '(' | ')' | '#'));
+        // Must be strictly ASCII identifier characters (rejects CJK/Cyrillic/etc. tokens).
+        if trimmed.is_empty()
+            || !trimmed
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'.' | b'/'))
+        {
+            continue;
+        }
+        // Without an explicit prefix, skip simple ascending house-number ranges like "156-292".
+        if !has_explicit_prefix {
+            if let Some((a, b)) = trimmed.split_once('-') {
+                if !b.contains('-')
+                    && a.len() <= 3
+                    && b.len() <= 3
+                    && a.bytes().all(|c| c.is_ascii_digit())
+                    && b.bytes().all(|c| c.is_ascii_digit())
+                {
+                    if let (Ok(na), Ok(nb)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                        if nb > na {
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
         let norm = normalize_apn(trimmed);
         let digit_count = norm.chars().filter(|c| c.is_ascii_digit()).count();
-        // Global APNs / TMKs / cadastral IDs (e.g., US 7-10 digits, French 14-char INSEE
-        // parcel IDs like "75104000AE0003", Spanish 20-char Catastro refs): 6-20 alphanumeric
-        // chars with >= 5 digits (excludes 5-digit ZIP codes and ordinary words).
-        if (6..=20).contains(&norm.len()) && digit_count >= 5 && !cands.contains(&norm) {
+        // Global APNs / TMKs / cadastral IDs (US 7-10 digits, French 14-char INSEE IDs like
+        // "75104000AE0003", Spanish 20-char Catastro refs): 6-20 alphanumeric chars with >= 5 digits
+        // (and >= 7 chars when unprefixed without separators so random 6-digit numbers don't hijack).
+        let min_len = if has_explicit_prefix || trimmed.contains(['-', ':']) {
+            6
+        } else {
+            7
+        };
+        if (min_len..=20).contains(&norm.len()) && digit_count >= 5 && !cands.contains(&norm) {
             cands.push(norm);
         }
     }

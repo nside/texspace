@@ -26,7 +26,7 @@ jobs:
         run: cargo clippy --workspace --all-targets
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test, Fuzz & DuckDB (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -36,12 +36,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Run full Rust unit & integration test suite
+      - name: Run full Rust unit, regression & property-fuzz suite
+        env:
+          RUSTFLAGS: "-D warnings"
         run: cargo test --workspace
-      - name: Build release binary & C FFI shared library
+      - name: Build release binary & C FFI shared/static libraries
         run: cargo build --release --workspace
-      - name: Smoke test CLI & Python SDK syntax
+      - name: Build native DuckDB C-API extension
+        run: python3 duckdb/build.py --skip-cargo
+      - name: Smoke test CLI, Python SDK & builder scripts
         run: |
           ./target/release/texspace --help
           ./target/release/texspace pull --help
-          python3 -m py_compile python/texspace/__init__.py
+          ./target/release/texspace timezone --help
+          python3 -m py_compile python/texspace/__init__.py scripts/publish_r2.py scripts/build_parcels.py scripts/build_tz.py scripts/enrich_osm_addresses.py duckdb/build.py

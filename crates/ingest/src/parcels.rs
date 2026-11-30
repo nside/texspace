@@ -53,6 +53,10 @@ const APN_KEYS: &[&str] = &[
     "site_id",
     "basereg",
     "brt_id",
+    "identificatielokaalid",
+    "lokaalid",
+    "gml_id",
+    "perceelnummer",
     "id",
 ];
 
@@ -379,10 +383,34 @@ fn parse_geojson_feature(feat: &Value) -> Option<RawParcel> {
         raw_apn
     };
 
-    let mut street_display = prop_str_ci(props, &["street", "street_name", "st_name", "streetname"]).map(|(_, v)| v);
-    let mut from_number = prop_str_ci(props, &["number", "housenumber", "from_address_num", "house_num", "civic_number"])
-        .map(|(_, v)| normalize_housenumber(&v))
-        .filter(|s| !s.is_empty());
+    let mut street_display = prop_str_ci(
+        props,
+        &[
+            "street",
+            "street_name",
+            "st_name",
+            "streetname",
+            "situs_stre",
+            "situs_street",
+            "situs_str",
+        ],
+    )
+    .map(|(_, v)| v);
+    let mut from_number = prop_str_ci(
+        props,
+        &[
+            "number",
+            "housenumber",
+            "from_address_num",
+            "house_num",
+            "civic_number",
+            "situs_num",
+            "situs_no",
+            "addr_num",
+        ],
+    )
+    .map(|(_, v)| normalize_housenumber(&v))
+    .filter(|s| !s.is_empty());
 
     if street_display.is_none() {
         if let Some((_, comb)) = prop_str_ci(props, COMBINED_ADDR_KEYS) {
@@ -398,9 +426,30 @@ fn parse_geojson_feature(feat: &Value) -> Option<RawParcel> {
         .as_deref()
         .map(normalize_attribute)
         .filter(|s| !is_junk_attribute(s));
-    let postcode = prop_str_ci(props, &["postcode", "zip_code", "zipcode", "zip", "postal_code"])
-        .map(|(_, v)| v)
-        .unwrap_or_default();
+    let postcode = prop_str_ci(
+        props,
+        &[
+            "postcode",
+            "zip_code",
+            "zipcode",
+            "zip",
+            "postal_code",
+            "situs_zip",
+            "citystzip",
+        ],
+    )
+    .map(|(k, v)| {
+        if k.eq_ignore_ascii_case("citystzip") {
+            v.split_whitespace()
+                .rev()
+                .find(|t| t.len() >= 5 && t.chars().take(5).all(|c| c.is_ascii_digit()))
+                .map(|t| t.chars().take(5).collect())
+                .unwrap_or_default()
+        } else {
+            v
+        }
+    })
+    .unwrap_or_default();
 
     Some(RawParcel {
         apn_norm,

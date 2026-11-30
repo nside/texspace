@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Offline Spatial-First Geocoding Engine in Rust</title>
-  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 12.4M parcels across 128 global shards with live OSM diffs and zero per-request fees." />
+  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 18.5M parcels across 128 global shards with live OSM diffs and zero per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -31,7 +31,7 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.2.2 &middot; 128 shards</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.3.0 &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -57,7 +57,7 @@
           <div class="hero-intro">
             <h1>Spatial-first geocoding in one Rust binary.</h1>
             <p class="lead">
-              Sub-25 ms forward, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 12.4M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS or embed on iOS and Android with zero Elasticsearch, PostgreSQL, or per-request fees.
+              Sub-25 ms forward, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 18.5M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS, run inside DuckDB, or embed on iOS and Android with zero Elasticsearch, PostgreSQL, or per-request fees.
             </p>
 
             <div class="cmd-bar mono">
@@ -176,7 +176,7 @@
 
         <div class="table-wrap">
           <div class="table-bar mono">
-            <span>ACCURACY &amp; CALIBRATION &mdash; 440 THIRD-PARTY CIVIC ADDRESSES (US, UK, CA, AU, FR, DE, ES, TW, JP)</span>
+            <span>ACCURACY &amp; CALIBRATION &mdash; 440 THIRD-PARTY CIVIC ADDRESSES (US, UK, CA, AU, FR, NL, ES, BR, TW)</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
@@ -196,15 +196,15 @@
                 <tr class="row-hi">
                   <td><strong>texspace</strong> <span class="muted">($0, offline)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>93.4%</strong><span class="bar"><i style="width:93.4%"></i></span></div>
+                    <div class="bar-cell"><strong>94.8%</strong><span class="bar"><i style="width:94.8%"></i></span></div>
                   </td>
-                  <td class="num"><strong>95.2%</strong></td>
-                  <td class="num"><strong>13.7 m</strong></td>
+                  <td class="num"><strong>96.1%</strong></td>
+                  <td class="num"><strong>12.7 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>44.8%</strong><span class="bar"><i style="width:89.6%"></i></span></div>
+                    <div class="bar-cell"><strong>46.8%</strong><span class="bar"><i style="width:93.6%"></i></span></div>
                   </td>
-                  <td class="num"><strong>0.021</strong></td>
-                  <td class="num"><strong>23.0 ms</strong></td>
+                  <td class="num"><strong>0.030</strong></td>
+                  <td class="num"><strong>28.1 ms</strong></td>
                   <td class="num muted">baseline</td>
                 </tr>
                 <tr>
@@ -212,14 +212,14 @@
                   <td class="num">
                     <div class="bar-cell">95.0%<span class="bar dim"><i style="width:95.0%"></i></span></div>
                   </td>
-                  <td class="num">95.7%</td>
-                  <td class="num">17.8 m</td>
+                  <td class="num">96.8%</td>
+                  <td class="num">12.0 m</td>
                   <td class="num">
-                    <div class="bar-cell">30.2%<span class="bar dim"><i style="width:60.4%"></i></span></div>
+                    <div class="bar-cell">47.7%<span class="bar dim"><i style="width:95.4%"></i></span></div>
                   </td>
-                  <td class="num">0.045</td>
+                  <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num muted">p = 0.25 (n.s.)</td>
+                  <td class="num muted">p = 1.00 (tie)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -233,7 +233,7 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num muted">p = 1.00 (tie)</td>
+                  <td class="num hi-text">+1.2 pp (p = 0.40)</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -243,11 +243,11 @@
                   <td class="num">90.0%</td>
                   <td class="num">19.6 m</td>
                   <td class="num">
-                    <div class="bar-cell">32.7%<span class="bar dim"><i style="width:65.4%"></i></span></div>
+                    <div class="bar-cell">37.5%<span class="bar dim"><i style="width:75.0%"></i></span></div>
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+5.9 pp (p = 1.6e-4)</td>
+                  <td class="num hi-text">+7.3 pp (p = 9.4e-7)</td>
                 </tr>
                 <tr>
                   <td>Geocode Earth <span class="muted">($500/1M)</span></td>
@@ -257,25 +257,25 @@
                   <td class="num">77.0%</td>
                   <td class="num">23.4 m</td>
                   <td class="num">
-                    <div class="bar-cell">29.8%<span class="bar dim"><i style="width:59.6%"></i></span></div>
+                    <div class="bar-cell">35.0%<span class="bar dim"><i style="width:70.0%"></i></span></div>
                   </td>
-                  <td class="num">0.050</td>
+                  <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+16.8 pp (p = 5.9e-15)</td>
+                  <td class="num hi-text">+18.2 pp (p = 3.7e-18)</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM)</span></td>
                   <td class="num">
                     <div class="bar-cell">63.2%<span class="bar dim"><i style="width:63.2%"></i></span></div>
                   </td>
-                  <td class="num">67.3%</td>
-                  <td class="num">23.2 m</td>
+                  <td class="num">66.6%</td>
+                  <td class="num">27.1 m</td>
                   <td class="num">
-                    <div class="bar-cell">24.1%<span class="bar dim"><i style="width:48.2%"></i></span></div>
+                    <div class="bar-cell">22.5%<span class="bar dim"><i style="width:45.0%"></i></span></div>
                   </td>
                   <td class="num muted">&mdash;</td>
-                  <td class="num">115.6 ms</td>
-                  <td class="num hi-text">+30.2 pp (p = 1.5e-32)</td>
+                  <td class="num">813.5 ms</td>
+                  <td class="num hi-text">+31.6 pp (p = 6.2e-35)</td>
                 </tr>
               </tbody>
             </table>
@@ -420,7 +420,7 @@
           <div>
             <h2>Interfaces</h2>
             <p>
-              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python ctypes / C ABI, Swift, Kotlin, and stdio MCP.
+              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python ctypes / C ABI, native DuckDB SQL extension, Swift, Kotlin, and stdio MCP.
             </p>
           </div>
         </div>
@@ -429,6 +429,7 @@
           <div class="code-tabs" role="tablist">
             <button class="code-tab active" data-tab="cli">CLI</button>
             <button class="code-tab" data-tab="http">HTTP</button>
+            <button class="code-tab" data-tab="duckdb">DuckDB</button>
             <button class="code-tab" data-tab="rust">Rust</button>
             <button class="code-tab" data-tab="python">Python</button>
             <button class="code-tab" data-tab="swift">Swift</button>
@@ -447,8 +448,9 @@ texspace timezone --db data/global --lat 37.7749 --lon -122.4194
 <span class="tok-c"># Parallel bulk CSV geocoding across all CPU cores</span>
 texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
 
-<span class="tok-c"># Run HTTP API with background minutely OSM diff replication</span>
-texspace serve --db data/global --port 4000 --osm-sync minute</pre>
+<span class="tok-c"># Incremental SHA-256 shard update &amp; HTTP API with minutely OSM diff sync</span>
+texspace update --db data/global --prune-delta
+texspace serve  --db data/global --port 4000 --osm-sync minute</pre>
           </div>
 
           <div id="pane-http" class="code-pane">
@@ -464,6 +466,20 @@ curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,
 <span class="tok-c"># Parallel batch POST</span>
 curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <span class="tok-s">"Content-Type: application/json"</span> \
   -d <span class="tok-s">'{"queries":["221B Baker St, London","350 5th Ave, NY","Ermou 10, Athens"]}'</span></pre>
+          </div>
+
+          <div id="pane-duckdb" class="code-pane">
+            <button class="copy-btn" data-copy="#code-duckdb">Copy</button>
+<pre id="code-duckdb" class="mono"><span class="tok-c">-- Vectorized, Rayon-parallel offline SQL geocoding (native DuckDB C-API extension)</span>
+<span class="tok-k">LOAD</span> <span class="tok-s">'texspace.duckdb_extension'</span>;
+
+<span class="tok-k">SELECT</span> id, addr, g.label, g.lat, g.lon, g.match_level, g.confidence, g.apn
+<span class="tok-k">FROM</span> (
+  <span class="tok-k">SELECT</span> id, addr, <span class="tok-f">texspace_geocode</span>(<span class="tok-s">'data/global'</span>, addr) <span class="tok-k">AS</span> g
+  <span class="tok-k">FROM</span> <span class="tok-f">read_csv</span>(<span class="tok-s">'customers.csv'</span>)
+);
+
+<span class="tok-c">-- Also: texspace_reverse(db, lat, lon), texspace_geoip(db, ip), texspace_timezone(db, lat, lon)</span></pre>
           </div>
 
           <div id="pane-rust" class="code-pane">
@@ -537,7 +553,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     <div class="wrap footer-inner">
       <div class="footer-meta">
         <strong>texspace</strong> &middot; MIT License.
-        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), OpenAddresses, GeoNames (CC-BY 4.0), DB-IP City Lite (CC-BY 4.0), IPtoASN (PDDL), timezone-boundary-builder (ODbL), IANA TZDB, Cadastre Etalab (Licence Ouverte 2.0), and City of Vancouver Open Data.
+        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), OpenAddresses, GeoNames (CC-BY 4.0), DB-IP City Lite (CC-BY 4.0), IPtoASN (PDDL), timezone-boundary-builder (ODbL), IANA TZDB, Cadastre Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, and City of Vancouver Open Data.
       </div>
       <div class="footer-links mono">
         <a href="/demo">/demo</a>
@@ -552,8 +568,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   </footer>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./assets/shards-data.js?v=4"></script>
+  <script src="./assets/shards-data.js?v=5"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=7"></script>
+  <script src="./assets/app.js?v=8"></script>
 </body>
 </html>

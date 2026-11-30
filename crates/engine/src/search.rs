@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use texspace_index::AttributeRow;
 use texspace_spatial::{Footprint, S2Footprint};
@@ -30,6 +31,10 @@ pub struct SearchConfig {
     pub min_fuzzy_score: f64,
     pub max_states: usize,
     pub max_solutions: usize,
+    /// Hard wall-clock budget for S2 DFS in microseconds (0 = unlimited).
+    pub max_dfs_micros: u64,
+    /// Maximum number of AMRs combined in a single DFS path (prevents pathological recursion).
+    pub max_depth: usize,
 }
 
 impl Default for SearchConfig {
@@ -40,6 +45,8 @@ impl Default for SearchConfig {
             min_fuzzy_score: 0.78,
             max_states: 350,
             max_solutions: 40,
+            max_dfs_micros: 15_000,
+            max_depth: 12,
         }
     }
 }
@@ -79,9 +86,17 @@ pub fn run_texspace(
     // Cap initial AMR fanout to avoid pathological blowup on very long queries.
     ranked.truncate(64);
 
+    let deadline = if config.max_dfs_micros > 0 {
+        Some(Instant::now() + Duration::from_micros(config.max_dfs_micros))
+    } else {
+        None
+    };
+
     let mut ctx = SearchCtx {
         amrs,
         config,
+        deadline,
+        timed_out: false,
         states_explored: 0,
         visited: HashSet::new(),
         solutions: Vec::new(),
@@ -103,6 +118,8 @@ pub fn run_texspace(
 struct SearchCtx<'a> {
     amrs: &'a [Amr],
     config: &'a SearchConfig,
+    deadline: Option<Instant>,
+    timed_out: bool,
     states_explored: usize,
     visited: HashSet<Vec<usize>>,
     solutions: Vec<Interpretation>,
@@ -116,10 +133,19 @@ fn dfs(
     covered_mask: u64,
 ) {
     for &amr_idx in unincorporated {
-        if ctx.states_explored >= ctx.config.max_states
+        if ctx.timed_out
+            || ctx.states_explored >= ctx.config.max_states
             || ctx.solutions.len() >= ctx.config.max_solutions
         {
             return;
+        }
+        if (ctx.states_explored & 31) == 0 {
+            if let Some(dl) = ctx.deadline {
+                if Instant::now() >= dl {
+                    ctx.timed_out = true;
+                    return;
+                }
+            }
         }
 
         // Canonical sorted subset key prevents exploring `{A, B}` and `{B, A}` twice.
@@ -142,20 +168,24 @@ fn dfs(
 
         // RemoveIncompatibleAMRs: drop any AMR that either overlaps query tokens (1-cycle bitmask)
         // OR whose footprint does not overlap `new_focus` (galloping S2 overlap).
-        let new_unincorporated: Vec<usize> = unincorporated
-            .iter()
-            .copied()
-            .filter(|&other_idx| {
-                if other_idx == amr_idx {
-                    return false;
-                }
-                let other = &ctx.amrs[other_idx];
-                if (other.subseq.mask & new_mask) != 0 {
-                    return false;
-                }
-                other.attr.footprint.overlaps(&new_focus)
-            })
-            .collect();
+        let new_unincorporated: Vec<usize> = if next_partial.len() >= ctx.config.max_depth {
+            Vec::new()
+        } else {
+            unincorporated
+                .iter()
+                .copied()
+                .filter(|&other_idx| {
+                    if other_idx == amr_idx {
+                        return false;
+                    }
+                    let other = &ctx.amrs[other_idx];
+                    if (other.subseq.mask & new_mask) != 0 {
+                        return false;
+                    }
+                    other.attr.footprint.overlaps(&new_focus)
+                })
+                .collect()
+        };
 
         if new_unincorporated.is_empty() {
             let covered_tokens = new_mask.count_ones() as f64;
