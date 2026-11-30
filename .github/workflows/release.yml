@@ -13,23 +13,23 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build-binaries:
-    name: Build (${{ matrix.target }})
+  build-unix:
+    name: Desktop (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            ext: tar.gz
+            lib: libtexspace_ffi.so
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
             lib: libtexspace_ffi.so
           - os: macos-latest
             target: aarch64-apple-darwin
-            ext: tar.gz
             lib: libtexspace_ffi.dylib
           - os: macos-latest
             target: x86_64-apple-darwin
-            ext: tar.gz
             lib: libtexspace_ffi.dylib
     runs-on: ${{ matrix.os }}
     steps:
@@ -38,18 +38,23 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary & FFI library
-        run: cargo build --release --workspace --target ${{ matrix.target }}
-      - name: Package release archive
+      - name: Build release CLI & FFI library
+        run: cargo build --release -p texspace -p texspace-ffi --target ${{ matrix.target }}
+      - name: Package release tarball
         run: |
           STAGE="texspace-${{ github.ref_name }}-${{ matrix.target }}"
           mkdir -p "$STAGE/include"
           cp "target/${{ matrix.target }}/release/texspace" "$STAGE/"
           cp "target/${{ matrix.target }}/release/${{ matrix.lib }}" "$STAGE/"
+          cp "target/${{ matrix.target }}/release/libtexspace_ffi.a" "$STAGE/"
           cp crates/ffi/include/texspace.h "$STAGE/include/"
           cp README.md LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md "$STAGE/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
-          shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+          else
+            shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
@@ -57,16 +62,110 @@ jobs:
             texspace-*.tar.gz
             texspace-*.tar.gz.sha256
 
+  build-windows:
+    name: Desktop (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release CLI & FFI library
+        run: cargo build --release -p texspace -p texspace-ffi --target x86_64-pc-windows-msvc
+      - name: Package release zip
+        shell: pwsh
+        run: |
+          $stage = "texspace-${{ github.ref_name }}-x86_64-pc-windows-msvc"
+          New-Item -ItemType Directory -Force -Path "$stage\include" | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\texspace.exe" "$stage\"
+          Copy-Item "target\x86_64-pc-windows-msvc\release\texspace_ffi.dll" "$stage\"
+          Copy-Item "target\x86_64-pc-windows-msvc\release\texspace_ffi.dll.lib" "$stage\"
+          Copy-Item "crates\ffi\include\texspace.h" "$stage\include\"
+          Copy-Item "README.md", "LICENSE-MIT", "LICENSE-APACHE", "ATTRIBUTION.md" "$stage\"
+          Compress-Archive -Path "$stage" -DestinationPath "$stage.zip" -Force
+          $hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $stage.zip" | Out-File -Encoding ascii "$stage.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-x86_64-pc-windows-msvc
+          path: |
+            texspace-*.zip
+            texspace-*.zip.sha256
+
+  build-ios-xcframework:
+    name: Mobile iOS & macOS (TexspaceFFI.xcframework)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build universal TexspaceFFI.xcframework
+        run: |
+          chmod +x mobile/ios/build_xcframework.sh
+          ./mobile/ios/build_xcframework.sh
+      - name: Zip XCFramework & compute SwiftPM checksum
+        run: |
+          OUT="TexspaceFFI-${{ github.ref_name }}.xcframework.zip"
+          (cd mobile/ios/build && zip -r -y "$GITHUB_WORKSPACE/$OUT" TexspaceFFI.xcframework)
+          shasum -a 256 "$OUT" > "${OUT}.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios-xcframework
+          path: |
+            TexspaceFFI-*.xcframework.zip
+            TexspaceFFI-*.xcframework.zip.sha256
+
+  build-android-jni:
+    name: Mobile Android JNI (arm64-v8a + armeabi-v7a + x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-ndk
+      - name: Build Android native .so libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          chmod +x mobile/android/build_android_libs.sh
+          ./mobile/android/build_android_libs.sh
+      - name: Package Android JNI bundle
+        run: |
+          STAGE="texspace-android-jni-${{ github.ref_name }}"
+          mkdir -p "$STAGE"
+          cp -r mobile/android/src/main/jniLibs "$STAGE/"
+          cp -r mobile/android/src/main/cpp "$STAGE/"
+          cp -r mobile/android/src/main/kotlin "$STAGE/"
+          cp mobile/android/build.gradle.kts mobile/README.md LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md "$STAGE/"
+          zip -r "${STAGE}.zip" "$STAGE"
+          sha256sum "${STAGE}.zip" > "${STAGE}.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-jni
+          path: |
+            texspace-android-jni-*.zip
+            texspace-android-jni-*.zip.sha256
+
   github-release:
     name: Create GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-binaries]
+    needs: [build-unix, build-windows, build-ios-xcframework, build-android-jni]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
