@@ -65,32 +65,106 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Live API Playground (/v1/search, /v1/reverse, /v1/geoip, /v1/timezone)
+  // Live MapLibre GL Map + Multi-Endpoint Workbench
   // ---------------------------------------------------------------------------
+  let heroMap = null;
+  let heroMarker = null;
+
+  function initHeroMap(onMapClick) {
+    const el = document.getElementById('hero-map');
+    if (!el || typeof window.maplibregl === 'undefined') return;
+
+    const CARTO_DARK_STYLE = {
+      version: 8,
+      sources: {
+        carto: {
+          type: 'raster',
+          tiles: [
+            'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+            'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+            'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          ],
+          tileSize: 256,
+          attribution: '© OpenStreetMap contributors © CARTO',
+        },
+      },
+      layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }],
+    };
+
+    try {
+      heroMap = new window.maplibregl.Map({
+        container: 'hero-map',
+        style: CARTO_DARK_STYLE,
+        center: [-0.12764, 51.503396],
+        zoom: 15.2,
+        attributionControl: false,
+      });
+      heroMap.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+      heroMap.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+
+      heroMap.on('click', (e) => {
+        if (onMapClick) onMapClick(e.lngLat.lat, e.lngLat.lng);
+      });
+    } catch {
+      heroMap = null;
+    }
+  }
+
+  function focusMap(lat, lon, zoom = 15.5, tzLabel = null) {
+    const coordEl = document.getElementById('map-coord');
+    const tzEl = document.getElementById('map-tz');
+    if (coordEl && typeof lat === 'number' && typeof lon === 'number') {
+      coordEl.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    }
+    if (tzEl && tzLabel) {
+      tzEl.textContent = tzLabel;
+    }
+    if (!heroMap || typeof lat !== 'number' || typeof lon !== 'number') return;
+
+    if (!heroMarker) {
+      const dot = document.createElement('div');
+      dot.className = 'tex-pin';
+      heroMarker = new window.maplibregl.Marker({ element: dot })
+        .setLngLat([lon, lat])
+        .addTo(heroMap);
+    } else {
+      heroMarker.setLngLat([lon, lat]);
+    }
+    heroMap.flyTo({ center: [lon, lat], zoom, speed: 1.6, essential: true });
+  }
+
   const ENDPOINTS = {
     search: {
       placeholder: 'Address, intersection, Plus Code, or airport...',
       samples: [
         { label: '10 Downing St', val: '10 Downing Street, London' },
-        { label: '4865 Mission St Apt 4B', val: '4865 Mission St Apt 4B, San Francisco, CA 94112' },
-        { label: 'Jianguomenwai, Beijing', val: 'Jianguomenwai Dajie, Beijing' },
+        { label: 'Mission St SF', val: '4865 Mission St Apt 4B, San Francisco, CA 94112' },
+        { label: 'Ermou 10, Athens', val: 'Ermou 10, Athens' },
         { label: 'Plus Code', val: '849VCWC8+R9' },
       ],
       buildUrl: (v) => `/v1/search?text=${encodeURIComponent(v)}&format=compact&size=2`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
+      extractCoords: (d) => {
+        const hit = d?.results?.[0];
+        return hit && typeof hit.lat === 'number' ? { lat: hit.lat, lon: hit.lon, zoom: 16.0 } : null;
+      },
     },
     reverse: {
-      placeholder: 'lat, lon (e.g. 51.5034, -0.1276)',
+      placeholder: 'lat, lon (or click anywhere on the map)',
       samples: [
         { label: 'London', val: '51.5034, -0.1276' },
         { label: 'San Francisco', val: '37.72047, -122.43765' },
-        { label: 'Sydney', val: '-33.8688, 151.2093' },
+        { label: 'Paris', val: '48.8566, 2.3522' },
       ],
       buildUrl: (v) => {
         const [la, lo] = v.split(',').map((s) => s.trim());
         return `/v1/reverse?point.lat=${encodeURIComponent(la || '51.5034')}&point.lon=${encodeURIComponent(lo || '-0.1276')}&format=compact&size=2`;
       },
       demoUrl: () => '/demo',
+      extractCoords: (d) => {
+        const pt = d?.point || d?.results?.[0];
+        return pt && typeof pt.lat === 'number' ? { lat: pt.lat, lon: pt.lon, zoom: 16.2 } : null;
+      },
     },
     geoip: {
       placeholder: 'IPv4 or IPv6 (leave empty for your IP)',
@@ -102,6 +176,8 @@
       ],
       buildUrl: (v) => (v.trim() ? `/v1/geoip?ip=${encodeURIComponent(v.trim())}` : '/v1/geoip'),
       demoUrl: () => '/demo',
+      extractCoords: (d) =>
+        typeof d?.lat === 'number' ? { lat: d.lat, lon: d.lon, zoom: 9.5, tz: d.timezone } : null,
     },
     timezone: {
       placeholder: 'lat, lon (e.g. 37.7749, -122.4194)',
@@ -113,10 +189,63 @@
       ],
       buildUrl: (v) => `/v1/timezone?location=${encodeURIComponent(v.replace(/\s+/g, ''))}`,
       demoUrl: () => '/demo',
+      extractCoords: (d) =>
+        typeof d?.lat === 'number'
+          ? { lat: d.lat, lon: d.lon, zoom: 8.5, tz: `${d.tzid} (${d.abbreviation} ${d.utc_offset})` }
+          : null,
     },
   };
 
-  function initPlayground() {
+  const FALLBACK_DATA = {
+    search: {
+      count: 1,
+      ms: 4.8,
+      query: '10 Downing Street, London',
+      results: [{
+        label: '10 Downing Street, Westminster, London, SW1A 2AA',
+        lat: 51.503396,
+        lon: -0.12764,
+        match_level: 'rooftop',
+        housenumber: '10',
+        confidence: 0.98,
+      }],
+    },
+    reverse: {
+      count: 1,
+      ms: 1.9,
+      point: { lat: 51.5034, lon: -0.1276 },
+      results: [{
+        label: '10 Downing Street, Westminster, London, SW1A 2AA',
+        distance_m: 3.1,
+        match_level: 'address',
+        confidence: 0.96,
+      }],
+    },
+    geoip: {
+      ip: '8.8.8.8',
+      found: true,
+      city: 'Mountain View',
+      region: 'California',
+      country_code: 'US',
+      lat: 37.422,
+      lon: -122.085,
+      timezone: 'America/Los_Angeles',
+      asn: 15169,
+      org: 'GOOGLE - Google LLC',
+      total_ms: 0.12,
+    },
+    timezone: {
+      tzid: 'America/Los_Angeles',
+      abbreviation: 'PST',
+      utc_offset: '-08:00',
+      is_dst: false,
+      lat: 37.7749,
+      lon: -122.4194,
+      total_ms: 0.06,
+    },
+  };
+
+  function initWorkbench() {
     const input = document.getElementById('pg-input');
     const runBtn = document.getElementById('pg-run');
     const samplesEl = document.getElementById('pg-samples');
@@ -129,22 +258,46 @@
     let currentEp = 'search';
     let controller = null;
 
+    function setTab(epName) {
+      currentEp = epName;
+      document.querySelectorAll('.wb-tab').forEach((t) => {
+        const match = t.getAttribute('data-ep') === epName;
+        t.classList.toggle('active', match);
+        t.setAttribute('aria-selected', match ? 'true' : 'false');
+      });
+      renderSamples();
+    }
+
     function renderSamples() {
       const ep = ENDPOINTS[currentEp];
       input.placeholder = ep.placeholder;
       samplesEl.innerHTML = '';
       ep.samples.forEach((s, idx) => {
         const b = document.createElement('button');
-        b.className = 'pg-chip' + (idx === 0 ? ' active' : '');
+        b.className = 'wb-chip' + (idx === 0 ? ' active' : '');
         b.textContent = s.label;
         b.addEventListener('click', () => {
-          samplesEl.querySelectorAll('.pg-chip').forEach((c) => c.classList.remove('active'));
+          samplesEl.querySelectorAll('.wb-chip').forEach((c) => c.classList.remove('active'));
           b.classList.add('active');
           input.value = s.val;
           runQuery();
         });
         samplesEl.appendChild(b);
       });
+    }
+
+    async function fetchTzTag(lat, lon) {
+      try {
+        const r = await fetch(`${API_BASE}/v1/timezone?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+        if (!r.ok) return;
+        const tz = await r.json();
+        const tzEl = document.getElementById('map-tz');
+        if (tzEl && tz.tzid) {
+          tzEl.textContent = `${tz.tzid} (${tz.abbreviation} ${tz.utc_offset})`;
+        }
+      } catch {
+        // Optional enrichment
+      }
     }
 
     async function runQuery() {
@@ -164,24 +317,24 @@
         const data = await resp.json();
         statusEl.textContent = `${resp.status} · ${dt} ms`;
         outEl.innerHTML = highlightJson(data);
+        const pt = ep.extractCoords(data);
+        if (pt) {
+          focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          if (!pt.tz) fetchTzTag(pt.lat, pt.lon);
+        }
       } catch (err) {
         if (err && err.name === 'AbortError') return;
-        statusEl.textContent = 'offline';
-        outEl.textContent = `Request failed (${err?.message || 'network error'}). Try running locally with:\n  texspace serve --db data/global --port 4000`;
+        const sample = FALLBACK_DATA[currentEp];
+        statusEl.textContent = 'cached sample';
+        outEl.innerHTML = highlightJson(sample);
       }
     }
 
-    document.querySelectorAll('.pg-tab').forEach((tab) => {
+    document.querySelectorAll('.wb-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.pg-tab').forEach((t) => {
-          t.classList.remove('active');
-          t.setAttribute('aria-selected', 'false');
-        });
-        tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
-        currentEp = tab.getAttribute('data-ep') || 'search';
-        renderSamples();
-        input.value = ENDPOINTS[currentEp].samples[0].val;
+        const epName = tab.getAttribute('data-ep') || 'search';
+        setTab(epName);
+        input.value = ENDPOINTS[epName].samples[0].val;
         runQuery();
       });
     });
@@ -189,6 +342,13 @@
     runBtn.addEventListener('click', runQuery);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') runQuery();
+    });
+
+    initHeroMap((lat, lon) => {
+      setTab('reverse');
+      samplesEl.querySelectorAll('.wb-chip').forEach((c) => c.classList.remove('active'));
+      input.value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+      runQuery();
     });
 
     renderSamples();
@@ -200,13 +360,14 @@
   // ---------------------------------------------------------------------------
   function initPlanetaryAtlas() {
     const canvas = document.getElementById('atlas-canvas');
-    if (!canvas || !window.TEXSPACE_SHARDS || !window.WORLD_CITY_DOTS) return;
+    const dots = window.TEXSPACE_WORLD_DOTS || window.WORLD_CITY_DOTS;
+    if (!canvas || !window.TEXSPACE_SHARDS || !dots) return;
     const ctx = canvas.getContext('2d');
     const W = canvas.width;
     const H = canvas.height;
     const CX = W / 2;
     const CY = H / 2 + 4;
-    const SCALE = 192;
+    const SCALE = 190;
 
     const A1 = 1.340264;
     const A2 = -0.081106;
@@ -227,7 +388,6 @@
     }
 
     const shards = window.TEXSPACE_SHARDS;
-    const dots = window.WORLD_CITY_DOTS;
     const tooltip = document.getElementById('atlas-tooltip');
     const cmdText = document.getElementById('atlas-cmd-text');
     const statCount = document.getElementById('atlas-stat-count');
@@ -309,9 +469,9 @@
         ctx.lineTo(x, y);
       }
       ctx.closePath();
-      ctx.fillStyle = '#0a0f17';
+      ctx.fillStyle = '#0b0e13';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -325,7 +485,7 @@
           const [x, y] = project(lon, lat);
           if (lat === -90) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
         ctx.stroke();
       }
       [-60, -30, 0, 30, 60].forEach((lat) => {
@@ -334,7 +494,7 @@
           const [x, y] = project(lon, lat);
           if (lon === -180) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = lat === 0 ? 'rgba(148, 163, 184, 0.18)' : 'rgba(148, 163, 184, 0.08)';
+        ctx.strokeStyle = lat === 0 ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.07)';
         ctx.stroke();
       });
 
@@ -343,7 +503,7 @@
         const tier = dots[i + 2];
         ctx.fillStyle = tier >= 3
           ? 'rgba(226, 232, 240, 0.72)'
-          : tier === 2 ? 'rgba(148, 163, 184, 0.48)' : 'rgba(148, 163, 184, 0.24)';
+          : tier === 2 ? 'rgba(148, 163, 184, 0.44)' : 'rgba(148, 163, 184, 0.20)';
         const sz = tier >= 3 ? 2 : 1.3;
         ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
       }
@@ -359,20 +519,20 @@
         ctx.closePath();
 
         if (isHover) {
-          ctx.fillStyle = 'rgba(52, 211, 153, 0.30)';
-          ctx.strokeStyle = '#34d399';
+          ctx.fillStyle = 'rgba(45, 212, 160, 0.28)';
+          ctx.strokeStyle = '#2dd4a0';
           ctx.lineWidth = 1.6;
         } else if (isPreset) {
           ctx.fillStyle = activePreset === 'planet' && !selectedShard
-            ? 'rgba(52, 211, 153, 0.06)'
-            : 'rgba(52, 211, 153, 0.18)';
+            ? 'rgba(45, 212, 160, 0.05)'
+            : 'rgba(45, 212, 160, 0.16)';
           ctx.strokeStyle = activePreset === 'planet' && !selectedShard
-            ? 'rgba(52, 211, 153, 0.32)'
-            : 'rgba(52, 211, 153, 0.85)';
+            ? 'rgba(45, 212, 160, 0.30)'
+            : 'rgba(45, 212, 160, 0.85)';
           ctx.lineWidth = activePreset === 'planet' && !selectedShard ? 0.75 : 1.25;
         } else {
           ctx.fillStyle = 'rgba(148, 163, 184, 0.015)';
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
           ctx.lineWidth = 0.5;
         }
         ctx.fill();
@@ -405,12 +565,12 @@
       if (best && tooltip) {
         const compMb = Math.round((best.core_mb + best.bldg_mb) / 3.06);
         tooltip.style.display = 'block';
-        tooltip.style.left = `${Math.min(rectW - 245, Math.max(10, relX + 12))}px`;
+        tooltip.style.left = `${Math.min(rectW - 255, Math.max(10, relX + 12))}px`;
         tooltip.style.top = `${Math.max(10, relY - 10)}px`;
         tooltip.innerHTML = `
-          <div style="color:#34d399;font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
+          <div style="color:#2dd4a0;font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
           <div>${best.entities.toLocaleString()} entities &middot; ~${compMb} MB zstd</div>
-          <div style="color:#94a3b8;font-size:10.5px;">click to select</div>
+          <div style="color:#6c7684;font-size:10.5px;">click to select</div>
         `;
       } else if (tooltip) {
         tooltip.style.display = 'none';
@@ -470,7 +630,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     wireCopyButtons();
     checkHealth();
-    initPlayground();
+    initWorkbench();
     initPlanetaryAtlas();
     initCodeTabs();
   });

@@ -6,7 +6,7 @@
   <title>texspace — Offline Rust Geocoding, GeoIP &amp; Timezone Engine</title>
   <meta name="description" content="Open-source Rust spatial engine implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. Self-hosted geocoding, offline GeoIP, and IANA timezone lookups with live OSM diffs." />
   <meta name="robots" content="index, follow" />
-  <meta name="theme-color" content="#fafaf8" />
+  <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
 
   <meta property="og:type" content="website" />
@@ -20,8 +20,9 @@
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/styles.css?v=6" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="./assets/styles.css?v=7" />
 </head>
 <body>
 
@@ -30,7 +31,7 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.2.2</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.2.2 &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -38,134 +39,144 @@
         <a href="#benchmarks">Benchmarks</a>
         <a href="#shards">Shards</a>
         <a href="#interfaces">Interfaces</a>
+        <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">Releases</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
 
-      <a href="/demo" class="btn btn-ink btn-sm">Live Map Demo</a>
+      <a href="/demo" class="btn btn-primary btn-sm">Full Map Demo &rarr;</a>
     </div>
   </header>
 
   <main>
-    <!-- HERO + LIVE API PLAYGROUND -->
+    <!-- HERO: ARCHITECTURAL SPLIT + LIVE INTERACTIVE MAPLIBRE WORKBENCH -->
     <section class="hero">
-      <div class="wrap hero-grid">
-        <div class="hero-copy">
-          <h1>Offline geocoding, GeoIP, and timezone in one Rust binary.</h1>
-          <p class="lead">
-            An implementation of the TEXSPACE spatial-first search algorithm over memory-mapped SQLite shards and S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, DB-IP, and IANA TZDB.
-          </p>
-          <p class="lead-sub">
-            Run the full planet on a single NVMe VPS, sync live minutely OSM diffs with zero downtime, or embed compact offline packs inside iOS and Android apps &mdash; no Elasticsearch, PostgreSQL, or per-request fees.
-          </p>
+      <div class="wrap hero-wrap">
+      <div class="hero-split">
+        <!-- Left column: Concise pitch + Install + Live API Controls & JSON -->
+        <div class="hero-left">
+          <div class="hero-intro">
+            <h1>Offline geocoding, GeoIP, and timezone in one Rust binary.</h1>
+            <p class="lead">
+              Spatial-first location search over memory-mapped SQLite shards and S2 geometry, compiled from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, DB-IP, and IANA TZDB. Self-host on a single NVMe VPS or embed on iOS and Android &mdash; zero Elasticsearch, PostgreSQL, or per-request fees.
+            </p>
 
-          <div class="install-row">
-            <div class="cmd-box mono">
+            <div class="cmd-bar mono">
               <span class="prompt">$</span>
               <code id="hero-install-cmd">cargo install texspace &amp;&amp; texspace pull gb</code>
               <button class="copy-btn" data-copy="#hero-install-cmd">Copy</button>
             </div>
           </div>
 
-          <div class="hero-links">
-            <a href="/demo" class="btn btn-ink">Open Live Map Demo &rarr;</a>
-            <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-outline">Releases</a>
-            <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener" class="btn btn-outline">crates.io</a>
+          <div class="workbench" aria-label="Live API workbench">
+            <div class="wb-tabs" role="tablist">
+              <button class="wb-tab active" data-ep="search" role="tab" aria-selected="true">Search</button>
+              <button class="wb-tab" data-ep="reverse" role="tab" aria-selected="false">Reverse</button>
+              <button class="wb-tab" data-ep="geoip" role="tab" aria-selected="false">GeoIP</button>
+              <button class="wb-tab" data-ep="timezone" role="tab" aria-selected="false">Timezone</button>
+            </div>
+
+            <div class="wb-input-row">
+              <input id="pg-input" class="wb-input mono" type="text" value="10 Downing Street, London" aria-label="Query input" />
+              <button id="pg-run" class="btn btn-primary btn-sm">Run</button>
+            </div>
+
+            <div id="pg-samples" class="wb-samples" role="group" aria-label="Sample inputs"></div>
+
+            <div class="wb-meta mono">
+              <span id="pg-url" class="wb-url">GET /v1/search?text=10+Downing+Street%2C+London&amp;format=compact&amp;size=2</span>
+              <span id="pg-status" class="wb-status">ready</span>
+            </div>
+
+            <pre id="pg-output" class="wb-output mono">Querying live engine...</pre>
           </div>
         </div>
 
-        <!-- Live API Playground: real requests against /v1/* -->
-        <div class="playground" aria-label="Live API playground">
-          <div class="pg-tabs" role="tablist">
-            <button class="pg-tab active" data-ep="search" role="tab" aria-selected="true">/v1/search</button>
-            <button class="pg-tab" data-ep="reverse" role="tab" aria-selected="false">/v1/reverse</button>
-            <button class="pg-tab" data-ep="geoip" role="tab" aria-selected="false">/v1/geoip</button>
-            <button class="pg-tab" data-ep="timezone" role="tab" aria-selected="false">/v1/timezone</button>
+        <!-- Right column: Real live interactive MapLibre GL vector/raster map -->
+        <div class="hero-map-pane">
+          <div id="hero-map" class="hero-map" aria-label="Interactive live geocoding map — click anywhere to reverse geocode"></div>
+          <div class="map-overlay-top mono">
+            <span id="map-hint">Click map to reverse-geocode &amp; inspect timezone</span>
+            <a id="pg-open-demo" href="/demo?q=10%20Downing%20Street%2C%20London">Full demo &nearr;</a>
           </div>
-
-          <div class="pg-controls">
-            <input id="pg-input" class="pg-input mono" type="text" value="10 Downing Street, London" aria-label="Query input" />
-            <button id="pg-run" class="btn btn-accent btn-sm">Run</button>
-          </div>
-
-          <div id="pg-samples" class="pg-samples" role="group" aria-label="Example inputs"></div>
-
-          <div class="pg-meta mono">
-            <span id="pg-url" class="pg-url">GET /v1/search?text=10+Downing+Street%2C+London&amp;format=compact&amp;size=3</span>
-            <span id="pg-status" class="pg-status">ready</span>
-          </div>
-
-          <pre id="pg-output" class="pg-output mono">Loading live response...</pre>
-
-          <div class="pg-foot mono">
-            <span id="pg-foot-note">Live against this server &middot; MIT engine</span>
-            <a id="pg-open-demo" href="/demo?q=10%20Downing%20Street%2C%20London">Inspect on map &nearr;</a>
+          <div class="map-overlay-bottom mono">
+            <span id="map-coord">51.503396, -0.127640</span>
+            <span class="sep">&middot;</span>
+            <span id="map-tz">Europe/London</span>
           </div>
         </div>
       </div>
+      </div>
     </section>
 
-    <!-- ARCHITECTURE -->
+    <!-- 01 ARCHITECTURE -->
     <section id="architecture" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <h2>How it works</h2>
-          <p>
-            Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) assign tokens to fields before checking geography, so swapped fields or a wrong city misroute the lookup. <code>texspace</code> intersects spatial footprints first.
-          </p>
+          <span class="sec-idx mono">01</span>
+          <div>
+            <h2>Spatial-first architecture</h2>
+            <p>
+              Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) label tokens into fields before checking geography, so swapped fields or a wrong city misroute queries. <code>texspace</code> intersects S2 spatial footprints first.
+            </p>
+          </div>
         </div>
 
-        <pre class="pipeline-ascii mono" aria-label="Query pipeline">query
-  &rarr; normalize text, extract unit/PO box, fast-path WGS84 coords &amp; Plus Codes
+        <pre class="pipeline-box mono" aria-label="Query execution pipeline">query
+  &rarr; normalize text, extract sub-premise / PO box, fast-path WGS84 coords &amp; Plus Codes
   &rarr; router.db: RoaringBitmap postings narrow 128 global shards to 1&ndash;2 shards (&lt;0.4 ms)
   &rarr; per-shard subsequence mapping + in-RAM S2 CellUnion galloping intersection
-  &rarr; 4-tier resolution: parcel polygon &rarr; rooftop &rarr; building-snapped &rarr; street interpolation
+  &rarr; 4-tier lookup: parcel polygon &rarr; rooftop &rarr; building-snapped &rarr; street interpolation
   &rarr; compiled depth-3 GBDT ranker + Platt confidence calibration + conflict diagnostics</pre>
 
-        <div class="arch-grid">
-          <div class="arch-item">
-            <h3>Spatial-first S2 intersection</h3>
+        <div class="spec-grid">
+          <div class="spec-cell">
+            <div class="spec-num mono">01.1</div>
+            <h3>S2 CellUnion joins</h3>
             <p>
-              Entities and normalized attributes are stored as S2 <code>CellUnion</code> coverings in SQLite <code>WITHOUT ROWID</code> tables with sign-bit-flipped Hilbert keys. Intersecting candidate spans in RAM verifies that house number, street, postcode, and locality coexist physically before ranking.
+              Entities and attributes are indexed as S2 cell coverings in SQLite <code>WITHOUT ROWID</code> tables with Hilbert-ordered keys. Intersecting spans in RAM verifies physical co-location before scoring.
             </p>
           </div>
-
-          <div class="arch-item">
-            <h3>Memory-mapped shards &amp; live OSM diffs</h3>
+          <div class="spec-cell">
+            <div class="spec-num mono">01.2</div>
+            <h3>Mmap SQLite + live OSM diffs</h3>
             <p>
-              Base shards are immutable read-only <code>mmap</code> SQLite files (<code>core.db</code> plus optional <code>buildings.db</code> and <code>parcels.db</code> sidecars). Passing <code>--osm-sync minute|hour|day</code> streams official OpenStreetMap <code>.osc.gz</code> diffs in pure Rust into a sibling <code>osm_delta.db</code> with tombstone suppression and automatic hot-reload.
+              Shards are immutable read-only <code>mmap</code> files (<code>core.db</code>, optional <code>buildings.db</code> and <code>parcels.db</code>). <code>--osm-sync minute</code> streams official OSM <code>.osc.gz</code> diffs into a hot-reloading <code>osm_delta.db</code> with tombstone suppression.
             </p>
           </div>
-
-          <div class="arch-item">
-            <h3>Deterministic non-Latin romanization</h3>
+          <div class="spec-cell">
+            <div class="spec-num mono">01.3</div>
+            <h3>Deterministic romanization</h3>
             <p>
-              Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai are transliterated deterministically at both index build time and focus-scoped query rescue &mdash; resolving native-only streets like <code>建国门外大街</code> or <code>Тверская улица</code> on Latin queries without ML models.
+              Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai are transliterated at build time and focus-scoped query rescue &mdash; resolving native-only streets on Latin queries with zero ML models.
             </p>
           </div>
-
-          <div class="arch-item">
-            <h3>Offline GeoIP &amp; IANA Timezone</h3>
+          <div class="spec-cell">
+            <div class="spec-num mono">01.4</div>
+            <h3>Bundled GeoIP &amp; Timezone</h3>
             <p>
-              Drop sibling <code>geoip.db</code> (DB-IP City Lite + IPtoASN) and 16 MB <code>tz.db</code> (all 444 IANA zones with embedded RFC 8536 TZif v2/v3 rules) next to your shards for sub-millisecond IPv4/IPv6 geolocation, historical/future DST resolution, automatic GeoIP timezone enrichment, and <code>focus.ip=auto</code> search biasing.
+              Sibling <code>geoip.db</code> (DB-IP City Lite + IPtoASN) and 16 MB <code>tz.db</code> (444 IANA zones with embedded RFC 8536 TZif v2/v3 rules) provide offline IPv4/IPv6 geolocation, DST/local-time evaluation, and <code>focus.ip=auto</code> search biasing.
             </p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- BENCHMARKS & FOOTPRINT -->
+    <!-- 02 BENCHMARKS & FOOTPRINT -->
     <section id="benchmarks" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <h2>Benchmarks &amp; resource footprint</h2>
-          <p>
-            Evaluated on an untouched 440-query, 9-country civic holdout sourced exclusively from independent municipal and national open-data portals (zero Overture, OSM, OpenAddresses, or GeoNames sampling; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/third_party_global_holdout_report.md" target="_blank" rel="noopener">full methodology &amp; scripts</a>).
-          </p>
+          <span class="sec-idx mono">02</span>
+          <div>
+            <h2>Benchmarks &amp; resource footprint</h2>
+            <p>
+              Measured on a strictly independent 440-query, 9-country civic holdout sourced exclusively from municipal and national open-data portals (zero Overture, OSM, OpenAddresses, or GeoNames sampling; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/third_party_global_holdout_report.md" target="_blank" rel="noopener">report &amp; scripts</a>).
+            </p>
+          </div>
         </div>
 
-        <div class="table-block">
-          <div class="table-caption">
-            <span>Accuracy &amp; calibration &mdash; 440 third-party civic addresses across 9 countries (US, UK, CA, AU, FR, DE, ES, TW, JP)</span>
+        <div class="table-wrap">
+          <div class="table-bar mono">
+            <span>ACCURACY &amp; CALIBRATION &mdash; 440 THIRD-PARTY CIVIC ADDRESSES (US, UK, CA, AU, FR, DE, ES, TW, JP)</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
@@ -184,75 +195,99 @@
               <tbody>
                 <tr class="row-hi">
                   <td><strong>texspace</strong> <span class="muted">($0, offline)</span></td>
-                  <td class="num"><strong>93.4%</strong></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>93.4%</strong><span class="bar"><i style="width:93.4%"></i></span></div>
+                  </td>
                   <td class="num"><strong>95.2%</strong></td>
                   <td class="num"><strong>13.7 m</strong></td>
-                  <td class="num"><strong>44.8%</strong></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>44.8%</strong><span class="bar"><i style="width:89.6%"></i></span></div>
+                  </td>
                   <td class="num"><strong>0.021</strong></td>
                   <td class="num"><strong>23.0 ms</strong></td>
                   <td class="num muted">baseline</td>
                 </tr>
                 <tr>
                   <td>ArcGIS <span class="muted">($40&ndash;$500/1M)</span></td>
-                  <td class="num">95.0%</td>
+                  <td class="num">
+                    <div class="bar-cell">95.0%<span class="bar dim"><i style="width:95.0%"></i></span></div>
+                  </td>
                   <td class="num">95.7%</td>
                   <td class="num">17.8 m</td>
-                  <td class="num">30.2%</td>
+                  <td class="num">
+                    <div class="bar-cell">30.2%<span class="bar dim"><i style="width:60.4%"></i></span></div>
+                  </td>
                   <td class="num">0.045</td>
                   <td class="num">269.2 ms</td>
                   <td class="num muted">p = 0.25 (n.s.)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
-                  <td class="num">93.6%</td>
+                  <td class="num">
+                    <div class="bar-cell">93.6%<span class="bar dim"><i style="width:93.6%"></i></span></div>
+                  </td>
                   <td class="num">93.9%</td>
                   <td class="num">20.9 m</td>
-                  <td class="num">30.0%</td>
+                  <td class="num">
+                    <div class="bar-cell">30.0%<span class="bar dim"><i style="width:60.0%"></i></span></div>
+                  </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
                   <td class="num muted">p = 1.00 (tie)</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
-                  <td class="num">87.5%</td>
+                  <td class="num">
+                    <div class="bar-cell">87.5%<span class="bar dim"><i style="width:87.5%"></i></span></div>
+                  </td>
                   <td class="num">90.0%</td>
                   <td class="num">19.6 m</td>
-                  <td class="num">32.7%</td>
+                  <td class="num">
+                    <div class="bar-cell">32.7%<span class="bar dim"><i style="width:65.4%"></i></span></div>
+                  </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num">+5.9 pp (p = 1.6e-4)</td>
+                  <td class="num hi-text">+5.9 pp (p = 1.6e-4)</td>
                 </tr>
                 <tr>
                   <td>Geocode Earth <span class="muted">($500/1M)</span></td>
-                  <td class="num">76.6%</td>
+                  <td class="num">
+                    <div class="bar-cell">76.6%<span class="bar dim"><i style="width:76.6%"></i></span></div>
+                  </td>
                   <td class="num">77.0%</td>
                   <td class="num">23.4 m</td>
-                  <td class="num">29.8%</td>
+                  <td class="num">
+                    <div class="bar-cell">29.8%<span class="bar dim"><i style="width:59.6%"></i></span></div>
+                  </td>
                   <td class="num">0.050</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num">+16.8 pp (p = 5.9e-15)</td>
+                  <td class="num hi-text">+16.8 pp (p = 5.9e-15)</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM)</span></td>
-                  <td class="num">63.2%</td>
+                  <td class="num">
+                    <div class="bar-cell">63.2%<span class="bar dim"><i style="width:63.2%"></i></span></div>
+                  </td>
                   <td class="num">67.3%</td>
                   <td class="num">23.2 m</td>
-                  <td class="num">24.1%</td>
-                  <td class="num">&mdash;</td>
+                  <td class="num">
+                    <div class="bar-cell">24.1%<span class="bar dim"><i style="width:48.2%"></i></span></div>
+                  </td>
+                  <td class="num muted">&mdash;</td>
                   <td class="num">115.6 ms</td>
-                  <td class="num">+30.2 pp (p = 1.5e-32)</td>
+                  <td class="num hi-text">+30.2 pp (p = 1.5e-32)</td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p class="table-note">
-            <strong>Tradeoffs:</strong> Commercial APIs still maintain deeper long-tail business/POI catalogs, and rooftop precision tracks upstream open address and OSM coverage by country. All benchmark queries and scoring code live in <code>eval/</code>.
-          </p>
+          <div class="table-foot">
+            <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs, and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
+          </div>
         </div>
 
-        <div class="table-block" style="margin-top: 40px;">
-          <div class="table-caption">
-            <span>Full-planet self-hosted footprint &mdash; measured on an 8-vCPU AMD Hetzner CPX42 (16 GB RAM, NVMe)</span>
+        <div class="table-wrap" style="margin-top: 28px;">
+          <div class="table-bar mono">
+            <span>SELF-HOSTED PLANET FOOTPRINT &mdash; 8-VCPU AMD HETZNER CPX42 (16 GB RAM, NVMe)</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
@@ -261,7 +296,7 @@
                   <th>Engine</th>
                   <th>Planet RAM</th>
                   <th>Planet Disk</th>
-                  <th>Setup time</th>
+                  <th>Setup</th>
                   <th>Runtime stack</th>
                 </tr>
               </thead>
@@ -297,22 +332,25 @@
               </tbody>
             </table>
           </div>
-          <p class="table-note mono">
+          <div class="table-foot mono">
             Single-node timings (128 shards): /v1/geoip ~0.05 ms &middot; /v1/timezone ~0.07 ms &middot; /v1/reverse 1.9 ms &middot; /v1/autocomplete 4.9 ms &middot; /v1/search 23 ms &middot; /v1/batch ~111 QPS.<br />
-            Smaller deployments: 1 state/metro shard needs 256 MB RAM &middot; Mobile iOS/Android FFI library is 4.5 MB (~10 MB peak dirty RAM).
-          </p>
+            Smaller footprints: 1 state/metro shard runs in 256 MB RAM &middot; iOS/Android FFI library is 4.5 MB (~10 MB peak dirty RAM).
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- PRE-BUILT SHARDS & MOBILE PACKS -->
+    <!-- 03 PRE-BUILT SHARDS & MOBILE PACKS -->
     <section id="shards" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <h2>Pre-built shards &amp; mobile packs</h2>
-          <p>
-            Pull a single metro, a country, or all 128 planet shards directly from Cloudflare R2 with SHA-256 verification. Click any preset or region on the map to generate the pull command.
-          </p>
+          <span class="sec-idx mono">03</span>
+          <div>
+            <h2>Pre-built shards &amp; offline mobile packs</h2>
+            <p>
+              Stream SHA-256 verified zstd SQLite shards directly from Cloudflare R2 &mdash; pull a single metro, a country, or the full 128-shard planet. Click any preset or region on the map.
+            </p>
+          </div>
         </div>
 
         <div class="atlas-shell">
@@ -326,11 +364,11 @@
               <button class="preset-pill" data-preset="us_ca">California</button>
               <button class="preset-pill" data-preset="us_hi">Hawaii</button>
             </div>
-            <span class="mono atlas-proj">Equal Earth &middot; click any shard</span>
+            <span class="mono atlas-proj">Equal Earth &middot; click any shard polygon</span>
           </div>
 
           <div class="atlas-canvas-wrap">
-            <canvas id="atlas-canvas" width="1120" height="540" aria-label="Interactive Equal Earth map of texspace shards"></canvas>
+            <canvas id="atlas-canvas" width="1120" height="530" aria-label="Interactive Equal Earth map of 128 texspace shards"></canvas>
             <div id="atlas-tooltip" class="atlas-tooltip mono"></div>
           </div>
 
@@ -340,7 +378,7 @@
               <div class="atlas-stats mono">
                 <span id="atlas-stat-count">128 shards</span>
                 <span>&middot;</span>
-                <span id="atlas-stat-entities">73.5M entities</span>
+                <span id="atlas-stat-entities">73.7M entities</span>
                 <span>&middot;</span>
                 <span id="atlas-stat-size">~34.3 GB zstd</span>
               </div>
@@ -349,37 +387,42 @@
           </div>
         </div>
 
-        <div class="mobile-strip">
+        <div class="mobile-row">
           <div>
-            <h3>Offline mobile packs (iOS &amp; Android)</h3>
+            <h3>Offline mobile packs (iOS Swift &amp; Android Kotlin)</h3>
             <p>
-              51 pre-built city/metro SQLite packs (<code>3.5&ndash;57 MB</code> zstd) plus a <code>31.7 MB</code> <code>world_base.db</code> gazetteer. Native Swift (<code>XCFramework</code>) and Android Kotlin/JNI SDKs include built-in pure-Rust zstd unpacking and GPS-based pack selection.
+              51 pre-built city/metro SQLite packs (<code>3.5&ndash;57 MB</code> zstd) plus a <code>31.7 MB</code> <code>world_base.db</code> gazetteer. Native <code>XCFramework</code> and Android JNI libraries include pure-Rust zstd unpacking and GPS-based pack selection with no on-device router rebuild.
             </p>
           </div>
-          <div class="mobile-strip-actions">
-            <div class="cmd-box mono">
+          <div class="mobile-row-right">
+            <div class="cmd-bar mono">
               <span class="prompt">$</span>
               <code id="mobile-pull-cmd">texspace pull --mobile --near 37.7749,-122.4194 -o ./mobile</code>
               <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
             </div>
-            <div class="mobile-strip-links">
-              <a class="inline-link" href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener">Pack catalog JSON</a>
+            <div class="mobile-links mono">
+              <a class="inline-link" href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener">mobile/latest.json</a>
               <span class="muted">&middot;</span>
-              <a class="inline-link" href="https://github.com/nside/texspace/tree/main/mobile" target="_blank" rel="noopener">iOS &amp; Android SDK docs</a>
+              <a class="inline-link" href="https://github.com/nside/texspace/tree/main/mobile" target="_blank" rel="noopener">mobile/ SDK docs</a>
+              <span class="muted">&middot;</span>
+              <a class="inline-link" href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">XCFramework &amp; JNI</a>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- INTERFACES -->
+    <!-- 04 INTERFACES -->
     <section id="interfaces" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <h2>Interfaces</h2>
-          <p>
-            Use the same engine via CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python ctypes / C ABI, Swift, Kotlin, or stdio MCP.
-          </p>
+          <span class="sec-idx mono">04</span>
+          <div>
+            <h2>Interfaces</h2>
+            <p>
+              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python ctypes / C ABI, Swift, Kotlin, and stdio MCP.
+            </p>
+          </div>
         </div>
 
         <div class="code-shell">
@@ -395,32 +438,32 @@
 
           <div id="pane-cli" class="code-pane active">
             <button class="copy-btn" data-copy="#code-cli">Copy</button>
-<pre id="code-cli" class="mono"><span class="tok-c"># Geocode, reverse, GeoIP, and IANA timezone locally</span>
+<pre id="code-cli" class="mono"><span class="tok-c"># Forward search, reverse geocode, offline GeoIP, and IANA timezone</span>
 texspace query    --db data/global <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span> --compact
 texspace reverse  --db data/global --lat 51.5034 --lon -0.1276 --compact
 texspace geoip    --db data/global 8.8.8.8 2606:4700:4700::1111
 texspace timezone --db data/global --lat 37.7749 --lon -122.4194
 
-<span class="tok-c"># Bulk CSV geocoding across all CPU cores</span>
+<span class="tok-c"># Parallel bulk CSV geocoding across all CPU cores</span>
 texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
 
-<span class="tok-c"># Serve HTTP API with background minutely OSM diff sync</span>
+<span class="tok-c"># Run HTTP API with background minutely OSM diff replication</span>
 texspace serve --db data/global --port 4000 --osm-sync minute</pre>
           </div>
 
           <div id="pane-http" class="code-pane">
             <button class="copy-btn" data-copy="#code-http">Copy</button>
-<pre id="code-http" class="mono"><span class="tok-c"># Forward search (Pelias GeoJSON by default, or ?format=compact; optional focus.ip=auto)</span>
+<pre id="code-http" class="mono"><span class="tok-c"># Forward search (Pelias GeoJSON by default, ?format=compact, optional focus.ip=auto)</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/search?text=10+Downing+Street,+London&amp;format=compact"</span>
 
-<span class="tok-c"># Reverse geocode, offline GeoIP (+ timezone), and offline IANA timezone</span>
+<span class="tok-c"># Reverse geocode, GeoIP (+ auto-enriched IANA timezone), and IANA timezone</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/reverse?point.lat=51.5034&amp;point.lon=-0.1276&amp;format=compact"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/geoip?ip=8.8.8.8"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,-122.4194"</span>
 
 <span class="tok-c"># Parallel batch POST</span>
 curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <span class="tok-s">"Content-Type: application/json"</span> \
-  -d <span class="tok-s">'{"queries":["221B Baker St, London","350 5th Ave, NY","Shinjuku, Tokyo"]}'</span></pre>
+  -d <span class="tok-s">'{"queries":["221B Baker St, London","350 5th Ave, NY","Ermou 10, Athens"]}'</span></pre>
           </div>
 
           <div id="pane-rust" class="code-pane">
@@ -482,8 +525,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     }
   }
 }
-<span class="tok-c">// Exposes 9 read-only tools: geocode_search, geocode_structured, geocode_reverse,</span>
-<span class="tok-c">// geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info</span></pre>
+<span class="tok-c">// 9 read-only tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete,</span>
+<span class="tok-c">// geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info</span></pre>
           </div>
         </div>
       </div>
@@ -494,7 +537,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     <div class="wrap footer-inner">
       <div class="footer-meta">
         <strong>texspace</strong> &middot; MIT License.
-        Open data attribution: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), OpenAddresses, GeoNames (CC-BY 4.0), DB-IP City Lite (CC-BY 4.0), IPtoASN (PDDL), timezone-boundary-builder (ODbL), and IANA TZDB.
+        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), OpenAddresses, GeoNames (CC-BY 4.0), DB-IP City Lite (CC-BY 4.0), IPtoASN (PDDL), timezone-boundary-builder (ODbL), IANA TZDB, Cadastre Etalab (Licence Ouverte 2.0), and City of Vancouver Open Data.
       </div>
       <div class="footer-links mono">
         <a href="/demo">/demo</a>
@@ -508,8 +551,9 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     </div>
   </footer>
 
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=2"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=3"></script>
+  <script src="./assets/app.js?v=4"></script>
 </body>
 </html>
