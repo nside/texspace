@@ -59,6 +59,20 @@ pub fn score_fuzzy_similarity(query_norm: &str, cand_norm: &str) -> f64 {
         }
     }
 
+    // CJK ideograph lock: individual CJK characters carry full lexical meaning, so dropping
+    // one character from a 2-character name alongside shared digits (e.g. `"台北 101"` vs `"北 101"`)
+    // must never pass as a fuzzy match.
+    if crate::contains_cjk(query_norm) || crate::contains_cjk(cand_norm) {
+        let q_cjk: String = query_norm.chars().filter(|&c| crate::is_cjk_char(c)).collect();
+        let c_cjk: String = cand_norm.chars().filter(|&c| crate::is_cjk_char(c)).collect();
+        if q_cjk != c_cjk {
+            let max_cjk = q_cjk.chars().count().max(c_cjk.chars().count());
+            if max_cjk <= 2 || normalized_damerau_levenshtein(&q_cjk, &c_cjk) < 0.70 {
+                return 0.0;
+            }
+        }
+    }
+
     let dl = normalized_damerau_levenshtein(query_norm, cand_norm);
 
     // Also compare space-stripped forms so `"indira nagar"` vs `"indiranagar"` or
@@ -140,7 +154,10 @@ mod tests {
         assert!(score_fuzzy_similarity("honolul", "honolulu") > 0.85);
         assert!(score_fuzzy_similarity("golden gate brige", "golden gate bridge") > 0.90);
         assert!(score_fuzzy_similarity("sanfrancisco", "san francisco") > 0.95);
-        assert!(score_fuzzy_similarity(&normalize_attribute("Kāneʻohe"), "kaneohe") == 1.0);
+        assert_eq!(score_fuzzy_similarity(&normalize_attribute("Kāneʻohe"), "kaneohe"), 1.0);
         assert!(score_fuzzy_similarity("honolulu", "sacramento") < 0.5);
+        // CJK ideograph lock prevents short CJK names + digits from dropping characters.
+        assert_eq!(score_fuzzy_similarity("台北 101", "北 101"), 0.0);
+        assert_eq!(score_fuzzy_similarity("東京", "京都"), 0.0);
     }
 }

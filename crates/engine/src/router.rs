@@ -1398,17 +1398,50 @@ fn execute_partitioned_reverse(
     for r in shard_res {
         all.extend(r?.results);
     }
+    let hierarchy_richness = |r: &ReverseResult| -> u8 {
+        u8::from(r.hierarchy.country.is_some()) * 2
+            + u8::from(r.hierarchy.region.is_some()) * 2
+            + u8::from(r.hierarchy.postalcode.is_some())
+            + u8::from(r.hierarchy.locality.is_some())
+            + u8::from(r.hierarchy.macrohood.is_some())
+            + u8::from(r.hierarchy.neighbourhood.is_some())
+    };
+    let tier_rank = |r: &ReverseResult| -> u8 {
+        match r.match_type.as_str() {
+            "parcel" => 0,
+            "address" if r.distance_m <= 60.0 => 1,
+            "poi" if r.distance_m <= 40.0 => 2,
+            "address" | "poi" => 3,
+            "street" => 4,
+            _ => 5,
+        }
+    };
     all.sort_unstable_by(|a, b| {
-        a.distance_m
-            .total_cmp(&b.distance_m)
+        tier_rank(a)
+            .cmp(&tier_rank(b))
+            .then_with(|| a.distance_m.total_cmp(&b.distance_m))
+            .then_with(|| hierarchy_richness(b).cmp(&hierarchy_richness(a)))
             .then_with(|| b.confidence.total_cmp(&a.confidence))
     });
-    all.truncate(limit);
+    let mut deduped: Vec<ReverseResult> = Vec::with_capacity(limit);
+    for cand in all {
+        let dup = deduped.iter().any(|e| {
+            e.source_id == cand.source_id
+                || (e.name.eq_ignore_ascii_case(&cand.name)
+                    && haversine_meters(e.lat, e.lon, cand.lat, cand.lon) < 50.0)
+        });
+        if !dup {
+            deduped.push(cand);
+            if deduped.len() >= limit {
+                break;
+            }
+        }
+    }
 
     Ok(ReverseResponse {
         lat,
         lon,
-        results: all,
+        results: deduped,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
         routed_shards: routed_names,
     })

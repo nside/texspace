@@ -520,23 +520,23 @@ fn resolve_admin_hierarchy(
     let mut h = ReverseHierarchy::default();
     let cos_lat = lat.to_radians().cos().abs().max(0.2);
 
-    // Query each admin layer with a tight radius first (high row cap) so dense metros like
-    // Sydney / London / Tokyo / NYC never suffer southern-row LIMIT truncation, then widen
-    // only if no exact PIP polygon matched.
-    let layer_specs: &[(Layer, f64, usize, f64, usize, f64)] = &[
-        // (layer, tight_dlat, tight_lim, wide_dlat, wide_lim, max_centroid_fallback_m)
-        (Layer::Neighbourhood, 0.08, 500, 0.22, 1000, 1_800.0),
-        (Layer::Macrohood, 0.08, 500, 0.25, 1000, 3_500.0),
-        (Layer::PostalCode, 0.12, 500, 0.30, 1000, 6_000.0),
-        (Layer::Locality, 0.25, 600, 0.65, 1000, 18_000.0),
+    // Query each admin layer in concentric rings (ultra-tight -> tight -> wide) so dense metros
+    // (Tokyo postcodes, Taipei urban villages, Sydney suburbs, London/NYC boroughs) never suffer
+    // southern-row LIMIT truncation before reaching the query point.
+    let layer_specs: &[(Layer, &[(f64, usize)], f64, f64)] = &[
+        // (layer, &[(dlat, limit)], early_stop_point_dist_m, max_centroid_fallback_m)
+        (Layer::Neighbourhood, &[(0.015, 250), (0.06, 500), (0.20, 1000)], 0.0, 1_200.0),
+        (Layer::Macrohood, &[(0.02, 250), (0.08, 500), (0.25, 1000)], 0.0, 2_000.0),
+        (Layer::PostalCode, &[(0.015, 300), (0.06, 600), (0.25, 1000)], 800.0, 5_000.0),
+        (Layer::Locality, &[(0.02, 300), (0.10, 600), (0.45, 1200)], 0.0, 15_000.0),
     ];
 
     // Best match per layer: (exact_pip, geom_bbox_area_deg2, centroid_dist_m, EntityRecord)
     let mut best_by_layer: HashMap<Layer, (bool, f64, f64, EntityRecord)> = HashMap::new();
 
-    for &(layer, tight_dlat, tight_lim, wide_dlat, wide_lim, max_fallback_dist) in layer_specs {
+    for &(layer, rings, early_stop_pt_m, max_fallback_dist) in layer_specs {
         let mut best: Option<(bool, f64, f64, EntityRecord)> = None;
-        for &(dlat, lim) in &[(tight_dlat, tight_lim), (wide_dlat, wide_lim)] {
+        for &(dlat, lim) in rings {
             let dlon = dlat / cos_lat;
             let ents = reader.fetch_entities_by_layers_in_bbox(
                 &[layer],
@@ -575,9 +575,12 @@ fn resolve_admin_hierarchy(
                     best = Some((contains, area, dist, ent));
                 }
             }
-            // Stop widening as soon as an exact polygon PIP match is found.
-            if best.as_ref().map(|b| b.0).unwrap_or(false) {
-                break;
+            // Stop widening as soon as an exact polygon PIP match is found, or a very close
+            // point-only postal code matched in the tight ring.
+            if let Some((is_pip, _, dist_m, _)) = &best {
+                if *is_pip || (early_stop_pt_m > 0.0 && *dist_m <= early_stop_pt_m) {
+                    break;
+                }
             }
         }
         if let Some(found) = best {
@@ -597,15 +600,22 @@ fn resolve_admin_hierarchy(
         .map(|b| b.0)
         .unwrap_or(false);
 
-    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Neighbourhood) {
-        h.neighbourhood = Some(e.name.clone());
-        parent_ids.extend_from_slice(&e.parents);
+    // Only attach a point-only Neighbourhood or Macrohood when it is very close (<= 400m) or
+    // no exact enclosing Locality polygon matched (prevents nearby enclaves/points like Vatican
+    // City 1.9km away from hijacking an address inside Roma + Trastevere).
+    if let Some((is_pip, _, dist_m, e)) = best_by_layer.get(&Layer::Neighbourhood) {
+        if *is_pip || !locality_is_pip || *dist_m <= 400.0 {
+            h.neighbourhood = Some(e.name.clone());
+            parent_ids.extend_from_slice(&e.parents);
+        }
     }
-    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Macrohood) {
-        h.macrohood = Some(e.name.clone());
-        parent_ids.extend_from_slice(&e.parents);
-        if macrohood_is_pip {
-            fallback_ent = Some(e.clone());
+    if let Some((is_pip, _, dist_m, e)) = best_by_layer.get(&Layer::Macrohood) {
+        if *is_pip || !locality_is_pip || *dist_m <= 400.0 {
+            h.macrohood = Some(e.name.clone());
+            parent_ids.extend_from_slice(&e.parents);
+            if *is_pip {
+                fallback_ent = Some(e.clone());
+            }
         }
     }
     if let Some((_, _, _, e)) = best_by_layer.get(&Layer::PostalCode) {
@@ -616,13 +626,22 @@ fn resolve_admin_hierarchy(
         }
     }
 
-    // Critical boundary-respecting rule:
-    // If an exact polygon boundary matched at `Macrohood` (e.g. official suburbs in Australia,
-    // New Zealand, UK boroughs) and `Locality` ONLY matched a distant point-only centroid
-    // (e.g. `Wyong` or `Central Coast` 5+ km away), do NOT let the distant point overwrite
-    // the exact enclosing suburb polygon — promote the enclosing suburb to `locality` instead.
+    // Boundary-respecting Locality vs Macrohood rule:
+    // If an exact polygon boundary matched at `Macrohood` (e.g. official suburbs in Australia/NZ)
+    // and `Locality` only matched a point-only centroid, keep BOTH when the point is a prominent
+    // enclosing metropolis (e.g. `Soho, London` where London pop >= 0.80), otherwise promote the
+    // exact enclosing suburb polygon to `locality` so distant towns (`Wyong`, `Central Coast`)
+    // never overwrite the real suburb.
     if macrohood_is_pip && !locality_is_pip {
-        if let Some((_, _, _, m)) = best_by_layer.get(&Layer::Macrohood) {
+        let keep_major_city = best_by_layer
+            .get(&Layer::Locality)
+            .is_some_and(|(_, _, dist_m, loc)| loc.popularity >= 0.80 && *dist_m <= 15_000.0);
+        if keep_major_city {
+            if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Locality) {
+                h.locality = Some(e.name.clone());
+                parent_ids.extend_from_slice(&e.parents);
+            }
+        } else if let Some((_, _, _, m)) = best_by_layer.get(&Layer::Macrohood) {
             h.locality = Some(m.name.clone());
             fallback_ent = Some(m.clone());
         }
@@ -661,37 +680,109 @@ fn resolve_admin_hierarchy(
         }
     }
 
-    // Enclosing Region / County PIP fallback (populates Region on Overture shards without wof_labels,
-    // and provides rural fallback when no locality/suburb/postalcode matched nearby).
+    // Separate, dedicated PIP lookups for County, Region, and Country so large county counts
+    // never starve Region rows, huge states (Queensland, New York, Texas, WA) whose centroids sit
+    // >8° away always match PIP, and Overture shards without `wof_labels` still populate `country`.
+    let mut county_pip: Option<EntityRecord> = None;
+    if h.county.is_none() || (!locality_is_pip && !macrohood_is_pip) {
+        let dlat_c = 1.5;
+        let dlon_c = dlat_c / cos_lat;
+        let counties = reader.fetch_entities_by_layers_in_bbox(
+            &[Layer::County],
+            lat - dlat_c,
+            lon - dlon_c,
+            lat + dlat_c,
+            lon + dlon_c,
+            250,
+        )?;
+        let mut best_area = f64::INFINITY;
+        for ent in counties {
+            if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
+                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
+                if area < best_area {
+                    best_area = area;
+                    county_pip = Some(ent);
+                }
+            }
+        }
+        if let Some(ref c) = county_pip {
+            if h.county.is_none() {
+                h.county = Some(c.name.clone());
+            }
+            if fallback_ent.is_none() {
+                fallback_ent = Some(c.clone());
+            }
+        }
+    }
+
     if h.region.is_none() || fallback_ent.is_none() {
-        let wide = reader.fetch_entities_by_layers_in_bbox(
-            &[Layer::County, Layer::Region],
-            lat - 8.0,
-            lon - 8.0,
-            lat + 8.0,
-            lon + 8.0,
+        let regions = reader.fetch_entities_by_layers_in_bbox(
+            &[Layer::Region],
+            -90.0,
+            -180.0,
+            90.0,
+            180.0,
+            200,
+        )?;
+        let mut best_region: Option<(f64, EntityRecord)> = None;
+        for ent in regions {
+            if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
+                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
+                if best_region.as_ref().is_none_or(|(pa, _)| area < *pa) {
+                    best_region = Some((area, ent));
+                }
+            }
+        }
+        if let Some((_, reg)) = best_region {
+            if h.region.is_none() {
+                h.region = Some(reg.name.clone());
+            }
+            if fallback_ent.is_none() {
+                fallback_ent = Some(reg);
+            }
+        }
+    }
+
+    let mut country_area_deg2 = f64::INFINITY;
+    if h.country.is_none() {
+        let countries = reader.fetch_entities_by_layers_in_bbox(
+            &[Layer::Country],
+            -90.0,
+            -180.0,
+            90.0,
+            180.0,
             60,
         )?;
-        for ent in &wide {
+        let mut best_country: Option<(f64, EntityRecord)> = None;
+        for ent in countries {
             if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
-                match ent.layer {
-                    Layer::County => {
-                        if h.county.is_none() {
-                            h.county = Some(ent.name.clone());
-                        }
-                        if fallback_ent.is_none() {
-                            fallback_ent = Some(ent.clone());
-                        }
-                    }
-                    Layer::Region => {
-                        if h.region.is_none() {
-                            h.region = Some(ent.name.clone());
-                        }
-                        if fallback_ent.is_none() {
-                            fallback_ent = Some(ent.clone());
-                        }
-                    }
-                    _ => {}
+                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
+                if best_country.as_ref().is_none_or(|(pa, _)| area < *pa) {
+                    best_country = Some((area, ent));
+                }
+            }
+        }
+        if let Some((area, ctry)) = best_country {
+            country_area_deg2 = area;
+            h.country = Some(ctry.name);
+        }
+    }
+
+    // City-state district polygon fallback (e.g. Singapore where Country bbox < 0.25 deg²):
+    // if Locality only matched a distant point (>1.5 km, e.g. `Bukit Merah Estate`) while an exact
+    // PIP County/district polygon matched (`Orchard`), prefer the exact PIP district + city-state
+    // over the wrong distant point (never substitutes large countries like `United States`).
+    if !locality_is_pip && !macrohood_is_pip && country_area_deg2 < 0.25 {
+        let loc_too_far = best_by_layer
+            .get(&Layer::Locality)
+            .is_some_and(|(_, _, d, _)| *d > 1_500.0);
+        if loc_too_far {
+            if let Some(c) = county_pip {
+                h.macrohood = Some(c.name);
+                if let Some(ref ctry) = h.country {
+                    h.locality = Some(ctry.clone());
+                } else {
+                    h.locality = h.macrohood.clone();
                 }
             }
         }
@@ -702,9 +793,14 @@ fn resolve_admin_hierarchy(
 
 fn format_reverse_label(base: &str, h: &ReverseHierarchy) -> String {
     let mut parts = vec![base.to_string()];
-    for opt in [&h.macrohood, &h.locality, &h.region, &h.postalcode] {
+    let base_lower = base.to_lowercase();
+    let sub_local = h.macrohood.as_ref().or(h.neighbourhood.as_ref());
+    for opt in [sub_local, h.locality.as_ref(), h.region.as_ref(), h.postalcode.as_ref()] {
         if let Some(val) = opt {
-            if !val.is_empty() && !parts.iter().any(|p| p.eq_ignore_ascii_case(val)) {
+            if !val.is_empty()
+                && !base_lower.ends_with(&val.to_lowercase())
+                && !parts.iter().any(|p| p.eq_ignore_ascii_case(val))
+            {
                 parts.push(val.clone());
             }
         }

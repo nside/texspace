@@ -1677,6 +1677,20 @@ fn select_primary_entity<'a>(
                     | Layer::Neighbourhood
             )
         });
+        let has_exact_name_admin = group.iter().any(|e| {
+            matches!(
+                e.source,
+                Source::Wof | Source::Overture | Source::Geonames
+            ) && matches!(
+                e.layer,
+                Layer::Country
+                    | Layer::Region
+                    | Layer::County
+                    | Layer::Locality
+                    | Layer::Macrohood
+                    | Layer::Neighbourhood
+            ) && normalize_attribute(&e.name) == *attr_norm
+        });
         let has_canonical_poi = group.iter().any(|e| {
             e.source != Source::Overture
                 && matches!(e.layer, Layer::Campus | Layer::Landmark | Layer::Venue)
@@ -1690,6 +1704,7 @@ fn select_primary_entity<'a>(
                     focus_center,
                     !has_house_number && !has_suffix && has_admin_or_place,
                     has_admin_division,
+                    has_exact_name_admin,
                     has_canonical_poi,
                 );
                 let sb = intra_amr_entity_score(
@@ -1698,6 +1713,7 @@ fn select_primary_entity<'a>(
                     focus_center,
                     !has_house_number && !has_suffix && has_admin_or_place,
                     has_admin_division,
+                    has_exact_name_admin,
                     has_canonical_poi,
                 );
                 sa.total_cmp(&sb)
@@ -1737,6 +1753,7 @@ fn intra_amr_entity_score(
     focus_center: Option<(f64, f64)>,
     demote_bare_street: bool,
     has_wof_admin: bool,
+    has_exact_name_admin: bool,
     has_canonical_poi: bool,
 ) -> f64 {
     let mut base = entity_selection_score(ent, focus_center);
@@ -1748,20 +1765,21 @@ fn intra_amr_entity_score(
     }
     if has_wof_admin && !is_container_layer(ent.layer) {
         if ent.source == Source::Overture {
-            // Never let an Overture POI named after a city/state (e.g. a venue named "San Francisco")
-            // shadow the canonical Locality/Region within the same AMR.
+            // Never let an Overture POI named after a city/state shadow the canonical
+            // Locality/Region within the same AMR.
             base -= 5.5;
-        } else if ent.source == Source::Geonames && normalize_attribute(&ent.name) != attr_norm {
-            // Never let a GeoNames landmark matching a city only via a secondary alias (e.g.
-            // `"Toronto Islands"` or `"Manchester Airport"` carrying alias `"toronto"`/`"manchester"`)
-            // shadow the canonical City Locality itself!
+        } else if ent.source == Source::Geonames
+            && (has_exact_name_admin || normalize_attribute(&ent.name) != attr_norm)
+        {
+            // Never let a GeoNames landmark shadow a city/region literally named `attr_norm`
+            // (e.g. `"Manchester"` city vs a same-name GeoNames station/landmark), while keeping
+            // shortcode-only conflicts like IATA airport `"SFO"` vs region shortcode `"SFO"` intact.
             base -= 5.5;
         }
     }
-    if has_canonical_poi && ent.source == Source::Overture {
-        // Prefer canonical OSM/GeoNames/WOF landmarks (e.g. Santa Monica Pier, Balboa Park)
-        // over noisy third-party Overture duplicates while keeping Overture full-strength
-        // whenever it fills genuine POI gaps (schools, clinics, civic facilities).
+    if has_canonical_poi && ent.source == Source::Overture && !is_container_layer(ent.layer) {
+        // Prefer canonical OSM/GeoNames/WOF landmarks over duplicate Overture POIs, without
+        // ever penalizing Overture administrative divisions (Locality/Region/Country).
         base -= 2.0;
     }
     base

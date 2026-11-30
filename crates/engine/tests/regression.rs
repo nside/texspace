@@ -1811,3 +1811,185 @@ fn multiline_international_vcf_addresses_baltic_ranges_and_prefixes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn city_prominence_vs_same_name_poi_and_global_reverse_hierarchy() {
+    let dir = std::env::temp_dir().join(format!("texspace_city_rev_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let shard_home = dir.join("shards/home");
+    let shard_border = dir.join("shards/a_border");
+    std::fs::create_dir_all(&shard_home).unwrap();
+    std::fs::create_dir_all(&shard_border).unwrap();
+
+    // 1. Border shard (alphabetically first) contains only a duplicate POI with no country/region,
+    //    while home shard contains the full Country/Region/Locality/Macrohood polygons + Manchester UK city
+    //    alongside a same-name GeoNames Landmark.
+    let border_db = shard_border.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &border_db,
+            vec![RawEntity {
+                source: Source::Overture,
+                layer: Layer::Venue,
+                source_id: "ov:coffee1".into(),
+                name: "Corner Coffee".into(),
+                shortcode: String::new(),
+                lat: 51.5136,
+                lon: -0.1365,
+                popularity: 0.40,
+                attributes: vec![normalize_attribute("Corner Coffee")],
+                parents: vec![],
+                geometry: Geometry::Point(Point::new(-0.1365, 51.5136)),
+                point_radius_m: 100.0,
+            }],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let home_db = shard_home.join("core.db");
+    let manchester_city = RawEntity {
+        source: Source::Overture,
+        layer: Layer::Locality,
+        source_id: "ov:manchester_uk".into(),
+        name: "Manchester".into(),
+        shortcode: String::new(),
+        lat: 53.4795,
+        lon: -2.2451,
+        popularity: 0.83,
+        attributes: vec!["manchester".into()],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(-2.2451, 53.4795)),
+        point_radius_m: 1000.0,
+    };
+    let manchester_gn_poi = RawEntity {
+        source: Source::Geonames,
+        layer: Layer::Landmark,
+        source_id: "gn:manchester_poi".into(),
+        name: "Manchester".into(),
+        shortcode: String::new(),
+        lat: 53.4869,
+        lon: -2.2654,
+        popularity: 0.72,
+        attributes: vec!["manchester".into()],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(-2.2654, 53.4869)),
+        point_radius_m: 500.0,
+    };
+    let london_pt = RawEntity {
+        source: Source::Geonames,
+        layer: Layer::Locality,
+        source_id: "gn:london".into(),
+        name: "London".into(),
+        shortcode: String::new(),
+        lat: 51.5074,
+        lon: -0.1278,
+        popularity: 0.97,
+        attributes: vec!["london".into()],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(-0.1278, 51.5074)),
+        point_radius_m: 2000.0,
+    };
+    let coffee_home = RawEntity {
+        source: Source::Overture,
+        layer: Layer::Venue,
+        source_id: "ov:coffee1".into(),
+        name: "Corner Coffee".into(),
+        shortcode: String::new(),
+        lat: 51.5136,
+        lon: -0.1365,
+        popularity: 0.40,
+        attributes: vec![normalize_attribute("Corner Coffee")],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(-0.1365, 51.5136)),
+        point_radius_m: 100.0,
+    };
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &home_db,
+            vec![
+                // Wide Country & Region polygons (centroid > 8 deg away tests full-shard PIP)
+                wof_poly(
+                    83001,
+                    Layer::Country,
+                    "United Kingdom",
+                    "GB",
+                    &[],
+                    55.5,
+                    -3.5,
+                    0.95,
+                    vec![],
+                    (49.5, -8.5, 61.0, 2.0),
+                ),
+                wof_poly(
+                    83002,
+                    Layer::Region,
+                    "England",
+                    "",
+                    &[],
+                    53.0,
+                    -1.5,
+                    0.90,
+                    vec![],
+                    (49.8, -6.5, 56.0, 2.0),
+                ),
+                wof_poly(
+                    83003,
+                    Layer::Macrohood,
+                    "Soho",
+                    "",
+                    &[],
+                    51.5140,
+                    -0.1355,
+                    0.45,
+                    vec![],
+                    (51.510, -0.140, 51.517, -0.130),
+                ),
+                london_pt,
+                coffee_home,
+                manchester_city,
+                manchester_gn_poi,
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let router_path = dir.join("router.db");
+    build_router_db(
+        &[
+            ShardInput { name: "a_border".into(), core_path: border_db, parcels_path: None },
+            ShardInput { name: "home".into(), core_path: home_db, parcels_path: None },
+        ],
+        &router_path,
+    )
+    .unwrap();
+
+    let engine = TexspaceEngine::open(&dir).unwrap();
+
+    // 1. `"Manchester"` must select the canonical Overture Locality (`53.4795`), not the GeoNames POI (`53.4869`).
+    let fwd = engine.query("Manchester", &QueryOptions::default()).unwrap();
+    assert!(!fwd.results.is_empty());
+    assert_eq!(fwd.results[0].layer, Layer::Locality);
+    assert!((fwd.results[0].lat - 53.4795).abs() < 0.001);
+
+    // 2. Multi-shard reverse at Soho must pick the home shard's rich hierarchy (`Soho, London, England`,
+    //    `country = United Kingdom`) over `a_border`'s stripped duplicate, AND keep `London` alongside `Soho`!
+    let rev = engine
+        .reverse(51.5136, -0.1365, &ReverseOptions { limit: 3, ..ReverseOptions::default() })
+        .unwrap();
+    assert!(!rev.results.is_empty());
+    let top = &rev.results[0];
+    assert_eq!(top.name, "Corner Coffee");
+    assert_eq!(top.hierarchy.macrohood.as_deref(), Some("Soho"));
+    assert_eq!(top.hierarchy.locality.as_deref(), Some("London"));
+    assert_eq!(top.hierarchy.region.as_deref(), Some("England"));
+    assert_eq!(top.hierarchy.country.as_deref(), Some("United Kingdom"));
+    assert!(
+        top.label.contains("Soho") && top.label.contains("London"),
+        "expected both Soho and London in label, got {}",
+        top.label
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
