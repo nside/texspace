@@ -1,8 +1,9 @@
 [package]
 name = "texspace-text"
-description = "Multilingual address normalization, sub-premise/PO Box extraction, Plus Codes, and Roaring trigram indexing for texspace"
+description = "Address normalization, sub-premise extraction, Plus Codes, and trigram indexing for texspace"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

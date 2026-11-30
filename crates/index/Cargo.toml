@@ -1,8 +1,9 @@
 [package]
 name = "texspace-index"
-description = "Partitioned mmap SQLite index builder, reader, and Planet Router v3 for texspace"
+description = "Partitioned mmap SQLite index builder, reader, and shard router for texspace"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

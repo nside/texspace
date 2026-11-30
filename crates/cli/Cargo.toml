@@ -1,8 +1,9 @@
 [package]
 name = "texspace"
-description = "Pure-Rust planet-scale rooftop geocoding CLI, HTTP server, and native MCP server"
+description = "CLI, HTTP server, and MCP server for the texspace SQLite+S2 geocoder"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

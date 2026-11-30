@@ -1,8 +1,9 @@
 [package]
 name = "texspace-spatial"
-description = "S2 hierarchical cell-union footprints, galloping intersection, and WKB/WKT codecs for texspace"
+description = "S2 cell-union footprints, galloping intersection, and WKB/WKT codecs for texspace"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

@@ -1,8 +1,9 @@
 [package]
 name = "texspace-ffi"
-description = "Pure-Rust C ABI shared library and Python FFI bindings for texspace"
+description = "C ABI shared/static library and Python/mobile FFI bindings for texspace"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

@@ -71,7 +71,7 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         }
 
         let mut attrs = vec![norm.clone()];
-        // Index school/facility short aliases (`"parkview elementary school"` -> `"parkview elementary"`).
+        // Index school/facility short aliases without trailing "school" (e.g. `"oak elementary"`).
         for suffix in [
             " school",
             " hospital",

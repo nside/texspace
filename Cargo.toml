@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/spatial",
     "crates/text",
@@ -16,9 +16,9 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nside/texspace"
-homepage = "https://github.com/nside/texspace"
+homepage = "https://texspace.dev"
 authors = ["Denis Laprise <git@2ni.net>"]
-keywords = ["geocoding", "geospatial", "sqlite", "s2", "mcp"]
+keywords = ["geocoding", "geospatial", "sqlite", "s2"]
 categories = ["science::geo", "database-implementations"]
 
 [workspace.dependencies]

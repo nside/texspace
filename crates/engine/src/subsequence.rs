@@ -173,9 +173,8 @@ pub fn map_subsequences_with_skip(
         .into_iter()
         .filter(|(sub, lookup_text, _)| {
             // Exact-first short-circuit: skip when all tokens are already exact-covered,
-            // EXCEPT allow multi-token street-suffixed spans (e.g. `"tents ferry ct"`) so two
-            // coincidental unrelated exact pieces (`"tents"` + `"ferry ct"`) cannot block fuzzy
-            // recovery of the full street name (`"trents ferry ct"`).
+            // except allow multi-token street-suffixed spans so coincidental unrelated single-token
+            // matches cannot block fuzzy recovery of the full street name.
             let ends_with_street_suffix = sub.len >= 2
                 && lookup_text
                     .split_whitespace()
@@ -192,12 +191,11 @@ pub fn map_subsequences_with_skip(
                     }
                 }
                 let last_bit = 1u64 << (sub.start + sub.len - 1);
-                // Never end a multi-token fuzzy span with an exact 2-letter state/city code (`"pinedale ca"` -> `"pinedale ct"`).
+                // Never end a multi-token fuzzy span with an exact 2-letter region code.
                 if (last_bit & exact_two_letter_mask) != 0 {
                     return false;
                 }
-                // For 3+ token spans, don't let fuzzy cannibalize a trailing exact city/place token
-                // (e.g. `"parkview elementary chico"` -> `"parkview elementary school"`).
+                // For 3+ token spans, don't let fuzzy cannibalize a trailing exact city/place token.
                 if sub.len >= 3 && (last_bit & exact_place_token_mask) != 0 {
                     return false;
                 }

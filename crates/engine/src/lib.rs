@@ -2,6 +2,7 @@ pub mod autocomplete;
 pub mod gbdt_model;
 pub mod ranker;
 pub mod relational;
+pub(crate) mod rescue;
 pub mod resolve;
 pub mod reverse;
 pub mod router;

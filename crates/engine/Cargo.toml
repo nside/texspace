@@ -1,8 +1,9 @@
 [package]
 name = "texspace-engine"
-description = "Embeddable pure-Rust sub-2ms planet-scale TEXSPACE geocoding, reverse, autocomplete, and nearby search engine"
+description = "Embeddable Rust geocoding engine (forward, reverse, autocomplete, nearby)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

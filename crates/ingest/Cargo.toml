@@ -1,8 +1,9 @@
 [package]
 name = "texspace-ingest"
-description = "Streaming geospatial importers (Overture Maps, OSM PBF, WOF, OpenAddresses, GeoNames, parcels, overlays) for texspace"
+description = "Geospatial data importers (Overture Maps, OSM PBF, WOF, OpenAddresses, GeoNames) for texspace"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
