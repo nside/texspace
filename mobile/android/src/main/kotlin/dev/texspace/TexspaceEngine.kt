@@ -17,6 +17,7 @@ internal object TexspaceNative {
     external fun openPacks(packsJson: String, overlaysJson: String?): Long
     external fun close(handle: Long)
     external fun version(): String
+    external fun decompressZstd(srcZstPath: String, dstPath: String): Int
     external fun metaJson(handle: Long): String
     external fun searchJson(handle: Long, query: String, optsJson: String?): String
     external fun autocompleteJson(handle: Long, prefix: String, optsJson: String?): String

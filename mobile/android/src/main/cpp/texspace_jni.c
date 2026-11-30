@@ -53,7 +53,21 @@ JNIEXPORT jstring JNICALL
 Java_dev_texspace_TexspaceNative_version(JNIEnv* env, jclass cls) {
     (void)cls;
     const char* v = texspace_version();
-    return (*env)->NewStringUTF(env, v ? v : "0.1.0");
+    return (*env)->NewStringUTF(env, v ? v : "0.2.0");
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_texspace_TexspaceNative_decompressZstd(
+    JNIEnv* env, jclass cls, jstring srcZstPath, jstring dstPath
+) {
+    (void)cls;
+    if (!srcZstPath || !dstPath) return -1;
+    const char* src = (*env)->GetStringUTFChars(env, srcZstPath, NULL);
+    const char* dst = (*env)->GetStringUTFChars(env, dstPath, NULL);
+    int rc = texspace_decompress_zstd(src, dst);
+    (*env)->ReleaseStringUTFChars(env, srcZstPath, src);
+    (*env)->ReleaseStringUTFChars(env, dstPath, dst);
+    return (jint)rc;
 }
 
 JNIEXPORT jstring JNICALL

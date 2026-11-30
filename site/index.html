@@ -1034,15 +1034,15 @@
             <div class="mobile-step">
               <div class="step-num">2</div>
               <div>
-                <strong>Zero On-Device <code>router.db</code> Rebuild</strong>
-                <p>Drop <code>world_base.db</code> + any downloaded metro <code>.db</code> files into one folder. <code>TexspaceEngine.openPacks()</code> bbox-prunes and merges results automatically across packs.</p>
+                <strong>Smart Geo-Download + Built-in Zstd + LRU Eviction</strong>
+                <p>Pass the user's GPS <code>(lat, lon)</code> to <code>manager.ensureEngine()</code>: auto-picks their local city/metro pack (<code>preferMetro</code> or <code>preferCompact</code>), unpacks via built-in pure-Rust <code>ruzstd</code> with zero extra deps, upgrades on new releases, and LRU-evicts old cities.</p>
               </div>
             </div>
             <div class="mobile-step">
               <div class="step-num">3</div>
               <div>
-                <strong>Pre-Compiled Native Mobile Binaries on GitHub Releases</strong>
-                <p>Ship with universal iOS/macOS <code>TexspaceFFI.xcframework.zip</code> + Android <code>arm64-v8a / armeabi-v7a / x86_64</code> JNI libs &mdash; no local Rust toolchain required.</p>
+                <strong>Zero On-Device <code>router.db</code> Rebuild + Pre-Built Mobile Binaries</strong>
+                <p>Drop <code>world_base.db</code> + local metro <code>.db</code> packs into one folder &mdash; <code>openPacks()</code> bbox-prunes automatically. Grab universal iOS <code>TexspaceFFI.xcframework.zip</code> &amp; Android JNI libs straight from GitHub Releases.</p>
               </div>
             </div>
           </div>
@@ -1165,7 +1165,7 @@
           </div>
 
           <div class="install-bar">
-            <code id="mobile-pull-cmd"><span class="prompt">$</span>texspace pull --mobile world_base,sf_city -o ./mobile</code>
+            <code id="mobile-pull-cmd"><span class="prompt">$</span>texspace pull --mobile --near 37.7749,-122.4194 -o ./mobile</code>
             <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
           </div>
 
@@ -1262,13 +1262,16 @@ texspace batch --db ./texspace-data --input addresses.csv --output geocoded.csv<
           <button class="copy-btn" data-copy="#code-swift">Copy</button>
 <pre id="code-swift"><span class="tok-k">import</span> Texspace
 
-<span class="tok-c">// 1. Fetch live R2 catalog &amp; mount world_base.db + any downloaded city packs</span>
+<span class="tok-c">// 1. Smart geo-download from GPS / CLLocation (zero third-party zstd deps!)</span>
+<span class="tok-c">//    Auto-picks local metro + world_base, SHA-256 verifies, LRU-evicts old cities</span>
 <span class="tok-k">let</span> manager = <span class="tok-k">try</span> TexspacePackManager(packsDirectory: packsDir)
-<span class="tok-k">let</span> catalog = <span class="tok-k">try await</span> manager.fetchCatalog() <span class="tok-c">// shards.texspace.dev/mobile/latest.json</span>
-<span class="tok-k">let</span> engine  = <span class="tok-k">try await</span> manager.openInstalledEngine()
+<span class="tok-k">let</span> (engine, res) = <span class="tok-k">try await</span> manager.ensureEngine(
+    forLat: 37.7749, lon: -122.4194,
+    policy: .init(strategy: .preferCompact, includeWorldBase: <span class="tok-k">true</span>, maxInstalledMetros: 2)
+)
 
 <span class="tok-c">// 2. 100% offline rooftop search &amp; reverse geocode (9.8 MB peak RAM, ~1-5 ms)</span>
-<span class="tok-k">let</span> search = <span class="tok-k">try</span> engine.search(<span class="tok-s">"221B Baker St, London"</span>, options: .init(limit: 3))
+<span class="tok-k">let</span> search = <span class="tok-k">try</span> engine.search(<span class="tok-s">"4865 Mission St Apt 4B, San Francisco"</span>, options: .init(limit: 3))
 <span class="tok-k">let</span> rev    = <span class="tok-k">try</span> engine.reverse(lat: 48.8584, lon: 2.2945) <span class="tok-c">// Tour Eiffel via world_base</span></pre>
         </div>
 
@@ -1276,14 +1279,17 @@ texspace batch --db ./texspace-data --input addresses.csv --output geocoded.csv<
           <button class="copy-btn" data-copy="#code-kotlin">Copy</button>
 <pre id="code-kotlin"><span class="tok-k">import</span> dev.texspace.*
 
-<span class="tok-c">// 1. Discover &amp; mount installed offline SQLite packs (zero router.db rebuild on device)</span>
+<span class="tok-c">// 1. Smart geo-download from device GPS (built-in pure-Rust zstd unpacker + LRU cap)</span>
 <span class="tok-k">val</span> manager = TexspacePackManager(File(context.filesDir, <span class="tok-s">"texspace_packs"</span>))
-<span class="tok-k">val</span> catalog = manager.fetchCatalog() <span class="tok-c">// 17 pre-built packs on Cloudflare R2</span>
+<span class="tok-k">val</span> (engine, res) = manager.ensureEngine(
+    lat = location.latitude, lon = location.longitude,
+    policy = SmartDownloadPolicy(strategy = PackSelectionStrategy.PREFER_METRO, maxInstalledMetros = 2)
+)
 
-<span class="tok-c">// 2. Thread-safe JNI wrapper around libtexspace_ffi.so (4.4 MB, arm64-v8a/v7a/x86_64)</span>
-manager.openInstalledEngine().use { engine -&gt;
-    <span class="tok-k">val</span> hits = engine.search(<span class="tok-s">"4865 Mission St Apt 4B, San Francisco"</span>)
-    <span class="tok-k">val</span> rev  = engine.reverse(lat = 37.72047, lon = -122.43765)
+<span class="tok-c">// 2. Thread-safe JNI wrapper around libtexspace_ffi.so (arm64-v8a/v7a/x86_64)</span>
+engine.use { geo -&gt;
+    <span class="tok-k">val</span> hits = geo.search(<span class="tok-s">"221B Baker St, London"</span>)
+    <span class="tok-k">val</span> rev  = geo.reverse(lat = 51.52376, lon = -0.15847)
 }</pre>
         </div>
 

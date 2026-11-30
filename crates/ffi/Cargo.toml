@@ -16,6 +16,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 rayon.workspace = true
+ruzstd = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 texspace-engine.workspace = true

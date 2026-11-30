@@ -120,6 +120,42 @@ pub extern "C" fn texspace_version() -> *const c_char {
     VERSION.as_ptr() as *const c_char
 }
 
+/// Stream-decompress a `.zst` mobile pack file (`src_zst_path`) to `dst_path` using pure-Rust
+/// `ruzstd` (zero external zstd dependency on iOS / Android).
+/// Returns `0` on success, or a negative error code on failure.
+#[no_mangle]
+pub extern "C" fn texspace_decompress_zstd(
+    src_zst_path: *const c_char,
+    dst_path: *const c_char,
+) -> i32 {
+    let (Some(src_str), Some(dst_str)) = (cstr_to_str(src_zst_path), cstr_to_str(dst_path)) else {
+        return -1;
+    };
+    let src_file = match std::fs::File::open(src_str) {
+        Ok(f) => f,
+        Err(_) => return -2,
+    };
+    let mut reader = std::io::BufReader::with_capacity(64 * 1024, src_file);
+    let mut decoder = match ruzstd::decoding::StreamingDecoder::new(&mut reader) {
+        Ok(d) => d,
+        Err(_) => return -3,
+    };
+    let dst_file = match std::fs::File::create(dst_str) {
+        Ok(f) => f,
+        Err(_) => return -4,
+    };
+    let mut writer = std::io::BufWriter::with_capacity(64 * 1024, dst_file);
+    if std::io::copy(&mut decoder, &mut writer).is_err() {
+        let _ = std::fs::remove_file(dst_str);
+        return -5;
+    }
+    if std::io::Write::flush(&mut writer).is_err() {
+        let _ = std::fs::remove_file(dst_str);
+        return -6;
+    }
+    0
+}
+
 /// Free a handle opened via `texspace_open`, `texspace_open_with_overlays`, or `texspace_open_packs`.
 #[no_mangle]
 pub extern "C" fn texspace_close(handle: *mut TexspaceHandle) {
@@ -542,6 +578,33 @@ mod tests {
         assert_eq!(vr["results"][0]["label"], "Golden Gate Bridge");
 
         texspace_close(handle);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ffi_decompress_zstd_roundtrip() {
+        assert_ne!(texspace_decompress_zstd(std::ptr::null(), std::ptr::null()), 0);
+        let uniq = format!(
+            "texspace_ffi_zstd_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let tmp = std::env::temp_dir().join(uniq);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let src = tmp.join("sample.zst");
+        let dst = tmp.join("sample.out");
+        let zst_bytes: &[u8] = &[
+            40, 181, 47, 253, 4, 88, 121, 0, 0, 104, 101, 108, 108, 111, 32, 116, 101, 120, 115,
+            112, 97, 99, 101, 33, 148, 178, 225, 79,
+        ];
+        std::fs::write(&src, zst_bytes).unwrap();
+        let c_src = CString::new(src.to_string_lossy().as_ref()).unwrap();
+        let c_dst = CString::new(dst.to_string_lossy().as_ref()).unwrap();
+        assert_eq!(texspace_decompress_zstd(c_src.as_ptr(), c_dst.as_ptr()), 0);
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello texspace!");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

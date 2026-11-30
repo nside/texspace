@@ -38,41 +38,70 @@ Test any pack immediately from the CLI with `texspace pull --mobile --list` or `
 
 ---
 
-## iOS / macOS (Swift Package)
+## iOS / macOS (Swift Package — Smart Geo-Download + Built-in Zstd)
+
+Zero third-party dependencies (`libtexspace_ffi` ships a built-in pure-Rust `ruzstd` unpacker). Pass the device's current GPS coordinate (or a `CLLocation`) to automatically download only the pack covering the user's geo, skip already-current packs, auto-upgrade on new monthly releases, and LRU-evict old cities:
 
 ```swift
 import Texspace
 
 let manager = try TexspacePackManager(packsDirectory: packsDir)
-let catalog = try await manager.fetchCatalog()
 
-// After downloading `world_base` + e.g. `sf_bay` (SHA-256 verified):
-let engine = try await manager.openInstalledEngine()
+// Option 1: 1-line smart download + open engine from GPS / CLLocation
+// (Downloads sf_bay 27.7 MB + world_base 31.7 MB, or set .preferCompact + includeWorldBase: false for just 5.2 MB sf_city!)
+let (engine, result) = try await manager.ensureEngine(
+    forLat: 37.7749,
+    lon: -122.4194,
+    policy: .init(strategy: .preferMetro, includeWorldBase: true, maxInstalledMetros: 2)
+)
 let hits = try engine.search("4865 Mission St Apt 4B, San Francisco", options: .init(limit: 3))
-let rev = try engine.reverse(lat: 37.72047, lon: -122.43765)
+let rev  = try engine.reverse(lat: 37.72047, lon: -122.43765)
+
+// Option 2: Preview download size first (e.g., for cellular confirmation UI)
+let catalog = try await manager.fetchCatalog()
+let plan    = await manager.planSmartDownload(forLat: 37.7749, lon: -122.4194, catalog: catalog)
+// plan.matchedMetro?.name == "San Francisco Bay Area, US", plan.totalDownloadBytes == 27_700_000
+if !plan.isUpToDate {
+    _ = try await manager.executeSmartDownload(plan)
+}
 ```
 
-Build the iOS device + simulator XCFramework:
+Build the iOS device + simulator + macOS universal XCFramework:
 ```bash
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 ./mobile/ios/build_xcframework.sh
 ```
 
 ---
 
-## Android (Kotlin + JNI)
+## Android (Kotlin + JNI — Smart Geo-Download + Built-in Zstd)
 
 ```kotlin
 import dev.texspace.*
 
 val manager = TexspacePackManager(File(context.filesDir, "texspace_packs"))
-val catalog = manager.fetchCatalog()
 
-// Open all installed offline packs (`world_base.db` + metro `.db` files)
-manager.openInstalledEngine().use { engine ->
-    val resp = engine.search("10 Downing Street, London")
-    val rev = engine.reverse(51.5034, -0.1276)
+// Option 1: 1-line smart geo-download + open engine (zero external zstd dep!)
+val (engine, result) = manager.ensureEngine(
+    lat = location.latitude,
+    lon = location.longitude,
+    policy = SmartDownloadPolicy(
+        strategy = PackSelectionStrategy.PREFER_METRO, // or PREFER_COMPACT (e.g. 5.2 MB sf_city)
+        includeWorldBase = true,
+        maxInstalledMetros = 2 // LRU eviction when user travels to new geos
+    )
+)
+engine.use { geo ->
+    val resp = geo.search("221B Baker St, London")
+    val rev  = geo.reverse(51.52376, -0.15847)
 }
+```
+
+Or test the exact same smart geo-resolver from the CLI:
+```bash
+# Auto-detect the pack covering a coordinate (or preview with --dry-run)
+texspace pull --mobile --near 37.7749,-122.4194 -o data/mobile
+texspace pull --mobile --near 37.7749,-122.4194 --compact-geo --no-world-base -o data/mobile  # 5.2 MB only!
 ```
 
 Build native `.so` libraries (`arm64-v8a`, `armeabi-v7a`, `x86_64`):

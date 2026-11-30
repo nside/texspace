@@ -21,6 +21,9 @@ TexspaceHandle* texspace_open_packs(const char* packs_json, const char* overlays
 /* Return static library version string (do NOT free). */
 const char* texspace_version(void);
 
+/* Stream-decompress a .db.zst mobile pack into dst_path using pure-Rust ruzstd. Returns 0 on success. */
+int texspace_decompress_zstd(const char* src_zst_path, const char* dst_path);
+
 /* Close and free a TexspaceHandle. */
 void texspace_close(TexspaceHandle* handle);
 

@@ -243,10 +243,11 @@ Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraf
 - **In-Vehicle, Drones & Robotics:** Link `libtexspace_ffi.a` statically on Linux ARM64, iOS, or Android with zero background daemons.
 
 ```bash
-# List all 17 mobile offline packs (global base + 16 major metros)
-texspace pull --mobile --list
+# Smart geo-aware pull: pass any GPS lat,lon to auto-pick the user's local city/metro pack
+texspace pull --mobile --near 37.7749,-122.4194 --out data/mobile
+texspace pull --mobile --near 37.7749,-122.4194 --compact-geo --no-world-base --out data/mobile  # 5.2 MB only!
 
-# Pull the global base gazetteer (31.7 MB) + SF City full rooftops (5.2 MB) in <2s
+# Or pull specific packs explicitly (`--list` shows all 17 live packs)
 texspace pull --mobile world_base,sf_city --out data/mobile
 
 # Engine auto-mounts all *.db mobile packs in the directory (`multi_pack` mode)
@@ -263,26 +264,27 @@ texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through seamlessl
 | **`tokyo` / `paris` / `nyc_metro` / `sf_bay` / `la_metro`** | **`21.2 – 35.7 MB`** | `68 – 119 MB` | Megacity rooftops (`393k – 1.19M` kept anchors representing up to `3.09M` addresses) |
 | **`london`** | **`43.6 MB`** | `189.8 MB` | Greater London rooftops + full 7-char UK postcodes (`SW1A 1AA`) |
 
-**iOS / macOS (Swift Package — [`mobile/ios/`](mobile/ios/), pre-compiled `TexspaceFFI.xcframework.zip` on [Releases](https://github.com/nside/texspace/releases)):**
+**iOS / macOS (Swift Package — [`mobile/ios/`](mobile/ios/), zero external zstd deps, pre-compiled `TexspaceFFI.xcframework.zip` on [Releases](https://github.com/nside/texspace/releases)):**
 ```swift
 import Texspace
 
 let manager = try TexspacePackManager(packsDirectory: packsDir)
-let catalog = try await manager.fetchCatalog()          // shards.texspace.dev/mobile/latest.json
-let engine  = try await manager.openInstalledEngine()   // auto-mounts world_base.db + metro *.db
-let hits    = try engine.search("221B Baker St, London", options: .init(limit: 3))
-let rev     = try engine.reverse(lat: 48.8584, lon: 2.2945) // 0.28ms via world_base.db
+// Smart geo-download: resolves user's GPS -> local metro pack + world_base, SHA-256 verifies,
+// unpacks with built-in pure-Rust zstd, LRU-evicts old cities, and returns a ready engine:
+let (engine, _) = try await manager.ensureEngine(forLat: 37.7749, lon: -122.4194)
+let hits = try engine.search("4865 Mission St Apt 4B, San Francisco", options: .init(limit: 3))
+let rev  = try engine.reverse(lat: 48.8584, lon: 2.2945) // 0.28ms via world_base.db
 ```
 
-**Android (Kotlin + JNI — [`mobile/android/`](mobile/android/), pre-compiled `texspace-android-jni.zip` on [Releases](https://github.com/nside/texspace/releases)):**
+**Android (Kotlin + JNI — [`mobile/android/`](mobile/android/), zero external zstd deps, pre-compiled `texspace-android-jni.zip` on [Releases](https://github.com/nside/texspace/releases)):**
 ```kotlin
 import dev.texspace.*
 
 val manager = TexspacePackManager(File(context.filesDir, "texspace_packs"))
-val catalog = manager.fetchCatalog()
-manager.openInstalledEngine().use { engine ->
-    val hits = engine.search("4865 Mission St Apt 4B, San Francisco")
-    val rev  = engine.reverse(lat = 37.72047, lon = -122.43765)
+val (engine, _) = manager.ensureEngine(lat = location.latitude, lon = location.longitude)
+engine.use { geo ->
+    val hits = geo.search("221B Baker St, London")
+    val rev  = geo.reverse(lat = 51.52376, lon = -0.15847)
 }
 ```
 
