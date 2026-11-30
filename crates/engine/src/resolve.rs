@@ -121,17 +121,32 @@ pub fn resolve_and_rank_with_unit(
         }
     }
 
-    // Track any exact-matched OR likely 4–5 digit postal code in the query (including ZIPs
-    // belonging to another shard, such as Hawaii `96782` or Mexico `72103`) so interpretations
-    // that drop a valid postal code to chase a remote street address get penalized.
+    // Track any exact-matched OR likely 4–5 digit postal code OR fine unit postcode (UK/CA/NL
+    // full postcodes like `CB24 5NQ`, `AB11 6DB`, `V6H 3J9`, `2012ST`) in the query so
+    // interpretations that drop a valid postal code to chase a remote street address get penalized.
     let mut query_zip_mask: u64 = 0;
+    let mut fine_unit_zip_mask: u64 = 0;
+    let mut exact_zip_centers: Vec<(u64, f64, f64)> = Vec::new();
     for amr in amrs {
-        if amr.exact
-            && amr.subseq.len == 1
-            && (4..=5).contains(&amr.attr.norm.len())
-            && amr.attr.norm.chars().all(|c| c.is_ascii_digit())
-        {
-            query_zip_mask |= amr.subseq.mask;
+        if amr.exact {
+            let is_num_zip = amr.subseq.len == 1
+                && (4..=5).contains(&amr.attr.norm.len())
+                && amr.attr.norm.chars().all(|c| c.is_ascii_digit());
+            let is_fine_intl_zip = (1..=2).contains(&amr.subseq.len)
+                && is_fine_unit_postcode(&amr.attr.norm);
+            if is_num_zip || is_fine_intl_zip {
+                query_zip_mask |= amr.subseq.mask;
+                if is_fine_intl_zip {
+                    fine_unit_zip_mask |= amr.subseq.mask;
+                }
+                if (is_fine_intl_zip || amr.attr.norm.len() == 5)
+                    && amr.attr.footprint.area_steradians() < 5.0e-5
+                {
+                    if let Some((zla, zlo)) = amr.attr.footprint.approx_center() {
+                        exact_zip_centers.push((amr.subseq.mask, zla, zlo));
+                    }
+                }
+            }
         }
     }
     for (idx, tok) in tokens.iter().enumerate() {
@@ -252,15 +267,34 @@ pub fn resolve_and_rank_with_unit(
             .collect();
 
         // Penalize interpretations with <= 1 non-region/country AMR (e.g. just `["paula st"]` or
-        // `["12th st", "ca"]`) that completely drop a valid 5-digit ZIP code present in the query
-        // (prevents remote street hits across counties or across shards from beating the real ZIP/city).
+        // `["12th st", "ca"]` or `["via 24 maggio", "emilia romagna"]`) that completely drop a
+        // valid postal code present in the query (prevents remote street hits across counties or
+        // across shards from beating the real ZIP/city). Treat a group containing a Country/Region
+        // without any Locality/Macrohood/PostalCode/Neighbourhood/Street as broad-only even when
+        // an incidental Overture venue shares the state/region name.
         let non_admin_broad_amrs = entities_per_amr
             .iter()
             .filter(|group| {
-                !group.is_empty()
-                    && !group
-                        .iter()
-                        .all(|e| matches!(e.layer, Layer::Country | Layer::Region))
+                if group.is_empty() {
+                    return false;
+                }
+                let has_broad = group
+                    .iter()
+                    .any(|e| matches!(e.layer, Layer::Country | Layer::Region));
+                let has_local_or_street = group.iter().any(|e| {
+                    matches!(
+                        e.layer,
+                        Layer::Locality
+                            | Layer::Macrohood
+                            | Layer::PostalCode
+                            | Layer::Neighbourhood
+                            | Layer::Microhood
+                            | Layer::Street
+                            | Layer::Address
+                            | Layer::Parcel
+                    )
+                });
+                !(has_broad && !has_local_or_street)
             })
             .count();
         let interp_cov_ratio =
@@ -391,13 +425,26 @@ pub fn resolve_and_rank_with_unit(
         // Pool sibling segments of the same normalized street name (preserving directional identity
         // so `"e washington blvd"` and `"w washington blvd"` stay distinct) across Level-10 S2 cell
         // borders, and score directional concordance explicitly.
-        // Tuple: (rep_ent, hit, tok_idx, dir_adj, extra_covered, extra_cov_mask)
-        let mut best_addr_hit: Option<(&EntityRecord, HouseNumberResolution, usize, f64, usize, u64)> =
-            None;
+        // Tuple: (rep_ent, hit, tok_idx, dir_adj, pos_bias, extra_covered, extra_cov_mask)
+        let mut best_addr_hit: Option<(
+            &EntityRecord,
+            HouseNumberResolution,
+            usize,
+            f64,
+            f64,
+            usize,
+            u64,
+        )> = None;
         if !unmapped_house_nums.is_empty() {
             for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
                 let amr_sub = &amrs[amr_idx].subseq;
                 let (q_dir, dir_outside_sub) = extract_query_directional(tokens, amr_sub);
+                let has_leading_hn = unmapped_house_nums.iter().any(|(idx, lh)| {
+                    *idx < amr_sub.start
+                        && is_house_number_adjacent(tokens, *idx, amr_sub)
+                        && lh.len() <= 5
+                        && (*idx >= 64 || (query_zip_mask & (1u64 << *idx)) == 0)
+                });
 
                 // Group sibling street segments by normalized name (retains E/W/N/S distinction).
                 let mut street_buckets: HashMap<String, Vec<&EntityRecord>> = HashMap::new();
@@ -882,17 +929,29 @@ pub fn resolve_and_rank_with_unit(
                             let dist_to_focus = anchor_center
                                 .map(|(fla, flo)| haversine_meters(hit.lat, hit.lon, fla, flo))
                                 .unwrap_or(0.0);
-                            let new_quality =
-                                (house_kind_priority(hit.kind) as f64) * 2.5 + dir_adj + pc_adj;
+                            // When a street has BOTH a leading house number (`6800 Cypress Rd`) AND
+                            // a trailing bare number (`209` in `"6800 Cypress Rd 209 Plantation"`),
+                            // prefer the leading house number over the undesignated trailing suite.
+                            let is_trailing_after_leading = has_leading_hn
+                                && *tok_idx >= amr_sub.start + amr_sub.len
+                                && !tokens
+                                    .get(amr_sub.start + amr_sub.len)
+                                    .is_some_and(|t| matches!(t.as_str(), "no" | "nr" | "d"));
+                            let pos_bias = if is_trailing_after_leading { -3.0 } else { 0.0 };
+                            let new_quality = (house_kind_priority(hit.kind) as f64) * 2.5
+                                + dir_adj
+                                + pc_adj
+                                + pos_bias;
                             let better = match &best_addr_hit {
                                 None => true,
-                                Some((_, prev, _, prev_dir_adj, _, _)) => {
+                                Some((_, prev, _, prev_dir_adj, prev_pos_bias, _, _)) => {
                                     let prev_pc_adj =
                                         postcode_concordance_adjust(&prev.postcode, &query_postcodes);
                                     let prev_quality =
                                         (house_kind_priority(prev.kind) as f64) * 2.5
                                             + prev_dir_adj
-                                            + prev_pc_adj;
+                                            + prev_pc_adj
+                                            + prev_pos_bias;
                                     new_quality > prev_quality + 0.05
                                         || ((new_quality - prev_quality).abs() <= 0.05
                                             && dist_to_focus
@@ -911,6 +970,7 @@ pub fn resolve_and_rank_with_unit(
                                     hit,
                                     *tok_idx,
                                     dir_adj,
+                                    pos_bias,
                                     extra_covered,
                                     extra_mask,
                                 ));
@@ -921,7 +981,8 @@ pub fn resolve_and_rank_with_unit(
             }
         }
 
-        if let Some((street_ent, hit, _tok_idx, dir_adj, extra_covered, extra_mask)) = best_addr_hit
+        if let Some((street_ent, hit, _tok_idx, dir_adj, _pos_bias, extra_covered, extra_mask)) =
+            best_addr_hit
         {
             let covered_tokens =
                 (interp.covered_mask.count_ones() as usize + 1 + extra_covered) as f64;
@@ -975,7 +1036,9 @@ pub fn resolve_and_rank_with_unit(
             let pc_concordance = postcode_concordance_adjust(&hit.postcode, &query_postcodes);
             // If an ungrounded single-street interpretation (no agreeing city/postcode/suburb AMR)
             // explicitly conflicts with the query's postal code, penalize decisively so a remote
-            // wrong-city address (e.g. 300km away in France/US) never beats the real city/postcode.
+            // wrong-city address (e.g. Molinella `40062` vs Fidenza `43036`) never beats the real
+            // city/postcode — while preserving genuine in-city ZIP-boundary rooftops (e.g. Memphis
+            // `38117` vs `38137` where `non_admin_broad_amrs >= 2` because the city matched!).
             let ungrounded_pc_conflict = if pc_concordance < 0.0 && non_admin_broad_amrs <= 1 {
                 3.0
             } else {
@@ -1068,6 +1131,7 @@ pub fn resolve_and_rank_with_unit(
             ) && (covered_tokens / meaningful_token_count) >= 0.80
                 && dir_adj >= 0.0
                 && dropped_zip_penalty == 0.0
+                && ungrounded_pc_conflict == 0.0
                 && !outside_compact_locality
             {
                 has_strong_exact_hit = true;
@@ -1187,6 +1251,51 @@ pub fn resolve_and_rank_with_unit(
         } else {
             0.0
         };
+        // When falling back to a bare Street centerline WITHOUT a resolved house number, if the
+        // interpretation also matched a fine unit-level postcode (UK `AB11 6DB` / `RG22 4ES`,
+        // Canada `V6H 3J9`, Netherlands `2012ST`), project onto the street near that postcode
+        // (or snap to the ~50-100m unit postcode centroid) rather than returning a 1-5km-off
+        // street midpoint!
+        let (mut out_lat, mut out_lon) = (primary.lat, primary.lon);
+        if primary.layer == Layer::Street {
+            if let Some((snap_lat, snap_lon)) = snap_street_to_micro_postcode(
+                primary,
+                &interp.amr_indices,
+                &entities_per_amr,
+                amrs,
+                &all_ents,
+            ) {
+                out_lat = snap_lat;
+                out_lon = snap_lon;
+            }
+        }
+        let fuzzy_dropped_zip_penalty =
+            if avg_text < 0.96 && query_zip_mask != 0 && (interp.covered_mask & query_zip_mask) == 0
+            {
+                2.5
+            } else {
+                0.0
+            };
+        // Penalize non-rooftop fallbacks that dropped (or only covered the broad outward prefix of)
+        // an exact ~50-100m unit postcode (`GL54 3EZ` -> `GL54`, `T6B2K4` -> Beaumont, `L9S 3T2` -> Essa),
+        // or bare unnumbered Streets that dropped an exact 5-digit postcode and landed > 12 km away
+        // (`Lahnstraße, Euskirchen 53879` vs `45478` Mülheim an der Ruhr 87 km away!).
+        let fine_zip_drop_penalty = if fine_unit_zip_mask != 0
+            && (interp.covered_mask & fine_unit_zip_mask) != fine_unit_zip_mask
+        {
+            2.6
+        } else {
+            0.0
+        };
+        let far_street_zip_drop_penalty = if primary.layer == Layer::Street
+            && exact_zip_centers.iter().any(|&(zmask, zla, zlo)| {
+                (interp.covered_mask & zmask) == 0
+                    && haversine_meters(out_lat, out_lon, zla, zlo) > 25_000.0
+            }) {
+            3.2
+        } else {
+            0.0
+        };
         let heuristic = compute_score(
             cov_ratio,
             avg_text,
@@ -1196,9 +1305,12 @@ pub fn resolve_and_rank_with_unit(
             0.0,
             0.0,
             focus_point,
-            (primary.lat, primary.lon),
+            (out_lat, out_lon),
         ) + single_admin_pop_boost
             - dropped_zip_penalty
+            - fuzzy_dropped_zip_penalty
+            - fine_zip_drop_penalty
+            - far_street_zip_drop_penalty
             - overture_tiebreak;
         let feats = build_rank_features(
             covered_tokens,
@@ -1256,8 +1368,8 @@ pub fn resolve_and_rank_with_unit(
             source_id: primary.source_id.clone(),
             name: primary.name.clone(),
             label,
-            lat: primary.lat,
-            lon: primary.lon,
+            lat: out_lat,
+            lon: out_lon,
             score,
             confidence,
             match_type: "entity".to_string(),
@@ -1274,6 +1386,7 @@ pub fn resolve_and_rank_with_unit(
         });
     }
 
+    apply_intra_shard_grounding_guard(&mut raw_results);
     raw_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
 
     // Deduplicate results pointing to the same entity/address or nearly identical place.
@@ -1570,7 +1683,7 @@ fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
     {
         return true;
     }
-    matches!(tokens[idx].as_str(), "no" | "nr")
+    matches!(tokens[idx].as_str(), "no" | "nr" | "d")
         && tokens
             .get(idx + 1)
             .is_some_and(|t| is_numeric_like(t))
@@ -1697,7 +1810,7 @@ pub(crate) fn is_house_number_adjacent(
     if tok_idx == end + 1
         && tokens
             .get(end)
-            .is_some_and(|t| matches!(t.as_str(), "no" | "nr"))
+            .is_some_and(|t| matches!(t.as_str(), "no" | "nr" | "d"))
     {
         return true;
     }
@@ -1732,7 +1845,10 @@ pub(crate) fn effective_housenumber_for_street(
 ) -> (String, usize) {
     if tok_idx + 2 == street_sub.start {
         if let Some(mid) = tokens.get(tok_idx + 1) {
-            if is_single_unit_letter(mid.as_str()) || is_housenumber_modifier(mid.as_str()) {
+            let hn_pure_digits = !hn.is_empty() && hn.bytes().all(|b| b.is_ascii_digit());
+            if (hn_pure_digits && is_single_unit_letter(mid.as_str()))
+                || is_housenumber_modifier(mid.as_str())
+            {
                 return (format!("{hn}{mid}"), 1);
             }
         }
@@ -2046,6 +2162,16 @@ fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(
             continue;
         }
         let norm = normalize_housenumber(tok);
+        let b = norm.as_bytes();
+        // Midwest US grid house numbers (`W5826`, `N1234`, `S450` at leading token `idx == 0`).
+        let is_midwest_grid_hn = idx == 0
+            && (3..=6).contains(&b.len())
+            && matches!(b[0], b'n' | b's' | b'e' | b'w')
+            && b[1..].iter().all(|c| c.is_ascii_digit());
+        if is_midwest_grid_hn {
+            out.push((idx, norm));
+            continue;
+        }
         let leading_val: i64 = norm
             .chars()
             .take_while(|c| c.is_ascii_digit())
@@ -2055,8 +2181,14 @@ fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(
         if leading_val <= 0 {
             continue;
         }
+        let alpha_cnt = norm.chars().filter(|c| c.is_ascii_alphabetic()).count();
         let mostly_digits = is_numeric_like(&norm)
-            || (norm.len() <= 6 && norm.chars().filter(|c| c.is_ascii_alphabetic()).count() <= 1);
+            || (norm.len() <= 6 && alpha_cnt <= 1)
+            // Russian/Slavic corpus/building house numbers (`88k4s3`, `15k1s2`) ending in a digit.
+            || (norm.len() <= 8
+                && alpha_cnt <= 2
+                && b.last().is_some_and(|c| c.is_ascii_digit())
+                && !texspace_text::is_international_postal_token(&norm));
         if mostly_digits {
             out.push((idx, norm));
         }
@@ -2586,7 +2718,161 @@ pub(crate) fn postcode_concordance_adjust(stored_pc: &str, query_postcodes: &[St
     if matched {
         1.45
     } else {
-        -1.50
+        // Neighboring postal zone in the same city/SCF (same 3-digit prefix on 5-digit ZIP/PLZ,
+        // or same 3-char UK/CA outward prefix): gentle tiebreak instead of hard wrong-city penalty
+        // so verified in-city rooftops sitting on a ZIP boundary (`5100 Poplar Ave, Memphis 38117`
+        // vs `38137`) stay ranked #1 above coarse postal-code fallbacks!
+        let same_postal_zone = query_postcodes.iter().any(|p| {
+            (compact.len() == 5
+                && p.len() == 5
+                && compact.bytes().all(|b| b.is_ascii_digit())
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && compact[..3] == p[..3])
+                || (compact.len() >= 5
+                    && p.len() >= 5
+                    && compact.bytes().any(|b| b.is_ascii_alphabetic())
+                    && compact[..3] == p[..3])
+        });
+        if same_postal_zone {
+            -0.35
+        } else {
+            -1.50
+        }
+    }
+}
+
+/// Intra-shard grounded-locality guard run BEFORE `limit` truncation so single-shard queries and
+/// `limit=1` calls never let an ungrounded remote street (`292 High Street South, East Ham`, 20 km
+/// from Croydon/Surrey, or `8 Via 24 Maggio, Molinella`, 131 km from Fidenza/43036) beat the true
+/// city/postcode inside the same shard.
+fn apply_intra_shard_grounding_guard(results: &mut [SearchResult]) {
+    let mut grounded_local: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    let is_broad_attr = |a: &str| -> bool {
+        (a.len() == 2 && a.bytes().all(|b| b.is_ascii_alphabetic()))
+            || matches!(
+                a,
+                "usa"
+                    | "united states"
+                    | "united kingdom"
+                    | "great britain"
+                    | "france"
+                    | "germany"
+                    | "deutschland"
+                    | "spain"
+                    | "espana"
+                    | "italy"
+                    | "italia"
+                    | "canada"
+                    | "australia"
+                    | "russia"
+                    | "rossiia"
+                    | "england"
+                    | "scotland"
+                    | "wales"
+                    | "poland"
+                    | "polska"
+            )
+    };
+    for r in results.iter() {
+        if r.confidence < 0.25 {
+            continue;
+        }
+        if matches!(r.layer, Layer::Locality | Layer::Macrohood | Layer::PostalCode) {
+            for t in &r.matched_tokens {
+                let is_exact = r
+                    .matched_attributes
+                    .iter()
+                    .any(|a| a.split_whitespace().any(|w| w == t));
+                if !is_exact || is_broad_attr(t) {
+                    continue;
+                }
+                if (t.chars().count() >= 4 && !t.bytes().any(|b| b.is_ascii_digit()))
+                    || (t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit()))
+                    || texspace_text::is_international_postal_token(t)
+                {
+                    grounded_local
+                        .entry(t.clone())
+                        .or_default()
+                        .push((r.lat, r.lon));
+                }
+            }
+        } else if r.matched_attributes.len() >= 2
+            && matches!(
+                r.layer,
+                Layer::Street | Layer::Address | Layer::Parcel | Layer::Venue | Layer::Landmark
+            )
+        {
+            let pnorm = normalize_attribute(&r.name);
+            for a in &r.matched_attributes {
+                if is_broad_attr(a) || *a == pnorm || attr_has_street_suffix(a) {
+                    continue;
+                }
+                for tok in a.split_whitespace() {
+                    if !is_broad_attr(tok)
+                        && ((tok.chars().count() >= 4
+                            && !tok.bytes().any(|b| b.is_ascii_digit()))
+                            || (tok.len() == 5 && tok.bytes().all(|b| b.is_ascii_digit()))
+                            || texspace_text::is_international_postal_token(tok))
+                    {
+                        grounded_local
+                            .entry(tok.to_string())
+                            .or_default()
+                            .push((r.lat, r.lon));
+                    }
+                }
+            }
+        }
+    }
+    if grounded_local.is_empty() {
+        return;
+    }
+    let far_drop = |la: f64, lo: f64, tok: &str, thresh_m: f64| -> bool {
+        grounded_local.get(tok).is_some_and(|coords| {
+            coords
+                .iter()
+                .all(|&(gla, glo)| haversine_meters(la, lo, gla, glo) > thresh_m)
+        })
+    };
+    for r in results.iter_mut() {
+        if !matches!(
+            r.layer,
+            Layer::Address
+                | Layer::Parcel
+                | Layer::Street
+                | Layer::Venue
+                | Layer::Landmark
+                | Layer::Campus
+                | Layer::Locality
+                | Layer::Macrohood
+        ) {
+            continue;
+        }
+        let unique_specific: HashSet<&str> = r
+            .matched_attributes
+            .iter()
+            .map(String::as_str)
+            .filter(|a| !is_broad_attr(a))
+            .collect();
+        let dropped_15 = r
+            .unmatched_tokens
+            .iter()
+            .filter(|u| far_drop(r.lat, r.lon, u, 15_000.0))
+            .count();
+        let dropped_35 = r
+            .unmatched_tokens
+            .iter()
+            .filter(|u| far_drop(r.lat, r.lon, u, 35_000.0))
+            .count();
+        if unique_specific.len() <= 1 {
+            if dropped_15 >= 2 || dropped_35 >= 1 {
+                let cnt = dropped_15.max(dropped_35) as f64;
+                r.score -= (3.2 + 0.8 * cnt).min(5.5);
+            }
+        } else if dropped_35 >= 2 {
+            // Multi-attribute remote hit (e.g. Region + Street like `Torino, Piemonte` dropping
+            // BOTH `Biella` AND `13900` > 35 km away).
+            r.score -= (3.2 + 0.8 * (dropped_35 as f64)).min(5.5);
+        }
     }
 }
 
@@ -2630,4 +2916,141 @@ pub(crate) fn is_outside_matched_locality_polygon(
         }
     }
     has_compact_poly
+}
+
+/// Returns `true` strictly for fine unit-level postcode patterns (~50-200 m precision):
+/// UK full unit postcodes (`S1 2JL`, `GL54 3EZ`, `CB24 5NQ`, `AB11 6DB`, `SW1A 1AA`),
+/// Canadian 6-char postcodes (`T6B2K4`, `L9S 3T2`, `V6H 3J9`), and Dutch 6-char postcodes
+/// (`2012ST`, `1012 JS`). Never matches arbitrary street/place names!
+pub(crate) fn is_fine_unit_postcode(attr_norm: &str) -> bool {
+    let compact: String = attr_norm.chars().filter(|c| !c.is_whitespace()).collect();
+    let b = compact.as_bytes();
+    let n = b.len();
+    if !(5..=7).contains(&n) || !b.iter().all(|c| c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    // UK full unit postcode: outward (`A9`, `A99`, `A9A`, `AA9`, `AA99`, `AA9A`) + inward (`9AA`).
+    let uk_outward_ok = b[0].is_ascii_alphabetic()
+        && (b[1].is_ascii_digit() || (b[1].is_ascii_alphabetic() && b[2].is_ascii_digit()));
+    let is_uk_full = uk_outward_ok
+        && b[n - 3].is_ascii_digit()
+        && b[n - 2].is_ascii_alphabetic()
+        && b[n - 1].is_ascii_alphabetic();
+    let is_ca_full = n == 6
+        && b[0].is_ascii_alphabetic()
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_alphabetic()
+        && b[3].is_ascii_digit()
+        && b[4].is_ascii_alphabetic()
+        && b[5].is_ascii_digit();
+    let is_nl_full = n == 6
+        && b[0..4].iter().all(|c| c.is_ascii_digit())
+        && b[4].is_ascii_alphabetic()
+        && b[5].is_ascii_alphabetic();
+    is_uk_full || is_ca_full || is_nl_full
+}
+
+/// Snap a bare `Layer::Street` fallback (no resolved house number) to a matched `Layer::PostalCode`:
+/// - For fine unit postcodes (UK/CA/NL ~50-100 m): project onto the street polyline when within
+///   150 m, otherwise snap to the unit postcode centroid (within 5 km).
+/// - For standard 4/5-digit postcodes (US/DE/FR/IT/ES/AU): project the postcode centroid onto the
+///   matched street polyline whenever the street passes within 2.5 km of the postcode centroid,
+///   avoiding 3-6 km errors on long multi-ZIP urban arterials (`Market St 19103`, `6th Ave 10014`,
+///   `Woodward Ave 48201`).
+fn snap_street_to_micro_postcode(
+    primary: &EntityRecord,
+    amr_indices: &[usize],
+    entities_per_amr: &[Vec<EntityRecord>],
+    amrs: &[Amr],
+    all_ents: &[&EntityRecord],
+) -> Option<(f64, f64)> {
+    let primary_norm = normalize_attribute(&primary.name);
+    let street_segs: Vec<&EntityRecord> = all_ents
+        .iter()
+        .copied()
+        .filter(|e| e.layer == Layer::Street && normalize_attribute(&e.name) == primary_norm)
+        .collect();
+
+    let mut best_fine_snap: Option<(f64, f64, f64)> = None;
+    let mut best_std_proj: Option<(f64, f64, f64)> = None;
+    for (&amr_idx, group) in amr_indices.iter().zip(entities_per_amr.iter()) {
+        let attr = &amrs[amr_idx].attr;
+        let area_sr = attr.footprint.area_steradians();
+        let is_fine = is_fine_unit_postcode(&attr.norm) || (area_sr > 0.0 && area_sr < 4.0e-9);
+        for pc in group.iter().filter(|e| e.layer == Layer::PostalCode) {
+            let mut min_seg_dist = haversine_meters(primary.lat, primary.lon, pc.lat, pc.lon);
+            let mut best_proj: Option<(f64, f64, f64)> = None;
+            for seg in &street_segs {
+                let d_cent = haversine_meters(seg.lat, seg.lon, pc.lat, pc.lon);
+                if d_cent < min_seg_dist {
+                    min_seg_dist = d_cent;
+                }
+                for ls in extract_linestrings(seg.geometry.as_ref()) {
+                    if let Some((pla, plo, pd)) = closest_point_on_linestring(ls, pc.lat, pc.lon) {
+                        if pd < min_seg_dist {
+                            min_seg_dist = pd;
+                        }
+                        if best_proj.as_ref().map_or(true, |b| pd < b.2) {
+                            best_proj = Some((pla, plo, pd));
+                        }
+                    }
+                }
+            }
+            if is_fine {
+                if let Some((pla, plo, pd)) = best_proj {
+                    if pd <= 150.0 {
+                        if best_fine_snap.as_ref().map_or(true, |b| pd < b.2) {
+                            best_fine_snap = Some((pla, plo, pd));
+                        }
+                        continue;
+                    }
+                }
+                if min_seg_dist <= 5_000.0
+                    && best_fine_snap.as_ref().map_or(true, |b| min_seg_dist < b.2)
+                {
+                    best_fine_snap = Some((pc.lat, pc.lon, min_seg_dist));
+                }
+            } else if let Some((pla, plo, pd)) = best_proj {
+                // Only project standard 4/5-digit postcode centroids onto long arterials where
+                // the road midpoint sits > 900 m from the postcode section (leaves short downtown
+                // streets like Melbourne's `Little Lonsdale Street` centered cleanly on themselves!).
+                if pd <= 2_500.0
+                    && haversine_meters(primary.lat, primary.lon, pla, plo) > 900.0
+                    && best_std_proj.as_ref().map_or(true, |b| pd < b.2)
+                {
+                    best_std_proj = Some((pla, plo, pd));
+                }
+            }
+        }
+    }
+    best_fine_snap
+        .or(best_std_proj)
+        .map(|(la, lo, _)| (la, lo))
+}
+
+fn closest_point_on_linestring(ls: &LineString<f64>, lat: f64, lon: f64) -> Option<(f64, f64, f64)> {
+    let cos_lat = lat.to_radians().cos().abs().max(0.1);
+    let mut best: Option<(f64, f64, f64)> = None;
+    for seg in ls.0.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        let ax = (a.x - lon) * cos_lat;
+        let ay = a.y - lat;
+        let bx = (b.x - lon) * cos_lat;
+        let by = b.y - lat;
+        let dx = bx - ax;
+        let dy = by - ay;
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 1e-18 {
+            (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let proj_lon = a.x + t * (b.x - a.x);
+        let proj_lat = a.y + t * (b.y - a.y);
+        let d = haversine_meters(lat, lon, proj_lat, proj_lon);
+        if best.as_ref().map_or(true, |prev| d < prev.2) {
+            best = Some((proj_lat, proj_lon, d));
+        }
+    }
+    best
 }

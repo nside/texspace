@@ -223,18 +223,28 @@ fn try_focus_scoped_street_rescue(
     let mut cand_spans: Vec<(String, String, u64)> = Vec::new();
     for (tok_idx, hn) in unmapped_house_nums {
         let hn_bit = if *tok_idx < 64 { 1u64 << *tok_idx } else { 0 };
-        // Optional split unit letter (`"12 B Oak"`) or European modifier (`"20 bis Ave ..."`)
+        // Optional split unit letter (`"12 B Oak"`) or European modifier (`"20 bis Ave ..."`).
+        // Only glue a single unit letter when `hn` is purely numeric AND an uncovered alphabetic
+        // street token immediately follows (never glue Russian `"г."` (`"g"`) onto `"15k1"` or
+        // before a covered city like `"г. Москва"`!).
+        let hn_pure_digits = !hn.is_empty() && hn.bytes().all(|b| b.is_ascii_digit());
         let (effective_hn, start_j, unit_bit) = match tokens.get(tok_idx + 1) {
             Some(mid)
-                if (tok_idx + 1) < 64
-                    && (interp.covered_mask & (1u64 << (tok_idx + 1))) == 0
-                    && is_single_unit_letter(mid.as_str()) =>
+                if hn_pure_digits
+                    && (tok_idx + 1) < 64
+                    && ((interp.covered_mask | unit_mask) & (1u64 << (tok_idx + 1))) == 0
+                    && is_single_unit_letter(mid.as_str())
+                    && tokens.get(tok_idx + 2).is_some_and(|next| {
+                        (tok_idx + 2) < 64
+                            && ((interp.covered_mask | unit_mask) & (1u64 << (tok_idx + 2))) == 0
+                            && next.chars().any(|c| c.is_alphabetic())
+                    }) =>
             {
                 (format!("{hn}{mid}"), tok_idx + 2, 1u64 << (tok_idx + 1))
             }
             Some(mid)
                 if (tok_idx + 1) < 64
-                    && (interp.covered_mask & (1u64 << (tok_idx + 1))) == 0
+                    && ((interp.covered_mask | unit_mask) & (1u64 << (tok_idx + 1))) == 0
                     && is_housenumber_modifier(mid.as_str()) =>
             {
                 (hn.clone(), tok_idx + 2, 1u64 << (tok_idx + 1))
@@ -242,7 +252,8 @@ fn try_focus_scoped_street_rescue(
             _ => (hn.clone(), tok_idx + 1, 0u64),
         };
 
-        // Forward span after house number (handles typos, frontage qualifiers, and extended EU names)
+        // Forward span after house number (handles typos, frontage qualifiers, UK `"The ..."`
+        // streets, and extended EU names)
         let mut fwd: Vec<&str> = Vec::new();
         let mut fwd_mask = hn_bit | unit_bit;
         let (eff_hn_for_span, prefix_mask_bit) = match try_hyphenated_zone_prefix(
@@ -256,9 +267,11 @@ fn try_focus_scoped_street_rescue(
         };
         let mut j = start_j;
         while j < tokens.len() && j < 64 && fwd.len() < 6 {
+            let blocked_stopword =
+                is_stopword(&tokens[j]) && !(fwd.is_empty() && tokens[j] == "the");
             if ((interp.covered_mask | unit_mask) & (1u64 << j)) != 0
                 || is_unit_designator(&tokens[j])
-                || is_stopword(&tokens[j])
+                || blocked_stopword
                 || (is_numeric_like(&tokens[j]) && tokens[j].len() >= 4)
             {
                 break;
@@ -277,15 +290,17 @@ fn try_focus_scoped_street_rescue(
                 cand_spans.push((effective_hn.clone(), fixed, fwd_mask));
             }
         }
-        // Backward span before house number (`"Manro Dr 46"`)
-        if fwd.is_empty() && *tok_idx > 0 {
+        // Backward span before house number (`"Manro Dr 46"`, `"Via 24 Maggio 8"`,
+        // `"Via Tibaldi Gaetano 10 Scala B"`). Always try when `*tok_idx > 0` so trailing
+        // uncovered qualifiers (e.g. `"Scala B"`, `"Hinterhaus"`) cannot block European streets.
+        if *tok_idx > 0 {
             let mut bwd: Vec<&str> = Vec::new();
             let mut bwd_mask = hn_bit;
             let mut k = *tok_idx;
             while k > 0 && bwd.len() < 5 {
                 k -= 1;
                 if k >= 64
-                    || (interp.covered_mask & (1u64 << k)) != 0
+                    || ((interp.covered_mask | unit_mask) & (1u64 << k)) != 0
                     || is_unit_designator(&tokens[k])
                     || is_stopword(&tokens[k])
                     || (is_numeric_like(&tokens[k]) && tokens[k].len() >= 4)
@@ -300,7 +315,27 @@ fn try_focus_scoped_street_rescue(
                 let raw = bwd.join(" ");
                 let fixed = fuzzy_canonicalize_suffix_subseq(&raw).unwrap_or(raw);
                 if fixed.len() >= 4 && fixed.chars().any(|c| c.is_ascii_alphabetic()) {
-                    cand_spans.push((hn.clone(), fixed, bwd_mask));
+                    // European trailing unit letter (`"Via Delleani Lorenzo, 13/B"` -> try `"13b"` first).
+                    if hn_pure_digits {
+                        if let Some(mid) = tokens.get(tok_idx + 1) {
+                            if (tok_idx + 1) < 64
+                                && ((interp.covered_mask | unit_mask) & (1u64 << (tok_idx + 1))) == 0
+                                && is_single_unit_letter(mid.as_str())
+                            {
+                                let joined = format!("{hn}{mid}");
+                                if !cand_spans.iter().any(|(h, s, _)| h == &joined && s == &fixed) {
+                                    cand_spans.push((
+                                        joined,
+                                        fixed.clone(),
+                                        bwd_mask | (1u64 << (tok_idx + 1)),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    if !cand_spans.iter().any(|(h, s, _)| h == hn && s == &fixed) {
+                        cand_spans.push((hn.clone(), fixed, bwd_mask));
+                    }
                 }
             }
         }
@@ -371,7 +406,21 @@ fn try_focus_scoped_street_rescue(
         span_mask: u64,
         rank_quality: f64,
     }
+    struct BestStreetOnlyRescue {
+        entity_id: i64,
+        source: Source,
+        source_id: String,
+        street_name: String,
+        lat: f64,
+        lon: f64,
+        popularity: f64,
+        sim: f64,
+        dir_adj: f64,
+        span_mask: u64,
+        rank_quality: f64,
+    }
     let mut best: Option<BestStreetRescue> = None;
+    let mut best_street_only: Option<BestStreetOnlyRescue> = None;
 
     for (effective_hn, span_norm, span_mask) in &cand_spans {
         let span_clean = strip_roadway_qualifiers(span_norm);
@@ -454,10 +503,11 @@ fn try_focus_scoped_street_rescue(
                 }
             }
 
-            // European / Romance extended street-name & abbreviated-initials recovery inside
-            // compact focus (e.g. `"pl de leurope les fougeres"` -> `"pl de leurope jean monnet"`,
-            // `"impasse ch et l jacquard"` -> `"impasse charles et louis jacquard"`).
-            if sim < 0.78 {
+            // European / Romance extended street-name, surname-first swap, Arabic<->Roman date
+            // numeral, and abbreviated-initials recovery inside compact focus (e.g.
+            // `"via tibaldi gaetano"` <-> `"via gaetano tibaldi"`, `"via 24 maggio"` <->
+            // `"via xxiv maggio"`, `"pl de leurope les fougeres"` -> `"pl de leurope jean monnet"`).
+            if sim < 0.96 {
                 if let Some(ext_sim) = match_extended_prefix_street(&span_clean, &s_clean) {
                     sim = sim.max(ext_sim);
                 }
@@ -548,12 +598,141 @@ fn try_focus_scoped_street_rescue(
                         rank_quality,
                     });
                 }
+            } else if sim >= 0.90
+                && dir_adj >= 0.0
+                && best.is_none()
+                && dropped_zip_penalty == 0.0
+                && !all_ents.iter().any(|e| e.layer == Layer::Street)
+            {
+                // High-confidence rescued street inside compact focus whose OSM/OA segments have
+                // zero house numbers (e.g. Italian surname-first `"Via Battisti Cesare"` ->
+                // `"Via Cesare Battisti"` in Viareggio, or `"Via 24 Maggio"` -> `"Via XXIV Maggio"`):
+                // return the matched in-focus street segment instead of falling back to a 5 km ZIP!
+                if let Some(rep) = ordered.first().copied() {
+                    let within_focus = !interp
+                        .focus
+                        .intersect(&cover_point(rep.lat, rep.lon, 2_500.0, 4))
+                        .is_empty();
+                    if within_focus && !is_outside_matched_locality_polygon(all_ents, rep.lat, rep.lon)
+                    {
+                        let d_km = haversine_meters(rep.lat, rep.lon, fla, flo) / 1000.0;
+                        let q = sim * 4.0 + dir_adj - d_km * 0.05;
+                        if best_street_only
+                            .as_ref()
+                            .map_or(true, |prev| q > prev.rank_quality + 0.02)
+                        {
+                            if let Some(full) =
+                                full_ents.iter().find(|e| e.entity_id == rep.entity_id)
+                            {
+                                best_street_only = Some(BestStreetOnlyRescue {
+                                    entity_id: rep.entity_id,
+                                    source: full.source,
+                                    source_id: full.source_id.clone(),
+                                    street_name: rep.name.clone(),
+                                    lat: rep.lat,
+                                    lon: rep.lon,
+                                    popularity: rep.popularity,
+                                    sim,
+                                    dir_adj,
+                                    span_mask: *span_mask,
+                                    rank_quality: q,
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     let Some(win) = best else {
-        return Ok(None);
+        let Some(swin) = best_street_only else {
+            return Ok(None);
+        };
+        // Strip the unresolved house-number bit from coverage count so match diagnostics stay honest.
+        let covered_tokens = (interp.covered_mask | swin.span_mask).count_ones().saturating_sub(1) as f64;
+        let avg_text = (avg_text_score(&interp.amr_indices, amrs)
+            * (interp.amr_indices.len() as f64)
+            + swin.sim)
+            / ((interp.amr_indices.len() + 1) as f64);
+        let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
+        let heuristic = compute_score(
+            cov_ratio,
+            avg_text,
+            Layer::Street.specificity_weight(),
+            swin.popularity.max(0.5),
+            interp.focus.area_steradians(),
+            0.0,
+            0.0,
+            focus_point,
+            (swin.lat, swin.lon),
+        ) + swin.dir_adj
+            - dropped_zip_penalty;
+        let feats = build_rank_features(
+            covered_tokens,
+            meaningful_token_count,
+            &interp.amr_indices,
+            amrs,
+            Some(swin.sim),
+            Layer::Street.specificity_weight(),
+            swin.popularity.max(0.5),
+            interp.focus.area_steradians(),
+            None,
+            false,
+            false,
+            true,
+            swin.dir_adj,
+            dropped_zip_penalty > 0.0,
+            swin.source == Source::Overture,
+            focus_point,
+            (swin.lat, swin.lon),
+            true,
+        );
+        let (mut score, confidence) = score_and_calibrate(heuristic, &feats);
+        score += profile_score_adjustment(
+            profile,
+            Layer::Street,
+            None,
+            false,
+            false,
+            false,
+            swin.popularity.max(0.5),
+            swin.dir_adj,
+            cov_ratio,
+            true,
+        );
+        let (matched_tokens, unmatched_tokens, conflicting_tokens) = compute_token_diagnostics(
+            tokens,
+            interp.covered_mask | swin.span_mask,
+            exact_amr_token_mask,
+            unit_mask,
+        );
+        let label = append_context_label(reader, &swin.street_name, all_ents)?;
+        let mut attrs = matched_attrs.to_vec();
+        attrs.push(normalize_attribute(&swin.street_name));
+        return Ok(Some(SearchResult {
+            entity_id: swin.entity_id,
+            source: swin.source,
+            layer: Layer::Street,
+            source_id: swin.source_id,
+            name: swin.street_name,
+            label,
+            lat: swin.lat,
+            lon: swin.lon,
+            score,
+            confidence,
+            match_type: "entity".to_string(),
+            match_level: "street".to_string(),
+            housenumber: None,
+            unit: None,
+            apn: None,
+            parcel_geometry: None,
+            matched_attributes: attrs,
+            matched_tokens,
+            unmatched_tokens,
+            conflicting_tokens,
+            rank_features: include_features.then(|| feats.to_array().to_vec()),
+        }));
     };
 
     let covered_tokens = (interp.covered_mask | win.span_mask).count_ones() as f64;
@@ -753,11 +932,50 @@ fn strip_roadway_qualifiers(norm: &str) -> String {
     toks.join(" ")
 }
 
+fn arabic_to_roman_day(tok: &str) -> Option<&'static str> {
+    match tok {
+        "1" => Some("i"),
+        "2" => Some("ii"),
+        "3" => Some("iii"),
+        "4" => Some("iv"),
+        "5" => Some("v"),
+        "6" => Some("vi"),
+        "7" => Some("vii"),
+        "8" => Some("viii"),
+        "9" => Some("ix"),
+        "10" => Some("x"),
+        "11" => Some("xi"),
+        "12" => Some("xii"),
+        "13" => Some("xiii"),
+        "14" => Some("xiv"),
+        "15" => Some("xv"),
+        "16" => Some("xvi"),
+        "17" => Some("xvii"),
+        "18" => Some("xviii"),
+        "19" => Some("xix"),
+        "20" => Some("xx"),
+        "21" => Some("xxi"),
+        "22" => Some("xxii"),
+        "23" => Some("xxiii"),
+        "24" => Some("xxiv"),
+        "25" => Some("xxv"),
+        "26" => Some("xxvi"),
+        "27" => Some("xxvii"),
+        "28" => Some("xxviii"),
+        "29" => Some("xxix"),
+        "30" => Some("xxx"),
+        "31" => Some("xxxi"),
+        _ => None,
+    }
+}
+
 /// Match European/Romance extended street names (`"pl de leurope les fougeres"` ->
-/// `"pl de leurope jean monnet"`), abbreviated personal-name streets
-/// (`"impasse ch et l jacquard"` -> `"impasse charles et louis jacquard"`), and omitted
-/// given-name / title variants (`"rue gambetta"` <-> `"rue leon gambetta"`, `"rue hugo"` <->
-/// `"rue victor hugo"`, `"calle velazquez"` <-> `"calle diego velazquez"`) inside a compact focus.
+/// `"pl de leurope jean monnet"`), Italian surname-first person-name transpositions
+/// (`"via tibaldi gaetano"` <-> `"via gaetano tibaldi"`, `"via de gasperi alcide"` <->
+/// `"via alcide de gasperi"`), European Arabic<->Roman date-street numerals
+/// (`"via 24 maggio"` <-> `"via xxiv maggio"`, `"via 20 settembre"` <-> `"via xx settembre"`),
+/// abbreviated personal-name streets (`"impasse ch et l jacquard"` -> `"impasse charles et louis jacquard"`),
+/// and omitted given-name / title variants (`"rue gambetta"` <-> `"rue leon gambetta"`) inside a compact focus.
 fn match_extended_prefix_street(q_norm: &str, s_norm: &str) -> Option<f64> {
     let q_toks: Vec<&str> = q_norm.split_whitespace().collect();
     let s_toks: Vec<&str> = s_norm.split_whitespace().collect();
@@ -782,12 +1000,52 @@ fn match_extended_prefix_street(q_norm: &str, s_norm: &str) -> Option<f64> {
                 | "via"
                 | "viale"
                 | "corso"
+                | "largo"
+                | "vicolo"
+                | "strada"
+                | "piazzale"
+                | "contrada"
+                | "salita"
+                | "lungomare"
+                | "passaggio"
+                | "carrer"
+                | "calzada"
                 | "rua"
                 | "travessa"
         )
     };
     if !is_prefix_street_type(q_toks[0]) || q_toks[0] != s_toks[0] {
         return None;
+    }
+    // 0a. Exact token-multiset transposition after shared street prefix
+    //     (e.g. Italian `"via tibaldi gaetano"` <-> `"via gaetano tibaldi"`,
+    //      `"via de gasperi alcide"` <-> `"via alcide de gasperi"`).
+    if q_toks.len() == s_toks.len() && (3..=5).contains(&q_toks.len()) {
+        let mut q_rest = q_toks[1..].to_vec();
+        let mut s_rest = s_toks[1..].to_vec();
+        q_rest.sort_unstable();
+        s_rest.sort_unstable();
+        if q_rest == s_rest {
+            return Some(0.96);
+        }
+    }
+    // 0b. European Arabic <-> Roman numeral 1..=31 match on identical surrounding tokens
+    //     (e.g. `"via 24 maggio"` <-> `"via xxiv maggio"`, `"via 4 novembre"` <-> `"via iv novembre"`).
+    if q_toks.len() == s_toks.len() && q_toks.len() >= 3 {
+        let mut roman_swaps = 0usize;
+        let all_match = q_toks[1..].iter().zip(s_toks[1..].iter()).all(|(&a, &b)| {
+            if a == b {
+                true
+            } else if arabic_to_roman_day(a) == Some(b) || arabic_to_roman_day(b) == Some(a) {
+                roman_swaps += 1;
+                true
+            } else {
+                false
+            }
+        });
+        if all_match && roman_swaps > 0 {
+            return Some(0.96);
+        }
     }
     // 1. Shared 3+ token prefix with >= 10 chars (e.g. `"pl de leurope"`).
     let common_prefix = q_toks
@@ -1366,4 +1624,54 @@ fn try_focus_scoped_poi_rescue(
         conflicting_tokens,
         rank_features: include_features.then(|| feats.to_array().to_vec()),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_european_surname_swaps_and_roman_date_streets() {
+        // Italian Surname-First <-> Given-First person-name street transpositions.
+        assert_eq!(
+            match_extended_prefix_street("via tibaldi gaetano", "via gaetano tibaldi"),
+            Some(0.96)
+        );
+        assert_eq!(
+            match_extended_prefix_street("via delleani lorenzo", "via lorenzo delleani"),
+            Some(0.96)
+        );
+        assert_eq!(
+            match_extended_prefix_street("via de gasperi alcide", "via alcide de gasperi"),
+            Some(0.96)
+        );
+
+        // European Arabic <-> Roman calendar-date street numerals.
+        assert_eq!(
+            match_extended_prefix_street("via 24 maggio", "via xxiv maggio"),
+            Some(0.96)
+        );
+        assert_eq!(
+            match_extended_prefix_street("via 20 settembre", "via xx settembre"),
+            Some(0.96)
+        );
+        assert_eq!(
+            match_extended_prefix_street("via iv novembre", "via 4 novembre"),
+            Some(0.96)
+        );
+        assert_eq!(
+            match_extended_prefix_street("corso 22 marzo", "corso xxii marzo"),
+            Some(0.96)
+        );
+
+        // Unrelated streets must still return None.
+        assert_eq!(
+            match_extended_prefix_street("via 24 maggio", "via 25 aprile"),
+            None
+        );
+        assert_eq!(
+            match_extended_prefix_street("via roma", "via milano"),
+            None
+        );
+    }
 }

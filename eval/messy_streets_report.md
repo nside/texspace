@@ -16,13 +16,13 @@
 | Mapbox API | Commercial API | 99.1% ±0.5 | 98.6% ±0.7 | 95.1% ±1.5 | 81.0% ±2.9 |
 | TomTom API | Commercial API | 94.0% ±1.3 | 93.9% ±1.4 | 91.8% ±1.7 | 79.4% ±3.6 |
 | Geoapify API | Commercial API | 99.7% ±0.4 | 99.2% ±0.5 | 96.3% ±1.2 | 79.1% ±3.7 |
-| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **98.7% ±0.6** | **93.0% ±1.2** | **71.6% ±4.0** |
+| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **98.8% ±0.6** | **94.0% ±1.3** | **74.1% ±4.1** |
 | OpenCage API | Commercial API | 98.4% ±1.0 | 97.4% ±1.0 | 90.2% ±1.8 | 68.2% ±2.9 |
 | Pelias API | Open-source / ES | 96.6% ±1.8 | 94.1% ±2.5 | 85.9% ±3.3 | 67.8% ±4.4 |
 | Komoot Photon API | Open-source / ES | 88.1% ±1.0 | 88.0% ±1.1 | 84.9% ±1.1 | 62.8% ±2.5 |
 | Nominatim API | Open-source / PG | 68.2% ±4.3 | 68.2% ±4.3 | 66.6% ±4.7 | 55.6% ±3.6 |
 
-*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **46.1 m**, P75 314.0 m, P90 2.84 km, P95 7.10 km; wall 24.1 s (41.5 QPS parallel across all cores).*
+*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **41.1 m**, P75 231.1 m, P90 2.40 km, P95 5.72 km; wall 28.8 s (34.7 QPS parallel across all cores).*
 
 *Note: For additional open-source context, `open-geocode` (`og`, opengeocode.com) separately self-reports Gold-tier MESSY STREETS scores of `100.0%` CRR / `99.1%` GH1 / `93.9%` GH4 / `78.0%` GH6.*
 
@@ -30,7 +30,7 @@
 
 | Geocoder | Gold Low-Div CRR | Gold Low-Div GH6 | Gold High-Div CRR | Gold High-Div GH6 | Silver Low-Div CRR | Silver Low-Div GH6 | Silver High-Div CRR | Silver High-Div GH6 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace (v0.3.0)** | **100.0% ±0.0** | **79.1% ±2.5** | **100.0% ±0.0** | **64.4% ±3.8** | **100.0% ±0.0** | **77.7% ±2.6** | **100.0% ±0.0** | **65.7% ±2.9** |
+| **texspace (v0.3.0)** | **100.0% ±0.0** | **80.1% ±3.2** | **100.0% ±0.0** | **67.4% ±3.7** | **100.0% ±0.0** | **79.7% ±2.6** | **100.0% ±0.0** | **69.0% ±2.7** |
 | Google Maps API v3 | 100.0% ±0.0 | 90.8% ±1.1 | 100.0% ±0.0 | 84.5% ±1.8 | 100.0% ±0.0 | 89.8% ±1.8 | 100.0% ±0.0 | 81.4% ±1.5 |
 | Komoot Photon API | 94.2% ±1.4 | 70.5% ±3.8 | 81.4% ±1.7 | 54.9% ±2.3 | 94.2% ±1.0 | 72.3% ±3.4 | 80.2% ±2.7 | 50.7% ±2.9 |
 | Nominatim API | 75.9% ±3.1 | 64.4% ±2.6 | 59.3% ±2.4 | 47.5% ±3.3 | 75.8% ±3.1 | 64.4% ±3.0 | 51.3% ±3.2 | 38.9% ±3.2 |
@@ -42,12 +42,12 @@
 |---|---:|
 | Queries evaluated | 10,000 |
 | Candidate Return Rate (CRR) | **100.00%** |
-| Geohash 1 (±2,500 km) | **98.59%** |
-| Geohash 4 (±20 km) | **93.51%** |
-| Geohash 6 (±0.6 km) | **72.14%** |
-| Within ≤50 m / ≤250 m / ≤1 km / ≤2.5 km | 50.7% / 72.7% / 83.9% / 89.7% |
-| Median / P75 / P90 / P95 error | 47.6 m / 314.6 m / 2.62 km / 7.98 km |
-| Parallel wall time & throughput | 232.7 s (43.0 QPS across all cores) |
+| Geohash 1 (±2,500 km) | **99.03%** |
+| Geohash 4 (±20 km) | **94.93%** |
+| Geohash 6 (±0.6 km) | **74.35%** |
+| Within ≤50 m / ≤250 m / ≤1 km / ≤2.5 km | 52.2% / 75.1% / 86.4% / 91.4% |
+| Median / P75 / P90 / P95 error | 43.5 m / 248.2 m / 1.91 km / 5.41 km |
+| Parallel wall time & throughput | 271.8 s (36.8 QPS across all cores) |
 
 ## Reproduction
 

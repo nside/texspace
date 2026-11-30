@@ -120,18 +120,20 @@ pub fn tokenize(input: &str) -> Vec<String> {
     // French accents, Cyrillic/Greek/Arabic romanization via deunicode).
     let ascii = deunicode(&cleaned);
 
-    // Step 4: split on non-ASCII-alphanumeric, lowercase, canonicalize abbreviations.
-    // Convert `#305` / `# 4B` unit markers into explicit `unit` tokens so sub-premise numbers
-    // are ignored during house-number extraction rather than competing with the street number.
+    // Step 4: split on non-ASCII-alphanumeric (plus glued web CamelCase / digit+Word boundaries
+    // like `"9Cours"` -> `["9", "cours"]` or `"RoadGulfport"` -> `["rd", "gulfport"]`), lowercase,
+    // and canonicalize abbreviations. Convert `#305` / `# 4B` unit markers into explicit `unit`
+    // tokens so sub-premise numbers are ignored during house-number extraction rather than
+    // competing with the street number.
     let mut tokens = Vec::new();
     let mut cur = String::new();
     let chars: Vec<char> = ascii.chars().collect();
     for (i, &ch) in chars.iter().enumerate() {
         if ch.is_ascii_alphanumeric() {
-            cur.push(ch.to_ascii_lowercase());
+            cur.push(ch);
         } else {
             if !cur.is_empty() {
-                tokens.push(canonicalize_token(&cur).to_string());
+                push_split_alnum_token(&cur, &mut tokens);
                 cur.clear();
             }
             if ch == '#' {
@@ -150,10 +152,40 @@ pub fn tokenize(input: &str) -> Vec<String> {
         }
     }
     if !cur.is_empty() {
-        tokens.push(canonicalize_token(&cur).to_string());
+        push_split_alnum_token(&cur, &mut tokens);
     }
     canonicalize_bare_street_ordinals(&mut tokens);
     tokens
+}
+
+/// Split glued web-scraped alphanumeric runs at unambiguous CamelCase or digit+TitleCase
+/// boundaries (`"9Cours"` -> `"9"`, `"cours"`; `"RoadGulfport"` -> `"rd"`, `"gulfport"`;
+/// `"TriquervilleHippodrome"` -> `"triquerville"`, `"hippodrome"`) while preserving legitimate
+/// mixed-case proper names (`McDonald`, `DeKalb`, `LaSalle`, `MacArthur`, `VanBuren`) and
+/// alphanumeric house numbers / postcodes (`12B`, `35b`, `CB24`, `2012ST`, `15k1`, `1st`).
+fn push_split_alnum_token(raw: &str, tokens: &mut Vec<String>) {
+    let b = raw.as_bytes();
+    let n = b.len();
+    let mut start = 0usize;
+    let mut j = 1usize;
+    while j < n {
+        let starts_title_word = b[j].is_ascii_uppercase()
+            && j + 2 < n
+            && b[j + 1].is_ascii_lowercase()
+            && b[j + 2].is_ascii_lowercase();
+        let digit_to_word = starts_title_word && b[j - 1].is_ascii_digit();
+        let camel_word_glue = starts_title_word
+            && j >= start + 3
+            && b[j - 3..j].iter().all(|c| c.is_ascii_lowercase());
+        if digit_to_word || camel_word_glue {
+            let lower = raw[start..j].to_ascii_lowercase();
+            tokens.push(canonicalize_token(&lower).to_string());
+            start = j;
+        }
+        j += 1;
+    }
+    let lower = raw[start..].to_ascii_lowercase();
+    tokens.push(canonicalize_token(&lower).to_string());
 }
 
 /// Canonicalize NYC/US bare cardinal street ordinals (`"5 ave"` -> `"5th ave"`,
@@ -181,6 +213,17 @@ fn canonicalize_bare_street_ordinals(tokens: &mut [String]) {
             "st" | "ave" | "blvd" | "pl" | "rd" | "dr" | "ln" | "ct" | "ter" | "way" | "pkwy"
         );
         if !is_street_type {
+            continue;
+        }
+        // Protect Polish `XX-YYY PL` postal-code + country-code tails (`"33-100 PL"` -> `["33", "100", "pl"]`,
+        // NEVER `"100th Place"`!).
+        if next == "pl"
+            && tok.len() == 3
+            && (i + 2 == n
+                || (i > 0
+                    && tokens[i - 1].len() == 2
+                    && tokens[i - 1].bytes().all(|b| b.is_ascii_digit())))
+        {
             continue;
         }
         if i > 0
@@ -437,6 +480,17 @@ pub fn decompound_street_variants(norm: &str) -> Vec<String> {
                 }
             }
         }
+        // Abbreviated German/Austrian/Swiss compound street names (`"hauptstr"` -> `"hauptstrasse"`,
+        // `"haupt str"`, `"lahnstr"` -> `"lahnstrasse"`, `"lahn str"`).
+        if let Some(stem) = w.strip_suffix("str") {
+            if stem.len() >= 3 && stem.bytes().all(|b| b.is_ascii_alphabetic()) {
+                for v in [format!("{stem}strasse"), format!("{stem} str")] {
+                    if !out.contains(&v) {
+                        out.push(v);
+                    }
+                }
+            }
+        }
     } else if toks.len() == 2 {
         let (a, b) = (toks[0], toks[1]);
         if a.len() >= 3 {
@@ -602,6 +656,7 @@ pub fn is_bare_street_affix(tok: &str) -> bool {
             | "trl"
             | "sq"
             | "way"
+            | "close"
             | "aly"
             | "plz"
             | "n"
@@ -733,6 +788,7 @@ pub fn strip_street_suffix(norm: &str) -> Option<String> {
             | "trl"
             | "sq"
             | "way"
+            | "close"
             | "aly"
             | "plz"
     ) && prefix.len() >= 3
@@ -799,13 +855,11 @@ pub fn is_stopword(tok: &str) -> bool {
             | "places"
             | "place"
             | "around"
-            | "close"
             | "off"
             | "suite"
             | "ste"
             | "apt"
             | "unit"
-            | "fl"
             | "floor"
             | "bldg"
             | "building"
@@ -924,8 +978,11 @@ pub fn enumerate_subsequences(tokens: &[String], max_span: usize) -> Vec<Subsequ
                 continue;
             }
             // Trim leading/trailing stopwords from multi-token subsequences to avoid redundant spans
-            // like `"near market st"` when `"market st"` already exists.
-            if slice.len() > 1 && (is_stopword(&slice[0]) || is_stopword(&slice[slice.len() - 1])) {
+            // like `"near market st"` when `"market st"` already exists, while preserving UK/English
+            // `"The ..."` street/place names (`"the lanes"`, `"the mall"`, `"the close"`, `"the green"`).
+            let leading_sw_blocked =
+                is_stopword(&slice[0]) && !(slice[0] == "the" && slice.len() <= 3);
+            if slice.len() > 1 && (leading_sw_blocked || is_stopword(&slice[slice.len() - 1])) {
                 continue;
             }
             let text = slice.join(" ");
@@ -1137,5 +1194,60 @@ mod tests {
         let tw6 = tokenize("民權東路6段180巷");
         assert!(tw6.contains(&"民權東路".to_string()), "got {tw6:?}");
         assert!(tw6.contains(&"六段".to_string()), "got {tw6:?}");
+    }
+
+    #[test]
+    fn splits_glued_web_tokens_expands_german_str_and_preserves_uk_streets() {
+        // Glued digit+Word and CamelCase web tokens split cleanly without harming McDonald/DeKalb/postcodes.
+        assert_eq!(tokenize("9Cours Lafayette"), vec!["9", "cours", "lafayette"]);
+        assert_eq!(tokenize("12Rue de Rivoli"), vec!["12", "rue", "de", "rivoli"]);
+        assert_eq!(
+            tokenize("Pass RoadGulfport MS"),
+            vec!["pass", "rd", "gulfport", "ms"]
+        );
+        assert_eq!(
+            tokenize("TriquervilleHippodrome"),
+            vec!["triquerville", "hippodrome"]
+        );
+        assert_eq!(
+            tokenize("McDonald DeKalb LaSalle MacArthur VanBuren 12B 35b CB24 2012ST 15k1"),
+            vec!["mcdonald", "dekalb", "lasalle", "macarthur", "vanburen", "12b", "35b", "cb24", "2012st", "15k1"]
+        );
+
+        // German single-token abbreviated compound `*str.` expands to `*strasse` & `* str`.
+        let lahn = decompound_street_variants("lahnstr");
+        assert!(lahn.contains(&"lahnstrasse".to_string()), "got {lahn:?}");
+        assert!(lahn.contains(&"lahn str".to_string()), "got {lahn:?}");
+        let haupt = decompound_street_variants("hauptstr");
+        assert!(haupt.contains(&"hauptstrasse".to_string()), "got {haupt:?}");
+
+        // UK `"The ..."` and `"* Close"` streets + Florida `"FL"` must be emitted by enumerate_subsequences.
+        let uk_toks = tokenize("39 The Lanes Cambridge CB24 5NQ");
+        let uk_subs: Vec<String> = enumerate_subsequences(&uk_toks, 4)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert!(uk_subs.contains(&"the lanes".to_string()), "got {uk_subs:?}");
+
+        let close_toks = tokenize("14 Abbey Close London");
+        let close_subs: Vec<String> = enumerate_subsequences(&close_toks, 4)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert!(close_subs.contains(&"abbey close".to_string()), "got {close_subs:?}");
+        assert!(!close_subs.contains(&"close".to_string()), "bare close should stay skipped");
+
+        let fl_toks = tokenize("Plantation FL 33317 US");
+        let fl_subs: Vec<String> = enumerate_subsequences(&fl_toks, 4)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert!(fl_subs.contains(&"fl".to_string()), "FL state code must be emitted: {fl_subs:?}");
+
+        // Polish `XX-YYY PL` postal code + country code must NEVER become `"100th pl"`.
+        assert_eq!(
+            tokenize("Rynek 16 Tarnów 33-100 PL"),
+            vec!["rynek", "16", "tarnow", "33", "100", "pl"]
+        );
     }
 }

@@ -260,12 +260,20 @@ pub fn map_subsequences_with_masks(
                 exact: true,
             });
             // Also co-emit structural street aliases (directional prefix/suffix swaps like
-            // `"w broadway"` <-> `"broadway w"` and Romance article drops like `"ave la gavia"`
-            // -> `"ave gavia"`) when they hit a distinct exact attribute in this shard, so an
-            // address-bearing street entity is never shadowed by a 0-address road centerline.
-            for alias in street_coemit_aliases(&sub.text) {
+            // `"w broadway"` <-> `"broadway w"`, Romance article drops like `"ave la gavia"`
+            // -> `"ave gavia"`, and Germanic compound street forms like `"lahnstr"` -> `"lahnstrasse"`)
+            // when they hit a distinct exact attribute in this shard, so an address-bearing street
+            // entity is never shadowed by a 0-address road centerline or rare typo entity.
+            for alias in street_coemit_aliases(&sub.text)
+                .into_iter()
+                .chain(decompound_street_variants(&sub.text))
+            {
                 if let Some(alt_attr) = exact_map.get(&alias) {
-                    if alt_attr.attr_id != attr.attr_id {
+                    if alt_attr.attr_id != attr.attr_id
+                        && !amrs
+                            .iter()
+                            .any(|a| a.subseq.mask == sub.mask && a.attr.attr_id == alt_attr.attr_id)
+                    {
                         amrs.push(Amr {
                             subseq: sub.clone(),
                             attr: alt_attr.clone(),
@@ -338,11 +346,19 @@ pub fn map_subsequences_with_masks(
             if (sub.mask & !exact_covered_mask) == 0 && !ends_with_street_suffix {
                 return false;
             }
-            // Never start a fuzzy span with a bare street type (e.g. `"blvd san francisco"`, `"st los angeles"`).
+            // Never start a fuzzy span with a bare street type (e.g. `"blvd san francisco"`, `"st los angeles"`),
+            // and skip `"the ..."` spans from fuzzy expansion when the tail after `"the"` is already
+            // exact-covered (keeps exact `"the lanes"`/`"the mall"` zero-noise for fuzzy).
             if sub.len >= 2 {
                 if let Some(first_tok) = lookup_text.split_whitespace().next() {
                     if is_non_directional_street_suffix(first_tok) {
                         return false;
+                    }
+                    if first_tok == "the" {
+                        let tail_mask = sub.mask & !(1u64 << sub.start);
+                        if sub.len >= 3 || (tail_mask & !exact_covered_mask) == 0 {
+                            return false;
+                        }
                     }
                 }
                 let last_bit = 1u64 << (sub.start + sub.len - 1);
@@ -708,8 +724,97 @@ fn street_coemit_aliases(norm: &str) -> Vec<String> {
             out.push(stripped);
         }
     }
+    expand_slavic_street_variants(norm, &mut out);
+    expand_intl_abbrev_street_variants(norm, &mut out);
     expand_highway_and_roadway_variants(norm, &mut out);
     out
+}
+
+/// Expand query-time international street-type abbreviations that cannot be folded at tokenize
+/// time (e.g. `"wy"` = Wyoming standalone vs `"<name> wy"` = Way; `"r "` = Portuguese Rua;
+/// `"c "` = Spanish Calle; `"ctra "` = Carretera; `"chem "` = Chemin).
+fn expand_intl_abbrev_street_variants(norm: &str, out: &mut Vec<String>) {
+    let mut push_u = |v: String| {
+        if v != norm && !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    const PREFIX_ABBREVS: &[(&str, &str)] = &[
+        ("r ", "rua "),
+        ("c ", "calle "),
+        ("ctra ", "carretera "),
+        ("chem ", "chemin "),
+        ("rte ", "route "),
+        ("vle ", "viale "),
+        ("cso ", "corso "),
+    ];
+    for &(pfx, full) in PREFIX_ABBREVS {
+        if let Some(rest) = norm.strip_prefix(pfx) {
+            if rest.len() >= 4 {
+                push_u(format!("{full}{rest}"));
+            }
+        }
+    }
+    if let Some(stem) = norm.strip_suffix(" wy") {
+        if stem.len() >= 3 {
+            push_u(format!("{stem} way"));
+        }
+    }
+}
+
+/// Expand Cyrillic/Slavic street-type prefix<->suffix aliases (`"ul komsomol skaia"` <->
+/// `"komsomol skaia ulitsa"`, `"sh varshavskoe"` <-> `"varshavskoe shosse"`, `"pr lenina"` <->
+/// `"lenina prospekt"`, `"per sadovyi"` <-> `"sadovyi pereulok"`).
+fn expand_slavic_street_variants(norm: &str, out: &mut Vec<String>) {
+    let mut push_u = |v: String| {
+        if v != norm && !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    const PREFIX_MAP: &[(&str, &[&str])] = &[
+        ("ul ", &[" ulitsa", " ul"]),
+        ("ulitsa ", &[" ulitsa"]),
+        ("sh ", &[" shosse"]),
+        ("shosse ", &[" shosse"]),
+        ("pr ", &[" prospekt"]),
+        ("prospekt ", &[" prospekt"]),
+        ("per ", &[" pereulok"]),
+        ("pereulok ", &[" pereulok"]),
+        ("nab ", &[" naberezhnaia"]),
+    ];
+    for &(pfx, sufs) in PREFIX_MAP {
+        if let Some(rest) = norm.strip_prefix(pfx) {
+            if rest.len() >= 4 {
+                for &suf in sufs {
+                    push_u(format!("{rest}{suf}"));
+                }
+                if pfx == "ul " {
+                    push_u(format!("ulitsa {rest}"));
+                } else if pfx == "sh " {
+                    push_u(format!("shosse {rest}"));
+                } else if pfx == "pr " {
+                    push_u(format!("prospekt {rest}"));
+                } else if pfx == "per " {
+                    push_u(format!("pereulok {rest}"));
+                }
+            }
+        }
+    }
+    const SUFFIX_MAP: &[(&str, &[&str])] = &[
+        (" ulitsa", &["ul ", "ulitsa "]),
+        (" shosse", &["sh ", "shosse "]),
+        (" prospekt", &["prospekt ", "pr "]),
+        (" pereulok", &["per ", "pereulok "]),
+    ];
+    for &(suf, pfxs) in SUFFIX_MAP {
+        if let Some(stem) = norm.strip_suffix(suf) {
+            if stem.len() >= 4 {
+                for &pfx in pfxs {
+                    push_u(format!("{pfx}{stem}"));
+                }
+            }
+        }
+    }
 }
 
 /// Expand North American highway prefixes (`FM`, `RM`, `SH`, `SR`, `CR`, `US`, `IH`) and

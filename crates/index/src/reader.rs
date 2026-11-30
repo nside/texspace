@@ -1379,15 +1379,19 @@ impl IndexReader {
         if pc_anchors.len() < 2 && wrong_pc_exact_fallback.is_some() {
             return Ok(wrong_pc_exact_fallback);
         }
-        let eff_anchors = if pc_anchors.len() >= 2 {
-            &pc_anchors
-        } else {
-            &anchors
-        };
-
         // Bracketing interpolation always beats endpoint extrapolation; prefer same-parity
         // bracketing unless mixed-parity offers a much tighter bracket across the street.
-        let interp = resolve_interpolated_from_anchors(eff_anchors, tnum, street_geoms, focus_center);
+        // If postcode-filtered anchors alone cannot bracket/extrapolate (e.g. house #5672 sits
+        // right on a ZIP border between #5317 in 33021 and #5900 in 33023), fall back to all
+        // anchors on this street!
+        let interp = if pc_anchors.len() >= 2 {
+            resolve_interpolated_from_anchors(&pc_anchors, tnum, street_geoms, focus_center)
+                .or_else(|| {
+                    resolve_interpolated_from_anchors(&anchors, tnum, street_geoms, focus_center)
+                })
+        } else {
+            resolve_interpolated_from_anchors(&anchors, tnum, street_geoms, focus_center)
+        };
 
         if let Some((mut lat, mut lon, postcode)) = interp {
             // Tier 2.5: Building-Snapped Rooftop Precision — if `buildings.db` is attached, snap
@@ -1947,41 +1951,76 @@ fn find_bracket_interpolation(
 fn find_capped_extrapolation(
     cleaned: &[&(i64, f64, f64, String)],
     target: i64,
+    street_geoms: &[&Geometry<f64>],
 ) -> Option<(f64, f64, String)> {
     if cleaned.len() < 2 || target <= 0 {
         return None;
     }
+    let total_span = (cleaned[cleaned.len() - 1].0 - cleaned[0].0).max(0);
+    // Short streets keep strict `<= 250` abstention; long multi-thousand-number arterials
+    // (e.g. `3815..17630` queried at `18111`) allow up to `min(total_span / 8, 800)`.
+    let max_delta = 250.max((total_span / 8).min(800));
     let pos = cleaned.partition_point(|a| a.0 < target);
+    let snap_if_close = |la: f64, lo: f64| -> (f64, f64) {
+        let mut best: Option<(f64, (f64, f64))> = None;
+        for &g in street_geoms {
+            let lines: Vec<&LineString<f64>> = match g {
+                Geometry::LineString(ls) => vec![ls],
+                Geometry::MultiLineString(mls) => mls.0.iter().collect(),
+                _ => continue,
+            };
+            for ls in lines {
+                if let Some((s, d, _)) = project_point_on_linestring(ls, (la, lo)) {
+                    if d <= 150.0 {
+                        if let Some((pla, plo, _, _)) = point_at_arc_length(ls, s) {
+                            if best.map_or(true, |(bd, _)| d < bd) {
+                                best = Some((d, (pla, plo)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, pt)| pt).unwrap_or((la, lo))
+    };
     if pos == 0 {
-        // Use a wider baseline (up to 4 anchors from the start) for stable slope estimation.
+        // Use a wider baseline (up to 8 anchors from the start) for stable slope estimation.
         let a = cleaned[0];
-        let ref_idx = cleaned.len().min(4) - 1;
+        let ref_idx = cleaned.len().min(8) - 1;
         let b = cleaned[ref_idx];
         let delta = a.0 - target;
         let span = b.0 - a.0;
-        if delta > 0 && delta <= 250 && span > 0 && span <= 1500 {
+        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
             let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
             let frac = (delta as f64) / (span as f64);
             let extrap_m = step_dist * frac;
-            if extrap_m <= 300.0 {
-                let la = a.1 - frac * (b.1 - a.1);
-                let lo = a.2 - frac * (b.2 - a.2);
+            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
+                let eff_frac = if extrap_m > 600.0 && extrap_m > 1e-6 {
+                    frac * (600.0 / extrap_m)
+                } else {
+                    frac
+                };
+                let (la, lo) = snap_if_close(a.1 - eff_frac * (b.1 - a.1), a.2 - eff_frac * (b.2 - a.2));
                 return Some((la, lo, a.3.clone()));
             }
         }
     } else if pos == cleaned.len() {
         let b = cleaned[cleaned.len() - 1];
-        let ref_idx = cleaned.len().saturating_sub(4);
+        let ref_idx = cleaned.len().saturating_sub(8);
         let a = cleaned[ref_idx];
         let delta = target - b.0;
         let span = b.0 - a.0;
-        if delta > 0 && delta <= 250 && span > 0 && span <= 1500 {
+        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
             let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
             let frac = (delta as f64) / (span as f64);
             let extrap_m = step_dist * frac;
-            if extrap_m <= 300.0 {
-                let la = b.1 + frac * (b.1 - a.1);
-                let lo = b.2 + frac * (b.2 - a.2);
+            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
+                let eff_frac = if extrap_m > 600.0 && extrap_m > 1e-6 {
+                    frac * (600.0 / extrap_m)
+                } else {
+                    frac
+                };
+                let (la, lo) = snap_if_close(b.1 + eff_frac * (b.1 - a.1), b.2 + eff_frac * (b.2 - a.2));
                 return Some((la, lo, b.3.clone()));
             }
         }
@@ -2022,9 +2061,9 @@ fn resolve_interpolated_from_anchors(
         (None, None) => {}
     }
 
-    // 2. Last resort: capped short-range endpoint extrapolation (<= 250 numbers AND <= 300m).
-    find_capped_extrapolation(&same_clean, target)
-        .or_else(|| find_capped_extrapolation(&any_clean, target))
+    // 2. Last resort: capped short-range endpoint extrapolation along the street.
+    find_capped_extrapolation(&same_clean, target, street_geoms)
+        .or_else(|| find_capped_extrapolation(&any_clean, target, street_geoms))
 }
 
 /// Project two anchor points onto the street's WKB polyline(s) and interpolate along its curve

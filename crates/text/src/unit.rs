@@ -211,7 +211,7 @@ fn canonical_unambiguous_designator(tok: &str) -> Option<&'static str> {
         "apt" | "apartment" => Some("Apt"),
         "suite" | "ste" => Some("Suite"),
         "unit" => Some("Unit"),
-        "fl" | "floor" => Some("Floor"),
+        "fl" | "floor" | "etazh" => Some("Floor"),
         "level" | "lvl" => Some("Level"),
         "shop" => Some("Shop"),
         "flat" => Some("Flat"),
@@ -345,12 +345,58 @@ fn is_likely_trailing_postal(tokens: &[String], val_idx: usize) -> bool {
     let val = &tokens[val_idx];
     if val.len() == 5 && val.bytes().all(|b| b.is_ascii_digit()) {
         // Never steal a 5-digit ZIP at the end of a query (`"Empire State Building 10118"`)
-        // or right after a 2-letter state code!
+        // or followed by a country / ZIP+4 tail (`"Plantation FL 33317 US"`, `"Miami FL 33131-1234 USA"`).
         if val_idx + 1 == tokens.len() {
+            return true;
+        }
+        let tail = &tokens[val_idx + 1..];
+        if tail.len() <= 3
+            && tail.iter().all(|t| {
+                matches!(
+                    t.as_str(),
+                    "us" | "usa"
+                        | "united"
+                        | "states"
+                        | "america"
+                        | "de"
+                        | "germany"
+                        | "deutschland"
+                        | "fr"
+                        | "france"
+                        | "it"
+                        | "italy"
+                        | "italia"
+                        | "es"
+                        | "spain"
+                        | "espana"
+                        | "mx"
+                        | "mexico"
+                        | "fi"
+                        | "finland"
+                        | "se"
+                        | "sweden"
+                        | "tr"
+                        | "turkey"
+                ) || (t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit()))
+            })
+        {
             return true;
         }
     }
     false
+}
+
+fn is_valid_floor_value(tok: &str) -> bool {
+    if tok.is_empty() || tok.len() > 3 || !tok.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    if tok.bytes().all(|b| b.is_ascii_digit()) {
+        return tok.parse::<u32>().is_ok_and(|n| (1..=200).contains(&n));
+    }
+    if tok.len() == 1 {
+        return matches!(tok, "g" | "m" | "b");
+    }
+    tok.bytes().any(|b| b.is_ascii_digit())
 }
 
 fn is_valid_unit_value(tok: &str, allow_single_letter: bool) -> bool {
@@ -391,11 +437,16 @@ fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
     while i < n {
         let t = tokens[i].as_str();
 
-        // Reversed ordinal floor (`"3rd floor"`, `"2nd fl"`).
-        if matches!(t, "fl" | "floor") && i >= 2 {
-            if let Some(fl_num) = parse_ordinal_floor(&tokens[i - 1]) {
+        // Reversed ordinal floor (`"3rd floor"`, `"2nd fl"`) and Russian reversed floor (`"4 этаж"`).
+        if matches!(t, "fl" | "floor" | "etazh") && i >= 2 {
+            let rev_floor = if t == "etazh" {
+                is_valid_floor_value(&tokens[i - 1]).then(|| tokens[i - 1].to_ascii_uppercase())
+            } else {
+                parse_ordinal_floor(&tokens[i - 1])
+            };
+            if let Some(fl_num) = rev_floor {
                 // Ensure the ordinal isn't a numbered street like `"5th Ave"` (here next is `floor`,
-                // so `"100 Main St 3rd Floor"` has address context before `i - 1`).
+                // so `"100 Main St 3rd Floor"` / `"ул. Комсомольская, д. 1, 4 этаж"` has address context before `i - 1`).
                 if has_preceding_address_context(tokens, i - 1) {
                     let mask = bit(i - 1) | bit(i);
                     match &mut primary {
@@ -428,7 +479,12 @@ fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
         }
 
         if let Some(canon) = canonical_unambiguous_designator(t) {
-            if is_valid_unit_value(next, true) {
+            let valid_val = if canon == "Floor" {
+                is_valid_floor_value(next)
+            } else {
+                is_valid_unit_value(next, true)
+            };
+            if valid_val {
                 let mask = bit(i) | bit(i + 1);
                 match &mut primary {
                     None => {
@@ -690,5 +746,38 @@ mod tests {
         // Guard against stripping standalone landmark / place names
         assert_eq!(extract_sub_premise("Ground Zero, New York", &tokenize("Ground Zero, New York")), None);
         assert_eq!(extract_sub_premise("Flat Rock, Michigan", &tokenize("Flat Rock, Michigan")), None);
+    }
+
+    #[test]
+    fn protects_florida_state_and_zip_before_country() {
+        // `"FL <5-digit ZIP> US"` must NEVER be parsed as `"Floor <ZIP>"`.
+        let q1 = "114 Lake Emerald Dr #310 Oakland Park FL 33309 US";
+        let toks1 = tokenize(q1);
+        let u1 = extract_sub_premise(q1, &toks1).unwrap();
+        assert_eq!(u1.display, "Unit 310");
+        let fl_idx = toks1.iter().position(|t| t == "fl").unwrap();
+        let zip_idx = toks1.iter().position(|t| t == "33309").unwrap();
+        assert_eq!(u1.token_mask & (1u64 << fl_idx), 0, "FL must remain unmasked");
+        assert_eq!(u1.token_mask & (1u64 << zip_idx), 0, "33309 must remain unmasked");
+
+        let q2 = "6800 Cypress Rd 209 Plantation FL 33317 US";
+        let toks2 = tokenize(q2);
+        assert_eq!(extract_sub_premise(q2, &toks2), None);
+
+        let q3 = "200 Brickell Ave Fl 12, Miami FL 33131-1234 USA";
+        let toks3 = tokenize(q3);
+        let u3 = extract_sub_premise(q3, &toks3).unwrap();
+        assert_eq!(u3.display, "Floor 12");
+        let zip3_idx = toks3.iter().position(|t| t == "33131").unwrap();
+        assert_eq!(u3.token_mask & (1u64 << zip3_idx), 0);
+
+        // Russian forward and reversed floor markers (`этаж 1`, `4 этаж`).
+        let q4 = "Электросталь, ул. Комсомольская, д. 1, 4 этаж Россия";
+        let u4 = extract_sub_premise(q4, &tokenize(q4)).unwrap();
+        assert_eq!(u4.display, "Floor 4");
+
+        let q5 = "Россия, г Москва, ш Варшавское, д 36, этаж 1 г Москва";
+        let u5 = extract_sub_premise(q5, &tokenize(q5)).unwrap();
+        assert_eq!(u5.display, "Floor 1");
     }
 }

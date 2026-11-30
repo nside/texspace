@@ -194,15 +194,15 @@ texspace audit --db data/global --check
 
 Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](scripts/) (`scripts/bench_global.py`, `scripts/bench_geocoders.py`, `scripts/build_third_party_global_eval.py`). On the strictly untouched 440-query, 9-country, 5-continent third-party civic holdout (`eval/third_party_global_holdout.json`, sourced exclusively from independent municipal/national open-data portals with zero Overture/OSM/OpenAddresses/GeoNames sampling and zero country bias):
 
-- **`texspace` ($0, offline):** `94.8%` Top-1, `96.1%` Top-3, `12.7 m` median error (`46.8%` ≤10 m, `105.8 m` P90, `268.9 m` P95), ECE `0.030`, Brier `0.045`, `28.1 ms` p50.
-- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 1.0000`, `10` vs `11` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
-- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.2 pp, `14` vs `9`, `p = 0.40`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
-- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +7.3 pp, `p = 9.43e-7`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
-- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.2 pp, `p = 3.67e-18`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
+- **`texspace` ($0, offline):** `95.2%` Top-1, `96.6%` Top-3, `12.7 m` median error (`46.8%` ≤10 m, `89.3%` ≤100 m, `104.8 m` P90, `262.5 m` P95), ECE `0.033`, Brier `0.039`, `24.2 ms` p50.
+- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 1.0000`, `11` vs `10` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
+- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.6 pp, `15` vs `8`, `p = 0.21`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
+- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +7.7 pp, `p = 1.41e-7`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
+- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.6 pp, `p = 3.26e-19`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
 
 Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
 
-We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.7%` GH1, `93.0%` GH4, `71.6%` GH6 (median `46.1 m`; full 10,000 Gold: `72.1%` GH6, `83.9%` ≤1 km), outperforming Pelias (`67.8%` GH6), OpenCage (`68.2%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+8.7 pp` (`65.7%` vs `57.0%`) on high-divergence Silver addresses. See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
+We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.8%` GH1, `94.0%` GH4, `74.1%` GH6 (median `41.1 m`; full 10,000 Gold: `74.35%` GH6, `94.93%` GH4, `86.4%` ≤1 km), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+8.0 pp` on Gold high-divergence (`67.4%` vs `59.4%`) and `+12.0 pp` on Silver high-divergence (`69.0%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
 
 ## License & data attribution
 

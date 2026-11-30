@@ -1239,6 +1239,11 @@ fn execute_partitioned_query(
         .collect();
 
     // Execute query in parallel across routed shards (fast-path single shard avoids rayon dispatch overhead).
+    // Always fetch at least 8 candidates per shard BEFORE cross-shard / intra-shard geographic
+    // grounding guards run so `limit=1` is strictly consistent with `limit=5` (prevents a dropped-city
+    // address from hiding the true city/postcode fallback when `limit=1`!).
+    let mut shard_opts = opts.clone();
+    shard_opts.limit = opts.limit.max(8);
     let compact_budget = shards.len() > 8;
     let shard_responses: Vec<Result<SearchResponse>> = if selected_indices.len() == 1 {
         let sd = &shards[selected_indices[0]];
@@ -1246,7 +1251,7 @@ fn execute_partitioned_query(
             &sd.core_path,
             sd.parcels_path.as_deref(),
             compact_budget,
-            |reader| execute_query(reader, query, opts),
+            |reader| execute_query(reader, query, &shard_opts),
         )]
     } else {
         selected_indices
@@ -1257,7 +1262,7 @@ fn execute_partitioned_query(
                     &sd.core_path,
                     sd.parcels_path.as_deref(),
                     compact_budget,
-                    |reader| execute_query(reader, query, opts),
+                    |reader| execute_query(reader, query, &shard_opts),
                 )
             })
             .collect()
@@ -1318,6 +1323,7 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
     let mut grounded_word_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
     let mut grounded_admin_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
     let mut grounded_local_admin_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    let mut grounded_postal_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
     let mut max_spatial_join_tokens: usize = 0;
     for r in &all_results {
         if r.matched_attributes.len() >= 2 {
@@ -1328,6 +1334,60 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                         .entry(t.clone())
                         .or_default()
                         .push((r.lat, r.lon));
+                }
+            }
+            // Also ground exact local admin & postal attributes discovered inside multi-attribute
+            // spatial joins on fine layers (e.g. `gb_sct` matching `["cavendish way", "glenrothes", "gb"]`
+            // as `Layer::Street`, or `it_it` matching `["via xxiv maggio", "fidenza", "43036"]`),
+            // so remote shards dropping `"glenrothes"` / `"gosport"` / `"43036"` get penalized!
+            if r.confidence >= 0.25
+                && matches!(
+                    r.layer,
+                    texspace_ingest::Layer::Street
+                        | texspace_ingest::Layer::Address
+                        | texspace_ingest::Layer::Parcel
+                        | texspace_ingest::Layer::Venue
+                        | texspace_ingest::Layer::Landmark
+                        | texspace_ingest::Layer::Campus
+                )
+            {
+                let primary_norm = normalize_attribute(&r.name);
+                for attr in &r.matched_attributes {
+                    if is_broad_country_or_code_attr(attr)
+                        || *attr == primary_norm
+                        || crate::resolve::attr_has_street_suffix(attr)
+                    {
+                        continue;
+                    }
+                    let compact_attr: String =
+                        attr.chars().filter(|c| !c.is_whitespace()).collect();
+                    let attr_is_postal =
+                        texspace_text::is_international_postal_token(&compact_attr);
+                    for tok in attr.split_whitespace() {
+                        let is_postal_tok = ((4..=5).contains(&tok.len())
+                            && tok.bytes().all(|b| b.is_ascii_digit()))
+                            || texspace_text::is_international_postal_token(tok)
+                            || (attr_is_postal && tok.bytes().any(|b| b.is_ascii_digit()));
+                        let is_place_tok = tok.chars().count() >= 4
+                            && !tok.bytes().any(|b| b.is_ascii_digit())
+                            && !is_broad_country_token(tok);
+                        if is_postal_tok || is_place_tok {
+                            grounded_admin_tokens
+                                .entry(tok.to_string())
+                                .or_default()
+                                .push((r.lat, r.lon));
+                            grounded_local_admin_tokens
+                                .entry(tok.to_string())
+                                .or_default()
+                                .push((r.lat, r.lon));
+                            if is_postal_tok {
+                                grounded_postal_tokens
+                                    .entry(tok.to_string())
+                                    .or_default()
+                                    .push((r.lat, r.lon));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1346,6 +1406,7 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                     | texspace_ingest::Layer::Macrohood
                     | texspace_ingest::Layer::PostalCode
             );
+            let is_postal_layer = r.layer == texspace_ingest::Layer::PostalCode;
             for t in &r.matched_tokens {
                 // Only ground tokens that matched an exact attribute token (never fuzzy village
                 // typos like `"Longdon"` fuzzy-matching `"london"`!).
@@ -1356,8 +1417,11 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                 if !is_exact_attr_tok {
                     continue;
                 }
+                let is_postal_tok = (t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit()))
+                    || texspace_text::is_international_postal_token(t)
+                    || (is_postal_layer && t.bytes().any(|b| b.is_ascii_digit()));
                 if (t.chars().count() >= 4 && !t.bytes().any(|b| b.is_ascii_digit()))
-                    || (t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit()))
+                    || is_postal_tok
                 {
                     grounded_admin_tokens
                         .entry(t.clone())
@@ -1365,6 +1429,12 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                         .push((r.lat, r.lon));
                     if is_local_admin && !is_broad_country_token(t) {
                         grounded_local_admin_tokens
+                            .entry(t.clone())
+                            .or_default()
+                            .push((r.lat, r.lon));
+                    }
+                    if is_postal_tok {
+                        grounded_postal_tokens
                             .entry(t.clone())
                             .or_default()
                             .push((r.lat, r.lon));
@@ -1387,12 +1457,40 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
         || !grounded_local_admin_tokens.is_empty()
     {
         for r in &mut all_results {
-            // Count matched attributes that are narrower than a bare country name or 2-letter code.
-            let specific_attr_cnt = r
+            // Count UNIQUE matched attributes narrower than a bare country name or 2-letter code
+            // (prevents duplicate repeated query tokens like `"LISBOA Lisboa"` -> `["lisbon", "lisbon"]`
+            // or `"Москва ... Москва"` -> `["moskva", "moskva"]` from double-counting as 2 distinct attrs!).
+            let unique_specific_attrs: std::collections::HashSet<&str> = r
                 .matched_attributes
                 .iter()
+                .map(String::as_str)
                 .filter(|a| !is_broad_country_or_code_attr(a))
-                .count();
+                .collect();
+            let specific_attr_cnt = unique_specific_attrs.len();
+            // Detect single-attribute fuzzy hijacking of an exact grounded city/locality on another
+            // continent (e.g. `"LISBOA Lisboa pt"` fuzzy-matching street `"7 Lisbon"` in the Philippines
+            // 12,156 km away from exact `Locality("Lisboa")`).
+            if specific_attr_cnt <= 1
+                && matches!(
+                    r.layer,
+                    texspace_ingest::Layer::Address
+                        | texspace_ingest::Layer::Parcel
+                        | texspace_ingest::Layer::Street
+                        | texspace_ingest::Layer::Venue
+                )
+            {
+                let fuzzy_hijacked_local = r.matched_tokens.iter().any(|t| {
+                    let matched_exact = r
+                        .matched_attributes
+                        .iter()
+                        .any(|a| a.split_whitespace().any(|w| w == t));
+                    !matched_exact
+                        && is_spatially_far_drop(r.lat, r.lon, t, &grounded_local_admin_tokens)
+                });
+                if fuzzy_hijacked_local {
+                    r.score -= 4.5;
+                }
+            }
             if r.matched_attributes.len() <= 1 && r.match_type == "interpolated" {
                 let dropped_grounded = r.unmatched_tokens.iter().any(|u| {
                     is_spatially_far_drop(r.lat, r.lon, u, &grounded_word_tokens)
@@ -1430,6 +1528,9 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                         | texspace_ingest::Layer::Landmark
                         | texspace_ingest::Layer::Campus
                         | texspace_ingest::Layer::Street
+                        | texspace_ingest::Layer::Locality
+                        | texspace_ingest::Layer::Macrohood
+                        | texspace_ingest::Layer::Region
                 )
             {
                 let dropped_local_cnt = r
@@ -1444,8 +1545,9 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                     .iter()
                     .any(|u| is_spatially_far_drop(r.lat, r.lon, u, &grounded_admin_tokens));
                 if dropped_local_cnt > 0 {
-                    // Penalize a remote POI/Street (> 35 km from the grounded city/borough/postcode,
-                    // even when it matched the same country like `UK` or `France`).
+                    // Penalize a remote POI/Street/Locality (> 35 km from the grounded city/borough/postcode,
+                    // e.g. `"Saint Pauls"` NC vs `"Sheffield S1 2JL"` UK, or `"Port Elizabeth"` St Vincent
+                    // vs `"6045 South Africa"`, or `"Aquila"` vs `"Oristano 09170"`).
                     r.score -= (3.6 + 1.4 * (dropped_local_cnt as f64)).min(6.5);
                 } else if dropped_admin {
                     r.score -= 2.4;
@@ -1454,6 +1556,38 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                     && max_spatial_join_tokens >= 2
                 {
                     r.score -= 1.2;
+                }
+            } else if matches!(
+                r.layer,
+                texspace_ingest::Layer::Address
+                    | texspace_ingest::Layer::Parcel
+                    | texspace_ingest::Layer::Street
+                    | texspace_ingest::Layer::Venue
+                    | texspace_ingest::Layer::Landmark
+                    | texspace_ingest::Layer::Campus
+            ) {
+                // Multi-attribute remote hit that matched a broad Region + Street (e.g.
+                // `["via 24 maggio", "emilia romagna"]` in Molinella 131 km away) while dropping
+                // >= 2 spatially-far local admin tokens (city + postcode) or dropping a spatially-far
+                // postal code without matching any postal code itself.
+                let dropped_local_cnt = r
+                    .unmatched_tokens
+                    .iter()
+                    .filter(|u| {
+                        is_spatially_far_drop(r.lat, r.lon, u, &grounded_local_admin_tokens)
+                    })
+                    .count();
+                let dropped_far_postal = r
+                    .unmatched_tokens
+                    .iter()
+                    .any(|u| is_spatially_far_drop(r.lat, r.lon, u, &grounded_postal_tokens));
+                let r_has_postal_attr = r.matched_attributes.iter().any(|a| {
+                    let compact: String = a.chars().filter(|c| !c.is_whitespace()).collect();
+                    texspace_text::is_international_postal_token(&compact)
+                        || (compact.len() == 4 && compact.bytes().all(|b| b.is_ascii_digit()))
+                });
+                if dropped_local_cnt >= 2 || (dropped_far_postal && !r_has_postal_attr) {
+                    r.score -= (3.2 + 0.8 * (dropped_local_cnt as f64)).min(5.5);
                 }
             }
         }
@@ -1801,6 +1935,11 @@ fn route_shards(
         }
     }
 
+    // Capture exact-only scores BEFORE fuzzy admin assist so repeated uncovered county/noise words
+    // (e.g. `"Broward, Plantation Broward US"` fuzzy-matching `"Browary"` Ukraine twice!) can never
+    // evict the highest-exact-coverage shard (`us_fl`).
+    let exact_selective_score = shard_selective_score.clone();
+
     // Router v3 global fuzzy admin fallback/assist:
     // If all tokens missed exact lookup (`"Tokio"`, `"Londn"`), OR when operating at multi-region
     // scale (> 4 shards) and uncovered non-numeric tokens remain (`"10 Downing St Londn"`),
@@ -1812,7 +1951,7 @@ fn route_shards(
             && !tok.chars().all(|c| c.is_ascii_digit())
     });
     if exact_covered_any_shard == 0 || (n > 4 && has_uncovered_word) {
-        let uncovered_toks: Vec<String> = if exact_covered_any_shard == 0 {
+        let mut uncovered_toks: Vec<String> = if exact_covered_any_shard == 0 {
             tokens.to_vec()
         } else {
             tokens
@@ -1822,15 +1961,37 @@ fn route_shards(
                 .map(|(_, t)| t.clone())
                 .collect()
         };
+        uncovered_toks.sort();
+        uncovered_toks.dedup();
+        let fuzzy_scale = if exact_covered_any_shard == 0 { 1.0 } else { 0.35 };
         if let Ok(fuzzy_hits) = router.fuzzy_lookup_admin_shards(&uncovered_toks, &allowed, 6) {
             for (sid, fscore) in fuzzy_hits {
                 let i = sid as usize;
                 if i < n {
-                    shard_selective_score[i] += fscore;
+                    shard_selective_score[i] += fscore * fuzzy_scale;
                 }
             }
         }
     }
+
+    // Identify the highest-exact-coverage shard (breaking ties by exact selective score) when
+    // exact attributes matched so fuzzy assist can never push it out of the routed set.
+    let top_exact_shard: Option<usize> = if exact_covered_any_shard != 0 {
+        allowed
+            .iter()
+            .filter_map(|sid| {
+                let i = sid as usize;
+                if i < n && shard_token_cov[i] != 0 {
+                    Some((i, shard_token_cov[i].count_ones(), exact_selective_score[i]))
+                } else {
+                    None
+                }
+            })
+            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.total_cmp(&b.2)))
+            .map(|x| x.0)
+    } else {
+        None
+    };
 
     // Build scored candidate list.
     let mut scored: Vec<(usize, u32, f64)> = allowed
@@ -1876,6 +2037,11 @@ fn route_shards(
     let mut selected = Vec::new();
     let best_cov_mask = shard_token_cov[scored[0].0];
     selected.push(scored[0].0);
+    if let Some(te) = top_exact_shard {
+        if !selected.contains(&te) {
+            selected.push(te);
+        }
+    }
 
     for &(idx, cnt, sc) in scored.iter().skip(1) {
         if selected.len() >= 4 {
