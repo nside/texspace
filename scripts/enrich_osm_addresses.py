@@ -95,15 +95,32 @@ REGION_CATALOG: dict[str, tuple[str, list[str]]] = {
     "us_id": ("https://download.geofabrik.de/north-america/us/idaho-latest.osm.pbf", ["us_id"]),
     "us_ks": ("https://download.geofabrik.de/north-america/us/kansas-latest.osm.pbf", ["us_ks"]),
     "us_ok": ("https://download.geofabrik.de/north-america/us/oklahoma-latest.osm.pbf", ["us_ok"]),
+    # Sparse Western/Central/Northern Europe & Ontario (Bavaria, Sweden/Norway, CZ/SK/HU, Austria, Ontario)
+    "de_bayern": ("https://download.geofabrik.de/europe/germany/bayern-latest.osm.pbf", ["de_by"]),
+    "sweden": ("https://download.geofabrik.de/europe/sweden-latest.osm.pbf", ["se_no"]),
+    "norway": ("https://download.geofabrik.de/europe/norway-latest.osm.pbf", ["se_no"]),
+    "czechia": ("https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf", ["cz_sk_hu"]),
+    "slovakia": ("https://download.geofabrik.de/europe/slovakia-latest.osm.pbf", ["cz_sk_hu"]),
+    "hungary": ("https://download.geofabrik.de/europe/hungary-latest.osm.pbf", ["cz_sk_hu"]),
+    "austria": ("https://download.geofabrik.de/europe/austria-latest.osm.pbf", ["at_at"]),
+    "ca_ontario": ("https://download.geofabrik.de/north-america/canada/ontario-latest.osm.pbf", ["ca_on"]),
 }
 
 PRESETS: dict[str, list[str]] = {
     # Every currently zero-rooftop shard + Ukraine/Belarus + Balkans + SG/MY + South Africa
-    "all_sparse": [k for k in REGION_CATALOG if k != "taiwan" and not k.startswith("us_")],
+    "all_sparse": [
+        k for k in REGION_CATALOG
+        if k not in ("taiwan", "de_bayern", "sweden", "norway", "czechia", "slovakia", "hungary", "austria", "ca_ontario")
+        and not k.startswith("us_")
+    ],
     # Sparse US states with major Overture/NAD county gaps
     "us_sparse": [
         "us_ga", "us_pa", "us_mi", "us_nv", "us_sc", "us_la", "us_mo",
         "us_wi", "us_mn", "us_nh", "us_sd", "us_pr", "us_id", "us_ks", "us_ok",
+    ],
+    # Sparse high-volume EU & Canada shards (Bavaria, Sweden/Norway, CZ/SK/HU, Austria, Ontario)
+    "eu_ca_sparse": [
+        "de_bayern", "sweden", "norway", "czechia", "slovakia", "hungary", "austria", "ca_ontario",
     ],
     # Fast high-yield Wave 1 (Eastern Europe, Russia, Mediterranean, Middle East, India, SEA, Africa, LatAm, China)
     "zero_shards": [
