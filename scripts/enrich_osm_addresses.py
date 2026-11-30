@@ -79,11 +79,32 @@ REGION_CATALOG: dict[str, tuple[str, list[str]]] = {
     "central_america": ("https://download.geofabrik.de/central-america-latest.osm.pbf", ["latam_central"]),
     "cuba": ("https://download.geofabrik.de/central-america/cuba-latest.osm.pbf", ["latam_central"]),
     "haiti_domrep": ("https://download.geofabrik.de/central-america/haiti-and-domrep-latest.osm.pbf", ["latam_central"]),
+    # Sparse US states (filling Overture/NAD county gaps: Philly, Pittsburgh, Detroit, Las Vegas, Atlanta/Cobb, Milwaukee, etc.)
+    "us_ga": ("https://download.geofabrik.de/north-america/us/georgia-latest.osm.pbf", ["us_ga"]),
+    "us_pa": ("https://download.geofabrik.de/north-america/us/pennsylvania-latest.osm.pbf", ["us_pa"]),
+    "us_mi": ("https://download.geofabrik.de/north-america/us/michigan-latest.osm.pbf", ["us_mi"]),
+    "us_nv": ("https://download.geofabrik.de/north-america/us/nevada-latest.osm.pbf", ["us_nv"]),
+    "us_sc": ("https://download.geofabrik.de/north-america/us/south-carolina-latest.osm.pbf", ["us_sc"]),
+    "us_la": ("https://download.geofabrik.de/north-america/us/louisiana-latest.osm.pbf", ["us_la"]),
+    "us_mo": ("https://download.geofabrik.de/north-america/us/missouri-latest.osm.pbf", ["us_mo"]),
+    "us_wi": ("https://download.geofabrik.de/north-america/us/wisconsin-latest.osm.pbf", ["us_wi"]),
+    "us_mn": ("https://download.geofabrik.de/north-america/us/minnesota-latest.osm.pbf", ["us_mn"]),
+    "us_nh": ("https://download.geofabrik.de/north-america/us/new-hampshire-latest.osm.pbf", ["us_nh"]),
+    "us_sd": ("https://download.geofabrik.de/north-america/us/south-dakota-latest.osm.pbf", ["us_sd"]),
+    "us_pr": ("https://download.geofabrik.de/north-america/us/puerto-rico-latest.osm.pbf", ["us_pr"]),
+    "us_id": ("https://download.geofabrik.de/north-america/us/idaho-latest.osm.pbf", ["us_id"]),
+    "us_ks": ("https://download.geofabrik.de/north-america/us/kansas-latest.osm.pbf", ["us_ks"]),
+    "us_ok": ("https://download.geofabrik.de/north-america/us/oklahoma-latest.osm.pbf", ["us_ok"]),
 }
 
 PRESETS: dict[str, list[str]] = {
     # Every currently zero-rooftop shard + Ukraine/Belarus + Balkans + SG/MY + South Africa
-    "all_sparse": [k for k in REGION_CATALOG if k != "taiwan"],
+    "all_sparse": [k for k in REGION_CATALOG if k != "taiwan" and not k.startswith("us_")],
+    # Sparse US states with major Overture/NAD county gaps
+    "us_sparse": [
+        "us_ga", "us_pa", "us_mi", "us_nv", "us_sc", "us_la", "us_mo",
+        "us_wi", "us_mn", "us_nh", "us_sd", "us_pr", "us_id", "us_ks", "us_ok",
+    ],
     # Fast high-yield Wave 1 (Eastern Europe, Russia, Mediterranean, Middle East, India, SEA, Africa, LatAm, China)
     "zero_shards": [
         "ukraine", "belarus", "romania", "bulgaria",

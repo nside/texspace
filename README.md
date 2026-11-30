@@ -202,7 +202,7 @@ Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](s
 
 Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
 
-We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.8%` GH1, `94.0%` GH4, `74.1%` GH6 (median `41.1 m`; full 10,000 Gold: `74.35%` GH6, `94.93%` GH4, `86.4%` ≤1 km), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+8.0 pp` on Gold high-divergence (`67.4%` vs `59.4%`) and `+12.0 pp` on Silver high-divergence (`69.0%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
+We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.9%` GH1, `94.4%` GH4, `75.6%` GH6 (median `40.6 m`; full 10,000 Gold: `76.06%` GH6, `95.14%` GH4, `87.6%` ≤1 km), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+10.6 pp` on Gold high-divergence (`70.0%` vs `59.4%`) and `+14.1 pp` on Silver high-divergence (`71.1%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
 
 ## License & data attribution
 
