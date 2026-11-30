@@ -159,7 +159,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.lib }}" "$STAGE/"
           cp "target/${{ matrix.target }}/release/libtexspace_ffi.a" "$STAGE/"
           cp crates/ffi/include/texspace.h "$STAGE/include/"
-          cp README.md LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md "$STAGE/"
+          cp README.md LICENSE ATTRIBUTION.md "$STAGE/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
@@ -194,7 +194,7 @@ jobs:
           Copy-Item "target\x86_64-pc-windows-msvc\release\texspace_ffi.dll" "$stage\"
           Copy-Item "target\x86_64-pc-windows-msvc\release\texspace_ffi.dll.lib" "$stage\"
           Copy-Item "crates\ffi\include\texspace.h" "$stage\include\"
-          Copy-Item "README.md", "LICENSE-MIT", "LICENSE-APACHE", "ATTRIBUTION.md" "$stage\"
+          Copy-Item "README.md", "LICENSE", "ATTRIBUTION.md" "$stage\"
           Compress-Archive -Path "$stage" -DestinationPath "$stage.zip" -Force
           $hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $stage.zip" | Out-File -Encoding ascii "$stage.zip.sha256"
@@ -255,7 +255,7 @@ jobs:
           cp -r mobile/android/src/main/jniLibs "$STAGE/"
           cp -r mobile/android/src/main/cpp "$STAGE/"
           cp -r mobile/android/src/main/kotlin "$STAGE/"
-          cp mobile/android/build.gradle.kts mobile/README.md LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md "$STAGE/"
+          cp mobile/android/build.gradle.kts mobile/README.md LICENSE ATTRIBUTION.md "$STAGE/"
           zip -r "${STAGE}.zip" "$STAGE"
           sha256sum "${STAGE}.zip" > "${STAGE}.zip.sha256"
       - uses: actions/upload-artifact@v4

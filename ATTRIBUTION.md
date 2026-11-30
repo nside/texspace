@@ -1,6 +1,6 @@
 # Open Geospatial Data Attribution & Licensing
 
-The **texspace** engine source code in this repository is dual-licensed under the **MIT License** (`LICENSE-MIT`) and **Apache License, Version 2.0** (`LICENSE-APACHE`).
+The **texspace** engine source code in this repository is licensed under the **MIT License** (`LICENSE`).
 
 Pre-built geographic index shards distributed via `texspace pull` (Cloudflare R2 / Hugging Face mirrors) are compiled exclusively from open geospatial datasets and carry their respective upstream open-data licenses:
 

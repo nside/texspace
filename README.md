@@ -163,5 +163,5 @@ Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](s
 
 ## License & data attribution
 
-- Source code: dual-licensed under **MIT OR Apache-2.0**.
+- Source code: licensed under the [MIT License](LICENSE).
 - Pre-built shards (`texspace pull`): compiled from open geospatial data — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), and Who's On First / open regional GIS portals. See [ATTRIBUTION.md](ATTRIBUTION.md).
