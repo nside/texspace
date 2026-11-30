@@ -5,16 +5,127 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      publish_crates:
+        description: "Also publish workspace crates to crates.io"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  id-token: write
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify:
+    name: Verify Tag & Workspace Tests
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Cargo.toml workspace version
+        id: ver
+        run: |
+          VER=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "Workspace version: ${VER} (ref: ${{ github.ref_name }})"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${{ github.ref_name }}"
+            TAG_VER="${TAG_VER#v}"
+            if [[ "${TAG_VER}" != "${VER}" ]]; then
+              echo "::error::Git tag v${TAG_VER} does not match Cargo.toml workspace version ${VER}"
+              exit 1
+            fi
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run full workspace test suite
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --workspace --quiet
+
+  publish-crates:
+    name: Publish All 7 Crates to crates.io
+    needs: [verify]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_crates == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish workspace crates in topological order (idempotent)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CARGO_REGISTRY_TOKEN:-}" ]]; then
+            echo "::warning::CARGO_REGISTRY_TOKEN secret is not set; skipping crates.io publish."
+            exit 0
+          fi
+
+          sparse_url() {
+            local name="$1"
+            local lower="${name,,}"
+            local len="${#lower}"
+            if (( len == 1 )); then
+              echo "https://index.crates.io/1/${lower}"
+            elif (( len == 2 )); then
+              echo "https://index.crates.io/2/${lower}"
+            elif (( len == 3 )); then
+              echo "https://index.crates.io/3/${lower:0:1}/${lower}"
+            else
+              echo "https://index.crates.io/${lower:0:2}/${lower:2:2}/${lower}"
+            fi
+          }
+
+          wait_for_index() {
+            local pkg="$1"
+            local url
+            url="$(sparse_url "$pkg")"
+            echo "  waiting for ${pkg} v${VERSION} in crates.io sparse index (${url})..."
+            for _ in $(seq 1 30); do
+              if curl -fsSL -H "User-Agent: texspace-release-ci" "$url" 2>/dev/null | grep -q "\"vers\":\"${VERSION}\""; then
+                echo "  indexed: ${pkg} v${VERSION}"
+                return 0
+              fi
+              sleep 4
+            done
+            echo "::warning::Timed out waiting for sparse index visibility for ${pkg} v${VERSION}; continuing"
+          }
+
+          publish_one() {
+            local pkg="$1"
+            local status
+            status="$(curl -s -o /dev/null -w '%{http_code}' -H "User-Agent: texspace-release-ci" "https://crates.io/api/v1/crates/${pkg}/${VERSION}")"
+            if [[ "$status" == "200" ]]; then
+              echo "[skip] ${pkg} v${VERSION} is already published on crates.io"
+              return 0
+            fi
+            echo "=== Publishing ${pkg} v${VERSION} ==="
+            for attempt in 1 2 3; do
+              if cargo publish -p "${pkg}"; then
+                wait_for_index "${pkg}"
+                return 0
+              fi
+              echo "  publish attempt ${attempt} failed for ${pkg}; waiting 15s before retry..."
+              sleep 15
+            done
+            echo "::error::Failed to publish ${pkg} v${VERSION} after 3 attempts"
+            exit 1
+          }
+
+          for pkg in texspace-spatial texspace-text texspace-ingest texspace-index texspace-engine texspace-ffi texspace; do
+            publish_one "$pkg"
+          done
+
   build-unix:
     name: Desktop (${{ matrix.target }})
+    needs: [verify]
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +175,7 @@ jobs:
 
   build-windows:
     name: Desktop (x86_64-pc-windows-msvc)
+    needs: [verify]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +207,7 @@ jobs:
 
   build-ios-xcframework:
     name: Mobile iOS & macOS (TexspaceFFI.xcframework)
+    needs: [verify]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,6 +233,7 @@ jobs:
 
   build-android-jni:
     name: Mobile Android JNI (arm64-v8a + armeabi-v7a + x86_64)
+    needs: [verify]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

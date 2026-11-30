@@ -2,6 +2,18 @@
 
 All notable changes to `texspace` are documented in this file.
 
+## [v0.2.1] - 2026-11-29
+
+### Added
+- **Smart Geo-Aware Mobile Downloads (`TexspacePackManager.swift`, `TexspacePackManager.kt`, `texspace pull --mobile --near`):**
+  - 1-call `ensureEngine(forLat:lon:policy:)` & `planSmartDownload(...)` automatically match the user's GPS coordinate to their local city/metro pack (`preferMetro` vs `preferCompact`), support `25 km` border matching, auto-upgrade on SHA-256 release changes, fall back offline via cached catalog state, and enforce optional LRU metro caps (`maxInstalledMetros`) without evicting `world_base.db`.
+  - CoreLocation `CLLocation` convenience extensions on iOS/macOS.
+  - CLI `texspace pull --mobile --near LAT,LON [--compact-geo] [--no-world-base] [--dry-run]`.
+- **Built-in Pure-Rust Zstd Unpacker (`texspace_decompress_zstd`):**
+  - Added pure-Rust `ruzstd` streaming decompression directly inside `libtexspace_ffi` (`+0.1 MB`, `4.5 MB` total) and Android JNI (`Java_dev_texspace_TexspaceNative_decompressZstd`), removing all third-party zstd dependencies from the iOS and Android SDKs.
+- **Automated Tag-Triggered crates.io Publishing in CI (`.github/workflows/release.yml`):**
+  - Every `v*.*.*` tag now verifies tag == workspace version, runs `cargo test --workspace`, publishes all 7 crates in topological order to crates.io with idempotent skips and sparse-index polling, and attaches all 7-platform desktop + mobile release binaries to GitHub Releases.
+
 ## [v0.2.0] - 2026-11-29
 
 ### Added

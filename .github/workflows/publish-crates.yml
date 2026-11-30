@@ -57,15 +57,54 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           CRATE: ${{ inputs.crate }}
         run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+
+          sparse_url() {
+            local name="$1"
+            local lower="${name,,}"
+            local len="${#lower}"
+            if (( len == 1 )); then
+              echo "https://index.crates.io/1/${lower}"
+            elif (( len == 2 )); then
+              echo "https://index.crates.io/2/${lower}"
+            elif (( len == 3 )); then
+              echo "https://index.crates.io/3/${lower:0:1}/${lower}"
+            else
+              echo "https://index.crates.io/${lower:0:2}/${lower:2:2}/${lower}"
+            fi
+          }
+
           publish_one() {
-            pkg="$1"
-            echo "=== Publishing ${pkg} (dry_run=${DRY_RUN}) ==="
+            local pkg="$1"
+            echo "=== Publishing ${pkg} v${VERSION} (dry_run=${DRY_RUN}) ==="
             if [ "${DRY_RUN}" = "true" ]; then
               cargo publish --dry-run -p "${pkg}"
-            else
-              cargo publish -p "${pkg}"
-              sleep 25
+              return 0
             fi
+            local status
+            status="$(curl -s -o /dev/null -w '%{http_code}' -H "User-Agent: texspace-release-ci" "https://crates.io/api/v1/crates/${pkg}/${VERSION}")"
+            if [[ "$status" == "200" ]]; then
+              echo "  [skip] ${pkg} v${VERSION} already published on crates.io"
+              return 0
+            fi
+            for attempt in 1 2 3; do
+              if cargo publish -p "${pkg}"; then
+                local url
+                url="$(sparse_url "$pkg")"
+                for _ in $(seq 1 30); do
+                  if curl -fsSL -H "User-Agent: texspace-release-ci" "$url" 2>/dev/null | grep -q "\"vers\":\"${VERSION}\""; then
+                    echo "  indexed: ${pkg} v${VERSION}"
+                    return 0
+                  fi
+                  sleep 4
+                done
+                return 0
+              fi
+              echo "  attempt ${attempt} failed for ${pkg}; retrying in 15s..."
+              sleep 15
+            done
+            exit 1
           }
 
           case "${CRATE}" in

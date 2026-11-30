@@ -232,7 +232,7 @@ Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-c
 ## Mobile Offline Packs & Native SDKs (iOS & Android)
 
 <p align="center">
-  <img src="site/assets/mobile-offline-plate.jpg" alt="texspace offline mobile rooftop geocoding and modular city SQLite data packs" width="760" />
+  <img src="https://raw.githubusercontent.com/nside/texspace/main/site/assets/mobile-offline-plate.jpg" alt="texspace offline mobile rooftop geocoding and modular city SQLite data packs" width="760" />
 </p>
 
 Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraft cockpits, and air-gapped field ops—and charge per lookup. `texspace` embeds directly inside **iOS**, **Android**, and **edge/embedded** apps using **`libtexspace_ffi` (`4.4 MB`)**, **`9.8 MB` peak dirty memory** (`25.0 MB` RSS across 3 mounted packs), and **17 pre-built mobile offline packs** streamed live from Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) with **zero `router.db` rebuild on device**:
