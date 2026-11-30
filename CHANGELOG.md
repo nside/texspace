@@ -2,7 +2,7 @@
 
 All notable changes to `texspace` are documented in this file.
 
-## [Unreleased]
+## [v0.2.2] - 2026-11-29
 
 ### Fixed
 - Reverse geocoding suburb resolution (e.g., Australia/NSW): replaced the oversized `±0.28° LIMIT 120` admin query with tight-first per-layer PIP bboxes, promoted exact enclosing `Macrohood` suburb polygons over distant point-only `Locality` centroids, preferred exact rooftop/parcel postcodes over coarse `PostalCode` fallbacks, and bounded per-street address lookups to the click radius.
