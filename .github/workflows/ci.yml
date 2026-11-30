@@ -48,5 +48,6 @@ jobs:
         run: |
           ./target/release/texspace --help
           ./target/release/texspace pull --help
+          ./target/release/texspace update --help
           ./target/release/texspace timezone --help
-          python3 -m py_compile python/texspace/__init__.py scripts/publish_r2.py scripts/build_parcels.py scripts/build_tz.py scripts/enrich_osm_addresses.py duckdb/build.py
+          python3 -m py_compile python/texspace/__init__.py scripts/publish_r2.py scripts/build_parcels.py scripts/build_tz.py scripts/enrich_osm_addresses.py scripts/bench_messy_streets.py duckdb/build.py

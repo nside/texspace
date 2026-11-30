@@ -202,6 +202,8 @@ Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](s
 
 Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
 
+We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.7%` GH1, `93.0%` GH4, `71.6%` GH6 (median `46.1 m`; full 10,000 Gold: `72.1%` GH6, `83.9%` ≤1 km), outperforming Pelias (`67.8%` GH6), OpenCage (`68.2%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+8.7 pp` (`65.7%` vs `57.0%`) on high-divergence Silver addresses. See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
+
 ## License & data attribution
 
 - Source code: licensed under the [MIT License](LICENSE).
