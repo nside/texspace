@@ -94,7 +94,7 @@ pub fn execute_reverse(
     };
 
     // 1. Resolve enclosing WOF admin hierarchy via point-in-polygon on nearby admin entities.
-    let (mut hierarchy, fallback_admin) = resolve_admin_hierarchy(reader, lat, lon)?;
+    let (hierarchy, fallback_admin) = resolve_admin_hierarchy(reader, lat, lon)?;
 
     let mut candidates: Vec<(u8, f64, ReverseResult)> = Vec::new(); // (tier_priority_asc, dist_m, res)
 
@@ -130,8 +130,9 @@ pub fn execute_reverse(
             if !contains && dist_m > 45.0 {
                 continue;
             }
-            if hierarchy.postalcode.is_none() && !p.postcode.is_empty() {
-                hierarchy.postalcode = Some(p.postcode.clone());
+            let mut h = hierarchy.clone();
+            if !p.postcode.is_empty() {
+                h.postalcode = Some(p.postcode.clone());
             }
             let st_name = p
                 .street_entity_id
@@ -142,7 +143,7 @@ pub fn execute_reverse(
                 (_, Some(st)) => format!("{st} (APN {})", p.apn_display),
                 _ => format!("Parcel {}", p.apn_display),
             };
-            let label = format_reverse_label(&name, &hierarchy);
+            let label = format_reverse_label(&name, &h);
             let parcel_geometry = p
                 .geometry
                 .as_ref()
@@ -175,32 +176,37 @@ pub fn execute_reverse(
                     },
                     apn: Some(p.apn_display.clone()),
                     parcel_geometry,
-                    hierarchy: hierarchy.clone(),
+                    hierarchy: h,
                 },
             ));
         }
     }
 
     // 3. Tier 2 & 3: Nearby Streets -> Exact Addresses (via PRIMARY KEY) + Nearest Street Polyline.
-    // Query a tight ~280m bbox first so dense urban grids don't truncate streets at `lat`, then widen if rural.
+    // Query a ~670m bbox first so long streets (whose centroid is 300-600m away) are never missed,
+    // then widen to ~1.7km if no close street is found in suburban/rural areas.
+    let cos_lat = lat.to_radians().cos().abs().max(0.2);
     let mut nearby_streets = reader.fetch_entities_by_layers_in_bbox(
         &[Layer::Street],
-        lat - 0.0025,
-        lon - (0.0025 / lat.to_radians().cos().abs().max(0.2)),
-        lat + 0.0025,
-        lon + (0.0025 / lat.to_radians().cos().abs().max(0.2)),
-        350,
+        lat - 0.006,
+        lon - (0.006 / cos_lat),
+        lat + 0.006,
+        lon + (0.006 / cos_lat),
+        1000,
     )?;
-    if nearby_streets.is_empty() {
-        let dlat_st = (max_radius_m.min(1_500.0) / 111_132.0).max(0.006);
-        let dlon_st = dlat_st / lat.to_radians().cos().abs().max(0.2);
+    let has_close_street = nearby_streets
+        .iter()
+        .any(|e| point_to_entity_distance_m(lat, lon, e) <= 150.0);
+    if !has_close_street {
+        let dlat_st = (max_radius_m.min(2_000.0) / 111_132.0).max(0.015);
+        let dlon_st = dlat_st / cos_lat;
         nearby_streets = reader.fetch_entities_by_layers_in_bbox(
             &[Layer::Street],
             lat - dlat_st,
             lon - dlon_st,
             lat + dlat_st,
             lon + dlon_st,
-            300,
+            1000,
         )?;
     }
 
@@ -215,7 +221,8 @@ pub fn execute_reverse(
             .collect();
         street_dists.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
 
-        // Probe exact address points on the top 24 closest streets.
+        // Probe exact address points on the top 24 closest streets within the click radius bbox
+        // so long streets with thousands of house numbers never truncate nearby houses alphabetically.
         let top_street_ids: Vec<i64> = street_dists
             .iter()
             .take(24)
@@ -227,12 +234,22 @@ pub fn execute_reverse(
             .map(|&(e, _)| (e.entity_id, e))
             .collect();
 
-        let addrs = reader.fetch_addresses_for_streets(&top_street_ids, 250)?;
+        let addr_radius_m = max_radius_m.min(350.0);
+        let dlat_addr = (addr_radius_m / 111_132.0) + 0.0005;
+        let dlon_addr = dlat_addr / cos_lat;
+        let addrs = reader.fetch_addresses_for_streets_in_bbox(
+            &top_street_ids,
+            lat - dlat_addr,
+            lon - dlon_addr,
+            lat + dlat_addr,
+            lon + dlon_addr,
+            500,
+        )?;
         let mut scored_addrs: Vec<(f64, i64, String, f64, f64, String)> = addrs
             .into_iter()
             .filter_map(|(sid, hn, ala, alo, pc)| {
                 let d = haversine_meters(lat, lon, ala, alo);
-                if d <= max_radius_m.min(350.0) {
+                if d <= addr_radius_m {
                     Some((d, sid, hn, ala, alo, pc))
                 } else {
                     None
@@ -246,7 +263,7 @@ pub fn execute_reverse(
                 continue;
             };
             let mut h = hierarchy.clone();
-            if h.postalcode.is_none() && !pc.is_empty() {
+            if !pc.is_empty() {
                 h.postalcode = Some(pc);
             }
             let name = format!("{hn} {}", st.name);
@@ -424,6 +441,7 @@ pub fn to_pelias_reverse_geojson(resp: &ReverseResponse) -> serde_json::Value {
                 "housenumber": r.housenumber,
                 "apn": r.apn,
                 "neighbourhood": r.hierarchy.neighbourhood,
+                "macrohood": r.hierarchy.macrohood,
                 "locality": r.hierarchy.locality,
                 "postalcode": r.hierarchy.postalcode,
                 "county": r.hierarchy.county,
@@ -500,64 +518,115 @@ fn resolve_admin_hierarchy(
     lon: f64,
 ) -> Result<(ReverseHierarchy, Option<EntityRecord>)> {
     let mut h = ReverseHierarchy::default();
-    let dlat = 0.28;
-    let dlon = 0.32 / lat.to_radians().cos().abs().max(0.2);
+    let cos_lat = lat.to_radians().cos().abs().max(0.2);
 
-    let admins = reader.fetch_entities_by_layers_in_bbox(
-        &[
-            Layer::Neighbourhood,
-            Layer::Macrohood,
-            Layer::PostalCode,
-            Layer::Locality,
-        ],
-        lat - dlat,
-        lon - dlon,
-        lat + dlat,
-        lon + dlon,
-        120,
-    )?;
+    // Query each admin layer with a tight radius first (high row cap) so dense metros like
+    // Sydney / London / Tokyo / NYC never suffer southern-row LIMIT truncation, then widen
+    // only if no exact PIP polygon matched.
+    let layer_specs: &[(Layer, f64, usize, f64, usize, f64)] = &[
+        // (layer, tight_dlat, tight_lim, wide_dlat, wide_lim, max_centroid_fallback_m)
+        (Layer::Neighbourhood, 0.08, 500, 0.22, 1000, 1_800.0),
+        (Layer::Macrohood, 0.08, 500, 0.25, 1000, 3_500.0),
+        (Layer::PostalCode, 0.12, 500, 0.30, 1000, 6_000.0),
+        (Layer::Locality, 0.25, 600, 0.65, 1000, 18_000.0),
+    ];
 
-    let mut best_by_layer: HashMap<Layer, (bool, f64, &EntityRecord)> = HashMap::new();
-    for ent in &admins {
-        let contains = geom_contains_point(ent.geometry.as_ref(), lat, lon);
-        let dist = haversine_meters(lat, lon, ent.lat, ent.lon);
-        // Accept exact PIP containment, or close centroid fallback for point-only WOF postalcodes/localities.
-        let max_fallback_dist = match ent.layer {
-            Layer::Neighbourhood => 1_800.0,
-            Layer::Macrohood => 3_500.0,
-            Layer::PostalCode => 6_000.0,
-            Layer::Locality => 18_000.0,
-            _ => 30_000.0,
-        };
-        if !contains && dist > max_fallback_dist {
-            continue;
+    // Best match per layer: (exact_pip, geom_bbox_area_deg2, centroid_dist_m, EntityRecord)
+    let mut best_by_layer: HashMap<Layer, (bool, f64, f64, EntityRecord)> = HashMap::new();
+
+    for &(layer, tight_dlat, tight_lim, wide_dlat, wide_lim, max_fallback_dist) in layer_specs {
+        let mut best: Option<(bool, f64, f64, EntityRecord)> = None;
+        for &(dlat, lim) in &[(tight_dlat, tight_lim), (wide_dlat, wide_lim)] {
+            let dlon = dlat / cos_lat;
+            let ents = reader.fetch_entities_by_layers_in_bbox(
+                &[layer],
+                lat - dlat,
+                lon - dlon,
+                lat + dlat,
+                lon + dlon,
+                lim,
+            )?;
+            for ent in ents {
+                let contains = geom_contains_point(ent.geometry.as_ref(), lat, lon);
+                let dist = haversine_meters(lat, lon, ent.lat, ent.lon);
+                if !contains && dist > max_fallback_dist {
+                    continue;
+                }
+                let area = if contains {
+                    geom_bbox_area_deg2(ent.geometry.as_ref())
+                } else {
+                    f64::INFINITY
+                };
+                let replace = match &best {
+                    None => true,
+                    Some((prev_c, prev_area, prev_d, _)) => {
+                        if contains != *prev_c {
+                            contains
+                        } else if contains {
+                            // Prefer the most specific (smallest) containing polygon, then closest centroid.
+                            (area < *prev_area * 0.999)
+                                || ((area - *prev_area).abs() <= *prev_area * 0.001 && dist < *prev_d)
+                        } else {
+                            dist < *prev_d
+                        }
+                    }
+                };
+                if replace {
+                    best = Some((contains, area, dist, ent));
+                }
+            }
+            // Stop widening as soon as an exact polygon PIP match is found.
+            if best.as_ref().map(|b| b.0).unwrap_or(false) {
+                break;
+            }
         }
-        let replace = match best_by_layer.get(&ent.layer) {
-            None => true,
-            Some(&(prev_c, prev_d, _)) => (contains && !prev_c) || (contains == prev_c && dist < prev_d),
-        };
-        if replace {
-            best_by_layer.insert(ent.layer, (contains, dist, ent));
+        if let Some(found) = best {
+            best_by_layer.insert(layer, found);
         }
     }
 
     let mut parent_ids: Vec<i64> = Vec::new();
     let mut fallback_ent: Option<EntityRecord> = None;
 
-    if let Some(&(_, _, e)) = best_by_layer.get(&Layer::Neighbourhood) {
+    let macrohood_is_pip = best_by_layer
+        .get(&Layer::Macrohood)
+        .map(|b| b.0)
+        .unwrap_or(false);
+    let locality_is_pip = best_by_layer
+        .get(&Layer::Locality)
+        .map(|b| b.0)
+        .unwrap_or(false);
+
+    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Neighbourhood) {
         h.neighbourhood = Some(e.name.clone());
         parent_ids.extend_from_slice(&e.parents);
     }
-    if let Some(&(_, _, e)) = best_by_layer.get(&Layer::Macrohood) {
+    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Macrohood) {
         h.macrohood = Some(e.name.clone());
         parent_ids.extend_from_slice(&e.parents);
+        if macrohood_is_pip {
+            fallback_ent = Some(e.clone());
+        }
     }
-    if let Some(&(_, _, e)) = best_by_layer.get(&Layer::PostalCode) {
+    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::PostalCode) {
         h.postalcode = Some(e.name.clone());
         parent_ids.extend_from_slice(&e.parents);
-        fallback_ent = Some(e.clone());
+        if fallback_ent.is_none() {
+            fallback_ent = Some(e.clone());
+        }
     }
-    if let Some(&(_, _, e)) = best_by_layer.get(&Layer::Locality) {
+
+    // Critical boundary-respecting rule:
+    // If an exact polygon boundary matched at `Macrohood` (e.g. official suburbs in Australia,
+    // New Zealand, UK boroughs) and `Locality` ONLY matched a distant point-only centroid
+    // (e.g. `Wyong` or `Central Coast` 5+ km away), do NOT let the distant point overwrite
+    // the exact enclosing suburb polygon — promote the enclosing suburb to `locality` instead.
+    if macrohood_is_pip && !locality_is_pip {
+        if let Some((_, _, _, m)) = best_by_layer.get(&Layer::Macrohood) {
+            h.locality = Some(m.name.clone());
+            fallback_ent = Some(m.clone());
+        }
+    } else if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Locality) {
         h.locality = Some(e.name.clone());
         parent_ids.extend_from_slice(&e.parents);
         fallback_ent = Some(e.clone());
@@ -592,25 +661,32 @@ fn resolve_admin_hierarchy(
         }
     }
 
-    // Rural fallback if no locality/postalcode matched nearby: find enclosing County/Region.
-    if fallback_ent.is_none() {
+    // Enclosing Region / County PIP fallback (populates Region on Overture shards without wof_labels,
+    // and provides rural fallback when no locality/suburb/postalcode matched nearby).
+    if h.region.is_none() || fallback_ent.is_none() {
         let wide = reader.fetch_entities_by_layers_in_bbox(
             &[Layer::County, Layer::Region],
-            lat - 4.0,
-            lon - 4.0,
-            lat + 4.0,
-            lon + 4.0,
-            40,
+            lat - 8.0,
+            lon - 8.0,
+            lat + 8.0,
+            lon + 8.0,
+            60,
         )?;
         for ent in &wide {
             if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
                 match ent.layer {
                     Layer::County => {
-                        h.county = Some(ent.name.clone());
-                        fallback_ent = Some(ent.clone());
+                        if h.county.is_none() {
+                            h.county = Some(ent.name.clone());
+                        }
+                        if fallback_ent.is_none() {
+                            fallback_ent = Some(ent.clone());
+                        }
                     }
                     Layer::Region => {
-                        h.region = Some(ent.name.clone());
+                        if h.region.is_none() {
+                            h.region = Some(ent.name.clone());
+                        }
                         if fallback_ent.is_none() {
                             fallback_ent = Some(ent.clone());
                         }
@@ -626,7 +702,7 @@ fn resolve_admin_hierarchy(
 
 fn format_reverse_label(base: &str, h: &ReverseHierarchy) -> String {
     let mut parts = vec![base.to_string()];
-    for opt in [&h.locality, &h.region, &h.postalcode] {
+    for opt in [&h.macrohood, &h.locality, &h.region, &h.postalcode] {
         if let Some(val) = opt {
             if !val.is_empty() && !parts.iter().any(|p| p.eq_ignore_ascii_case(val)) {
                 parts.push(val.clone());
@@ -634,6 +710,17 @@ fn format_reverse_label(base: &str, h: &ReverseHierarchy) -> String {
         }
     }
     parts.join(", ")
+}
+
+fn geom_bbox_area_deg2(geom: Option<&Geometry<f64>>) -> f64 {
+    use geo::BoundingRect;
+    match geom {
+        Some(g) => match g.bounding_rect() {
+            Some(r) => (r.max().x - r.min().x).abs() * (r.max().y - r.min().y).abs(),
+            None => f64::INFINITY,
+        },
+        None => f64::INFINITY,
+    }
 }
 
 fn geom_contains_point(geom: Option<&Geometry<f64>>, lat: f64, lon: f64) -> bool {

@@ -520,6 +520,45 @@ impl IndexReader {
         Ok(out)
     }
 
+    /// Fetch address points on `street_ids` filtered to a geographic bounding box so long streets
+    /// with hundreds or thousands of house numbers never truncate nearby addresses alphabetically.
+    pub fn fetch_addresses_for_streets_in_bbox(
+        &self,
+        street_ids: &[i64],
+        min_lat: f64,
+        min_lon: f64,
+        max_lat: f64,
+        max_lon: f64,
+        per_street_limit: usize,
+    ) -> Result<Vec<(i64, String, f64, f64, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT housenumber, lat, lon, postcode FROM addresses
+             WHERE street_entity_id = ?1
+               AND lat BETWEEN ?2 AND ?3
+               AND lon BETWEEN ?4 AND ?5
+             LIMIT ?6",
+        )?;
+        let mut out = Vec::new();
+        for &sid in street_ids {
+            let rows = stmt.query_map(
+                rusqlite::params![sid, min_lat, max_lat, min_lon, max_lon, per_street_limit as i64],
+                |r| {
+                    Ok((
+                        sid,
+                        r.get::<_, String>(0)?,
+                        r.get::<_, f64>(1)?,
+                        r.get::<_, f64>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                },
+            )?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Batched exact lookup for normalized subsequence strings with per-reader hot caching.
     pub fn lookup_exact_attributes(&self, norms: &[String]) -> Result<Vec<AttributeRow>> {
         if norms.is_empty() {
@@ -1869,7 +1908,21 @@ fn prefix_upper_bound(prefix: &str) -> Option<String> {
 /// Compact alphanumeric postcode comparison (`"47-330"` == `"47330"`, `"1012 LG"` == `"1012lg"`,
 /// `"2160"` == `"2160"`, `"94112-1234"` matches `"94112"`).
 fn postcode_matches_any(stored_pc: &str, preferred: &[String]) -> bool {
-    let compact: String = stored_pc
+    let stripped = stored_pc
+        .split_once('-')
+        .and_then(|(pfx, rest)| {
+            if (1..=2).contains(&pfx.len())
+                && pfx.bytes().all(|b| b.is_ascii_alphabetic())
+                && rest.len() >= 4
+                && rest.bytes().all(|b| b.is_ascii_digit())
+            {
+                Some(rest)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(stored_pc);
+    let compact: String = stripped
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())

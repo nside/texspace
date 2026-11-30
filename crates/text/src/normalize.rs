@@ -49,10 +49,15 @@ pub fn tokenize(input: &str) -> Vec<String> {
     }
 
     // Step 1 & 2: NFKC + strip apostrophes/okina so Hawaiian words stay intact.
+    // Normalize all whitespace, control chars (`\n`, `\r`, `\t`), and zero-width separators to
+    // ASCII space BEFORE calling `deunicode`, which otherwise drops ASCII control characters once
+    // it leaves its leading-ASCII fast path (gluing multiline international addresses together).
     let mut cleaned = String::with_capacity(input.len());
     for ch in input.nfkc() {
         match ch {
             '\'' | '\u{2018}' | '\u{2019}' | '\u{02BB}' | '\u{02BC}' | '`' => {}
+            '\u{200B}' | '\u{FEFF}' => cleaned.push(' '),
+            c if c.is_whitespace() || c.is_control() => cleaned.push(' '),
             _ => cleaned.push(ch),
         }
     }
@@ -994,5 +999,20 @@ mod tests {
         assert_eq!(normalize_attribute("350 Fifth Avenue"), "350 5th ave");
         assert_eq!(normalize_attribute("5 St Charles Ave"), "5 st charles ave");
         assert_eq!(normalize_attribute("Route 5 Ave"), "rt 5 ave");
+
+        // Multiline international addresses containing non-ASCII characters before `\n`/`\r`/`\t`
+        // must never glue adjacent lines together after `deunicode`.
+        assert_eq!(
+            tokenize("38 Amalienstraße\n80799 München\nGermany"),
+            vec!["38", "amalienstrasse", "80799", "munchen", "germany"]
+        );
+        assert_eq!(
+            tokenize("4 Šilo gatvė\r\n14028 Vilniaus rajonas\nLithuania"),
+            vec!["4", "silo", "gatve", "14028", "vilniaus", "rajonas", "lithuania"]
+        );
+        assert_eq!(
+            tokenize("12–16 Via Neri di Bicci\n00188 Rome Latium Region\nItaly"),
+            vec!["12", "16", "via", "neri", "di", "bicci", "00188", "rome", "latium", "region", "italy"]
+        );
     }
 }

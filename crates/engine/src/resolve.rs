@@ -443,24 +443,69 @@ pub fn resolve_and_rank_with_unit(
                             }
                         }
 
-                        // Try Hawaii hyphenated zone-prefix form (`"98-1234"` -> `"981234"`) first when applicable.
+                        // Try leading house-number range (`"12–16 Via Neri di Bicci"` -> `"12-16"`,
+                        // then `"12"`, then `"16"`) or Hawaii hyphenated zone-prefix (`"98-1234"` -> `"981234"`).
                         let mut resolved_hit = None;
-                        if let Some((joined_hn, prefix_idx)) =
-                            try_hyphenated_zone_prefix(tokens, *tok_idx, &effective_hn, interp.covered_mask)
+                        if let Some((range_hn, end_hn, end_idx)) =
+                            parse_adjacent_house_range(tokens, *tok_idx, amr_sub)
                         {
-                            if let Ok(Some(hit)) = reader.resolve_house_number_pooled_with_postcodes(
-                                &seg_ids,
-                                &joined_hn,
-                                &seg_geoms,
-                                anchor_center,
-                                &query_postcodes,
-                            ) {
-                                if matches!(hit.kind, HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact) {
-                                    extra_covered += 1;
-                                    if prefix_idx < 64 {
-                                        extra_mask |= 1u64 << prefix_idx;
+                            for cand_hn in [range_hn.as_str(), effective_hn.as_str(), end_hn.as_str()]
+                            {
+                                if let Ok(Some(hit)) = reader
+                                    .resolve_house_number_pooled_with_postcodes(
+                                        &seg_ids,
+                                        cand_hn,
+                                        &seg_geoms,
+                                        anchor_center,
+                                        &query_postcodes,
+                                    )
+                                {
+                                    if matches!(
+                                        hit.kind,
+                                        HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+                                    ) {
+                                        extra_covered += 1;
+                                        if end_idx < 64 {
+                                            extra_mask |= 1u64 << end_idx;
+                                        }
+                                        resolved_hit = Some(hit);
+                                        break;
+                                    } else if resolved_hit.is_none() {
+                                        resolved_hit = Some(hit);
                                     }
-                                    resolved_hit = Some(hit);
+                                }
+                            }
+                            if resolved_hit.is_some() && (end_idx < 64) && (extra_mask & (1u64 << end_idx)) == 0 {
+                                extra_covered += 1;
+                                extra_mask |= 1u64 << end_idx;
+                            }
+                        }
+                        if resolved_hit.is_none() {
+                            if let Some((joined_hn, prefix_idx)) = try_hyphenated_zone_prefix(
+                                tokens,
+                                *tok_idx,
+                                &effective_hn,
+                                interp.covered_mask,
+                            ) {
+                                if let Ok(Some(hit)) = reader
+                                    .resolve_house_number_pooled_with_postcodes(
+                                        &seg_ids,
+                                        &joined_hn,
+                                        &seg_geoms,
+                                        anchor_center,
+                                        &query_postcodes,
+                                    )
+                                {
+                                    if matches!(
+                                        hit.kind,
+                                        HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+                                    ) {
+                                        extra_covered += 1;
+                                        if prefix_idx < 64 {
+                                            extra_mask |= 1u64 << prefix_idx;
+                                        }
+                                        resolved_hit = Some(hit);
+                                    }
                                 }
                             }
                         }
@@ -1118,6 +1163,23 @@ fn is_unit_designator(tok: &str) -> bool {
     )
 }
 
+fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
+    matches!(tokens[idx].as_str(), "no" | "nr")
+        && tokens
+            .get(idx + 1)
+            .is_some_and(|t| is_numeric_like(t))
+}
+
+fn is_trailing_admin_qualifier(tokens: &[String], idx: usize, covered_mask: u64) -> bool {
+    if idx == 0 || (idx - 1) >= 64 || (covered_mask & (1u64 << (idx - 1))) == 0 {
+        return false;
+    }
+    matches!(
+        tokens[idx].as_str(),
+        "prefecture" | "region" | "province" | "municipality" | "oblast"
+    )
+}
+
 fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
     let mut count = 0usize;
     let mut skip_next = false;
@@ -1132,6 +1194,9 @@ fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
         }
         if is_unit_designator(tok) {
             skip_next = true;
+            continue;
+        }
+        if is_house_number_prefix(tokens, idx) {
             continue;
         }
         if !is_stopword(tok) {
@@ -1177,9 +1242,34 @@ fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> bool {
     false
 }
 
+/// Detect a leading building house-number range right before a street (`"12–16 Via Neri di Bicci"`,
+/// `"100-104 Main St"`), returning `(range_str, end_num_str, end_tok_idx)`.
+fn parse_adjacent_house_range(
+    tokens: &[String],
+    tok_idx: usize,
+    street_sub: &texspace_text::Subsequence,
+) -> Option<(String, String, usize)> {
+    if tok_idx + 2 != street_sub.start {
+        return None;
+    }
+    let a = tokens.get(tok_idx)?;
+    let b = tokens.get(tok_idx + 1)?;
+    if !is_numeric_like(a) || !is_numeric_like(b) {
+        return None;
+    }
+    let n1: u32 = a.parse().ok()?;
+    let n2: u32 = b.parse().ok()?;
+    if n1 > 0 && n2 > n1 && (n2 - n1) <= 40 {
+        Some((format!("{n1}-{n2}"), b.clone(), tok_idx + 1))
+    } else {
+        None
+    }
+}
+
 /// A house number at `tok_idx` may attach to a street AMR only if it sits adjacent to the
-/// street's token span (allowing one leading directional such as `"4676 N Encino Ave"` or one
-/// split unit letter such as `"717 B Makaala Drive"`).
+/// street's token span (allowing one leading directional such as `"4676 N Encino Ave"`, one
+/// split unit letter such as `"717 B Makaala Drive"`, a leading range such as `"12–16 Via ..."`,
+/// or a `"No."`/`"Nr."` prefix after the street such as `"Yanping Rd No. 397"`).
 fn is_house_number_adjacent(
     tokens: &[String],
     tok_idx: usize,
@@ -1189,11 +1279,21 @@ fn is_house_number_adjacent(
     if tok_idx + 1 == street_sub.start || tok_idx == end {
         return true;
     }
+    if tok_idx == end + 1
+        && tokens
+            .get(end)
+            .is_some_and(|t| matches!(t.as_str(), "no" | "nr"))
+    {
+        return true;
+    }
     if tok_idx + 2 == street_sub.start
         && tokens
             .get(tok_idx + 1)
             .is_some_and(|t| is_directional(t.as_str()) || is_single_unit_letter(t.as_str()))
     {
+        return true;
+    }
+    if parse_adjacent_house_range(tokens, tok_idx, street_sub).is_some() {
         return true;
     }
     false
@@ -2443,7 +2543,10 @@ fn compute_token_diagnostics(
             skip_unit_val = true;
             continue;
         }
-        if is_stopword(tok) {
+        if is_stopword(tok)
+            || is_house_number_prefix(tokens, idx)
+            || is_trailing_admin_qualifier(tokens, idx, covered_mask)
+        {
             continue;
         }
         unmatched.push(tok.clone());
@@ -2836,8 +2939,20 @@ fn append_context_label(
 ) -> Result<String> {
     let mut parts = vec![base_name.to_string()];
     let mut has_region = false;
-    // Attach matched locality / postalcode / region from the interpretation for clean Pelias labels.
-    for target_layer in [Layer::Locality, Layer::PostalCode, Layer::Region] {
+    let has_local = all_ents
+        .iter()
+        .any(|e| matches!(e.layer, Layer::Macrohood | Layer::Locality));
+    // Attach matched suburb/macrohood, locality (or county when neither is present), postalcode, and region.
+    for target_layer in [
+        Layer::Macrohood,
+        Layer::Locality,
+        Layer::County,
+        Layer::PostalCode,
+        Layer::Region,
+    ] {
+        if target_layer == Layer::County && has_local {
+            continue;
+        }
         if target_layer == Layer::Region && has_region {
             continue;
         }
@@ -2991,7 +3106,21 @@ fn postcode_concordance_adjust(stored_pc: &str, query_postcodes: &[String]) -> f
     if query_postcodes.is_empty() || stored_pc.is_empty() {
         return 0.0;
     }
-    let compact: String = stored_pc
+    let stripped = stored_pc
+        .split_once('-')
+        .and_then(|(pfx, rest)| {
+            if (1..=2).contains(&pfx.len())
+                && pfx.bytes().all(|b| b.is_ascii_alphabetic())
+                && rest.len() >= 4
+                && rest.bytes().all(|b| b.is_ascii_digit())
+            {
+                Some(rest)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(stored_pc);
+    let compact: String = stripped
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())

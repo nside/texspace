@@ -88,6 +88,17 @@ pub fn map_subsequences_with_skip(
         .zip(suffix_fixed.iter())
         .zip(compound_variants.iter())
     {
+        // Skip standalone house-number prefixes (`"no"` / `"nr"` in `"No. 397, Yanping Rd"` or
+        // `"Nr. 12"`) when immediately followed by a numeric token so they never match Norway (`no`)
+        // or spurious short entities.
+        if sub.len == 1
+            && matches!(sub.text.as_str(), "no" | "nr")
+            && tokens
+                .get(sub.start + 1)
+                .is_some_and(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+        {
+            continue;
+        }
         // Standalone 1–3 digit pure numbers are house numbers, never standalone geographic
         // attributes. Standalone 4-digit pure numbers are admitted ONLY when they match a real
         // `Layer::PostalCode` entity in this shard (Switzerland, Austria, Australia, Denmark,
@@ -392,6 +403,30 @@ fn mixes_long_number_and_words(norm: &str) -> bool {
 ///   - Multi-token split compound (`"de woody"` -> `"dewoody"`, `"de la vina"` -> `"delavina"`).
 pub(crate) fn generate_compound_variants(sub: &Subsequence) -> Vec<String> {
     let mut out = decompound_street_variants(&sub.text);
+    // International street-type & administrative-division exact lookup aliases (e.g. Lithuanian
+    // OSM/OpenAddresses abbreviates `gatvė` -> `g.`, `prospektas` -> `pr.`, and stores district
+    // municipalities as `<name> rajono savivaldybė` while postal/contact addresses use `rajonas`).
+    if sub.len >= 2 {
+        const INTL_SUFFIX_ALIASES: &[(&str, &str)] = &[
+            (" gatve", " g"),
+            (" g", " gatve"),
+            (" prospektas", " pr"),
+            (" skersgatvis", " skg"),
+            (" plentas", " pl"),
+            (" kelias", " kel"),
+            (" rajonas", " rajono savivaldybe"),
+        ];
+        for &(from_suf, to_suf) in INTL_SUFFIX_ALIASES {
+            if let Some(stem) = sub.text.strip_suffix(from_suf) {
+                if stem.len() >= 3 {
+                    let v = format!("{stem}{to_suf}");
+                    if !out.contains(&v) {
+                        out.push(v);
+                    }
+                }
+            }
+        }
+    }
     if sub.len == 1
         && sub.text.len() >= 7
         && sub.text.len() <= 24

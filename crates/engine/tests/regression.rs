@@ -1499,3 +1499,315 @@ fn iata_airport_prominence_and_locality_anchor_over_subneighbourhood() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn australian_suburb_macrohood_polygon_and_rooftop_postcode_reverse() {
+    let dir = std::env::temp_dir().join(format!("texspace_au_suburb_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("au_nsw.db");
+
+    // Simulate NSW Central Coast: enclosing Region polygon (`New South Wales`), enclosing Macrohood
+    // suburb polygon (`Hamlyn Terrace`), a distant point-only GeoNames Locality (`Wyong`), and a
+    // nearby point-only neighbor PostalCode (`2263`) vs the rooftop's authoritative G-NAF postcode (`2259`).
+    let wyong_point = RawEntity {
+        source: Source::Geonames,
+        layer: Layer::Locality,
+        source_id: "gn:wyong".into(),
+        name: "Wyong".into(),
+        shortcode: String::new(),
+        lat: -33.2810,
+        lon: 151.4250,
+        popularity: 0.70,
+        attributes: vec![normalize_attribute("Wyong")],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(151.4250, -33.2810)),
+        point_radius_m: 1000.0,
+    };
+    let pc_2263_point = RawEntity {
+        source: Source::Overture,
+        layer: Layer::PostalCode,
+        source_id: "ov:2263".into(),
+        name: "2263".into(),
+        shortcode: String::new(),
+        lat: -33.2550,
+        lon: 151.4860,
+        popularity: 0.40,
+        attributes: vec!["2263".into()],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(151.4860, -33.2550)),
+        point_radius_m: 1000.0,
+    };
+
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db,
+            vec![
+                wof_poly(
+                    81001,
+                    Layer::Region,
+                    "New South Wales",
+                    "NSW",
+                    &["NSW"],
+                    -33.30,
+                    151.40,
+                    0.92,
+                    vec![],
+                    (-34.0, 150.5, -32.5, 152.0),
+                ),
+                wof_poly(
+                    81002,
+                    Layer::Macrohood,
+                    "Hamlyn Terrace",
+                    "",
+                    &[],
+                    -33.2525,
+                    151.4840,
+                    0.45,
+                    vec![],
+                    (-33.260, 151.475, -33.245, 151.495),
+                ),
+                wyong_point,
+                pc_2263_point,
+                street_entity(
+                    "au:hamlyn",
+                    "Hamlyn Road",
+                    &[],
+                    &[(-33.2515, 151.4820), (-33.2535, 151.4860)],
+                ),
+            ],
+            vec![RawAddress {
+                street_norm: "hamlyn rd".into(),
+                street_display: "Hamlyn Road".into(),
+                housenumber: "16".into(),
+                lat: -33.25232,
+                lon: 151.48382,
+                postcode: "2259".into(),
+                city: "Hamlyn Terrace".into(),
+            }],
+            vec![],
+        )
+        .unwrap();
+
+    let engine = TexspaceEngine::open(&db).unwrap();
+
+    // Reverse at 16 Hamlyn Road must use the exact enclosing Macrohood (`Hamlyn Terrace`) rather than
+    // the distant point-only `Wyong` Locality AND must prefer the exact rooftop postcode `2259` over `2263`.
+    let rev = engine
+        .reverse(-33.25232, 151.48382, &ReverseOptions::default())
+        .unwrap();
+    assert!(!rev.results.is_empty());
+    let top = &rev.results[0];
+    assert_eq!(top.name, "16 Hamlyn Road");
+    assert_eq!(top.hierarchy.locality.as_deref(), Some("Hamlyn Terrace"));
+    assert_eq!(top.hierarchy.region.as_deref(), Some("New South Wales"));
+    assert_eq!(top.hierarchy.postalcode.as_deref(), Some("2259"));
+    assert!(
+        top.label.contains("Hamlyn Terrace") && top.label.contains("2259") && !top.label.contains("Wyong"),
+        "unexpected reverse label: {}",
+        top.label
+    );
+
+    // Forward geocoding must also include Macrohood suburb in the context label.
+    let fwd = engine
+        .query("16 Hamlyn Road, Hamlyn Terrace, NSW", &QueryOptions::default())
+        .unwrap();
+    assert!(!fwd.results.is_empty());
+    assert_eq!(fwd.results[0].match_level, "rooftop");
+    assert!(
+        fwd.results[0].label.contains("Hamlyn Terrace"),
+        "expected Macrohood in forward label, got {}",
+        fwd.results[0].label
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn multiline_international_vcf_addresses_baltic_ranges_and_prefixes() {
+    let dir = std::env::temp_dir().join(format!("texspace_intl_vcf_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("intl.db");
+
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db,
+            vec![
+                // Lithuania: `Šilo g.` + `Vilniaus rajono savivaldybė` + `LT-14028` postcode prefix
+                wof_poly(
+                    82001,
+                    Layer::Country,
+                    "Lithuania",
+                    "LT",
+                    &[],
+                    55.17,
+                    23.88,
+                    0.85,
+                    vec![],
+                    (53.8, 20.9, 56.5, 26.9),
+                ),
+                wof_poly(
+                    82002,
+                    Layer::County,
+                    "Vilniaus rajono savivaldybė",
+                    "",
+                    &[],
+                    54.80,
+                    25.25,
+                    0.65,
+                    vec![],
+                    (54.55, 25.00, 54.95, 25.70),
+                ),
+                street_entity(
+                    "lt:silo",
+                    "Šilo g.",
+                    &[],
+                    &[(54.8040, 25.2370), (54.8055, 25.2395)],
+                ),
+                // Italy: `Via Neri di Bicci` with range `12–16` + `Latium Region`
+                wof_poly(
+                    82010,
+                    Layer::Country,
+                    "Italy",
+                    "IT",
+                    &[],
+                    42.5,
+                    12.5,
+                    0.90,
+                    vec![],
+                    (36.6, 6.6, 47.1, 18.6),
+                ),
+                wof_poly(
+                    82011,
+                    Layer::Region,
+                    "Lazio",
+                    "",
+                    &["Latium"],
+                    41.9,
+                    12.5,
+                    0.80,
+                    vec![],
+                    (41.2, 11.4, 42.9, 14.0),
+                ),
+                wof_poly(
+                    82012,
+                    Layer::Locality,
+                    "Roma",
+                    "",
+                    &["Rome"],
+                    41.95,
+                    12.48,
+                    0.94,
+                    vec![],
+                    (41.75, 12.25, 42.10, 12.75),
+                ),
+                street_entity(
+                    "it:bicci",
+                    "Via Neri di Bicci",
+                    &[],
+                    &[(41.9990, 12.4880), (42.0000, 12.4892)],
+                ),
+                // Taiwan: `No. 397, YánPíng Rd`
+                wof_poly(
+                    82020,
+                    Layer::Country,
+                    "Taiwan",
+                    "TW",
+                    &[],
+                    23.7,
+                    121.0,
+                    0.88,
+                    vec![],
+                    (21.9, 120.0, 25.3, 122.0),
+                ),
+                wof_poly(
+                    82021,
+                    Layer::Locality,
+                    "中壢區",
+                    "",
+                    &["Zhongli"],
+                    24.96,
+                    121.22,
+                    0.72,
+                    vec![],
+                    (24.90, 121.15, 25.02, 121.28),
+                ),
+                street_entity(
+                    "tw:yanping",
+                    "延平路",
+                    &["Yanping Rd"],
+                    &[(24.9580, 121.2250), (24.9620, 121.2290)],
+                ),
+            ],
+            vec![
+                RawAddress {
+                    street_norm: "silo g".into(),
+                    street_display: "Šilo g.".into(),
+                    housenumber: "4".into(),
+                    lat: 54.80477,
+                    lon: 25.23816,
+                    postcode: "LT-14028".into(),
+                    city: "Didžioji Riešė".into(),
+                },
+                RawAddress {
+                    street_norm: "via neri di bicci".into(),
+                    street_display: "Via Neri di Bicci".into(),
+                    housenumber: "12".into(),
+                    lat: 41.99950,
+                    lon: 12.48860,
+                    postcode: "00188".into(),
+                    city: "Roma".into(),
+                },
+                RawAddress {
+                    street_norm: "yanping rd".into(),
+                    street_display: "延平路".into(),
+                    housenumber: "397".into(),
+                    lat: 24.96007,
+                    lon: 121.22701,
+                    postcode: "320".into(),
+                    city: "中壢區".into(),
+                },
+            ],
+            vec![],
+        )
+        .unwrap();
+
+    let engine = TexspaceEngine::open(&db).unwrap();
+
+    // 1. Multiline Lithuanian address: `Šilo gatvė` -> `Šilo g.`, `Vilniaus rajonas` -> `Vilniaus rajono savivaldybė`, `LT-14028` matches `14028`
+    let r_lt = engine
+        .query("4 Šilo gatvė\n14028 Vilniaus rajonas\nLithuania", &QueryOptions::default())
+        .unwrap();
+    assert!(!r_lt.results.is_empty());
+    assert_eq!(r_lt.results[0].match_level, "rooftop");
+    assert_eq!(r_lt.results[0].name, "4 Šilo g.");
+    assert!(
+        r_lt.results[0].label.contains("Vilniaus rajono savivaldybė"),
+        "expected county fallback in label, got {}",
+        r_lt.results[0].label
+    );
+
+    // 2. Multiline Italian address with en-dash house range `12–16` & `Latium Region`
+    let r_it = engine
+        .query("12–16 Via Neri di Bicci\n00188 Rome Latium Region\nItaly", &QueryOptions::default())
+        .unwrap();
+    assert!(!r_it.results.is_empty());
+    assert_eq!(r_it.results[0].match_level, "rooftop");
+    assert_eq!(r_it.results[0].name, "12-16 Via Neri di Bicci");
+    assert!(
+        !r_it.results[0].conflicting_tokens.iter().any(|t| t == "region"),
+        "trailing `region` qualifier should not conflict: {:?}",
+        r_it.results[0].conflicting_tokens
+    );
+
+    // 3. Multiline Taiwanese address with `No. 397, YánPíng Rd`
+    let r_tw = engine
+        .query("Taiwan\n320 Zhongli\nNo. 397, YánPíng Rd", &QueryOptions::default())
+        .unwrap();
+    assert!(!r_tw.results.is_empty());
+    assert_eq!(r_tw.results[0].match_level, "rooftop");
+    assert_eq!(r_tw.results[0].housenumber.as_deref(), Some("397"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
