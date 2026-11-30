@@ -524,6 +524,86 @@ pub extern "C" fn texspace_geoip_batch_json(
     }
 }
 
+/// Offline sub-millisecond IANA Timezone lookup at `(lat, lon)`.
+/// Pass `timestamp == i64::MIN` (`INT64_MIN`) to evaluate at the current wall-clock UTC time;
+/// otherwise `timestamp` is Unix epoch seconds (past, present, or future).
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_timezone_json(
+    handle: *const TexspaceHandle,
+    lat: f64,
+    lon: f64,
+    timestamp: i64,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let h = unsafe { &*handle };
+    let ts_opt = if timestamp == i64::MIN {
+        None
+    } else {
+        Some(timestamp)
+    };
+    match h.engine.timezone(lat, lon, ts_opt) {
+        Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("timezone_failed", e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct FfiTzPoint {
+    #[serde(default)]
+    id: Option<String>,
+    lat: f64,
+    lon: f64,
+    #[serde(default)]
+    timestamp: Option<i64>,
+}
+
+/// Batch offline IANA Timezone lookup from a JSON array of `{lat, lon, timestamp?, id?}` objects.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_timezone_batch_json(
+    handle: *const TexspaceHandle,
+    points_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(raw) = cstr_to_str(points_json) else {
+        return err_to_c("invalid_utf8", "points_json is null or invalid UTF-8");
+    };
+    let points: Vec<FfiTzPoint> = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return err_to_c("invalid_json", e.to_string()),
+    };
+    let h = unsafe { &*handle };
+    let coords: Vec<(f64, f64, Option<i64>)> = points
+        .iter()
+        .map(|p| (p.lat, p.lon, p.timestamp))
+        .collect();
+    match h.engine.timezone_batch(&coords) {
+        Ok(items) => {
+            let results: Vec<Value> = items
+                .into_iter()
+                .zip(points.iter())
+                .map(|(r, p)| match r {
+                    Ok(tz) => {
+                        let mut v = serde_json::to_value(&tz).unwrap_or_else(|_| json!({}));
+                        if let Some(ref id_str) = p.id {
+                            if let Some(obj) = v.as_object_mut() {
+                                obj.insert("id".to_string(), json!(id_str));
+                            }
+                        }
+                        v
+                    }
+                    Err(msg) => json!({ "id": p.id, "lat": p.lat, "lon": p.lon, "error": msg }),
+                })
+                .collect();
+            json_to_c(&json!({ "count": results.len(), "results": results }))
+        }
+        Err(e) => err_to_c("timezone_failed", e.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

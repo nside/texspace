@@ -2476,3 +2476,141 @@ fn automatic_non_latin_romanization_resolves_native_only_streets_in_latin_script
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn offline_timezone_auto_discovery_and_geoip_timezone_enrichment() {
+    use std::net::{IpAddr, Ipv4Addr};
+    use texspace_engine::{
+        GeoIpBlockInput, GeoIpBuilder, TimezoneBuilder, TimezonePolygonInput,
+    };
+
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_tz_geoip_e2e_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let core_db = dir.join("core.db");
+    let geoip_db = dir.join("geoip.db");
+    let tz_db = dir.join("tz.db");
+
+    // 1. Minimal base shard
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &core_db,
+            vec![wof_poly(
+                94001,
+                Layer::Locality,
+                "San Francisco",
+                "SF",
+                &[],
+                37.7749,
+                -122.4194,
+                0.92,
+                vec![],
+                (37.70, -122.52, 37.82, -122.35),
+            )],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    // 2. Sibling geoip.db (note: DB-IP City Lite has NO timezone field)
+    GeoIpBuilder::build_from_records(
+        &geoip_db,
+        &[GeoIpBlockInput {
+            start_ip: IpAddr::V4(Ipv4Addr::new(8, 8, 8, 0)),
+            end_ip: IpAddr::V4(Ipv4Addr::new(8, 8, 8, 255)),
+            country_code: "US".into(),
+            region: "California".into(),
+            city: "Mountain View".into(),
+            postcode: String::new(),
+            lat: 37.3860,
+            lon: -122.0838,
+            accuracy_km: 50,
+            timezone: String::new(),
+        }],
+        &[],
+        "test-geoip",
+    )
+    .unwrap();
+
+    // 3. Sibling tz.db covering California (America/Los_Angeles) using real host TZif if present
+    // or a minimal synthetic TZif v2 with PST8PDT POSIX footer.
+    let la_tzif = std::fs::read("/usr/share/zoneinfo/America/Los_Angeles").unwrap_or_else(|_| {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"TZif2");
+        b.resize(20, 0);
+        for v in [0u32, 0, 0, 0, 1, 4] {
+            b.extend_from_slice(&v.to_be_bytes());
+        }
+        b.extend_from_slice(&(-28800i32).to_be_bytes());
+        b.push(0);
+        b.push(0);
+        b.extend_from_slice(b"PST\0");
+        b.extend_from_slice(b"TZif2");
+        b.resize(b.len() + 15, 0);
+        for v in [0u32, 0, 0, 0, 1, 4] {
+            b.extend_from_slice(&v.to_be_bytes());
+        }
+        b.extend_from_slice(&(-28800i32).to_be_bytes());
+        b.push(0);
+        b.push(0);
+        b.extend_from_slice(b"PST\0");
+        b.extend_from_slice(b"\nPST8PDT,M3.2.0,M11.1.0\n");
+        b
+    });
+    let ca_poly = geo::Polygon::new(
+        geo::LineString::from(vec![
+            (-124.5, 32.5),
+            (-114.0, 32.5),
+            (-114.0, 42.0),
+            (-124.5, 42.0),
+            (-124.5, 32.5),
+        ]),
+        vec![],
+    );
+    TimezoneBuilder::build_from_records(
+        &tz_db,
+        &[TimezonePolygonInput {
+            tzid: "America/Los_Angeles".into(),
+            geometry: Geometry::Polygon(ca_poly),
+            tzif: la_tzif,
+        }],
+        "test-tz",
+    )
+    .unwrap();
+
+    // 4. Open engine: MUST auto-discover both geoip.db AND tz.db
+    let engine = TexspaceEngine::open(&core_db).unwrap();
+    let meta = engine.metadata();
+    assert!(meta.geoip.is_some(), "geoip.db must auto-discover");
+    assert!(meta.timezone.is_some(), "tz.db must auto-discover");
+
+    // 5. Winter (PST, -08:00) vs Summer (PDT, -07:00) evaluation
+    let winter = engine.timezone(37.7749, -122.4194, Some(1_705_320_000)).unwrap(); // 2024-01-15T12:00:00Z
+    assert_eq!(winter.tzid, "America/Los_Angeles");
+    assert_eq!(winter.abbreviation, "PST");
+    assert_eq!(winter.utc_offset, "-08:00");
+    assert!(!winter.is_dst);
+    assert_eq!(winter.local_time, "2024-01-15T04:00:00-08:00");
+
+    let summer = engine.timezone(37.7749, -122.4194, Some(1_721_044_800)).unwrap(); // 2024-07-15T12:00:00Z
+    assert_eq!(summer.tzid, "America/Los_Angeles");
+    assert_eq!(summer.abbreviation, "PDT");
+    assert_eq!(summer.utc_offset, "-07:00");
+    assert!(summer.is_dst);
+    assert_eq!(summer.local_time, "2024-07-15T05:00:00-07:00");
+
+    // 6. GeoIP lookup automatically enriches missing timezone via tz.db!
+    let ip_res = engine.geoip("8.8.8.8").unwrap();
+    assert!(ip_res.found);
+    assert_eq!(ip_res.city.as_deref(), Some("Mountain View"));
+    assert_eq!(
+        ip_res.timezone.as_deref(),
+        Some("America/Los_Angeles"),
+        "geoip must auto-populate timezone from sibling tz.db"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

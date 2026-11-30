@@ -192,6 +192,36 @@ struct GeoIpBatchRequest {
     ips: Vec<String>,
 }
 
+#[derive(Deserialize)]
+struct TimezoneParams {
+    #[serde(alias = "point.lat")]
+    lat: Option<f64>,
+    #[serde(alias = "point.lon")]
+    lon: Option<f64>,
+    /// Optional Google-style `"lat,lon"` coordinate pair (e.g. `location=37.7749,-122.4194`).
+    location: Option<String>,
+    /// Optional Unix epoch seconds (defaults to current UTC time).
+    timestamp: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct TimezoneBatchPoint {
+    #[serde(default)]
+    id: Option<String>,
+    lat: f64,
+    lon: f64,
+    #[serde(default)]
+    timestamp: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct TimezoneBatchRequest {
+    points: Vec<TimezoneBatchPoint>,
+    /// Optional default Unix epoch seconds applied when an individual point omits `timestamp`.
+    #[serde(default)]
+    timestamp: Option<i64>,
+}
+
 fn default_size() -> usize {
     10
 }
@@ -204,6 +234,7 @@ pub async fn run_server(
     db_path: PathBuf,
     overlays: Vec<PathBuf>,
     geoip_path: Option<PathBuf>,
+    tz_path: Option<PathBuf>,
     host: &str,
     port: u16,
     cfg: ServerConfig,
@@ -211,6 +242,9 @@ pub async fn run_server(
     let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
     if let Some(gp) = geoip_path {
         engine.attach_geoip(&gp)?;
+    }
+    if let Some(tp) = tz_path {
+        engine.attach_timezone(&tp)?;
     }
     let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
     let max_concurrent_batches = cfg.max_concurrent_batches.clamp(1, 64);
@@ -239,6 +273,8 @@ pub async fn run_server(
         .route("/v1/batch", post(v1_batch))
         .route("/v1/geoip", get(v1_geoip))
         .route("/v1/geoip/batch", post(v1_geoip_batch))
+        .route("/v1/timezone", get(v1_timezone))
+        .route("/v1/timezone/batch", post(v1_timezone_batch))
         .layer(middleware::from_fn_with_state(state.clone(), cors_and_cache_layer))
         .with_state(state);
 
@@ -249,7 +285,7 @@ pub async fn run_server(
         max_batch_size,
         max_concurrent_batches,
         cache_seconds = cfg.cache_seconds,
-        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/meta, /openapi.json, /llms.txt)"
+        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/timezone, /v1/timezone/batch, /v1/meta, /openapi.json, /llms.txt)"
     );
     axum::serve(
         listener,
@@ -270,6 +306,7 @@ async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next:
     let is_get = req.method() == Method::GET;
     let is_health = req.uri().path() == "/health";
     let is_caller_geoip = req.uri().path() == "/v1/geoip" && req.uri().query().is_none_or(|q| !q.contains("ip="));
+    let is_live_tz = req.uri().path() == "/v1/timezone" && req.uri().query().is_none_or(|q| !q.contains("timestamp="));
     let mut resp = if req.method() == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -286,7 +323,7 @@ async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next:
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
-    if is_caller_geoip {
+    if is_caller_geoip || is_live_tz {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if is_get && !is_health && state.cache_seconds > 0 && is_ok {
         if let Ok(val) = HeaderValue::from_str(&format!(
@@ -309,6 +346,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "shards": meta.shards.len(),
         "overlays": meta.overlays.len(),
         "geoip_loaded": meta.geoip.is_some(),
+        "timezone_loaded": meta.timezone.is_some(),
         "osm_delta": meta.osm_delta,
         "max_batch_size": state.max_batch_size,
         "endpoints": [
@@ -320,6 +358,8 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
             "/v1/batch",
             "/v1/geoip",
             "/v1/geoip/batch",
+            "/v1/timezone",
+            "/v1/timezone/batch",
             "/v1/meta",
             "/openapi.json",
             "/llms.txt"
@@ -625,6 +665,141 @@ async fn v1_geoip_batch(
     Ok(Json(body))
 }
 
+fn parse_location_pair(raw: &str) -> Option<(f64, f64)> {
+    let mut parts = raw.split(',');
+    let lat = parts.next()?.trim().parse::<f64>().ok()?;
+    let lon = parts.next()?.trim().parse::<f64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((lat, lon))
+}
+
+async fn v1_timezone(
+    State(state): State<AppState>,
+    Query(params): Query<TimezoneParams>,
+) -> Result<Json<Value>, ApiError> {
+    if state.engine.timezone_metadata().is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "timezone_not_loaded",
+            "no offline timezone database (tz.db) is attached to this server",
+            "Build tz.db via `python3 scripts/build_tz.py` or start `texspace serve --tz <path>`",
+        ));
+    }
+    let (lat, lon) = match (params.lat, params.lon, params.location.as_deref()) {
+        (Some(la), Some(lo), _) => (la, lo),
+        (_, _, Some(loc)) => parse_location_pair(loc).ok_or_else(|| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_location",
+                format!("could not parse location '{loc}' as 'lat,lon'"),
+                "Pass ?lat=37.7749&lon=-122.4194 or ?location=37.7749,-122.4194",
+            )
+        })?,
+        _ => {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                "missing_coordinates",
+                "timezone lookup requires 'lat'+'lon', 'point.lat'+'point.lon', or 'location=lat,lon'",
+                "Pass ?lat=37.7749&lon=-122.4194&timestamp=1700000000",
+            ));
+        }
+    };
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_coordinates",
+            format!("coordinates ({lat}, {lon}) out of WGS84 bounds"),
+            "Provide lat in [-90, 90] and lon in [-180, 180]",
+        ));
+    }
+    let ts = params.timestamp;
+    let engine = state.engine.clone();
+    let res = tokio::task::spawn_blocking(move || engine.timezone(lat, lon, ts))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "timezone_failed", e.to_string(), "Check coordinates and tz.db health"))?;
+    Ok(Json(serde_json::to_value(res).unwrap_or_else(|_| json!({}))))
+}
+
+async fn v1_timezone_batch(
+    State(state): State<AppState>,
+    Json(req): Json<TimezoneBatchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if state.engine.timezone_metadata().is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "timezone_not_loaded",
+            "no offline timezone database (tz.db) is attached to this server",
+            "Build tz.db via `python3 scripts/build_tz.py` or start `texspace serve --tz <path>`",
+        ));
+    }
+    if req.points.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'points' array must not be empty",
+            "Send {\"points\": [{\"lat\": 37.7749, \"lon\": -122.4194}, {\"lat\": 35.6762, \"lon\": 139.6503}]}",
+        ));
+    }
+    if req.points.len() > state.max_batch_size {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "batch_too_large",
+            format!(
+                "batch contains {} points (max {} per HTTP request)",
+                req.points.len(),
+                state.max_batch_size
+            ),
+            "Split into smaller chunks",
+        ));
+    }
+    let default_ts = req.timestamp;
+    let points = req.points;
+    let engine = state.engine.clone();
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let t0 = Instant::now();
+        let coords: Vec<(f64, f64, Option<i64>)> = points
+            .iter()
+            .map(|p| (p.lat, p.lon, p.timestamp.or(default_ts)))
+            .collect();
+        let outcomes = engine.timezone_batch(&coords)?;
+        let results: Vec<Value> = points
+            .iter()
+            .zip(outcomes.into_iter())
+            .map(|(p, out)| match out {
+                Ok(r) => {
+                    let mut v = serde_json::to_value(r).unwrap_or_else(|_| json!({}));
+                    if let Some(ref id_str) = p.id {
+                        if let Some(obj) = v.as_object_mut() {
+                            obj.insert("id".to_string(), json!(id_str));
+                        }
+                    }
+                    v
+                }
+                Err(e) => json!({ "id": p.id, "lat": p.lat, "lon": p.lon, "error": e }),
+            })
+            .collect();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let qps = if elapsed_ms > 0.0 {
+            (results.len() as f64) / (elapsed_ms / 1000.0)
+        } else {
+            0.0
+        };
+        Ok(json!({
+            "count": results.len(),
+            "total_ms": (elapsed_ms * 100.0).round() / 100.0,
+            "qps": qps.round(),
+            "results": results,
+        }))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "timezone_batch_failed", e.to_string(), "Check points payload"))?;
+    Ok(Json(body))
+}
+
 async fn v1_reverse(
     State(state): State<AppState>,
     Query(params): Query<ReverseParams>,
@@ -880,6 +1055,8 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
          - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request)\n\
          - `GET /v1/geoip?ip=<ipv4|ipv6>` — Sub-millisecond offline IPv4/IPv6 geolocation + ASN lookup (omit `ip` to geolocate caller)\n\
          - `POST /v1/geoip/batch` — Parallel bulk offline IPv4/IPv6 geolocation\n\
+         - `GET /v1/timezone?lat=<lat>&lon=<lon>[&timestamp=<unix_sec>]` — Sub-millisecond offline IANA timezone + DST + local time lookup (also accepts `point.lat`/`point.lon` or Google-style `location=lat,lon`)\n\
+         - `POST /v1/timezone/batch` — Parallel bulk offline IANA timezone lookup\n\
          \n\
          ## Ranking Profiles (`profile=`)\n\
          - `balanced` (default): calibrated GBDT ranker\n\
@@ -1025,6 +1202,28 @@ async fn openapi_spec() -> Json<Value> {
                     "operationId": "geocodeGeoIpBatch",
                     "summary": "Parallel bulk offline IPv4/IPv6 geolocation",
                     "responses": {"200": {"description": "Batch GeoIP results"}}
+                }
+            },
+            "/v1/timezone": {
+                "get": {
+                    "operationId": "geocodeTimezone",
+                    "summary": "Sub-millisecond offline IANA timezone, UTC/DST offset, and RFC 3339 local time lookup",
+                    "parameters": [
+                        {"name": "lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "location", "in": "query", "schema": {"type": "string", "description": "Optional Google-style 'lat,lon' string"}},
+                        {"name": "timestamp", "in": "query", "schema": {"type": "integer", "description": "Optional Unix epoch seconds (defaults to current UTC time)"}}
+                    ],
+                    "responses": {"200": {"description": "IANA timezone result"}}
+                }
+            },
+            "/v1/timezone/batch": {
+                "post": {
+                    "operationId": "geocodeTimezoneBatch",
+                    "summary": "Parallel bulk offline IANA timezone lookup",
+                    "responses": {"200": {"description": "Batch IANA timezone results"}}
                 }
             },
             "/v1/meta": {

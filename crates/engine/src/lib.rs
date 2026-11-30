@@ -25,7 +25,8 @@ use texspace_text::{
 
 pub use texspace_index::{
     GeoIpAsnInput, GeoIpBlockInput, GeoIpBuilder, GeoIpMetadata, GeoIpReader, GeoIpResult,
-    OsmDeltaMetadata, OsmDeltaStore,
+    OsmDeltaMetadata, OsmDeltaStore, TimezoneBuilder, TimezoneMetadata, TimezonePolygonInput,
+    TimezoneReader, TimezoneResult,
 };
 pub use autocomplete::execute_autocomplete;
 pub use relational::{

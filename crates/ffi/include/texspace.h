@@ -2,6 +2,7 @@
 #define TEXSPACE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,6 +69,12 @@ char* texspace_geoip_json(const TexspaceHandle* handle, const char* ip);
 
 /* Batch offline GeoIP lookup from a JSON array of IP address strings. */
 char* texspace_geoip_batch_json(const TexspaceHandle* handle, const char* ips_json);
+
+/* Offline IANA Timezone lookup at (lat, lon). Pass INT64_MIN for timestamp to use current UTC time. */
+char* texspace_timezone_json(const TexspaceHandle* handle, double lat, double lon, int64_t timestamp);
+
+/* Batch offline IANA Timezone lookup from a JSON array of {lat, lon, timestamp?, id?} objects. */
+char* texspace_timezone_batch_json(const TexspaceHandle* handle, const char* points_json);
 
 #ifdef __cplusplus
 }

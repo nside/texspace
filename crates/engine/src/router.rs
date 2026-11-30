@@ -9,7 +9,7 @@ use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
 use texspace_index::{
     GeoIpMetadata, GeoIpReader, GeoIpResult, IndexReader, OsmDeltaMetadata, OsmDeltaStore,
-    RouterReader, ShardDescriptor,
+    RouterReader, ShardDescriptor, TimezoneMetadata, TimezoneReader, TimezoneResult,
 };
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::haversine_meters;
@@ -78,6 +78,11 @@ struct CachedGeoIp {
     reader: GeoIpReader,
 }
 
+struct CachedTimezone {
+    fp: FileFingerprint,
+    reader: TimezoneReader,
+}
+
 struct CachedTombstones {
     fp: FileFingerprint,
     tombstones: HashSet<String>,
@@ -88,8 +93,30 @@ thread_local! {
     static THREAD_READERS: RefCell<(u64, HashMap<ReaderCacheKey, CachedReader>)> =
         RefCell::new((0, HashMap::new()));
     static THREAD_GEOIP: RefCell<HashMap<PathBuf, CachedGeoIp>> = RefCell::new(HashMap::new());
+    static THREAD_TIMEZONE: RefCell<HashMap<PathBuf, CachedTimezone>> = RefCell::new(HashMap::new());
     static THREAD_TOMBSTONES: RefCell<HashMap<PathBuf, CachedTombstones>> =
         RefCell::new(HashMap::new());
+}
+
+/// Borrow a warm, thread-local persistent `TimezoneReader` (auto-reopening if `tz.db` changed).
+pub(crate) fn with_cached_timezone<T>(
+    tz_path: &Path,
+    f: impl FnOnce(&TimezoneReader) -> Result<T>,
+) -> Result<T> {
+    let fp = file_fingerprint(tz_path);
+    THREAD_TIMEZONE.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let needs_open = match map.get(tz_path) {
+            Some(entry) => entry.fp != fp,
+            None => true,
+        };
+        if needs_open {
+            let reader = TimezoneReader::open(tz_path)?;
+            map.insert(tz_path.to_path_buf(), CachedTimezone { fp, reader });
+        }
+        let entry = map.get(tz_path).expect("timezone reader just inserted");
+        f(&entry.reader)
+    })
 }
 
 fn with_cached_tombstones<T>(delta_path: &Path, f: impl FnOnce(&HashSet<String>) -> T) -> T {
@@ -246,6 +273,8 @@ pub struct EngineMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub geoip: Option<GeoIpMetadata>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<TimezoneMetadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub osm_delta: Option<OsmDeltaMetadata>,
     pub ranking_profiles: Vec<String>,
 }
@@ -284,6 +313,7 @@ pub struct TexspaceEngine {
     inner: EngineInner,
     overlays: Vec<OverlayDescriptor>,
     geoip: Option<GeoIpMetadata>,
+    timezone: Option<TimezoneMetadata>,
     delta_path: Option<PathBuf>,
 }
 
@@ -375,6 +405,11 @@ impl TexspaceEngine {
             .and_then(|p| p.parent())
             .map(|d| d.join("geoip.db"))
             .filter(|p| p.exists());
+        let auto_tz = pack_paths
+            .first()
+            .and_then(|p| p.parent())
+            .map(|d| d.join("tz.db"))
+            .filter(|p| p.exists());
         let auto_delta = pack_paths
             .first()
             .and_then(|p| p.parent())
@@ -383,10 +418,14 @@ impl TexspaceEngine {
             inner: EngineInner::MultiPack { shards },
             overlays: Vec::new(),
             geoip: None,
+            timezone: None,
             delta_path: auto_delta,
         };
         if let Some(gp) = auto_geoip {
             let _ = engine.attach_geoip(&gp);
+        }
+        if let Some(tp) = auto_tz {
+            let _ = engine.attach_timezone(&tp);
         }
         for ov in overlay_paths {
             engine.attach_overlay(ov)?;
@@ -405,7 +444,7 @@ impl TexspaceEngine {
                         && p.extension().and_then(|s| s.to_str()) == Some("db")
                         && !matches!(
                             p.file_name().and_then(|s| s.to_str()),
-                            Some("router.db" | "parcels.db" | "buildings.db" | "geoip.db" | "osm_delta.db")
+                            Some("router.db" | "parcels.db" | "buildings.db" | "geoip.db" | "tz.db" | "osm_delta.db")
                         )
                 })
                 .collect();
@@ -499,21 +538,74 @@ impl TexspaceEngine {
             .as_ref()
             .map(|d| d.join("geoip.db"))
             .filter(|p| p.exists());
+        let auto_tz = base_dir
+            .as_ref()
+            .map(|d| d.join("tz.db"))
+            .filter(|p| p.exists());
         let auto_delta = base_dir.map(|d| d.join("osm_delta.db"));
 
         let mut engine = Self {
             inner,
             overlays: Vec::new(),
             geoip: None,
+            timezone: None,
             delta_path: auto_delta,
         };
         if let Some(gp) = auto_geoip {
             let _ = engine.attach_geoip(&gp);
         }
+        if let Some(tp) = auto_tz {
+            let _ = engine.attach_timezone(&tp);
+        }
         for ov in overlay_paths {
             engine.attach_overlay(ov)?;
         }
         Ok(engine)
+    }
+
+    /// Attach (or replace) an offline SQLite `tz.db` database for sub-millisecond IANA timezone
+    /// lookups and automatic GeoIP timezone enrichment.
+    pub fn attach_timezone(&mut self, tz_path: &Path) -> Result<()> {
+        let tp_abs = std::fs::canonicalize(tz_path)
+            .with_context(|| format!("resolving timezone database {}", tz_path.display()))?;
+        let meta = with_cached_timezone(&tp_abs, |reader| Ok(reader.metadata()))?;
+        self.timezone = Some(meta);
+        Ok(())
+    }
+
+    pub fn timezone_metadata(&self) -> Option<&TimezoneMetadata> {
+        self.timezone.as_ref()
+    }
+
+    /// Resolve `(lat, lon)` offline to its IANA timezone, UTC/DST offsets, and local time.
+    pub fn timezone(
+        &self,
+        lat: f64,
+        lon: f64,
+        timestamp_opt: Option<i64>,
+    ) -> Result<TimezoneResult> {
+        let Some(meta) = &self.timezone else {
+            anyhow::bail!(
+                "no timezone database loaded (place tz.db alongside router.db/core.db or pass --tz)"
+            );
+        };
+        with_cached_timezone(&meta.path, |reader| reader.lookup(lat, lon, timestamp_opt))
+    }
+
+    /// Resolve a batch of `(lat, lon, timestamp_opt)` points in parallel using `tz.db`.
+    pub fn timezone_batch(
+        &self,
+        points: &[(f64, f64, Option<i64>)],
+    ) -> Result<Vec<Result<TimezoneResult, String>>> {
+        if self.timezone.is_none() {
+            anyhow::bail!(
+                "no timezone database loaded (place tz.db alongside router.db/core.db or pass --tz)"
+            );
+        }
+        Ok(points
+            .par_iter()
+            .map(|&(lat, lon, ts)| self.timezone(lat, lon, ts).map_err(|e| e.to_string()))
+            .collect())
     }
 
     /// Explicitly point this engine at an `osm_delta.db` live OSM replication file.
@@ -594,6 +686,14 @@ impl TexspaceEngine {
                             res.country_code.as_deref(),
                         );
                     }
+                }
+            }
+        }
+        // Automatically enrich missing GeoIP timezone (e.g. DB-IP City Lite) via offline `tz.db`.
+        if res.found && !res.is_private && res.timezone.is_none() {
+            if let (Some(lat), Some(lon)) = (res.lat, res.lon) {
+                if let Ok(tz) = self.timezone(lat, lon, None) {
+                    res.timezone = Some(tz.tzid);
                 }
             }
         }
@@ -727,6 +827,7 @@ impl TexspaceEngine {
             shards,
             overlays: self.overlays.clone(),
             geoip: self.geoip.clone(),
+            timezone: self.timezone.clone(),
             osm_delta: self.osm_delta_metadata(),
             ranking_profiles: vec![
                 "balanced".to_string(),

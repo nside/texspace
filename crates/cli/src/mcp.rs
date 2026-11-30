@@ -14,15 +14,19 @@ use texspace_engine::{
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Run a pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout.
-/// Exposes 8 self-describing, read-only spatial tools returning compact agent-friendly JSON.
+/// Exposes 9 self-describing, read-only spatial tools returning compact agent-friendly JSON.
 pub fn run_mcp_server(
     db_path: PathBuf,
     overlays: Vec<PathBuf>,
     geoip_path: Option<PathBuf>,
+    tz_path: Option<PathBuf>,
 ) -> Result<()> {
     let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
     if let Some(gp) = geoip_path {
         engine.attach_geoip(&gp)?;
+    }
+    if let Some(tp) = tz_path {
+        engine.attach_timezone(&tp)?;
     }
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
@@ -83,7 +87,7 @@ pub fn handle_mcp_request(engine: &TexspaceEngine, req: &Value) -> Option<Value>
                 "name": "texspace",
                 "version": env!("CARGO_PKG_VERSION")
             },
-            "instructions": "texspace is a local sub-2ms spatial geocoding and location search engine. Use geocode_search for freeform addresses/APNs/intersections/POIs, geocode_structured for fielded forms, geocode_reverse for lat/lon lookup, geocode_autocomplete for partial prefixes, geocode_nearby for relational queries ('hospitals within 2km of SFO', '200m north of Market and Castro'), geocode_batch for multi-address lists, and index_info to inspect coverage. Always check `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens`."
+            "instructions": "texspace is a local sub-2ms spatial geocoding and location search engine. Use geocode_search for freeform addresses/APNs/intersections/POIs, geocode_structured for fielded forms, geocode_reverse for lat/lon lookup, geocode_autocomplete for partial prefixes, geocode_nearby for relational queries ('hospitals within 2km of SFO', '200m north of Market and Castro'), geocode_batch for multi-address lists, geocode_geoip for offline IPv4/IPv6 geolocation, geocode_timezone for offline IANA timezone + DST + local time lookup, and index_info to inspect coverage. Always check `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens`."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": mcp_tool_catalog() })),
@@ -119,9 +123,10 @@ fn dispatch_tool_call(engine: &TexspaceEngine, name: &str, args: &Value) -> Valu
         "geocode_nearby" => tool_geocode_nearby(engine, args),
         "geocode_batch" => tool_geocode_batch(engine, args),
         "geocode_geoip" => tool_geocode_geoip(engine, args),
+        "geocode_timezone" => tool_geocode_timezone(engine, args),
         "index_info" => Ok(serde_json::to_value(engine.metadata()).unwrap_or_else(|_| json!({}))),
         other => Err(format!(
-            "Unknown tool '{other}'. Available tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, index_info"
+            "Unknown tool '{other}'. Available tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info"
         )),
     };
 
@@ -387,6 +392,55 @@ fn tool_geocode_geoip(engine: &TexspaceEngine, args: &Value) -> Result<Value, St
     Err("missing required argument 'ip' (string) or 'ips' (array of IP strings)".to_string())
 }
 
+fn tool_geocode_timezone(engine: &TexspaceEngine, args: &Value) -> Result<Value, String> {
+    if let Some(arr) = args.get("points").and_then(Value::as_array) {
+        if arr.is_empty() {
+            return Err("'points' array must contain at least one {lat, lon} object".to_string());
+        }
+        if arr.len() > 1_000 {
+            return Err("geocode_timezone accepts at most 1,000 points per tool call".to_string());
+        }
+        let default_ts = args.get("timestamp").and_then(Value::as_i64);
+        let mut coords: Vec<(f64, f64, Option<i64>)> = Vec::with_capacity(arr.len());
+        for p in arr {
+            let lat = p
+                .get("lat")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "each point must include numeric 'lat'".to_string())?;
+            let lon = p
+                .get("lon")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "each point must include numeric 'lon'".to_string())?;
+            let ts = p.get("timestamp").and_then(Value::as_i64).or(default_ts);
+            coords.push((lat, lon, ts));
+        }
+        let outcomes = engine.timezone_batch(&coords).map_err(|e| e.to_string())?;
+        let results: Vec<Value> = coords
+            .iter()
+            .zip(outcomes.into_iter())
+            .map(|((lat, lon, _), out)| match out {
+                Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "lat": lat, "lon": lon, "error": e }),
+            })
+            .collect();
+        return Ok(json!({ "count": results.len(), "results": results }));
+    }
+    let lat = args
+        .get("lat")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| "missing required number argument 'lat' (or 'points' array)".to_string())?;
+    let lon = args
+        .get("lon")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| "missing required number argument 'lon'".to_string())?;
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return Err(format!("coordinates ({lat}, {lon}) out of WGS84 range"));
+    }
+    let ts = args.get("timestamp").and_then(Value::as_i64);
+    let res = engine.timezone(lat, lon, ts).map_err(|e| e.to_string())?;
+    serde_json::to_value(res).map_err(|e| e.to_string())
+}
+
 fn mcp_tool_catalog() -> Value {
     let ro = json!({ "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false });
     json!([
@@ -502,6 +556,32 @@ fn mcp_tool_catalog() -> Value {
             }
         },
         {
+            "name": "geocode_timezone",
+            "description": "Offline sub-millisecond IANA Timezone + DST + RFC 3339 local time lookup for any WGS84 (lat, lon) coordinate and optional Unix timestamp (past, present, or future). Pass either 'lat'+'lon' or a 'points' array.",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lat": { "type": "number", "minimum": -90, "maximum": 90, "description": "WGS84 latitude." },
+                    "lon": { "type": "number", "minimum": -180, "maximum": 180, "description": "WGS84 longitude." },
+                    "timestamp": { "type": "integer", "description": "Optional Unix epoch seconds (defaults to current UTC time)." },
+                    "points": {
+                        "type": "array",
+                        "description": "Optional batch of up to 1,000 {lat, lon, timestamp?} objects.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "lat": { "type": "number" },
+                                "lon": { "type": "number" },
+                                "timestamp": { "type": "integer" }
+                            },
+                            "required": ["lat", "lon"]
+                        }
+                    }
+                }
+            }
+        },
+        {
             "name": "index_info",
             "description": "Inspect loaded geographic shards, bounding boxes, mounted private overlay shards, entity/parcel counts, and ranking profiles.",
             "annotations": ro,
@@ -565,13 +645,13 @@ mod tests {
         )
         .is_none());
 
-        // 3. tools/list -> 8 tools
+        // 3. tools/list -> 9 tools
         let list = handle_mcp_request(
             &engine,
             &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         )
         .unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 9);
 
         // 4. tools/call geocode_search
         let call = handle_mcp_request(

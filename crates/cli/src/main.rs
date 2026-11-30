@@ -22,7 +22,8 @@ use texspace_engine::{
 use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
 use texspace_index::{
     build_metro_pack, build_world_base_pack, BuildConfig, GeoIpBuilder, GeoIpReader, IndexBuilder,
-    IndexReader, MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, WorldBaseConfig,
+    IndexReader, MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, TimezoneBuilder,
+    TimezoneReader, WorldBaseConfig,
 };
 use texspace_ingest::{
     buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
@@ -239,6 +240,56 @@ enum Commands {
         ips: Vec<String>,
 
         /// Emit JSON output (NDJSON for multiple IPs)
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Build a compact offline SQLite `tz.db` (IANA timezone boundaries + embedded TZif v2/v3 rules).
+    BuildTz {
+        /// Path to TSV file (`tzid\twkt`) exported from `timezone-boundary-builder`
+        #[arg(long)]
+        tsv: PathBuf,
+
+        /// Optional directory of compiled IANA TZif zoneinfo files (defaults to `/usr/share/zoneinfo`)
+        #[arg(long)]
+        zoneinfo: Option<PathBuf>,
+
+        /// Output SQLite `tz.db` path (e.g. `data/global/tz.db`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Source attribution label stored in `meta`
+        #[arg(long, default_value = "timezone-boundary-builder + IANA TZDB")]
+        source: String,
+
+        /// Douglas-Peucker polygon simplification tolerance in degrees (0 = full raw precision, default 0.001 ≈ 110m)
+        #[arg(long, default_value_t = 0.001)]
+        simplify: f64,
+    },
+
+    /// Offline sub-millisecond IANA Timezone, UTC/DST offset, and local time lookup for `(lat, lon)`.
+    Timezone {
+        /// Optional path to geocoding index directory (auto-discovers `<db>/tz.db`)
+        #[arg(long)]
+        db: Option<PathBuf>,
+
+        /// Explicit path to `tz.db` SQLite file (overrides auto-discovery from `--db`)
+        #[arg(long)]
+        tz: Option<PathBuf>,
+
+        /// Latitude in decimal degrees
+        #[arg(long, allow_hyphen_values = true)]
+        lat: f64,
+
+        /// Longitude in decimal degrees
+        #[arg(long, allow_hyphen_values = true)]
+        lon: f64,
+
+        /// Optional Unix epoch seconds (defaults to current UTC wall-clock time)
+        #[arg(long, allow_hyphen_values = true)]
+        timestamp: Option<i64>,
+
+        /// Emit JSON output
         #[arg(long)]
         json: bool,
     },
@@ -710,6 +761,10 @@ enum Commands {
         #[arg(long)]
         geoip: Option<PathBuf>,
 
+        /// Optional path to offline `tz.db` (auto-discovered next to `router.db`/`core.db` when omitted)
+        #[arg(long)]
+        tz: Option<PathBuf>,
+
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
 
@@ -754,6 +809,10 @@ enum Commands {
         /// Optional path to offline `geoip.db` (auto-discovered next to `router.db`/`core.db` when omitted)
         #[arg(long)]
         geoip: Option<PathBuf>,
+
+        /// Optional path to offline `tz.db` (auto-discovered next to `router.db`/`core.db` when omitted)
+        #[arg(long)]
+        tz: Option<PathBuf>,
     },
 
     /// Parallel multi-threaded bulk geocoder for CSV files or NDJSON streams (stdin or --input).
@@ -1654,6 +1713,75 @@ async fn main() -> Result<()> {
             }
         }
 
+        Commands::BuildTz {
+            tsv,
+            zoneinfo,
+            out,
+            source,
+            simplify,
+        } => {
+            let t0 = Instant::now();
+            let meta = TimezoneBuilder::build_from_tsv_with_simplify(
+                &tsv,
+                zoneinfo.as_deref(),
+                &out,
+                &source,
+                simplify,
+            )?;
+            println!(
+                "Built {} in {:.2}s ({:.2} MB | source: {} | zones: {} | polygons: {} | tzif_rules: {})",
+                meta.path.display(),
+                t0.elapsed().as_secs_f64(),
+                meta.db_size_bytes as f64 / (1024.0 * 1024.0),
+                meta.source,
+                meta.zones,
+                meta.polygons,
+                meta.tzif_rules
+            );
+        }
+
+        Commands::Timezone {
+            db,
+            tz,
+            lat,
+            lon,
+            timestamp,
+            json: as_json,
+        } => {
+            let res = match (&db, &tz) {
+                (Some(db_path), Some(tp)) => {
+                    let mut e = TexspaceEngine::open(db_path)?;
+                    e.attach_timezone(tp)?;
+                    e.timezone(lat, lon, timestamp)?
+                }
+                (Some(db_path), None) => {
+                    let e = TexspaceEngine::open(db_path)?;
+                    e.timezone(lat, lon, timestamp)?
+                }
+                (None, Some(tp)) => {
+                    let r = TimezoneReader::open(tp)?;
+                    r.lookup(lat, lon, timestamp)?
+                }
+                (None, None) => {
+                    bail!("pass --tz <path/to/tz.db> or --db <index_dir>")
+                }
+            };
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                let dst_lbl = if res.is_dst { "DST" } else { "STD" };
+                println!(
+                    "{} ({}, UTC{}, {})  local={}  [{:.3} ms]",
+                    res.tzid,
+                    res.abbreviation,
+                    res.utc_offset,
+                    dst_lbl,
+                    res.local_time,
+                    res.total_ms
+                );
+            }
+        }
+
         Commands::ApplyOsc {
             db,
             out,
@@ -1721,6 +1849,7 @@ async fn main() -> Result<()> {
             db,
             overlay: overlays,
             geoip,
+            tz,
             host,
             port,
             max_batch_size,
@@ -1761,6 +1890,7 @@ async fn main() -> Result<()> {
                 db,
                 overlays,
                 geoip,
+                tz,
                 &host,
                 port,
                 serve::ServerConfig {
@@ -1776,8 +1906,9 @@ async fn main() -> Result<()> {
             db,
             overlay: overlays,
             geoip,
+            tz,
         } => {
-            mcp::run_mcp_server(db, overlays, geoip)?;
+            mcp::run_mcp_server(db, overlays, geoip, tz)?;
         }
 
         Commands::Batch {

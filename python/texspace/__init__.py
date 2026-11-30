@@ -113,6 +113,12 @@ def _bind_lib(path: Path) -> ctypes.CDLL:
     if hasattr(lib, "texspace_geoip_batch_json"):
         lib.texspace_geoip_batch_json.argtypes = [c_void_p, c_char_p]
         lib.texspace_geoip_batch_json.restype = c_void_p
+    if hasattr(lib, "texspace_timezone_json"):
+        lib.texspace_timezone_json.argtypes = [c_void_p, c_double, c_double, ctypes.c_int64]
+        lib.texspace_timezone_json.restype = c_void_p
+    if hasattr(lib, "texspace_timezone_batch_json"):
+        lib.texspace_timezone_batch_json.argtypes = [c_void_p, c_char_p]
+        lib.texspace_timezone_batch_json.restype = c_void_p
 
     return lib
 
@@ -350,5 +356,41 @@ class TexspaceEngine:
         ptr = self._lib.texspace_geoip_batch_json(
             self._require_handle(),
             json.dumps(ip_list).encode("utf-8"),
+        )
+        return self._consume_json(ptr)
+
+    def timezone(
+        self,
+        lat: float,
+        lon: float,
+        *,
+        timestamp: int | None = None,
+    ) -> dict[str, Any]:
+        """Offline sub-millisecond IANA Timezone + DST + RFC 3339 local time lookup."""
+        ts = -(1 << 63) if timestamp is None else int(timestamp)
+        ptr = self._lib.texspace_timezone_json(
+            self._require_handle(),
+            float(lat),
+            float(lon),
+            ctypes.c_int64(ts),
+        )
+        return self._consume_json(ptr)
+
+    def timezone_batch(
+        self,
+        points: Iterable[dict[str, Any] | tuple[float, float] | tuple[float, float, int | None]],
+    ) -> dict[str, Any]:
+        """Batch offline IANA Timezone lookup for an iterable of `(lat, lon[, ts])` or dicts."""
+        payload: list[dict[str, Any]] = []
+        for p in points:
+            if isinstance(p, dict):
+                payload.append(p)
+            elif len(p) == 3:
+                payload.append({"lat": float(p[0]), "lon": float(p[1]), "timestamp": p[2]})
+            else:
+                payload.append({"lat": float(p[0]), "lon": float(p[1])})
+        ptr = self._lib.texspace_timezone_batch_json(
+            self._require_handle(),
+            json.dumps(payload).encode("utf-8"),
         )
         return self._consume_json(ptr)

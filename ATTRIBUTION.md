@@ -11,3 +11,5 @@ Pre-built geographic index shards distributed via `texspace pull` (Cloudflare R2
 - **Who's On First (Mapzen / Linux Foundation)**: CC0 / Open Data. Source: https://whosonfirst.org/
 - **DB-IP City Lite** (offline IPv4/IPv6 geolocation blocks compiled into `geoip.db`): IP Geolocation by DB-IP (https://db-ip.com), licensed under **Creative Commons Attribution 4.0 (CC-BY-4.0)**.
 - **IPtoASN** (offline BGP ASN & organization ranges compiled into `geoip.db`): Public Domain Dedication and License (**PDDL-1.0**). Source: https://iptoasn.com/
+- **timezone-boundary-builder** (global IANA timezone polygons including oceans compiled into `tz.db`): Derived from OpenStreetMap contributors, licensed under the **Open Database License (ODbL-1.0)**. Source: https://github.com/evansiroky/timezone-boundary-builder
+- **IANA Time Zone Database (TZDB / TZif v2/v3 rules)** (historical, current, and future DST transition rules embedded inside `tz.db`): Public Domain. Source: https://www.iana.org/time-zones

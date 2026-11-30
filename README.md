@@ -61,7 +61,7 @@ query
 ```
 
 1. **Spatial footprints (`crates/spatial`):** Entities and normalized attributes are stored as S2 `CellUnion` coverings in SQLite `WITHOUT ROWID` tables using sign-bit-flipped Hilbert keys for B-tree range scans.
-2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `1.88 GB` `router.db`, plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN) and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
+2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `1.88 GB` `router.db`, plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
 3. **Subsequence search, romanization & lazy rescue (`crates/text/src/romanize.rs`, `crates/engine/src/subsequence.rs`, `resolve.rs`, `rescue.rs`):** Contiguous query token spans (`u64` bitmasks) are looked up exact-first, intersected via galloping S2 union in RAM, and lazily expanded inside spatial focuses for typos, omitted suffixes/given names, Double Metaphone phonetic variants, and automatic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai).
 4. **Address resolution (`crates/index/src/reader.rs`):** Resolves house numbers in order: parcel polygon, exact rooftop point, building-snapped interpolation (using S2-L16 building footprints), then curved polyline interpolation.
 
@@ -89,15 +89,17 @@ texspace reverse --db data/global --lat -33.25232 --lon 151.48382
 texspace autocomplete --db data/global "4865 Miss" --focus-lat 37.72 --focus-lon -122.44
 texspace nearby --db data/global "hospitals within 3km of SFO"
 texspace geoip --db data/global 8.8.8.8 2606:4700:4700::1111
+texspace timezone --db data/global --lat 37.7749 --lon -122.4194
 texspace sync-osm --db data/global --source minute --watch
 texspace apply-osc --db data/global local_diff.osc.gz
 texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
 texspace build-overlay --input depots.csv -o depots.db
 texspace build-geoip --city-csv dbip-city-lite.csv --asn-tsv ip2asn-combined.tsv -o data/global/geoip.db
+texspace build-tz --tsv tz_polygons.tsv -o data/global/tz.db
 texspace serve --db data/global --port 4000 --osm-sync minute
 ```
 
-`texspace serve` exposes Pelias-compatible GeoJSON endpoints (`/v1/search`, `/v1/search/structured`, `/v1/reverse`, `/v1/autocomplete`, `/v1/nearby`, `/v1/batch`), offline GeoIP endpoints (`/v1/geoip`, `/v1/geoip/batch`, plus `focus.ip=<ip|auto>` on search/autocomplete), a compact JSON mode (`?format=compact`), OpenAPI 3.1 (`/openapi.json`), and a MapLibre demo UI at `/`. Passing `--osm-sync minute|hour|day` (or running `texspace sync-osm` externally) atomically swaps `<db>/osm_delta.db` and hot-reloads live traffic with zero downtime. A stdio MCP server with 8 tools is also available via `texspace mcp --db <path>`.
+`texspace serve` exposes Pelias-compatible GeoJSON endpoints (`/v1/search`, `/v1/search/structured`, `/v1/reverse`, `/v1/autocomplete`, `/v1/nearby`, `/v1/batch`), offline GeoIP endpoints (`/v1/geoip`, `/v1/geoip/batch`, plus `focus.ip=<ip|auto>` on search/autocomplete), offline IANA Timezone endpoints (`/v1/timezone`, `/v1/timezone/batch`, also enriching GeoIP results automatically with `timezone`), a compact JSON mode (`?format=compact`), OpenAPI 3.1 (`/openapi.json`), and a MapLibre demo UI at `/`. Passing `--osm-sync minute|hour|day` (or running `texspace sync-osm` externally) atomically swaps `<db>/osm_delta.db` and hot-reloads live traffic with zero downtime. A stdio MCP server with 9 tools is also available via `texspace mcp --db <path>`.
 
 ### Rust, Python, and C ABI
 
@@ -107,6 +109,7 @@ use texspace_engine::{QueryOptions, TexspaceEngine};
 let engine = TexspaceEngine::open("data/global")?;
 let resp = engine.query("10 Downing Street, London, SW1A 2AA", &QueryOptions::default())?;
 let ip = engine.geoip("8.8.8.8")?;
+let tz = engine.timezone(37.7749, -122.4194, None)?;
 ```
 
 ```python
@@ -116,6 +119,7 @@ with TexspaceEngine("data/global") as geo:
     print(geo.search("10 Downing Street, London, SW1A 2AA"))
     print(geo.reverse(-33.25232, 151.48382))
     print(geo.geoip("8.8.8.8"))
+    print(geo.timezone(37.7749, -122.4194))
 ```
 
 Pre-built `libtexspace_ffi` libraries and `include/texspace.h` are attached to each release.
@@ -176,4 +180,4 @@ Full 6-provider results (including ArcGIS and Photon) and reproduction commands 
 ## License & data attribution
 
 - Source code: licensed under the [MIT License](LICENSE).
-- Pre-built shards & GeoIP (`texspace pull`, `geoip.db`): compiled from open geospatial & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), Who's On First (CC0), DB-IP City Lite (CC-BY-4.0), and IPtoASN (PDDL-1.0). See [ATTRIBUTION.md](ATTRIBUTION.md).
+- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), Who's On First (CC0), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).
