@@ -54,7 +54,7 @@
           "1.88ms p50 full-planet reverse geocoding and 13.1ms forward search",
           "Runs the full 127-shard planet (1.21B records) in 4 to 16 GB RAM",
           "Offline iOS Swift (XCFramework) and Android Kotlin/JNI SDKs in 4.4 MB binary and 9.8 MB peak memory",
-          "17 pre-built mobile offline packs on Cloudflare R2 (5.1 to 43.6 MB metro packs plus 31.7 MB global base)",
+          "51 pre-built mobile offline packs on Cloudflare R2 (3.5 to 57 MB metro packs across 50 cities plus 31.7 MB global base)",
           "96.4% Top-1 accuracy across 6 continents with 85.0% within 10 meters and 0.0% hallucination FPR",
           "Pelias-compatible GeoJSON HTTP API, Rust crate, C FFI, and native MCP server"
         ]
@@ -984,7 +984,7 @@
               <div class="cap">Peak dirty memory (25 MB RSS across 3 packs)</div>
             </div>
             <div class="perf-kpi">
-              <div class="val">5.1&ndash;43.6 MB</div>
+              <div class="val">3.5&ndash;57 MB</div>
               <div class="cap">Compressed zstd download per city/metro</div>
             </div>
             <div class="perf-kpi">
@@ -1017,7 +1017,7 @@
         <div class="survey-frame viz-card">
           <div class="viz-header">
             <div>
-              <h3>17 Pre-Built Mobile Packs Live on Cloudflare R2</h3>
+              <h3>51 Pre-Built Mobile Packs Live on Cloudflare R2</h3>
               <p>Streamed with SHA-256 verification from <code>shards.texspace.dev/mobile/latest.json</code>, or extract any custom bounding box in seconds via <code>texspace pack-mobile</code>.</p>
             </div>
           </div>
@@ -1064,100 +1064,304 @@
                   <td>Global: 253 countries, 53k+ cities, 17.9k IATA &amp; landmarks</td>
                 </tr>
                 <tr>
-                  <td><code>honolulu</code></td>
-                  <td class="num-hi">5.1 MB</td>
-                  <td>16.1 MB</td>
-                  <td>Oahu &amp; Honolulu &middot; 195,780 full rooftops</td>
+                  <td><code>sf_bay</code></td>
+                  <td class="num-hi">27.7 MB</td>
+                  <td>86.8 MB</td>
+                  <td>San Francisco Bay Area, US &middot; 775,648 rooftops</td>
                 </tr>
                 <tr>
                   <td><code>sf_city</code></td>
                   <td class="num-hi">5.2 MB</td>
                   <td>16.0 MB</td>
-                  <td>San Francisco City &middot; 244,989 full rooftops</td>
-                </tr>
-                <tr>
-                  <td><code>austin</code></td>
-                  <td class="num-hi">9.4 MB</td>
-                  <td>28.9 MB</td>
-                  <td>Austin Metro &middot; 307k anchors (521k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>seattle</code></td>
-                  <td class="num-hi">10.5 MB</td>
-                  <td>34.6 MB</td>
-                  <td>Seattle &amp; Puget Sound &middot; 362k (584k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>berlin</code></td>
-                  <td class="num-hi">10.7 MB</td>
-                  <td>33.7 MB</td>
-                  <td>Berlin, DE &middot; 351k anchors (1.33M rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>amsterdam</code></td>
-                  <td class="num-hi">11.1 MB</td>
-                  <td>40.8 MB</td>
-                  <td>Amsterdam &amp; Randstad &middot; 271k (752k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>miami</code></td>
-                  <td class="num-hi">13.6 MB</td>
-                  <td>46.8 MB</td>
-                  <td>Greater Miami &middot; 407k anchors (908k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>sydney</code></td>
-                  <td class="num-hi">16.4 MB</td>
-                  <td>48.5 MB</td>
-                  <td>Greater Sydney, AU &middot; 562k (1.06M rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>chicago</code></td>
-                  <td class="num-hi">17.6 MB</td>
-                  <td>59.3 MB</td>
-                  <td>Greater Chicago &middot; 572k (3.03M rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>toronto</code></td>
-                  <td class="num-hi">18.2 MB</td>
-                  <td>69.8 MB</td>
-                  <td>Greater Toronto, CA &middot; 376k (910k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>tokyo</code></td>
-                  <td class="num-hi">21.2 MB</td>
-                  <td>86.4 MB</td>
-                  <td>Greater Tokyo, JP &middot; 393k (500k rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>paris</code></td>
-                  <td class="num-hi">22.4 MB</td>
-                  <td>68.0 MB</td>
-                  <td>Greater Paris, FR &middot; 609k (1.96M rooftops)</td>
+                  <td>San Francisco City, US &middot; 244,989 rooftops</td>
                 </tr>
                 <tr>
                   <td><code>nyc_metro</code></td>
                   <td class="num-hi">25.5 MB</td>
                   <td>82.7 MB</td>
-                  <td>NYC Metro &middot; 707k anchors (3.09M rooftops)</td>
-                </tr>
-                <tr>
-                  <td><code>sf_bay</code></td>
-                  <td class="num-hi">27.7 MB</td>
-                  <td>86.8 MB</td>
-                  <td>SF Bay Area &middot; 776k anchors (1.72M rooftops)</td>
+                  <td>New York City Metro, US &middot; 707,284 rooftops</td>
                 </tr>
                 <tr>
                   <td><code>la_metro</code></td>
                   <td class="num-hi">35.7 MB</td>
                   <td>118.8 MB</td>
-                  <td>Greater Los Angeles &middot; 1.19M (2.59M rooftops)</td>
+                  <td>Greater Los Angeles, US &middot; 1,188,937 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>chicago</code></td>
+                  <td class="num-hi">17.6 MB</td>
+                  <td>59.3 MB</td>
+                  <td>Greater Chicago, US &middot; 571,978 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>seattle</code></td>
+                  <td class="num-hi">10.5 MB</td>
+                  <td>34.6 MB</td>
+                  <td>Seattle &amp; Puget Sound, US &middot; 362,101 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>austin</code></td>
+                  <td class="num-hi">9.4 MB</td>
+                  <td>28.9 MB</td>
+                  <td>Austin Metro, US &middot; 306,671 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>miami</code></td>
+                  <td class="num-hi">13.6 MB</td>
+                  <td>46.8 MB</td>
+                  <td>Greater Miami, US &middot; 406,871 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>honolulu</code></td>
+                  <td class="num-hi">5.1 MB</td>
+                  <td>16.1 MB</td>
+                  <td>Oahu &amp; Honolulu, US &middot; 195,780 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>boston</code></td>
+                  <td class="num-hi">11.5 MB</td>
+                  <td>34.5 MB</td>
+                  <td>Greater Boston, US &middot; 315,028 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>dc_metro</code></td>
+                  <td class="num-hi">14.5 MB</td>
+                  <td>46.0 MB</td>
+                  <td>Washington, D.C. Metro, US &middot; 419,397 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>philadelphia</code></td>
+                  <td class="num-hi">10.1 MB</td>
+                  <td>32.3 MB</td>
+                  <td>Greater Philadelphia, US &middot; 193,761 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>atlanta</code></td>
+                  <td class="num-hi">11.5 MB</td>
+                  <td>34.4 MB</td>
+                  <td>Metro Atlanta, US &middot; 190,248 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>dallas_ftw</code></td>
+                  <td class="num-hi">25.2 MB</td>
+                  <td>79.1 MB</td>
+                  <td>Dallas-Fort Worth, US &middot; 771,773 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>houston</code></td>
+                  <td class="num-hi">22.5 MB</td>
+                  <td>71.8 MB</td>
+                  <td>Greater Houston, US &middot; 713,833 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>denver</code></td>
+                  <td class="num-hi">11.2 MB</td>
+                  <td>35.4 MB</td>
+                  <td>Denver Metro, US &middot; 343,629 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>phoenix</code></td>
+                  <td class="num-hi">15.3 MB</td>
+                  <td>50.7 MB</td>
+                  <td>Greater Phoenix, US &middot; 479,422 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>san_diego</code></td>
+                  <td class="num-hi">9.7 MB</td>
+                  <td>30.2 MB</td>
+                  <td>San Diego Metro, US &middot; 282,540 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>portland</code></td>
+                  <td class="num-hi">10.7 MB</td>
+                  <td>34.3 MB</td>
+                  <td>Portland Metro, US &middot; 336,963 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>minneapolis</code></td>
+                  <td class="num-hi">10.0 MB</td>
+                  <td>33.7 MB</td>
+                  <td>Minneapolis-St. Paul, US &middot; 315,992 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>toronto</code></td>
+                  <td class="num-hi">18.2 MB</td>
+                  <td>69.8 MB</td>
+                  <td>Greater Toronto, CA &middot; 375,526 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>vancouver</code></td>
+                  <td class="num-hi">10.6 MB</td>
+                  <td>40.6 MB</td>
+                  <td>Metro Vancouver, CA &middot; 192,048 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>montreal</code></td>
+                  <td class="num-hi">16.6 MB</td>
+                  <td>67.4 MB</td>
+                  <td>Greater Montreal, CA &middot; 412,475 rooftops</td>
                 </tr>
                 <tr>
                   <td><code>london</code></td>
                   <td class="num-hi">43.6 MB</td>
                   <td>189.8 MB</td>
-                  <td>Greater London &middot; 289k rooftops + all UK postcodes</td>
+                  <td>Greater London, UK &middot; 288,708 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>paris</code></td>
+                  <td class="num-hi">22.4 MB</td>
+                  <td>68.0 MB</td>
+                  <td>Greater Paris, FR &middot; 608,585 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>berlin</code></td>
+                  <td class="num-hi">10.7 MB</td>
+                  <td>33.7 MB</td>
+                  <td>Berlin, DE &middot; 351,150 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>amsterdam</code></td>
+                  <td class="num-hi">11.1 MB</td>
+                  <td>40.8 MB</td>
+                  <td>Amsterdam &amp; Randstad, NL &middot; 270,892 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>munich</code></td>
+                  <td class="num-hi">3.5 MB</td>
+                  <td>11.9 MB</td>
+                  <td>Greater Munich, DE &middot; 18,863 streets, POIs &amp; admins</td>
+                </tr>
+                <tr>
+                  <td><code>madrid</code></td>
+                  <td class="num-hi">10.0 MB</td>
+                  <td>30.5 MB</td>
+                  <td>Greater Madrid, ES &middot; 188,406 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>barcelona</code></td>
+                  <td class="num-hi">8.2 MB</td>
+                  <td>25.5 MB</td>
+                  <td>Barcelona Metro, ES &middot; 168,315 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>rome</code></td>
+                  <td class="num-hi">7.6 MB</td>
+                  <td>22.3 MB</td>
+                  <td>Rome Metro, IT &middot; 135,964 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>milan</code></td>
+                  <td class="num-hi">4.9 MB</td>
+                  <td>15.3 MB</td>
+                  <td>Greater Milan, IT &middot; 35,349 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>zurich</code></td>
+                  <td class="num-hi">4.9 MB</td>
+                  <td>15.2 MB</td>
+                  <td>Zurich Metro, CH &middot; 149,116 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>vienna</code></td>
+                  <td class="num-hi">5.4 MB</td>
+                  <td>16.8 MB</td>
+                  <td>Vienna Metro, AT &middot; 123,002 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>dublin</code></td>
+                  <td class="num-hi">4.5 MB</td>
+                  <td>13.2 MB</td>
+                  <td>Greater Dublin, IE &middot; 90,666 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>stockholm</code></td>
+                  <td class="num-hi">4.0 MB</td>
+                  <td>15.9 MB</td>
+                  <td>Greater Stockholm, SE &middot; 22,645 streets, POIs &amp; admins</td>
+                </tr>
+                <tr>
+                  <td><code>warsaw</code></td>
+                  <td class="num-hi">7.1 MB</td>
+                  <td>23.3 MB</td>
+                  <td>Warsaw Metro, PL &middot; 184,159 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>tokyo</code></td>
+                  <td class="num-hi">21.2 MB</td>
+                  <td>86.4 MB</td>
+                  <td>Greater Tokyo, JP &middot; 392,504 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>osaka</code></td>
+                  <td class="num-hi">21.4 MB</td>
+                  <td>88.4 MB</td>
+                  <td>Osaka-Kobe-Kyoto, JP &middot; 468,797 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>seoul</code></td>
+                  <td class="num-hi">13.0 MB</td>
+                  <td>47.8 MB</td>
+                  <td>Seoul Capital Area, KR &middot; 105,936 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>taipei</code></td>
+                  <td class="num-hi">7.5 MB</td>
+                  <td>24.4 MB</td>
+                  <td>Greater Taipei, TW &middot; 2,213 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>hong_kong</code></td>
+                  <td class="num-hi">6.7 MB</td>
+                  <td>21.3 MB</td>
+                  <td>Hong Kong SAR &middot; 148,388 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>singapore</code></td>
+                  <td class="num-hi">15.8 MB</td>
+                  <td>124.4 MB</td>
+                  <td>Singapore &middot; 134,638 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>sydney</code></td>
+                  <td class="num-hi">16.4 MB</td>
+                  <td>48.5 MB</td>
+                  <td>Greater Sydney, AU &middot; 561,992 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>melbourne</code></td>
+                  <td class="num-hi">19.9 MB</td>
+                  <td>61.0 MB</td>
+                  <td>Greater Melbourne, AU &middot; 684,741 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>auckland</code></td>
+                  <td class="num-hi">7.6 MB</td>
+                  <td>21.4 MB</td>
+                  <td>Auckland, NZ &middot; 364,018 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>mexico_city</code></td>
+                  <td class="num-hi">29.3 MB</td>
+                  <td>94.6 MB</td>
+                  <td>Mexico City Metro, MX &middot; 841,594 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>sao_paulo</code></td>
+                  <td class="num-hi">57.0 MB</td>
+                  <td>233.1 MB</td>
+                  <td>Greater Sao Paulo, BR &middot; 1,888,769 rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>buenos_aires</code></td>
+                  <td class="num-hi">6.5 MB</td>
+                  <td>23.2 MB</td>
+                  <td>Greater Buenos Aires, AR &middot; 33,147 streets, POIs &amp; admins</td>
+                </tr>
+                <tr>
+                  <td><code>dubai</code></td>
+                  <td class="num-hi">31.0 MB</td>
+                  <td>292.5 MB</td>
+                  <td>Dubai &amp; Sharjah, AE &middot; 181,236 streets, POIs &amp; admins</td>
                 </tr>
               </tbody>
             </table>
@@ -1418,7 +1622,7 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
             <h4>Mobile Offline Data Packs</h4>
             <span class="road-tag shipped">SHIPPED</span>
           </div>
-          <p><strong>17 live offline packs</strong> on <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile</a>: <strong>5.1&ndash;43.6 MB</strong> city/metro rooftop packs (parity-aware chord thinning) + a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer. Pull via <code>texspace pull --mobile</code> or build any custom bbox.</p>
+          <p><strong>51 live offline packs</strong> on <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile</a>: <strong>3.5&ndash;57 MB</strong> city/metro rooftop packs (parity-aware chord thinning) + a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer. Pull via <code>texspace pull --mobile</code> or build any custom bbox.</p>
         </div>
         <div class="road-card">
           <div class="road-top">
@@ -1460,7 +1664,7 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
         </details>
         <details class="faq-item">
           <summary>Can texspace run completely offline inside iOS and Android mobile apps?</summary>
-          <p>Yes. <code>texspace</code> ships pre-compiled universal iOS/macOS <strong><code>TexspaceFFI.xcframework</code></strong> and Android <strong>JNI</strong> (<code>arm64-v8a</code>, <code>armeabi-v7a</code>, <code>x86_64</code>) native libraries (~<strong>4.4 MB</strong> binary, <strong>9.8 MB</strong> peak dirty memory / <strong>25 MB</strong> RSS across 3 mounted packs). Apps combine a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer with on-demand <strong>5.1&ndash;43.6 MB</strong> city/metro rooftop packs from <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile/latest.json</a> with zero router rebuild on device.</p>
+          <p>Yes. <code>texspace</code> ships pre-compiled universal iOS/macOS <strong><code>TexspaceFFI.xcframework</code></strong> and Android <strong>JNI</strong> (<code>arm64-v8a</code>, <code>armeabi-v7a</code>, <code>x86_64</code>) native libraries (~<strong>4.4 MB</strong> binary, <strong>9.8 MB</strong> peak dirty memory / <strong>25 MB</strong> RSS across 3 mounted packs). Apps combine a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer with on-demand <strong>3.5&ndash;57 MB</strong> city/metro rooftop packs from <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile/latest.json</a> with zero router rebuild on device.</p>
         </details>
         <details class="faq-item">
           <summary>How fast is texspace compared to Google Maps, Mapbox, Nominatim, and Pelias?</summary>

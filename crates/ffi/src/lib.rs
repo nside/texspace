@@ -51,7 +51,7 @@ fn err_to_c(code: &str, msg: impl Into<String>) -> *mut c_char {
 
 /// Open a TEXSPACE single DB or partitioned index directory (`data/index`).
 /// Returns `NULL` on error.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_open(db_path: *const c_char) -> *mut TexspaceHandle {
     let Some(path_str) = cstr_to_str(db_path) else {
         return std::ptr::null_mut();
@@ -64,7 +64,7 @@ pub extern "C" fn texspace_open(db_path: *const c_char) -> *mut TexspaceHandle {
 
 /// Open a TEXSPACE index with optional private overlay SQLite shards (JSON string array in `overlays_json`).
 /// Pass `NULL` or `""` for `overlays_json` if no overlays are mounted.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_open_with_overlays(
     db_path: *const c_char,
     overlays_json: *const c_char,
@@ -88,7 +88,7 @@ pub extern "C" fn texspace_open_with_overlays(
 /// Open 1..N standalone mobile SQLite packs (`packs_json`: JSON string array of `.db` paths,
 /// e.g. `["/docs/world_base.db", "/docs/sf_bay.db"]`) with optional private overlay paths.
 /// Returns `NULL` on error.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_open_packs(
     packs_json: *const c_char,
     overlays_json: *const c_char,
@@ -114,7 +114,7 @@ pub extern "C" fn texspace_open_packs(
 }
 
 /// Return static NUL-terminated crate version string (do NOT free).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_version() -> *const c_char {
     static VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
     VERSION.as_ptr() as *const c_char
@@ -123,7 +123,7 @@ pub extern "C" fn texspace_version() -> *const c_char {
 /// Stream-decompress a `.zst` mobile pack file (`src_zst_path`) to `dst_path` using pure-Rust
 /// `ruzstd` (zero external zstd dependency on iOS / Android).
 /// Returns `0` on success, or a negative error code on failure.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_decompress_zstd(
     src_zst_path: *const c_char,
     dst_path: *const c_char,
@@ -157,7 +157,7 @@ pub extern "C" fn texspace_decompress_zstd(
 }
 
 /// Free a handle opened via `texspace_open`, `texspace_open_with_overlays`, or `texspace_open_packs`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_close(handle: *mut TexspaceHandle) {
     if !handle.is_null() {
         unsafe {
@@ -167,7 +167,7 @@ pub extern "C" fn texspace_close(handle: *mut TexspaceHandle) {
 }
 
 /// Free a JSON string returned by any `texspace_*_json` function.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {
@@ -177,7 +177,7 @@ pub extern "C" fn texspace_free_string(ptr: *mut c_char) {
 }
 
 /// Return engine & shard metadata as a UTF-8 JSON string (caller must free with `texspace_free_string`).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_meta_json(handle: *const TexspaceHandle) -> *mut c_char {
     if handle.is_null() {
         return err_to_c("null_handle", "TexspaceHandle is null");
@@ -200,7 +200,7 @@ struct FfiSearchOpts {
 }
 
 /// Freeform forward geocoding. `opts_json` may be `NULL` or a JSON object `{limit, focus_lat, focus_lon, boundary_rect, profile, format, explain}`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_search_json(
     handle: *const TexspaceHandle,
     query: *const c_char,
@@ -250,7 +250,7 @@ pub extern "C" fn texspace_search_json(
 }
 
 /// Structured field-level geocoding from a JSON request (`{address, housenumber, street, unit, locality, region, postalcode, apn, profile, limit, format}`).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_structured_json(
     handle: *const TexspaceHandle,
     req_json: *const c_char,
@@ -289,7 +289,7 @@ pub extern "C" fn texspace_structured_json(
 }
 
 /// 4-tier reverse geocoding at `(lat, lon)`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_reverse_json(
     handle: *const TexspaceHandle,
     lat: f64,
@@ -321,7 +321,7 @@ pub extern "C" fn texspace_reverse_json(
 }
 
 /// Sub-2ms prefix autocomplete.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_autocomplete_json(
     handle: *const TexspaceHandle,
     prefix: *const c_char,
@@ -362,7 +362,7 @@ pub extern "C" fn texspace_autocomplete_json(
 }
 
 /// Relational spatial proximity & directional search from JSON (`{query, what, anchor, lat, lon, radius_m, direction, limit, format}`).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_nearby_json(
     handle: *const TexspaceHandle,
     req_json: *const c_char,
@@ -431,7 +431,7 @@ pub extern "C" fn texspace_nearby_json(
 }
 
 /// Parallel multi-threaded batch geocoding from a JSON string array `["query 1", "query 2", ...]`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn texspace_batch_json(
     handle: *const TexspaceHandle,
     queries_json: *const c_char,

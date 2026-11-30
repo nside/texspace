@@ -208,7 +208,7 @@ pub fn resolve_and_rank_with_unit(
             .amr_indices
             .iter()
             .zip(entities_per_amr.iter())
-            .filter(|(&amr_idx, _)| !attr_has_street_suffix(&amrs[amr_idx].attr.norm))
+            .filter(|&(&amr_idx, _)| !attr_has_street_suffix(&amrs[amr_idx].attr.norm))
             .flat_map(|(_, group)| {
                 let group_has_locality = group
                     .iter()

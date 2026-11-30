@@ -235,7 +235,7 @@ Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-c
   <img src="https://raw.githubusercontent.com/nside/texspace/main/site/assets/mobile-offline-plate.jpg" alt="texspace offline mobile rooftop geocoding and modular city SQLite data packs" width="760" />
 </p>
 
-Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraft cockpits, and air-gapped field ops—and charge per lookup. `texspace` embeds directly inside **iOS**, **Android**, and **edge/embedded** apps using **`libtexspace_ffi` (`4.4 MB`)**, **`9.8 MB` peak dirty memory** (`25.0 MB` RSS across 3 mounted packs), and **17 pre-built mobile offline packs** streamed live from Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) with **zero `router.db` rebuild on device**:
+Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraft cockpits, and air-gapped field ops—and charge per lookup. `texspace` embeds directly inside **iOS**, **Android**, and **edge/embedded** apps using **`libtexspace_ffi` (`4.5 MB`, built-in pure-Rust zstd)**, **`9.8 MB` peak dirty memory** (`25.0 MB` RSS across 3 mounted packs), and **51 pre-built mobile offline packs** (`world_base` + **50 global metros**) streamed live from Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) with **zero `router.db` rebuild on device**:
 
 - **Last-Mile Delivery & Fleet Apps:** Resolve exact rooftops & sub-premise units (`Apt 4B`, `Suite 200`) offline in dead zones.
 - **Field Service, Utilities & Offline GIS:** Mount private asset/pole/depot overlay packs (`--overlay`) alongside metro packs with zero cellular data egress.
@@ -247,7 +247,7 @@ Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraf
 texspace pull --mobile --near 37.7749,-122.4194 --out data/mobile
 texspace pull --mobile --near 37.7749,-122.4194 --compact-geo --no-world-base --out data/mobile  # 5.2 MB only!
 
-# Or pull specific packs explicitly (`--list` shows all 17 live packs)
+# Or pull specific packs explicitly (`--list` shows all 51 live packs: world_base + 50 metros)
 texspace pull --mobile world_base,sf_city --out data/mobile
 
 # Engine auto-mounts all *.db mobile packs in the directory (`multi_pack` mode)
@@ -255,14 +255,14 @@ texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco"
 texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through seamlessly to world_base.db
 ```
 
-| Pack ID | zstd Download | On Disk | Coverage |
+| Tier / Sample Packs (51 Live Packs on R2) | zstd Download | On Disk | Coverage |
 |---|---:|---:|---|
-| **`world_base`** | **`31.7 MB`** | `91.7 MB` | All 253 countries, 3.4k regions, 41k counties, 53k+ cities, 17,957 IATA airports & iconic landmarks |
-| **`honolulu` / `sf_city`** | **`5.1 – 5.2 MB`** | `16.0 MB` | 100% full rooftop addresses (`196k` / `245k` exact rooftops) |
-| **`austin` / `seattle` / `berlin` / `amsterdam`** | **`9.4 – 11.1 MB`** | `29 – 41 MB` | Parity-aware chord-thinned metro rooftops (`<= 15m` max deviation) |
-| **`miami` / `sydney` / `chicago` / `toronto`** | **`13.6 – 18.2 MB`** | `47 – 70 MB` | Full metro streets, POIs, postcodes & compact rooftops |
-| **`tokyo` / `paris` / `nyc_metro` / `sf_bay` / `la_metro`** | **`21.2 – 35.7 MB`** | `68 – 119 MB` | Megacity rooftops (`393k – 1.19M` kept anchors representing up to `3.09M` addresses) |
-| **`london`** | **`43.6 MB`** | `189.8 MB` | Greater London rooftops + full 7-char UK postcodes (`SW1A 1AA`) |
+| **`world_base`** | **`31.7 MB`** | `91.7 MB` | Global: 253 countries, 3.4k regions, 41k counties, 53k+ cities, 17,957 IATA airports & landmarks |
+| **`sf_city` / `honolulu` / `dublin` / `zurich` / `milan` / `vienna`** | **`4.5 – 5.4 MB`** | `13 – 17 MB` | Full city rooftops or compact European metro cores |
+| **`hong_kong` / `auckland` / `rome` / `barcelona` / `austin` / `san_diego`** | **`6.7 – 9.7 MB`** | `21 – 30 MB` | Compact/full rooftops across US, EU & APAC hubs |
+| **`boston` / `denver` / `seattle` / `berlin` / `amsterdam` / `seoul` / `singapore`** | **`10.0 – 15.8 MB`** | `30 – 51 MB` | Major North American, European & Asian metros |
+| **`chicago` / `toronto` / `melbourne` / `tokyo` / `osaka` / `paris` / `nyc_metro` / `sf_bay`** | **`16.6 – 29.3 MB`** | `59 – 95 MB` | Megacity rooftops (`376k – 842k` anchors representing up to `3.09M` addresses) |
+| **`la_metro` / `london` / `sao_paulo`** | **`35.7 – 57.0 MB`** | `119 – 233 MB` | Sprawling megacities (London includes all 7-char UK postcodes; São Paulo `1.89M/3.73M` rooftops) |
 
 **iOS / macOS (Swift Package — [`mobile/ios/`](mobile/ios/), zero external zstd deps, pre-compiled `TexspaceFFI.xcframework.zip` on [Releases](https://github.com/nside/texspace/releases)):**
 ```swift
