@@ -1,10 +1,17 @@
 pub mod builder;
+pub mod delta;
+pub mod geoip;
 pub mod mobile;
 pub mod reader;
 pub mod schema;
 pub mod shard;
 
 pub use builder::{BuildConfig, BuildReport, BuildingBuildReport, IndexBuilder, ParcelBuildReport};
+pub use delta::{OsmDeltaMetadata, OsmDeltaStore};
+pub use geoip::{
+    classify_ip, format_geoip_label, iso2_country_name, parse_ip_flexible, unwrap_v4_mapped,
+    GeoIpAsnInput, GeoIpBlockInput, GeoIpBuilder, GeoIpMetadata, GeoIpReader, GeoIpResult,
+};
 pub use mobile::{
     build_metro_pack, build_world_base_pack, compact_street_addresses, MetroPackConfig,
     MobileAddressMode, MobilePackReport, WorldBaseConfig,

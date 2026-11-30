@@ -85,6 +85,59 @@ pub fn score_fuzzy_similarity(query_norm: &str, cand_norm: &str) -> f64 {
         normalized_damerau_levenshtein(&q_nospace, &c_nospace) * 0.96
     };
 
+    // Multi-word residual-token verification: when two multi-token phrases share common
+    // suffixes or qualifiers (e.g. `"perivale underground station"` vs `"colindale underground station"`,
+    // `"old st underground station"` vs `"bond st underground station"`, `"w broadway"` vs `"e broadway"`),
+    // strip 1-to-1 exact token matches and verify that the differing residual tokens themselves
+    // are genuinely similar (a real typo like `"fransisco"` vs `"francisco"` or `"brige"` vs `"bridge"`,
+    // NEVER a completely different proper noun like `"perivale"` vs `"colindale"` or `"old"` vs `"bond"`).
+    if q_nospace != c_nospace && query_norm.contains(' ') && cand_norm.contains(' ') {
+        let q_toks: Vec<&str> = query_norm.split_whitespace().collect();
+        let c_toks: Vec<&str> = cand_norm.split_whitespace().collect();
+        let mut c_used = vec![false; c_toks.len()];
+        let mut q_rem: Vec<&str> = Vec::new();
+        for &qt in &q_toks {
+            if let Some(pos) = c_toks
+                .iter()
+                .enumerate()
+                .position(|(i, &ct)| !c_used[i] && ct == qt)
+            {
+                c_used[pos] = true;
+            } else {
+                q_rem.push(qt);
+            }
+        }
+        let c_rem: Vec<&str> = c_toks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &ct)| (!c_used[i]).then_some(ct))
+            .collect();
+
+        let shared_cnt = q_toks.len() - q_rem.len();
+        if shared_cnt > 0 {
+            if !q_rem.is_empty() && !c_rem.is_empty() {
+                let qr = q_rem.join(" ");
+                let cr = c_rem.join(" ");
+                let qr_ns: String = qr.chars().filter(|&c| c != ' ').collect();
+                let cr_ns: String = cr.chars().filter(|&c| c != ' ').collect();
+                let rem_sim = normalized_damerau_levenshtein(&qr, &cr)
+                    .max(normalized_damerau_levenshtein(&qr_ns, &cr_ns));
+                let max_rem_chars = qr_ns.chars().count().max(cr_ns.chars().count());
+                let min_req = if max_rem_chars <= 3 { 0.75 } else { 0.72 };
+                if rem_sim < min_req {
+                    return 0.0;
+                }
+            } else if !q_rem.is_empty() && c_rem.is_empty() {
+                // Candidate is a strict subset that dropped a query token; allow dropping a single
+                // short connector/affix or trailing word, but reject dropping the leading distinctive
+                // proper noun (e.g. `"perivale underground station"` -> `"underground station"`).
+                if q_rem[0] == q_toks[0] && q_rem[0].chars().count() >= 3 {
+                    return 0.0;
+                }
+            }
+        }
+    }
+
     dl.max(dl_nospace)
 }
 
@@ -159,5 +212,34 @@ mod tests {
         // CJK ideograph lock prevents short CJK names + digits from dropping characters.
         assert_eq!(score_fuzzy_similarity("台北 101", "北 101"), 0.0);
         assert_eq!(score_fuzzy_similarity("東京", "京都"), 0.0);
+    }
+
+    #[test]
+    fn residual_token_guard_prevents_generic_suffix_hijacking() {
+        // Distinct leading proper nouns sharing a long generic suffix must NOT match fuzzily.
+        assert_eq!(
+            score_fuzzy_similarity("perivale underground station", "colindale underground station"),
+            0.0
+        );
+        assert_eq!(
+            score_fuzzy_similarity("old st underground station", "bond st underground station"),
+            0.0
+        );
+        assert_eq!(score_fuzzy_similarity("w broadway", "e broadway"), 0.0);
+        assert_eq!(score_fuzzy_similarity("w 14th st", "e 14th st"), 0.0);
+        // Dropping the leading distinctive proper noun to match a generic suffix must be rejected.
+        assert_eq!(
+            score_fuzzy_similarity("chalk farm underground station", "underground station"),
+            0.0
+        );
+        // Real multi-word typos in the residual token still pass cleanly.
+        assert!(
+            score_fuzzy_similarity("perivale undergound station", "perivale underground station")
+                > 0.85
+        );
+        assert!(
+            score_fuzzy_similarity("colindal underground station", "colindale underground station")
+                > 0.85
+        );
     }
 }

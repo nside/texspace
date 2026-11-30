@@ -471,6 +471,59 @@ pub extern "C" fn texspace_batch_json(
     json_to_c(&json!({ "count": results.len(), "results": results }))
 }
 
+/// Offline GeoIP lookup (IPv4/IPv6 + ASN/org + RFC private/bogon classification).
+/// Automatically uses any `geoip.db` sibling attached to the engine.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_geoip_json(
+    handle: *const TexspaceHandle,
+    ip: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(ip_str) = cstr_to_str(ip) else {
+        return err_to_c("invalid_utf8", "ip is null or invalid UTF-8");
+    };
+    let h = unsafe { &*handle };
+    match h.engine.geoip(ip_str) {
+        Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("geoip_failed", e.to_string()),
+    }
+}
+
+/// Batch offline GeoIP lookup from a JSON string array `["8.8.8.8", "2606:4700:4700::1111", ...]`.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_geoip_batch_json(
+    handle: *const TexspaceHandle,
+    ips_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("null_handle", "TexspaceHandle is null");
+    }
+    let Some(raw) = cstr_to_str(ips_json) else {
+        return err_to_c("invalid_utf8", "ips_json is null or invalid UTF-8");
+    };
+    let ips: Vec<String> = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return err_to_c("invalid_json", e.to_string()),
+    };
+    let h = unsafe { &*handle };
+    match h.engine.geoip_batch(&ips) {
+        Ok(items) => {
+            let results: Vec<Value> = items
+                .into_iter()
+                .zip(ips.iter())
+                .map(|(r, ip)| match r {
+                    Ok(g) => serde_json::to_value(&g).unwrap_or_else(|_| json!({})),
+                    Err(msg) => json!({ "ip": ip, "found": false, "error": msg }),
+                })
+                .collect();
+            json_to_c(&json!({ "count": results.len(), "results": results }))
+        }
+        Err(e) => err_to_c("geoip_failed", e.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -63,6 +63,12 @@ char* texspace_batch_json(
     const char* profile
 );
 
+/* Offline GeoIP lookup (IPv4/IPv6 + ASN/org + RFC private/bogon classification). */
+char* texspace_geoip_json(const TexspaceHandle* handle, const char* ip);
+
+/* Batch offline GeoIP lookup from a JSON array of IP address strings. */
+char* texspace_geoip_batch_json(const TexspaceHandle* handle, const char* ips_json);
+
 #ifdef __cplusplus
 }
 #endif

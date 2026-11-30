@@ -14,9 +14,16 @@ use texspace_engine::{
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Run a pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout.
-/// Exposes 7 self-describing, read-only spatial tools returning compact agent-friendly JSON.
-pub fn run_mcp_server(db_path: PathBuf, overlays: Vec<PathBuf>) -> Result<()> {
-    let engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
+/// Exposes 8 self-describing, read-only spatial tools returning compact agent-friendly JSON.
+pub fn run_mcp_server(
+    db_path: PathBuf,
+    overlays: Vec<PathBuf>,
+    geoip_path: Option<PathBuf>,
+) -> Result<()> {
+    let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
+    if let Some(gp) = geoip_path {
+        engine.attach_geoip(&gp)?;
+    }
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
 
@@ -111,9 +118,10 @@ fn dispatch_tool_call(engine: &TexspaceEngine, name: &str, args: &Value) -> Valu
         "geocode_autocomplete" => tool_geocode_autocomplete(engine, args),
         "geocode_nearby" => tool_geocode_nearby(engine, args),
         "geocode_batch" => tool_geocode_batch(engine, args),
+        "geocode_geoip" => tool_geocode_geoip(engine, args),
         "index_info" => Ok(serde_json::to_value(engine.metadata()).unwrap_or_else(|_| json!({}))),
         other => Err(format!(
-            "Unknown tool '{other}'. Available tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, index_info"
+            "Unknown tool '{other}'. Available tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, index_info"
         )),
     };
 
@@ -341,6 +349,44 @@ fn tool_geocode_batch(engine: &TexspaceEngine, args: &Value) -> Result<Value, St
     Ok(json!({ "count": out.len(), "results": out }))
 }
 
+fn tool_geocode_geoip(engine: &TexspaceEngine, args: &Value) -> Result<Value, String> {
+    if let Some(ip) = args
+        .get("ip")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let res = engine.geoip(ip).map_err(|e| e.to_string())?;
+        return serde_json::to_value(res).map_err(|e| e.to_string());
+    }
+    if let Some(arr) = args.get("ips").and_then(Value::as_array) {
+        let ips: Vec<String> = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+        if ips.is_empty() {
+            return Err("'ips' array must contain at least one IP string".to_string());
+        }
+        if ips.len() > 1_000 {
+            return Err("geocode_geoip accepts at most 1,000 IPs per tool call".to_string());
+        }
+        let outcomes = engine.geoip_batch(&ips).map_err(|e| e.to_string())?;
+        let results: Vec<Value> = ips
+            .iter()
+            .zip(outcomes.into_iter())
+            .map(|(ip, out)| match out {
+                Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "ip": ip, "error": e }),
+            })
+            .collect();
+        return Ok(json!({ "count": results.len(), "results": results }));
+    }
+    Err("missing required argument 'ip' (string) or 'ips' (array of IP strings)".to_string())
+}
+
 fn mcp_tool_catalog() -> Value {
     let ro = json!({ "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false });
     json!([
@@ -444,6 +490,18 @@ fn mcp_tool_catalog() -> Value {
             }
         },
         {
+            "name": "geocode_geoip",
+            "description": "Offline sub-millisecond IPv4/IPv6 geolocation and ASN lookup (city, region, country, lat/lon, timezone, ASN/org, and RFC private/bogon detection). Pass either a single 'ip' or an 'ips' array.",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ip": { "type": "string", "description": "Single IPv4 or IPv6 address (e.g. '8.8.8.8' or '2606:4700:4700::1111')." },
+                    "ips": { "type": "array", "items": { "type": "string" }, "description": "Optional batch of up to 1,000 IP addresses." }
+                }
+            }
+        },
+        {
             "name": "index_info",
             "description": "Inspect loaded geographic shards, bounding boxes, mounted private overlay shards, entity/parcel counts, and ranking profiles.",
             "annotations": ro,
@@ -507,13 +565,13 @@ mod tests {
         )
         .is_none());
 
-        // 3. tools/list -> 7 tools
+        // 3. tools/list -> 8 tools
         let list = handle_mcp_request(
             &engine,
             &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         )
         .unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
 
         // 4. tools/call geocode_search
         let call = handle_mcp_request(

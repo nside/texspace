@@ -1,5 +1,6 @@
 mod eval;
 mod mcp;
+mod osm_sync;
 mod serve;
 
 use std::fs::File;
@@ -20,8 +21,8 @@ use texspace_engine::{
 };
 use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
 use texspace_index::{
-    build_metro_pack, build_world_base_pack, BuildConfig, IndexBuilder, IndexReader,
-    MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, WorldBaseConfig,
+    build_metro_pack, build_world_base_pack, BuildConfig, GeoIpBuilder, GeoIpReader, IndexBuilder,
+    IndexReader, MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, WorldBaseConfig,
 };
 use texspace_ingest::{
     buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
@@ -203,6 +204,102 @@ enum Commands {
         /// Output overlay SQLite database path (e.g. overlays/depots.db)
         #[arg(long, short = 'o')]
         out: PathBuf,
+    },
+
+    /// Build a compact offline SQLite `geoip.db` (IPv4 + IPv6 + ASN/org) from DB-IP City Lite CSV + IPtoASN TSV.
+    BuildGeoip {
+        /// Path to uncompressed DB-IP City Lite CSV (`ip_start,ip_end,continent,country,region,city,lat,lon`)
+        #[arg(long)]
+        city_csv: PathBuf,
+
+        /// Optional path to uncompressed IPtoASN TSV (`start_ip\tend_ip\tasn\tcountry\torg`)
+        #[arg(long)]
+        asn_tsv: Option<PathBuf>,
+
+        /// Output SQLite `geoip.db` path (e.g. `data/global/geoip.db`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Source attribution label stored in `meta`
+        #[arg(long, default_value = "DB-IP City Lite + IPtoASN")]
+        source: String,
+    },
+
+    /// Offline sub-millisecond IPv4/IPv6 geolocation and ASN lookup.
+    Geoip {
+        /// Optional path to geocoding index directory (auto-discovers `<db>/geoip.db` and enriches missing cities)
+        #[arg(long)]
+        db: Option<PathBuf>,
+
+        /// Explicit path to `geoip.db` SQLite file (overrides auto-discovery from `--db`)
+        #[arg(long)]
+        geoip: Option<PathBuf>,
+
+        /// IPv4 or IPv6 address(es) to geolocate (reads one IP per line from stdin when omitted)
+        ips: Vec<String>,
+
+        /// Emit JSON output (NDJSON for multiple IPs)
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Apply one or more local OpenStreetMap `.osc` / `.osc.gz` changefiles incrementally into
+    /// `<db>/osm_delta.db` (atomic swap triggers zero-downtime hot-reload in running servers).
+    ApplyOsc {
+        /// Path to SQLite index directory or `core.db` (writes sibling `osm_delta.db` unless `--out` is set)
+        #[arg(long)]
+        db: PathBuf,
+
+        /// Optional explicit path for `osm_delta.db`
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+
+        /// Optional bounding box filter: min_lat,min_lon,max_lat,max_lon
+        #[arg(long)]
+        bbox: Option<String>,
+
+        /// Optional replication sequence number to record in delta metadata
+        #[arg(long)]
+        sequence: Option<u64>,
+
+        /// One or more `.osc` or `.osc.gz` OSM changefiles to apply in order
+        files: Vec<PathBuf>,
+    },
+
+    /// Live incremental OpenStreetMap replication sync (`minute`, `hour`, `day`, or custom Geofabrik URL).
+    /// Streams `.osc.gz` diffs in pure Rust and atomically hot-reloads `<db>/osm_delta.db`.
+    SyncOsm {
+        /// Path to SQLite index directory or `core.db` (writes sibling `osm_delta.db` unless `--out` is set)
+        #[arg(long)]
+        db: PathBuf,
+
+        /// Optional explicit path for `osm_delta.db`
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+
+        /// Replication stream: `minute`, `hour`, `day`, or custom base URL (e.g. Geofabrik regional updates)
+        #[arg(long, default_value = "minute")]
+        source: String,
+
+        /// Optional starting sequence number (resumes from stored checkpoint or latest sequence when omitted)
+        #[arg(long)]
+        sequence: Option<u64>,
+
+        /// Maximum sequential diffs to apply per pass
+        #[arg(long, default_value_t = 5)]
+        max_steps: usize,
+
+        /// Optional bounding box filter: min_lat,min_lon,max_lat,max_lon
+        #[arg(long)]
+        bbox: Option<String>,
+
+        /// Keep running continuously as a background replication daemon
+        #[arg(long)]
+        watch: bool,
+
+        /// Polling interval in seconds for `--watch` mode (defaults to 60s minute / 600s hour / 3600s day)
+        #[arg(long)]
+        interval_secs: Option<u64>,
     },
 
     /// Build a lightweight global `router.db` (v2 RoaringBitmap) across unlimited geographic shards.
@@ -609,6 +706,10 @@ enum Commands {
         #[arg(long)]
         overlay: Vec<PathBuf>,
 
+        /// Optional path to offline `geoip.db` (auto-discovered next to `router.db`/`core.db` when omitted)
+        #[arg(long)]
+        geoip: Option<PathBuf>,
+
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
 
@@ -626,6 +727,18 @@ enum Commands {
         /// Cache-Control max-age seconds for idempotent GET endpoints & CDN edge caching (0 = disabled; falls back to TEXSPACE_CACHE_SECONDS, default 300)
         #[arg(long)]
         cache_seconds: Option<u64>,
+
+        /// Optional background live OSM diff replication stream (`minute`, `hour`, `day`, or custom URL)
+        #[arg(long)]
+        osm_sync: Option<String>,
+
+        /// Polling interval in seconds for `--osm-sync` (defaults to 60s minute / 600s hour / 3600s day)
+        #[arg(long)]
+        osm_sync_interval: Option<u64>,
+
+        /// Optional bounding box filter for `--osm-sync`: min_lat,min_lon,max_lat,max_lon
+        #[arg(long)]
+        osm_sync_bbox: Option<String>,
     },
 
     /// Start a native pure-Rust MCP (Model Context Protocol) JSON-RPC 2.0 server over stdin/stdout.
@@ -637,6 +750,10 @@ enum Commands {
         /// Optional private overlay SQLite shard(s) (repeatable)
         #[arg(long)]
         overlay: Vec<PathBuf>,
+
+        /// Optional path to offline `geoip.db` (auto-discovered next to `router.db`/`core.db` when omitted)
+        #[arg(long)]
+        geoip: Option<PathBuf>,
     },
 
     /// Parallel multi-threaded bulk geocoder for CSV files or NDJSON streams (stdin or --input).
@@ -1440,14 +1557,178 @@ async fn main() -> Result<()> {
             )?;
         }
 
+        Commands::BuildGeoip {
+            city_csv,
+            asn_tsv,
+            out,
+            source,
+        } => {
+            let t0 = Instant::now();
+            let meta =
+                GeoIpBuilder::build_from_files(&city_csv, asn_tsv.as_deref(), &out, &source)?;
+            println!(
+                "Built {} in {:.2}s (source: {}, ipv4: {}, ipv6: {}, asn: {}, unique locations: {})",
+                meta.path.display(),
+                t0.elapsed().as_secs_f64(),
+                meta.source,
+                meta.ipv4_ranges,
+                meta.ipv6_ranges,
+                meta.asn_ranges,
+                meta.locations
+            );
+        }
+
+        Commands::Geoip {
+            db,
+            geoip,
+            mut ips,
+            json: as_json,
+        } => {
+            if ips.is_empty() {
+                let stdin = io::stdin();
+                for line in stdin.lock().lines() {
+                    let l = line?;
+                    let t = l.trim();
+                    if !t.is_empty() {
+                        ips.push(t.to_string());
+                    }
+                }
+            }
+            if ips.is_empty() {
+                bail!("provide at least one IP address as an argument or via stdin");
+            }
+            let engine_opt = match (&db, &geoip) {
+                (Some(db_path), Some(gp)) => {
+                    let mut e = TexspaceEngine::open(db_path)?;
+                    e.attach_geoip(gp)?;
+                    Some(e)
+                }
+                (Some(db_path), None) => Some(TexspaceEngine::open(db_path)?),
+                (None, _) => None,
+            };
+            let standalone_reader = if engine_opt.is_none() {
+                let gp = geoip.ok_or_else(|| {
+                    anyhow::anyhow!("pass --geoip <path/to/geoip.db> or --db <index_dir>")
+                })?;
+                Some(GeoIpReader::open(&gp)?)
+            } else {
+                None
+            };
+
+            let single = ips.len() == 1;
+            for ip in &ips {
+                let res = if let Some(ref eng) = engine_opt {
+                    eng.geoip(ip)?
+                } else {
+                    standalone_reader.as_ref().unwrap().lookup(ip)?
+                };
+                if as_json {
+                    if single {
+                        println!("{}", serde_json::to_string_pretty(&res)?);
+                    } else {
+                        println!("{}", serde_json::to_string(&res)?);
+                    }
+                } else if res.is_private {
+                    println!(
+                        "{}  [IPv{} | {}]  (private/special-use, {:.3} ms)",
+                        res.ip, res.ip_version, res.network_type, res.total_ms
+                    );
+                } else if res.found {
+                    let lbl = res.label.as_deref().unwrap_or("unknown");
+                    let coord = match (res.lat, res.lon) {
+                        (Some(la), Some(lo)) => format!("({la:.4}, {lo:.4})"),
+                        _ => "(no coords)".to_string(),
+                    };
+                    let asn_str = match (res.asn, res.org.as_deref()) {
+                        (Some(a), Some(o)) => format!("  AS{a} {o}"),
+                        (Some(a), None) => format!("  AS{a}"),
+                        _ => String::new(),
+                    };
+                    println!(
+                        "{}  {}  {}{asn_str}  [{:.3} ms]",
+                        res.ip, lbl, coord, res.total_ms
+                    );
+                } else {
+                    println!("{}  (not found, {:.3} ms)", res.ip, res.total_ms);
+                }
+            }
+        }
+
+        Commands::ApplyOsc {
+            db,
+            out,
+            bbox,
+            sequence,
+            files,
+        } => {
+            let bbox_filter = parse_bbox(bbox.as_deref())?;
+            let delta_path = osm_sync::resolve_delta_path(&db, out.as_deref());
+            let meta = osm_sync::apply_local_osc_files(&delta_path, &files, bbox_filter, sequence)?;
+            println!(
+                "Applied {} diff(s) -> {} (seq={:?}, entities={}, addresses={}, tombstones={})",
+                files.len(),
+                meta.path.display(),
+                meta.sequence,
+                meta.entities,
+                meta.addresses,
+                meta.tombstones
+            );
+        }
+
+        Commands::SyncOsm {
+            db,
+            out,
+            source,
+            sequence,
+            max_steps,
+            bbox,
+            watch,
+            interval_secs,
+        } => {
+            let bbox_filter = parse_bbox(bbox.as_deref())?;
+            let delta_path = osm_sync::resolve_delta_path(&db, out.as_deref());
+            let interval =
+                interval_secs.unwrap_or_else(|| osm_sync::default_sync_interval_secs(&source));
+            let mut next_explicit = sequence;
+            loop {
+                let (applied, meta) = osm_sync::sync_osm_once(
+                    &delta_path,
+                    &source,
+                    next_explicit,
+                    max_steps,
+                    bbox_filter,
+                )?;
+                next_explicit = None;
+                println!(
+                    "OSM sync ({}): applied={} seq={:?} ts={} delta_entities={} delta_addresses={} tombstones={} -> {}",
+                    source,
+                    applied,
+                    meta.sequence,
+                    meta.timestamp.as_deref().unwrap_or("-"),
+                    meta.entities,
+                    meta.addresses,
+                    meta.tombstones,
+                    delta_path.display()
+                );
+                if !watch {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(interval.max(15))).await;
+            }
+        }
+
         Commands::Serve {
             db,
             overlay: overlays,
+            geoip,
             host,
             port,
             max_batch_size,
             max_concurrent_batches,
             cache_seconds,
+            osm_sync,
+            osm_sync_interval,
+            osm_sync_bbox,
         } => {
             let max_batch_size = max_batch_size
                 .or_else(|| std::env::var("TEXSPACE_MAX_BATCH_SIZE").ok()?.parse().ok())
@@ -1463,9 +1744,23 @@ async fn main() -> Result<()> {
             let cache_seconds = cache_seconds
                 .or_else(|| std::env::var("TEXSPACE_CACHE_SECONDS").ok()?.parse().ok())
                 .unwrap_or(300);
+            let osm_sync_src = osm_sync.or_else(|| {
+                std::env::var("TEXSPACE_OSM_SYNC")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            });
+            if let Some(src) = osm_sync_src {
+                let delta_path = osm_sync::resolve_delta_path(&db, None);
+                let interval = osm_sync_interval
+                    .unwrap_or_else(|| osm_sync::default_sync_interval_secs(&src));
+                let bbox_filter = parse_bbox(osm_sync_bbox.as_deref())?;
+                osm_sync::spawn_background_osm_sync(delta_path, src, interval, bbox_filter);
+            }
             serve::run_server(
                 db,
                 overlays,
+                geoip,
                 &host,
                 port,
                 serve::ServerConfig {
@@ -1480,8 +1775,9 @@ async fn main() -> Result<()> {
         Commands::Mcp {
             db,
             overlay: overlays,
+            geoip,
         } => {
-            mcp::run_mcp_server(db, overlays)?;
+            mcp::run_mcp_server(db, overlays, geoip)?;
         }
 
         Commands::Batch {

@@ -107,6 +107,13 @@ def _bind_lib(path: Path) -> ctypes.CDLL:
     lib.texspace_batch_json.argtypes = [c_void_p, c_char_p, c_size_t, c_char_p]
     lib.texspace_batch_json.restype = c_void_p
 
+    if hasattr(lib, "texspace_geoip_json"):
+        lib.texspace_geoip_json.argtypes = [c_void_p, c_char_p]
+        lib.texspace_geoip_json.restype = c_void_p
+    if hasattr(lib, "texspace_geoip_batch_json"):
+        lib.texspace_geoip_batch_json.argtypes = [c_void_p, c_char_p]
+        lib.texspace_geoip_batch_json.restype = c_void_p
+
     return lib
 
 
@@ -326,5 +333,22 @@ class TexspaceEngine:
             json.dumps(q_list).encode("utf-8"),
             int(limit),
             profile.encode("utf-8"),
+        )
+        return self._consume_json(ptr)
+
+    def geoip(self, ip: str) -> dict[str, Any]:
+        """Offline sub-millisecond GeoIP lookup (IPv4/IPv6 + ASN/org)."""
+        ptr = self._lib.texspace_geoip_json(
+            self._require_handle(),
+            ip.encode("utf-8"),
+        )
+        return self._consume_json(ptr)
+
+    def geoip_batch(self, ips: Iterable[str]) -> dict[str, Any]:
+        """Batch offline GeoIP lookup for an iterable of IPv4/IPv6 strings."""
+        ip_list = list(ips)
+        ptr = self._lib.texspace_geoip_batch_json(
+            self._require_handle(),
+            json.dumps(ip_list).encode("utf-8"),
         )
         return self._consume_json(ptr)

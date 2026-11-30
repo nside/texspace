@@ -1993,3 +1993,486 @@ fn city_prominence_vs_same_name_poi_and_global_reverse_hierarchy() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn global_hardening_addresses_highways_transit_and_european_forms() {
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_global_hardening_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("core.db");
+
+    let entities = vec![
+        // 1. Queens NY + Melbourne AU + Vancouver CA + Austin TX + London UK + Madrid ES + Clermont-Ferrand FR
+        wof_poly(90001, Layer::Locality, "Queens", "", &["New York"], 40.775, -73.910, 0.85, vec![], (40.70, -73.97, 40.82, -73.75)),
+        wof_poly(90002, Layer::PostalCode, "11105", "", &[], 40.777, -73.908, 0.50, vec![], (40.76, -73.92, 40.79, -73.89)),
+        street_entity("osm:ditmars", "Ditmars Boulevard", &[], &[(40.774, -73.915), (40.778, -73.905)]),
+
+        wof_poly(90003, Layer::Locality, "Carlton", "", &["Melbourne"], -37.800, 144.967, 0.70, vec![], (-37.82, 144.95, -37.78, 144.99)),
+        street_entity("osm:lygon", "Lygon Street", &[], &[(-37.805, 144.966), (-37.795, 144.968)]),
+
+        wof_poly(90004, Layer::Locality, "Vancouver", "", &[], 49.264, -123.155, 0.85, vec![], (49.20, -123.25, 49.30, -123.02)),
+        street_entity("osm:broadway_w", "Broadway W", &[], &[(49.263, -123.160), (49.264, -123.150)]),
+
+        wof_poly(90005, Layer::Locality, "Austin", "", &[], 30.267, -97.743, 0.85, vec![], (30.15, -97.95, 30.45, -97.60)),
+        wof_poly(90006, Layer::Region, "Texas", "TX", &[], 31.0, -99.0, 0.90, vec![], (25.8, -106.6, 36.5, -93.5)),
+        street_entity("osm:sh71", "West State Highway 71", &[], &[(30.235, -97.865), (30.236, -97.855)]),
+        street_entity("osm:fm620", "North Farm to Market 620", &[], &[(30.440, -97.810), (30.445, -97.800)]),
+        street_entity("osm:slamar", "South Lamar Boulevard", &[], &[(30.230, -97.790), (30.240, -97.780)]),
+
+        wof_poly(90007, Layer::Locality, "London", "", &[], 51.507, -0.128, 0.95, vec![], (51.35, -0.45, 51.65, 0.15)),
+        wof_poly(90008, Layer::Country, "United Kingdom", "UK", &["GB"], 54.0, -2.0, 0.95, vec![], (49.5, -8.5, 61.0, 2.0)),
+        landmark_point("ov:hammersmith_tube", "Hammersmith London Underground Station", &[], 51.4936, -0.2251),
+        landmark_point("ov:perivale_stn", "Perivale Station", &[], 51.5366, -0.3232),
+        landmark_point("ov:colindale_tube", "Colindale Underground Station", &[], 51.5955, -0.2500),
+
+        wof_poly(90009, Layer::Locality, "Madrid", "", &[], 40.416, -3.703, 0.90, vec![], (40.30, -3.85, 40.55, -3.55)),
+        street_entity("osm:gavia", "Avenida Gavia", &[], &[(40.367, -3.612), (40.369, -3.608)]),
+
+        wof_poly(90010, Layer::Locality, "Clermont-Ferrand", "", &[], 45.777, 3.087, 0.70, vec![], (45.74, 3.04, 45.82, 3.15)),
+        wof_poly(90011, Layer::PostalCode, "63100", "", &[], 45.780, 3.090, 0.40, vec![], (45.74, 3.04, 45.82, 3.15)),
+        street_entity("osm:bergougnan", "Avenue Raymond Bergougnan", &[], &[(45.789, 3.095), (45.792, 3.100)]),
+
+        // Compact European commune sharing a rural postal code (`60700`) with a neighboring village
+        // 7 km away: `"22 rue Gambetta, 60700 Pont-Sainte-Maxence"` must resolve `"22 Rue Leon Gambetta"`
+        // INSIDE Pont-Sainte-Maxence's polygon rather than `"22 Rue Gambetta"` in Sacy-le-Grand!
+        wof_poly(90012, Layer::Locality, "Pont-Sainte-Maxence", "", &[], 49.301, 2.604, 0.54, vec![], (49.285, 2.580, 49.320, 2.630)),
+        wof_poly(90013, Layer::PostalCode, "60700", "", &[], 49.325, 2.575, 0.35, vec![], (49.280, 2.520, 49.370, 2.640)),
+        street_entity("osm:leon_gambetta", "Rue Leon Gambetta", &[], &[(49.304, 2.599), (49.306, 2.602)]),
+        street_entity("osm:sacy_gambetta", "Rue Gambetta", &[], &[(49.354, 2.542), (49.356, 2.545)]),
+    ];
+
+    let mk_addr = |street: &str, num: &str, city: &str, pc: &str, lat: f64, lon: f64| RawAddress {
+        street_norm: normalize_attribute(street),
+        street_display: street.into(),
+        housenumber: num.into(),
+        city: city.into(),
+        postcode: pc.into(),
+        lat,
+        lon,
+    };
+    let addresses = vec![
+        // Queens zone-prefix stored joined ("3113"), plus decoy "31" far along the street
+        mk_addr("Ditmars Boulevard", "3113", "Queens", "11105", 40.7765, -73.9095),
+        mk_addr("Ditmars Boulevard", "31", "Queens", "11105", 40.7741, -73.9148),
+        // Melbourne building range: "2-40 Lygon St" must resolve rooftop "2", NOT joined "240"!
+        mk_addr("Lygon Street", "2", "Carlton", "3053", -37.8045, 144.9661),
+        mk_addr("Lygon Street", "240", "Carlton", "3053", -37.7960, 144.9678),
+        // Vancouver directional swap ("W Broadway" -> "Broadway W")
+        mk_addr("Broadway W", "2184", "Vancouver", "V6K 2C8", 49.2636, -123.1545),
+        // Austin highway prefixes & divided roadway qualifiers
+        mk_addr("West State Highway 71", "7101", "Austin", "78735", 30.2355, -97.8610),
+        mk_addr("North Farm to Market 620", "5145", "Austin", "78732", 30.4422, -97.8050),
+        mk_addr("South Lamar Boulevard", "4545", "Austin", "78745", 30.2348, -97.7855),
+        // Madrid Romance article stripping ("Avenida La Gavia" -> "Avenida Gavia")
+        mk_addr("Avenida Gavia", "10", "Madrid", "28051", 40.3680, -3.6100),
+        // French `bis` house number (`20 bis` -> `20b`)
+        mk_addr("Avenue Raymond Bergougnan", "20b", "Clermont-Ferrand", "63100", 45.7905, 3.0972),
+        // Pont-Sainte-Maxence in-town `Rue Leon Gambetta` vs neighboring village `Rue Gambetta`
+        mk_addr("Rue Leon Gambetta", "22", "Pont-Sainte-Maxence", "60700", 49.3053, 2.6007),
+        mk_addr("Rue Gambetta", "22", "Sacy-le-Grand", "60700", 49.3551, 2.5431),
+    ];
+
+    IndexBuilder::new(BuildConfig::default())
+        .build(&db_path, entities, addresses, vec![])
+        .unwrap();
+    let engine = TexspaceEngine::open(&db_path).unwrap();
+
+    // 1. Queens hyphenated house number resolves joined "3113" rooftop.
+    let q_queens = engine.query("31-13 Ditmars Blvd, Queens 11105", &QueryOptions::default()).unwrap();
+    assert!(!q_queens.results.is_empty());
+    assert!(haversine_meters(q_queens.results[0].lat, q_queens.results[0].lon, 40.7765, -73.9095) < 50.0,
+        "Queens 31-13 should snap to 3113, got {:?}", q_queens.results[0]);
+
+    // 2. Same-parity ascending building range ("2-40 Lygon St") resolves rooftop "2", NOT "240".
+    let q_melb = engine.query("2-40 Lygon Street, Carlton", &QueryOptions::default()).unwrap();
+    assert!(!q_melb.results.is_empty());
+    assert!(haversine_meters(q_melb.results[0].lat, q_melb.results[0].lon, -37.8045, 144.9661) < 50.0,
+        "2-40 Lygon St should snap to 2, not 240; got {:?}", q_melb.results[0]);
+
+    // 3. Directional swap ("2184 W Broadway" -> "Broadway W").
+    let q_van = engine.query("2184 W Broadway, Vancouver", &QueryOptions::default()).unwrap();
+    assert!(!q_van.results.is_empty());
+    assert!(haversine_meters(q_van.results[0].lat, q_van.results[0].lon, 49.2636, -123.1545) < 50.0,
+        "2184 W Broadway should match Broadway W, got {:?}", q_van.results[0]);
+
+    // 4. Austin highway prefixes & divided roadway qualifiers + multi-unit masking.
+    let q_sh71 = engine.query("7101 W SH 71, Austin, TX 78735", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_sh71.results[0].lat, q_sh71.results[0].lon, 30.2355, -97.8610) < 50.0,
+        "SH 71 failed: {:?}", q_sh71.results[0]);
+    let q_fm = engine.query("5145 N FM 620, Austin, TX 78732", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_fm.results[0].lat, q_fm.results[0].lon, 30.4422, -97.8050) < 50.0,
+        "FM 620 failed: {:?}", q_fm.results[0]);
+    let q_nb = engine.query("4545 S Lamar NB Blvd Unit 750 Bldg 7, Austin, TX 78745-1234", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_nb.results[0].lat, q_nb.results[0].lon, 30.2348, -97.7855) < 50.0,
+        "NB + multi-unit + ZIP+4 failed: {:?}", q_nb.results[0]);
+
+    // 5. Transit station mid-paren bridging + suffix aliasing + anti-hijack guard.
+    let q_ham = engine.query("Hammersmith (H&C Line) Underground Station, London, UK", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_ham.results[0].lat, q_ham.results[0].lon, 51.4936, -0.2251) < 50.0,
+        "Hammersmith mid-paren failed: {:?}", q_ham.results[0]);
+    let q_peri = engine.query("Perivale Underground Station, London, UK", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_peri.results[0].lat, q_peri.results[0].lon, 51.5366, -0.3232) < 50.0,
+        "Perivale must match Perivale Station (not Colindale Underground Station), got {:?}", q_peri.results[0]);
+
+    // 6. Romance article stripping & French `bis` modifier.
+    let q_mad = engine.query("Avenida La Gavia 10, Madrid", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_mad.results[0].lat, q_mad.results[0].lon, 40.3680, -3.6100) < 50.0,
+        "Avenida La Gavia failed: {:?}", q_mad.results[0]);
+    let q_fr = engine.query("20 bis avenue Raymond Bergougnan, 63100 Clermont-Ferrand", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_fr.results[0].lat, q_fr.results[0].lon, 45.7905, 3.0972) < 50.0,
+        "French 20 bis failed: {:?}", q_fr.results[0]);
+
+    // 7. Compact-locality polygon containment + omitted given-name street rescue (`Rue Gambetta` -> `Rue Leon Gambetta`).
+    let q_psm = engine.query("22 rue Gambetta, 60700 Pont-Sainte-Maxence", &QueryOptions::default()).unwrap();
+    assert!(haversine_meters(q_psm.results[0].lat, q_psm.results[0].lon, 49.3053, 2.6007) < 50.0,
+        "Pont-Sainte-Maxence must resolve in-town Rue Leon Gambetta (not Sacy-le-Grand), got {:?}", q_psm.results[0]);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn geoip_engine_autodiscovery_pip_enrichment_focus_bias_and_adversarial_inputs() {
+    use texspace_index::{GeoIpAsnInput, GeoIpBlockInput, GeoIpBuilder};
+
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_geoip_e2e_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let shard_a = dir.join("shards").join("us_il");
+    let shard_b = dir.join("shards").join("us_or");
+    std::fs::create_dir_all(&shard_a).unwrap();
+    std::fs::create_dir_all(&shard_b).unwrap();
+
+    // Two identically named cities ("Springfield") in Illinois and Oregon.
+    let db_il = shard_a.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db_il,
+            vec![
+                wof_poly(91001, Layer::Country, "United States", "US", &[], 39.8, -98.5, 0.99, vec![], (24.0, -125.0, 50.0, -66.0)),
+                wof_poly(91002, Layer::Region, "Illinois", "IL", &[], 40.0, -89.2, 0.85, vec![], (36.9, -91.6, 42.6, -87.0)),
+                wof_poly(91003, Layer::Locality, "Springfield", "", &[], 39.7817, -89.6501, 0.65, vec![], (39.70, -89.75, 39.86, -89.55)),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let db_or = shard_b.join("core.db");
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &db_or,
+            vec![
+                wof_poly(91001, Layer::Country, "United States", "US", &[], 39.8, -98.5, 0.99, vec![], (24.0, -125.0, 50.0, -66.0)),
+                wof_poly(91004, Layer::Region, "Oregon", "OR", &[], 44.0, -120.5, 0.85, vec![], (41.9, -124.7, 46.3, -116.4)),
+                wof_poly(91005, Layer::Locality, "Springfield", "", &[], 44.0462, -123.0220, 0.65, vec![], (43.98, -123.10, 44.12, -122.92)),
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    let router_path = dir.join("router.db");
+    build_router_db(
+        &[
+            ShardInput { name: "us_il".into(), core_path: db_il, parcels_path: None },
+            ShardInput { name: "us_or".into(), core_path: db_or, parcels_path: None },
+        ],
+        &router_path,
+    )
+    .unwrap();
+
+    // Build sibling `geoip.db` next to `router.db` — engine must auto-discover it!
+    let geoip_path = dir.join("geoip.db");
+    GeoIpBuilder::build_from_records(
+        &geoip_path,
+        &[
+            // IPv4 block in Oregon with empty city -> engine reverse PIP should enrich `city = "Springfield"`!
+            GeoIpBlockInput {
+                start_ip: "198.51.200.0".parse().unwrap(),
+                end_ip: "198.51.200.255".parse().unwrap(),
+                country_code: "US".into(),
+                region: "Oregon".into(),
+                city: "".into(),
+                postcode: "".into(),
+                lat: 44.0462,
+                lon: -123.0220,
+                accuracy_km: 50,
+                timezone: "America/Los_Angeles".into(),
+            },
+            // IPv6 block in Illinois
+            GeoIpBlockInput {
+                start_ip: "2600:1900::".parse().unwrap(),
+                end_ip: "2600:1900:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap(),
+                country_code: "US".into(),
+                region: "Illinois".into(),
+                city: "Springfield".into(),
+                postcode: "62701".into(),
+                lat: 39.7817,
+                lon: -89.6501,
+                accuracy_km: 25,
+                timezone: "America/Chicago".into(),
+            },
+        ],
+        &[
+            GeoIpAsnInput {
+                start_ip: "198.51.200.0".parse().unwrap(),
+                end_ip: "198.51.200.255".parse().unwrap(),
+                asn: 64500,
+                org: "PACIFIC-FIBER".into(),
+            },
+        ],
+        "regression-test",
+    )
+    .unwrap();
+
+    let engine = TexspaceEngine::open(&dir).unwrap();
+    let meta = engine.geoip_metadata().expect("geoip.db must auto-discover next to router.db");
+    assert_eq!(meta.ipv4_ranges, 1);
+    assert_eq!(meta.ipv6_ranges, 1);
+    assert_eq!(meta.asn_ranges, 1);
+
+    // 1. Reverse PIP city enrichment on IPv4 block that had empty city
+    let g_or = engine.geoip("198.51.200.42").unwrap();
+    assert!(g_or.found);
+    assert_eq!(g_or.city.as_deref(), Some("Springfield"));
+    assert_eq!(g_or.region.as_deref(), Some("Oregon"));
+    assert_eq!(g_or.asn, Some(64500));
+    assert_eq!(g_or.org.as_deref(), Some("PACIFIC-FIBER"));
+
+    // 2. IP-biased spatial focus disambiguates `Springfield` toward the caller's GeoIP location!
+    let mut opts_or = QueryOptions::default();
+    opts_or.focus_point = g_or.lat.zip(g_or.lon);
+    let res_or = engine.query("Springfield", &opts_or).unwrap();
+    assert!(!res_or.results.is_empty());
+    assert!(
+        haversine_meters(res_or.results[0].lat, res_or.results[0].lon, 44.0462, -123.0220) < 5_000.0,
+        "Oregon IP focus should select Springfield, OR; got {:?}",
+        res_or.results[0]
+    );
+
+    let g_il = engine.geoip("2600:1900::1").unwrap();
+    let mut opts_il = QueryOptions::default();
+    opts_il.focus_point = g_il.lat.zip(g_il.lon);
+    let res_il = engine.query("Springfield", &opts_il).unwrap();
+    assert!(
+        haversine_meters(res_il.results[0].lat, res_il.results[0].lon, 39.7817, -89.6501) < 5_000.0,
+        "Illinois IPv6 focus should select Springfield, IL; got {:?}",
+        res_il.results[0]
+    );
+
+    // 3. Batch GeoIP handles mix of public IPv4, IPv6, private, and invalid strings cleanly.
+    let batch = engine
+        .geoip_batch(&[
+            "198.51.200.1".to_string(),
+            "10.0.0.1".to_string(),
+            "not-an-ip".to_string(),
+        ])
+        .unwrap();
+    assert_eq!(batch.len(), 3);
+    assert!(batch[0].as_ref().unwrap().found);
+    assert!(batch[1].as_ref().unwrap().is_private && !batch[1].as_ref().unwrap().found);
+    assert!(batch[2].is_err());
+
+    // 4. Adversarial fuzz inputs: zero panics, zero high-confidence hallucinations.
+    let long_garbage = "xyzzy_nonexistent ".repeat(40);
+    for weird in [
+        "",
+        "   \t\n  ",
+        "🚀🌍🏠✨",
+        "'; DROP TABLE entities; --",
+        "999999999999999999999999999999999",
+        "---///,,,...",
+        long_garbage.as_str(),
+    ] {
+        let resp = engine.query(weird, &QueryOptions::default()).unwrap();
+        for hit in &resp.results {
+            assert!(
+                hit.confidence < 0.5,
+                "adversarial query {weird:?} produced high-confidence hit {hit:?}"
+            );
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn live_osm_diff_hot_reload_upserts_modifies_and_tombstones_zero_downtime() {
+    use texspace_engine::OsmDeltaStore;
+    use texspace_ingest::{parse_osc_reader, OsmReplicationState};
+
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_live_osm_hotreload_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let core_db = dir.join("core.db");
+    let delta_db = dir.join("osm_delta.db");
+
+    // 1. Build immutable base shard with an OSM venue that will later be deleted by a live diff.
+    let old_diner = RawEntity {
+        source: Source::Osm,
+        layer: Layer::Venue,
+        source_id: "osm:node:8888".into(),
+        name: "Old Corner Diner".into(),
+        shortcode: String::new(),
+        lat: 37.7740,
+        lon: -122.4210,
+        popularity: 0.55,
+        attributes: vec![normalize_attribute("Old Corner Diner")],
+        parents: vec![],
+        geometry: Geometry::Point(Point::new(-122.4210, 37.7740)),
+        point_radius_m: 120.0,
+    };
+    IndexBuilder::new(BuildConfig::default())
+        .build(
+            &core_db,
+            vec![
+                wof_poly(92001, Layer::Locality, "San Francisco", "SF", &[], 37.7749, -122.4194, 0.90, vec![], (37.70, -122.52, 37.82, -122.35)),
+                old_diner,
+            ],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+    // 2. Open live engine BEFORE any `osm_delta.db` exists.
+    let engine = TexspaceEngine::open(&core_db).unwrap();
+    assert!(engine.osm_delta_metadata().is_none());
+    let before_del = engine.query("Old Corner Diner", &QueryOptions::default()).unwrap();
+    assert_eq!(before_del.results[0].name, "Old Corner Diner");
+
+    // 3. Apply OSM diff #1 while engine stays open (zero restart): create address + POI, delete node 8888.
+    let osc1 = r#"<?xml version="1.0" encoding="UTF-8"?>
+<osmChange version="0.6">
+  <create>
+    <node id="7001" lat="37.7752" lon="-122.4188">
+      <tag k="addr:housenumber" v="777"/>
+      <tag k="addr:street" v="Nova Market Street"/>
+      <tag k="addr:city" v="San Francisco"/>
+      <tag k="addr:postcode" v="94103"/>
+    </node>
+    <node id="7002" lat="37.7760" lon="-122.4180">
+      <tag k="name" v="Orbit Espresso"/>
+      <tag k="amenity" v="cafe"/>
+    </node>
+  </create>
+  <delete>
+    <node id="8888"/>
+  </delete>
+</osmChange>"#;
+    let d1 = parse_osc_reader(osc1.as_bytes(), None).unwrap();
+    let cp1 = OsmReplicationState {
+        sequence: 500,
+        timestamp: "2026-11-30T06:00:00Z".into(),
+        source_url: "https://planet.openstreetmap.org/replication/minute".into(),
+    };
+    OsmDeltaStore::apply_delta(&delta_db, &d1, Some(&cp1)).unwrap();
+
+    // Same live `engine` instance must immediately see created records AND suppress deleted base node!
+    let meta1 = engine.osm_delta_metadata().expect("delta must auto-detect");
+    assert_eq!(meta1.sequence, Some(500));
+
+    let q_addr = engine
+        .query("777 Nova Market St, San Francisco 94103", &QueryOptions::default())
+        .unwrap();
+    assert!(!q_addr.results.is_empty());
+    assert_eq!(q_addr.results[0].housenumber.as_deref(), Some("777"));
+    assert!(haversine_meters(q_addr.results[0].lat, q_addr.results[0].lon, 37.7752, -122.4188) < 30.0);
+
+    let q_poi = engine.query("Orbit Espresso", &QueryOptions::default()).unwrap();
+    assert!(!q_poi.results.is_empty());
+    assert_eq!(q_poi.results[0].name, "Orbit Espresso");
+
+    let after_del = engine.query("Old Corner Diner", &QueryOptions::default()).unwrap();
+    assert!(
+        !after_del.results.iter().any(|r| r.source_id == "osm:node:8888"),
+        "deleted OSM node must be suppressed via tombstone, got {:?}",
+        after_del.results
+    );
+
+    // 4. Apply OSM diff #2 (<modify> renaming Orbit Espresso -> Orbit Coffee Lab at updated coords).
+    let osc2 = r#"<?xml version="1.0" encoding="UTF-8"?>
+<osmChange version="0.6">
+  <modify>
+    <node id="7002" lat="37.7795" lon="-122.4140">
+      <tag k="name" v="Orbit Coffee Lab"/>
+      <tag k="amenity" v="cafe"/>
+    </node>
+  </modify>
+</osmChange>"#;
+    let d2 = parse_osc_reader(osc2.as_bytes(), None).unwrap();
+    let cp2 = OsmReplicationState {
+        sequence: 501,
+        timestamp: "2026-11-30T06:01:00Z".into(),
+        source_url: "https://planet.openstreetmap.org/replication/minute".into(),
+    };
+    OsmDeltaStore::apply_delta(&delta_db, &d2, Some(&cp2)).unwrap();
+
+    assert_eq!(engine.osm_delta_metadata().unwrap().sequence, Some(501));
+    let q_mod = engine.query("Orbit Coffee Lab", &QueryOptions::default()).unwrap();
+    assert!(!q_mod.results.is_empty());
+    assert_eq!(q_mod.results[0].name, "Orbit Coffee Lab");
+    assert!(haversine_meters(q_mod.results[0].lat, q_mod.results[0].lon, 37.7795, -122.4140) < 30.0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn automatic_non_latin_romanization_resolves_native_only_streets_in_latin_script() {
+    let dir = std::env::temp_dir().join(format!(
+        "texspace_romanize_e2e_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("core.db");
+
+    // Entities indexed ONLY with native script names (zero upstream `name:en` aliases!).
+    let entities = vec![
+        wof_poly(93001, Layer::Locality, "Beijing", "", &["北京市"], 39.9042, 116.4074, 0.97, vec![], (39.75, 116.20, 40.05, 116.60)),
+        street_entity("osm:cn_jgm", "建国门外大街", &[], &[(39.9080, 116.4350), (39.9085, 116.4620)]),
+        street_entity("osm:cn_wfj", "王府井大街", &[], &[(39.9100, 116.4105), (39.9200, 116.4110)]),
+        wof_poly(93002, Layer::Locality, "Moscow", "", &["Москва"], 55.7558, 37.6173, 0.96, vec![], (55.55, 37.35, 55.92, 37.85)),
+        street_entity("osm:ru_tv", "Тверская улица", &[], &[(55.7580, 37.6130), (55.7680, 37.6010)]),
+        wof_poly(93003, Layer::Locality, "Seoul", "", &["서울"], 37.5665, 126.9780, 0.96, vec![], (37.42, 126.76, 37.70, 127.18)),
+        street_entity("osm:kr_gn", "강남대로", &[], &[(37.4950, 127.0280), (37.5150, 127.0210)]),
+        wof_poly(93004, Layer::Locality, "Athens", "", &["Αθήνα"], 37.9838, 23.7275, 0.90, vec![], (37.90, 23.65, 38.06, 23.82)),
+        street_entity("osm:gr_ermou", "Οδός Ερμού", &[], &[(37.9755, 23.7260), (37.9762, 23.7335)]),
+    ];
+    IndexBuilder::new(BuildConfig::default())
+        .build(&db_path, entities, vec![], vec![])
+        .unwrap();
+    let engine = TexspaceEngine::open(&db_path).unwrap();
+
+    for (q, expected_name, lat, lon) in [
+        ("Jianguomenwai Dajie, Beijing", "建国门外大街", 39.9082, 116.4485),
+        ("Jianguomenwai Avenue, Beijing", "建国门外大街", 39.9082, 116.4485),
+        ("Wangfujing Street, Beijing", "王府井大街", 39.9150, 116.4107),
+        ("Tverskaya Street, Moscow", "Тверская улица", 55.7630, 37.6070),
+        ("Tverskaya Ulitsa, Moscow", "Тверская улица", 55.7630, 37.6070),
+        ("Gangnam Blvd, Seoul", "강남대로", 37.5050, 127.0245),
+        ("Ermou Street, Athens", "Οδός Ερμού", 37.9758, 23.7297),
+    ] {
+        let resp = engine.query(q, &QueryOptions::default()).unwrap();
+        assert!(!resp.results.is_empty(), "empty results for {q}");
+        assert_eq!(
+            resp.results[0].name, expected_name,
+            "query {q:?} should resolve to {expected_name:?}, got {:?}",
+            resp.results[0]
+        );
+        assert!(
+            haversine_meters(resp.results[0].lat, resp.results[0].lon, lat, lon) < 2_500.0,
+            "query {q:?} too far: {:?}",
+            resp.results[0]
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

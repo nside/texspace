@@ -512,7 +512,7 @@ pub fn to_compact_reverse_json(resp: &ReverseResponse) -> serde_json::Value {
     })
 }
 
-fn resolve_admin_hierarchy(
+pub(crate) fn resolve_admin_hierarchy(
     reader: &IndexReader,
     lat: f64,
     lon: f64,

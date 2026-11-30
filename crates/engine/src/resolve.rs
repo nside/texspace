@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use geo::{Coord, Geometry, LineString};
+use geo::{Contains, Coord, Geometry, LineString, Point};
 use serde::{Deserialize, Serialize};
 use texspace_index::{EntityRecord, HouseMatchKind, HouseNumberResolution, IndexReader};
 use texspace_ingest::{Layer, Source};
@@ -206,30 +206,44 @@ pub fn resolve_and_rank_with_unit(
             .iter()
             .zip(entities_per_amr.iter())
             .filter(|&(&amr_idx, _)| !attr_has_street_suffix(&amrs[amr_idx].attr.norm))
-            .flat_map(|(_, group)| {
+            .flat_map(|(&amr_idx, group)| {
+                let area_sr = amrs[amr_idx].attr.footprint.area_steradians().max(1e-11);
                 let group_has_locality = group
                     .iter()
                     .any(|e| matches!(e.layer, Layer::Locality | Layer::Macrohood));
-                group.iter().filter(move |e| {
-                    matches!(
+                group.iter().filter_map(move |e| {
+                    if matches!(
                         e.layer,
                         Layer::PostalCode | Layer::Macrohood | Layer::Locality
                     ) || (e.layer == Layer::Neighbourhood && !group_has_locality)
+                    {
+                        Some((e, area_sr))
+                    } else {
+                        None
+                    }
                 })
             })
-            .max_by(|a, b| {
-                let rank = |l: Layer| match l {
-                    Layer::PostalCode => 4u8,
-                    Layer::Neighbourhood => 3,
-                    Layer::Macrohood => 2,
-                    Layer::Locality => 1,
-                    _ => 0,
+            .max_by(|(a, area_a), (b, area_b)| {
+                let rank = |e: &EntityRecord, area_sr: f64| -> u8 {
+                    match e.layer {
+                        // Compact towns / European communes (`popularity < 0.72 && area < 5e-6 sr`
+                        // ≈ < 200 km²) are narrower than multi-commune rural PostalCodes
+                        // (e.g. France `31140 Castelginest`, `59540 Caudry`, Poland `47-330 Zdzieszowice`),
+                        // while inside major metros (`NYC`, `Austin`, `London`, `Melbourne`) the
+                        // PostalCode remains much narrower than the whole city.
+                        Layer::Locality if e.popularity < 0.72 && area_sr < 5.0e-6 => 5,
+                        Layer::PostalCode => 4,
+                        Layer::Neighbourhood => 3,
+                        Layer::Macrohood => 2,
+                        Layer::Locality => 1,
+                        _ => 0,
+                    }
                 };
-                rank(a.layer)
-                    .cmp(&rank(b.layer))
+                rank(a, *area_a)
+                    .cmp(&rank(b, *area_b))
                     .then_with(|| a.popularity.total_cmp(&b.popularity))
             })
-            .map(|e| (e.lat, e.lon))
+            .map(|(e, _)| (e.lat, e.lon))
             .or(focus_center);
         let matched_attrs: Vec<String> = interp
             .amr_indices
@@ -440,39 +454,112 @@ pub fn resolve_and_rank_with_unit(
                             }
                         }
 
-                        // Try leading house-number range (`"12–16 Via Neri di Bicci"` -> `"12-16"`,
-                        // then `"12"`, then `"16"`) or Hawaii hyphenated zone-prefix (`"98-1234"` -> `"981234"`).
-                        let mut resolved_hit = None;
+                        // Try leading house-number range / hyphenated block-lot number
+                        // (`"12–16 Via Neri di Bicci"` -> `"12-16"` / `"12"` / `"16"`,
+                        //  Queens `"18-31 Mott Ave"` / `"31-13 Ditmars"` -> `"1831"` / `"3113"`,
+                        //  Hawaii `"98-1234"` -> `"981234"`), ranking exact candidates by
+                        // postcode concordance and block-lot vs same-parity range geometry.
+                        let mut resolved_hit: Option<HouseNumberResolution> = None;
+                        let mut lookup_hn_for_sibling = effective_hn.clone();
                         if let Some((range_hn, end_hn, end_idx)) =
                             parse_adjacent_house_range(tokens, *tok_idx, amr_sub)
                         {
-                            for cand_hn in [range_hn.as_str(), effective_hn.as_str(), end_hn.as_str()]
+                            let a_str = tokens[*tok_idx].as_str();
+                            let b_str = tokens[end_idx].as_str();
+                            let n1: u32 = a_str.parse().unwrap_or(0);
+                            let n2: u32 = b_str.parse().unwrap_or(0);
+                            // A 1-digit + 2-digit ascending same-parity pair (`2-40`, `4-26`, `1-19`)
+                            // is a street building range, never a concatenated block-lot house number.
+                            let is_short_same_parity_range = a_str.len() == 1
+                                && b_str.len() <= 2
+                                && n2 > n1
+                                && (n1 % 2 == n2 % 2);
+                            let joined_opt = if !is_short_same_parity_range
+                                && a_str.len() <= 3
+                                && (2..=4).contains(&b_str.len())
                             {
-                                if let Ok(Some(hit)) = reader
-                                    .resolve_house_number_pooled_with_postcodes(
-                                        &seg_ids,
-                                        cand_hn,
-                                        &seg_geoms,
-                                        anchor_center,
-                                        &query_postcodes,
-                                    )
+                                Some(format!("{a_str}{b_str}"))
+                            } else {
+                                None
+                            };
+                            let prefers_block_lot = (a_str.len() >= 2 || b_str.len() >= 3)
+                                && (b_str.starts_with('0')
+                                    || n2 <= n1
+                                    || (n1 % 2 != n2 % 2));
+
+                            // 1. Exact hyphenated range string (`"7-9"`, `"288-290"`, `"12-16"`) wins first
+                            //    when it matches without violating the query postcode.
+                            if let Ok(Some(hit)) = reader.resolve_house_number_pooled_with_postcodes(
+                                &seg_ids,
+                                &range_hn,
+                                &seg_geoms,
+                                anchor_center,
+                                &query_postcodes,
+                            ) {
+                                let pc_adj =
+                                    postcode_concordance_adjust(&hit.postcode, &query_postcodes);
+                                if matches!(
+                                    hit.kind,
+                                    HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+                                ) && pc_adj >= 0.0
                                 {
-                                    if matches!(
-                                        hit.kind,
-                                        HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
-                                    ) {
-                                        extra_covered += 1;
-                                        if end_idx < 64 {
-                                            extra_mask |= 1u64 << end_idx;
-                                        }
-                                        resolved_hit = Some(hit);
-                                        break;
-                                    } else if resolved_hit.is_none() {
-                                        resolved_hit = Some(hit);
-                                    }
+                                    resolved_hit = Some(hit);
                                 }
                             }
-                            if resolved_hit.is_some() && (end_idx < 64) && (extra_mask & (1u64 << end_idx)) == 0 {
+                            // 2. Otherwise compare joined block-lot (`"1831"`) against range endpoints
+                            //    (`"18"`, `"31"`) by match tier, postcode concordance, and block-lot geometry.
+                            if resolved_hit.is_none() {
+                                let mut best_cand: Option<(HouseNumberResolution, f64, String)> =
+                                    None;
+                                let mut cands: Vec<(&str, f64)> = Vec::with_capacity(3);
+                                if let Some(ref j) = joined_opt {
+                                    cands.push((
+                                        j.as_str(),
+                                        if prefers_block_lot { 0.35 } else { -0.20 },
+                                    ));
+                                }
+                                cands.push((
+                                    effective_hn.as_str(),
+                                    if prefers_block_lot { -0.10 } else { 0.35 },
+                                ));
+                                cands.push((
+                                    end_hn.as_str(),
+                                    if prefers_block_lot { -0.20 } else { 0.25 },
+                                ));
+                                for (cand_hn, tie_bias) in cands {
+                                    if let Ok(Some(hit)) = reader
+                                        .resolve_house_number_pooled_with_postcodes(
+                                            &seg_ids,
+                                            cand_hn,
+                                            &seg_geoms,
+                                            anchor_center,
+                                            &query_postcodes,
+                                        )
+                                    {
+                                        let pc_adj = postcode_concordance_adjust(
+                                            &hit.postcode,
+                                            &query_postcodes,
+                                        );
+                                        let q = (house_kind_priority(hit.kind) as f64) * 2.5
+                                            + pc_adj
+                                            + tie_bias;
+                                        if best_cand
+                                            .as_ref()
+                                            .map_or(true, |(_, prev_q, _)| q > *prev_q + 0.01)
+                                        {
+                                            best_cand = Some((hit, q, cand_hn.to_string()));
+                                        }
+                                    }
+                                }
+                                if let Some((hit, _, used_hn)) = best_cand {
+                                    lookup_hn_for_sibling = used_hn;
+                                    resolved_hit = Some(hit);
+                                }
+                            }
+                            if resolved_hit.is_some()
+                                && (end_idx < 64)
+                                && (extra_mask & (1u64 << end_idx)) == 0
+                            {
                                 extra_covered += 1;
                                 extra_mask |= 1u64 << end_idx;
                             }
@@ -484,6 +571,7 @@ pub fn resolve_and_rank_with_unit(
                                 &effective_hn,
                                 interp.covered_mask,
                             ) {
+                                lookup_hn_for_sibling = joined_hn.clone();
                                 if let Ok(Some(hit)) = reader
                                     .resolve_house_number_pooled_with_postcodes(
                                         &seg_ids,
@@ -501,6 +589,38 @@ pub fn resolve_and_rank_with_unit(
                                         if prefix_idx < 64 {
                                             extra_mask |= 1u64 << prefix_idx;
                                         }
+                                        resolved_hit = Some(hit);
+                                    }
+                                }
+                            }
+                        }
+                        // European house-number modifier (`20 bis` -> `"20bis"`, `"20b"`, `"20"`).
+                        if resolved_hit.is_none()
+                            && *tok_idx + 2 == amr_sub.start
+                            && tokens
+                                .get(*tok_idx + 1)
+                                .is_some_and(|m| is_housenumber_modifier(m.as_str()))
+                        {
+                            let mod_tok = tokens[*tok_idx + 1].as_str();
+                            let mod_short = format!("{hn}{}", &mod_tok[..1]);
+                            for cand_hn in [effective_hn.as_str(), mod_short.as_str(), hn.as_str()] {
+                                if let Ok(Some(hit)) = reader
+                                    .resolve_house_number_pooled_with_postcodes(
+                                        &seg_ids,
+                                        cand_hn,
+                                        &seg_geoms,
+                                        anchor_center,
+                                        &query_postcodes,
+                                    )
+                                {
+                                    if matches!(
+                                        hit.kind,
+                                        HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+                                    ) {
+                                        lookup_hn_for_sibling = cand_hn.to_string();
+                                        resolved_hit = Some(hit);
+                                        break;
+                                    } else if resolved_hit.is_none() {
                                         resolved_hit = Some(hit);
                                     }
                                 }
@@ -558,51 +678,83 @@ pub fn resolve_and_rank_with_unit(
                                             .iter()
                                             .filter_map(|e| e.geometry.as_ref())
                                             .collect();
-                                        if let Ok(Some(exp_hit)) = reader
-                                            .resolve_house_number_pooled_with_postcodes(
-                                                &exp_ids,
-                                                &effective_hn,
-                                                &exp_geoms,
-                                                anchor_center,
-                                                &query_postcodes,
-                                            )
-                                        {
-                                            let exp_pc_adj = postcode_concordance_adjust(
-                                                &exp_hit.postcode,
-                                                &query_postcodes,
-                                            );
-                                            let exp_dist = haversine_meters(
-                                                exp_hit.lat,
-                                                exp_hit.lon,
-                                                fla,
-                                                flo,
-                                            );
-                                            // Accept expanded hit ONLY if it never violates the
-                                            // query postcode and either matches postcode explicitly
-                                            // or sits within 12 km of anchor_center!
-                                            let exp_valid = exp_pc_adj >= 0.0
-                                                && (exp_pc_adj > 0.0 || exp_dist <= 12_000.0);
-                                            if exp_valid {
-                                                let take_exp = match &resolved_hit {
-                                                    None => true,
-                                                    Some(cur) => {
-                                                        let cur_q = (house_kind_priority(cur.kind)
-                                                            as f64)
-                                                            * 2.5
-                                                            + postcode_concordance_adjust(
-                                                                &cur.postcode,
-                                                                &query_postcodes,
-                                                            );
-                                                        let exp_q =
-                                                            (house_kind_priority(exp_hit.kind)
+                                        let sibling_cands: Vec<&str> =
+                                            if lookup_hn_for_sibling != effective_hn {
+                                                vec![
+                                                    lookup_hn_for_sibling.as_str(),
+                                                    effective_hn.as_str(),
+                                                ]
+                                            } else {
+                                                vec![effective_hn.as_str()]
+                                            };
+                                        for cand_hn in sibling_cands {
+                                            if let Ok(Some(exp_hit)) = reader
+                                                .resolve_house_number_pooled_with_postcodes(
+                                                    &exp_ids,
+                                                    cand_hn,
+                                                    &exp_geoms,
+                                                    anchor_center,
+                                                    &query_postcodes,
+                                                )
+                                            {
+                                                let exp_pc_adj = postcode_concordance_adjust(
+                                                    &exp_hit.postcode,
+                                                    &query_postcodes,
+                                                );
+                                                let exp_dist = haversine_meters(
+                                                    exp_hit.lat,
+                                                    exp_hit.lon,
+                                                    fla,
+                                                    flo,
+                                                );
+                                                // Accept expanded hit ONLY if it never violates the
+                                                // query postcode and either matches postcode explicitly
+                                                // or sits within 12 km of anchor_center!
+                                                let exp_valid = exp_pc_adj >= 0.0
+                                                    && (exp_pc_adj > 0.0 || exp_dist <= 12_000.0);
+                                                if exp_valid {
+                                                    let take_exp = match &resolved_hit {
+                                                        None => true,
+                                                        Some(cur) => {
+                                                            let cur_q = (house_kind_priority(
+                                                                cur.kind,
+                                                            )
                                                                 as f64)
                                                                 * 2.5
-                                                                + exp_pc_adj;
-                                                        exp_q > cur_q + 0.05
+                                                                + postcode_concordance_adjust(
+                                                                    &cur.postcode,
+                                                                    &query_postcodes,
+                                                                );
+                                                            let exp_q =
+                                                                (house_kind_priority(exp_hit.kind)
+                                                                    as f64)
+                                                                    * 2.5
+                                                                    + exp_pc_adj;
+                                                            exp_q > cur_q + 0.05
+                                                        }
+                                                    };
+                                                    if take_exp {
+                                                        if cand_hn != effective_hn {
+                                                            if let Some((_, pidx)) =
+                                                                try_hyphenated_zone_prefix(
+                                                                    tokens,
+                                                                    *tok_idx,
+                                                                    &effective_hn,
+                                                                    interp.covered_mask,
+                                                                )
+                                                            {
+                                                                if pidx < 64
+                                                                    && (extra_mask & (1u64 << pidx))
+                                                                        == 0
+                                                                {
+                                                                    extra_covered += 1;
+                                                                    extra_mask |= 1u64 << pidx;
+                                                                }
+                                                            }
+                                                        }
+                                                        resolved_hit = Some(exp_hit);
+                                                        break;
                                                     }
-                                                };
-                                                if take_exp {
-                                                    resolved_hit = Some(exp_hit);
                                                 }
                                             }
                                         }
@@ -727,6 +879,22 @@ pub fn resolve_and_rank_with_unit(
                 0.0
             };
             let pc_concordance = postcode_concordance_adjust(&hit.postcode, &query_postcodes);
+            // If an ungrounded single-street interpretation (no agreeing city/postcode/suburb AMR)
+            // explicitly conflicts with the query's postal code, penalize decisively so a remote
+            // wrong-city address (e.g. 300km away in France/US) never beats the real city/postcode.
+            let ungrounded_pc_conflict = if pc_concordance < 0.0 && non_admin_broad_amrs <= 1 {
+                3.0
+            } else {
+                0.0
+            };
+            // When the query matched a compact Locality polygon (e.g. a European commune or small
+            // town sharing a multi-commune rural postal code like FR `60700 Pont-Sainte-Maxence` vs
+            // neighboring `Sacy-le-Grand`), penalize hits that spilled > ~650 m outside the town's
+            // polygon so real in-town streets/rooftops win while unincorporated rural addresses
+            // (where no in-town street matches) still rank #1 above coarse fallbacks.
+            let outside_compact_locality =
+                is_outside_matched_locality_polygon(&all_ents, hit.lat, hit.lon);
+            let out_of_locality_penalty = if outside_compact_locality { 2.0 } else { 0.0 };
             let heuristic = compute_score(
                 cov_ratio,
                 avg_text,
@@ -740,7 +908,9 @@ pub fn resolve_and_rank_with_unit(
             ) + dir_adj
                 + urban_core_bias
                 + pc_concordance
-                - dropped_zip_penalty;
+                - dropped_zip_penalty
+                - ungrounded_pc_conflict
+                - out_of_locality_penalty;
             let feats = build_rank_features(
                 covered_tokens,
                 meaningful_token_count,
@@ -788,7 +958,12 @@ pub fn resolve_and_rank_with_unit(
                 !unmatched_tokens.is_empty(),
             );
             let name = format!("{} {}", hit.housenumber, street_ent.name);
-            let label = append_context_label(reader, &name, &all_ents)?;
+            let label = append_context_label_with_postcode(
+                reader,
+                &name,
+                &all_ents,
+                (!hit.postcode.is_empty()).then_some(hit.postcode.as_str()),
+            )?;
             let parcel_geometry = hit
                 .parcel_geom
                 .as_ref()
@@ -799,6 +974,7 @@ pub fn resolve_and_rank_with_unit(
             ) && (covered_tokens / meaningful_token_count) >= 0.80
                 && dir_adj >= 0.0
                 && dropped_zip_penalty == 0.0
+                && !outside_compact_locality
             {
                 has_strong_exact_hit = true;
             }
@@ -825,7 +1001,13 @@ pub fn resolve_and_rank_with_unit(
                 conflicting_tokens,
                 rank_features: include_features.then(|| feats.to_array().to_vec()),
             });
-            continue;
+            // If the hit spilled outside a matched compact Locality polygon (e.g. a neighboring
+            // village sharing a rural postal code), still run focus-scoped street rescue centered
+            // on the queried town (`anchor_center`) so an exact in-town variant (`Rue Gambetta` ->
+            // `Rue Léon Gambetta`) can outrank the out-of-town hit.
+            if !outside_compact_locality {
+                continue;
+            }
         }
 
         if produced_intersection {
@@ -834,12 +1016,17 @@ pub fn resolve_and_rank_with_unit(
 
         // Paper-aligned Focus-Scoped Lazy AMR Expansion (Sengar et al. ACMGIS '07, Sec. 5.5):
         // Strictly lazy — skipped once a strong exact parcel/address/intersection hit is already
-        // resolved, and evaluated ONLY inside compact spatial focuses (< ~1000 km²):
-        //   - Path A: local streets (typos, suffix-omitted/wrong-suffix stems, split unit letters)
-        //             paired with an unmapped house number.
-        //   - Path B: local POIs/Campuses/Landmarks/Venues when a compact container matched without
-        //             an exact non-container POI/Street and descriptive place tokens remain.
-        if !has_strong_exact_hit && !is_po_box && interp.focus.area_steradians() < 2.5e-5 {
+        // resolved, and evaluated inside compact focuses (< ~1000 km²) OR around a major city's
+        // urban-core `anchor_center` (clamped to <= 0.16° radius so megacity municipalities like
+        // Beijing/Moscow/Tokyo/Sydney still resolve native-script streets & POIs!).
+        let has_major_city_anchor = all_ents
+            .iter()
+            .any(|e| e.layer == Layer::Locality && e.popularity >= 0.70);
+        if !has_strong_exact_hit
+            && !is_po_box
+            && (interp.focus.area_steradians() < 2.5e-5 || has_major_city_anchor)
+        {
+            let rescue_center = anchor_center.or(focus_center);
             if let Some(mut rescued) = try_focus_scoped_lazy_amr_rescue(
                 reader,
                 tokens,
@@ -848,7 +1035,8 @@ pub fn resolve_and_rank_with_unit(
                 &entities_per_amr,
                 &all_ents,
                 &unmapped_house_nums,
-                focus_center,
+                &query_postcodes,
+                rescue_center,
                 focus_point,
                 profile,
                 exact_amr_token_mask,
@@ -1010,6 +1198,81 @@ pub fn resolve_and_rank_with_unit(
         }
     }
 
+    // Enrich top-K fine-grained results whose label lacks enclosing city/postcode/region context
+    // (e.g. postcode-only queries `"4865 Mission St 94112"` -> `"4865 Mission Street, San Francisco, 94112, CA"`
+    // or bare landmarks `"Eiffel Tower"` -> `"Eiffel Tower, Paris, Île-de-France"`).
+    for res in &mut final_results {
+        if matches!(
+            res.layer,
+            Layer::Address
+                | Layer::Parcel
+                | Layer::Street
+                | Layer::Venue
+                | Layer::Landmark
+                | Layer::Campus
+        ) {
+            let parts: Vec<&str> = res.label.split(", ").collect();
+            let has_enough_parts = parts.len() >= 4;
+            let has_postcode_part = parts.iter().skip(1).any(|p| {
+                let compact: String = p.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                (4..=8).contains(&compact.len()) && compact.bytes().any(|b| b.is_ascii_digit())
+            });
+            if !has_enough_parts {
+                if let Ok((hier, _)) =
+                    crate::reverse::resolve_admin_hierarchy(reader, res.lat, res.lon)
+                {
+                    let mut enriched: Vec<String> =
+                        parts.into_iter().map(|s| s.to_string()).collect();
+                    let contains_ci = |list: &[String], val: &str| -> bool {
+                        let vn = normalize_attribute(val);
+                        let stripped_val = strip_lga_wrapper(&vn);
+                        list.iter().any(|p| {
+                            if p.eq_ignore_ascii_case(val) {
+                                return true;
+                            }
+                            let pn = normalize_attribute(p);
+                            !vn.is_empty()
+                                && (pn == vn
+                                    || (!stripped_val.is_empty()
+                                        && (pn == stripped_val || strip_lga_wrapper(&pn) == stripped_val)))
+                        })
+                    };
+                    // Prefer true suburb (`Macrohood`) over regional LGA wrappers like
+                    // `"Central Coast Council"` or `"City of Melbourne"` when enriching labels.
+                    let chosen_loc = match (hier.locality.as_deref(), hier.macrohood.as_deref()) {
+                        (Some(loc), Some(mac)) if is_lga_council_name(loc) => Some(mac),
+                        (Some(loc), _) => Some(loc),
+                        (None, Some(mac)) => Some(mac),
+                        (None, None) => None,
+                    };
+                    if let Some(loc) = chosen_loc {
+                        if !contains_ci(&enriched, loc) {
+                            // Insert enclosing locality right after the base name when missing
+                            // (e.g. `"4865 Mission Street, 94112, California"` ->
+                            // `"4865 Mission Street, San Francisco, 94112, California"`).
+                            enriched.insert(1, loc.to_string());
+                        }
+                    }
+                    if !has_postcode_part {
+                        if let Some(pc) = hier.postalcode.as_deref() {
+                            if !contains_ci(&enriched, pc) {
+                                enriched.push(pc.to_string());
+                            }
+                        }
+                    }
+                    if enriched.len() <= 3 {
+                        if let Some(reg) = hier.region.as_deref() {
+                            if !contains_ci(&enriched, reg) {
+                                enriched.push(reg.to_string());
+                            }
+                        }
+                    }
+                    res.label = enriched.join(", ");
+                }
+            }
+        }
+    }
+
     Ok(final_results)
 }
 
@@ -1156,11 +1419,63 @@ pub(crate) fn build_rank_features(
 pub(crate) fn is_unit_designator(tok: &str) -> bool {
     matches!(
         tok,
-        "suite" | "ste" | "apt" | "apartment" | "unit" | "fl" | "floor" | "room" | "rm" | "bldg" | "building"
+        "suite"
+            | "ste"
+            | "apt"
+            | "apartment"
+            | "unit"
+            | "fl"
+            | "floor"
+            | "level"
+            | "lvl"
+            | "shop"
+            | "flat"
+            | "room"
+            | "rm"
+            | "bldg"
+            | "building"
     )
 }
 
+fn is_lga_council_name(raw: &str) -> bool {
+    let low = raw.trim().to_ascii_lowercase();
+    low.starts_with("city of ")
+        || low.starts_with("town of ")
+        || low.starts_with("shire of ")
+        || low.starts_with("municipality of ")
+        || low.starts_with("london borough of ")
+        || low.ends_with(" council")
+        || low.ends_with(" shire")
+}
+
+fn strip_lga_wrapper(norm: &str) -> &str {
+    for pfx in [
+        "city of ",
+        "town of ",
+        "shire of ",
+        "municipality of ",
+        "london borough of ",
+        "royal borough of ",
+    ] {
+        if let Some(rest) = norm.strip_prefix(pfx) {
+            return rest.trim();
+        }
+    }
+    for suf in [" city council", " shire council", " regional council", " council"] {
+        if let Some(rest) = norm.strip_suffix(suf) {
+            return rest.trim();
+        }
+    }
+    norm
+}
+
 fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
+    if matches!(tokens[idx].as_str(), "號" | "号")
+        && idx > 0
+        && is_numeric_like(&tokens[idx - 1])
+    {
+        return true;
+    }
     matches!(tokens[idx].as_str(), "no" | "nr")
         && tokens
             .get(idx + 1)
@@ -1175,6 +1490,16 @@ fn is_trailing_admin_qualifier(tokens: &[String], idx: usize, covered_mask: u64)
         tokens[idx].as_str(),
         "prefecture" | "region" | "province" | "municipality" | "oblast"
     )
+}
+
+fn is_zip_plus4_extension(tokens: &[String], idx: usize) -> bool {
+    if idx < 2 {
+        return false;
+    }
+    let tok = &tokens[idx];
+    tok.len() == 4
+        && tok.bytes().all(|b| b.is_ascii_digit())
+        && is_likely_zip_token(tokens, idx - 1, &tokens[idx - 1])
 }
 
 fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
@@ -1193,7 +1518,7 @@ fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
             skip_next = true;
             continue;
         }
-        if is_house_number_prefix(tokens, idx) {
+        if is_house_number_prefix(tokens, idx) || is_zip_plus4_extension(tokens, idx) {
             continue;
         }
         if !is_stopword(tok) {
@@ -1283,9 +1608,11 @@ pub(crate) fn is_house_number_adjacent(
         return true;
     }
     if tok_idx + 2 == street_sub.start
-        && tokens
-            .get(tok_idx + 1)
-            .is_some_and(|t| is_directional(t.as_str()) || is_single_unit_letter(t.as_str()))
+        && tokens.get(tok_idx + 1).is_some_and(|t| {
+            is_directional(t.as_str())
+                || is_single_unit_letter(t.as_str())
+                || is_housenumber_modifier(t.as_str())
+        })
     {
         return true;
     }
@@ -1293,6 +1620,10 @@ pub(crate) fn is_house_number_adjacent(
         return true;
     }
     false
+}
+
+pub(crate) fn is_housenumber_modifier(tok: &str) -> bool {
+    matches!(tok, "bis" | "ter" | "quater")
 }
 
 pub(crate) fn is_single_unit_letter(tok: &str) -> bool {
@@ -1307,7 +1638,7 @@ pub(crate) fn effective_housenumber_for_street(
 ) -> (String, usize) {
     if tok_idx + 2 == street_sub.start {
         if let Some(mid) = tokens.get(tok_idx + 1) {
-            if is_single_unit_letter(mid.as_str()) {
+            if is_single_unit_letter(mid.as_str()) || is_housenumber_modifier(mid.as_str()) {
                 return (format!("{hn}{mid}"), 1);
             }
         }
@@ -1403,8 +1734,8 @@ pub(crate) fn is_container_layer(layer: Layer) -> bool {
 }
 
 
-/// Detect Hawaii-style hyphenated zone-number prefixes (`"98-1234 Main St"` -> tokens
-/// `["98", "1234", ...]` -> joined `"981234"` covering both tokens).
+/// Detect hyphenated block/zone-number house prefixes (Queens NYC `"31-13"` -> `"3113"`,
+/// `"126-08"` -> `"12608"`, Hawaii `"98-1234"` -> `"981234"`) covering both tokens.
 pub(crate) fn try_hyphenated_zone_prefix(
     tokens: &[String],
     tok_idx: usize,
@@ -1422,16 +1753,23 @@ pub(crate) fn try_hyphenated_zone_prefix(
         return None;
     }
     let prev = &tokens[prev_idx];
-    let prev_is_zone = (1..=2).contains(&prev.len()) && prev.chars().all(|c| c.is_ascii_digit());
+    let prev_is_zone = (1..=3).contains(&prev.len()) && prev.chars().all(|c| c.is_ascii_digit());
     let hn_digits = effective_hn
         .chars()
         .take_while(|c| c.is_ascii_digit())
         .count();
-    if prev_is_zone && (3..=4).contains(&hn_digits) {
-        Some((format!("{prev}{effective_hn}"), prev_idx))
-    } else {
-        None
+    if !prev_is_zone || !(2..=4).contains(&hn_digits) {
+        return None;
     }
+    // Never concatenate a 1-digit + 2-digit ascending same-parity building range (`2-40` -> `"240"`).
+    if prev.len() == 1 && hn_digits <= 2 && !effective_hn.starts_with('0') {
+        if let (Ok(n1), Ok(n2)) = (prev.parse::<u32>(), effective_hn[..hn_digits].parse::<u32>()) {
+            if n2 > n1 && (n1 % 2 == n2 % 2) {
+                return None;
+            }
+        }
+    }
+    Some((format!("{prev}{effective_hn}"), prev_idx))
 }
 
 /// Classify explicit granularity and fallback status for agents & downstream consumers.
@@ -1520,6 +1858,7 @@ pub(crate) fn compute_token_diagnostics(
         }
         if is_stopword(tok)
             || is_house_number_prefix(tokens, idx)
+            || is_zip_plus4_extension(tokens, idx)
             || is_trailing_admin_qualifier(tokens, idx, covered_mask)
         {
             continue;
@@ -1607,8 +1946,9 @@ fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(
         if idx >= 64 || (covered_mask & (1u64 << idx)) != 0 {
             continue;
         }
-        // Skip unit/suite numbers preceded by "suite", "apt", "unit", "ste", "floor", "room", "bldg".
-        if idx > 0 && is_unit_designator(&tokens[idx - 1]) {
+        // Skip unit/suite numbers preceded by "suite", "apt", "unit", "ste", "floor", "room", "bldg",
+        // and skip US ZIP+4 trailing 4-digit extensions (`78704-7188`).
+        if (idx > 0 && is_unit_designator(&tokens[idx - 1])) || is_zip_plus4_extension(tokens, idx) {
             continue;
         }
         let norm = normalize_housenumber(tok);
@@ -1930,8 +2270,18 @@ pub(crate) fn append_context_label(
     base_name: &str,
     all_ents: &[&EntityRecord],
 ) -> Result<String> {
+    append_context_label_with_postcode(reader, base_name, all_ents, None)
+}
+
+pub(crate) fn append_context_label_with_postcode(
+    reader: &IndexReader,
+    base_name: &str,
+    all_ents: &[&EntityRecord],
+    rooftop_postcode: Option<&str>,
+) -> Result<String> {
     let mut parts = vec![base_name.to_string()];
     let mut has_region = false;
+    let mut has_postal = false;
     let has_local = all_ents
         .iter()
         .any(|e| matches!(e.layer, Layer::Macrohood | Layer::Locality));
@@ -1953,6 +2303,9 @@ pub(crate) fn append_context_label(
             if target_layer == Layer::Region {
                 has_region = true;
             }
+            if target_layer == Layer::PostalCode {
+                has_postal = true;
+            }
             if !parts.iter().any(|p| p.eq_ignore_ascii_case(&ctx_ent.name)) {
                 parts.push(ctx_ent.name.clone());
             }
@@ -1972,6 +2325,16 @@ pub(crate) fn append_context_label(
                             }
                         }
                     }
+                }
+            }
+        } else if target_layer == Layer::PostalCode && !has_postal {
+            // When the resolved rooftop record carries an authoritative postcode (e.g. `78732`,
+            // `V6K2E1`, `11105`) and no separate PostalCode entity matched in `all_ents`,
+            // include it cleanly right after Locality and before Region.
+            if let Some(pc) = rooftop_postcode.map(str::trim).filter(|p| !p.is_empty()) {
+                if !parts.iter().any(|p| p.eq_ignore_ascii_case(pc)) {
+                    parts.push(pc.to_string());
+                    has_postal = true;
                 }
             }
         }
@@ -2131,4 +2494,46 @@ pub(crate) fn postcode_concordance_adjust(stored_pc: &str, query_postcodes: &[St
     } else {
         -1.50
     }
+}
+
+/// Returns `true` when `all_ents` contains at least one matched compact `Layer::Locality` polygon
+/// (`popularity < 0.72`) and `(lat, lon)` lies more than ~650 m outside every matched compact
+/// locality polygon (e.g. a street in a neighboring village sharing a rural multi-commune postal code).
+pub(crate) fn is_outside_matched_locality_polygon(
+    all_ents: &[&EntityRecord],
+    lat: f64,
+    lon: f64,
+) -> bool {
+    let mut has_compact_poly = false;
+    let dlat = 0.006;
+    let dlon = 0.006 / lat.to_radians().cos().abs().max(0.2);
+    let probes = [
+        Point::new(lon, lat),
+        Point::new(lon + dlon, lat),
+        Point::new(lon - dlon, lat),
+        Point::new(lon, lat + dlat),
+        Point::new(lon, lat - dlat),
+    ];
+    for ent in all_ents {
+        if ent.layer != Layer::Locality || ent.popularity >= 0.72 {
+            continue;
+        }
+        let Some(geom) = ent.geometry.as_ref() else {
+            continue;
+        };
+        let is_poly = matches!(geom, Geometry::Polygon(_) | Geometry::MultiPolygon(_));
+        if !is_poly {
+            continue;
+        }
+        has_compact_poly = true;
+        let inside = match geom {
+            Geometry::Polygon(p) => probes.iter().any(|pt| p.contains(pt)),
+            Geometry::MultiPolygon(mp) => probes.iter().any(|pt| mp.contains(pt)),
+            _ => false,
+        };
+        if inside {
+            return false;
+        }
+    }
+    has_compact_poly
 }

@@ -1,11 +1,12 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use axum::extract::{Query, Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::extract::{ConnectInfo, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -62,6 +63,10 @@ struct SearchParams {
     focus_lat: Option<f64>,
     #[serde(rename = "focus.point.lon")]
     focus_lon: Option<f64>,
+    /// Optional IP address (or `"auto"` for the caller's IP) used to bias search via offline GeoIP
+    /// when `focus.point.lat`/`lon` are not provided.
+    #[serde(rename = "focus.ip")]
+    focus_ip: Option<String>,
     #[serde(rename = "boundary.rect.min_lat")]
     min_lat: Option<f64>,
     #[serde(rename = "boundary.rect.min_lon")]
@@ -176,6 +181,17 @@ struct BatchRequest {
     format: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct GeoIpParams {
+    /// IPv4 or IPv6 address to geolocate (auto-detects caller IP from headers/socket if omitted).
+    ip: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GeoIpBatchRequest {
+    ips: Vec<String>,
+}
+
 fn default_size() -> usize {
     10
 }
@@ -187,11 +203,15 @@ fn default_batch_limit() -> usize {
 pub async fn run_server(
     db_path: PathBuf,
     overlays: Vec<PathBuf>,
+    geoip_path: Option<PathBuf>,
     host: &str,
     port: u16,
     cfg: ServerConfig,
 ) -> Result<()> {
-    let engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
+    let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
+    if let Some(gp) = geoip_path {
+        engine.attach_geoip(&gp)?;
+    }
     let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
     let max_concurrent_batches = cfg.max_concurrent_batches.clamp(1, 64);
     let state = AppState {
@@ -217,6 +237,8 @@ pub async fn run_server(
         .route("/v1/reverse", get(v1_reverse))
         .route("/v1/nearby", get(v1_nearby_get).post(v1_nearby_post))
         .route("/v1/batch", post(v1_batch))
+        .route("/v1/geoip", get(v1_geoip))
+        .route("/v1/geoip/batch", post(v1_geoip_batch))
         .layer(middleware::from_fn_with_state(state.clone(), cors_and_cache_layer))
         .with_state(state);
 
@@ -227,9 +249,13 @@ pub async fn run_server(
         max_batch_size,
         max_concurrent_batches,
         cache_seconds = cfg.cache_seconds,
-        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/meta, /openapi.json, /llms.txt)"
+        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/meta, /openapi.json, /llms.txt)"
     );
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -243,6 +269,7 @@ async fn demo_ui() -> Html<String> {
 async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let is_get = req.method() == Method::GET;
     let is_health = req.uri().path() == "/health";
+    let is_caller_geoip = req.uri().path() == "/v1/geoip" && req.uri().query().is_none_or(|q| !q.contains("ip="));
     let mut resp = if req.method() == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -259,7 +286,9 @@ async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next:
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
-    if is_get && !is_health && state.cache_seconds > 0 && is_ok {
+    if is_caller_geoip {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if is_get && !is_health && state.cache_seconds > 0 && is_ok {
         if let Ok(val) = HeaderValue::from_str(&format!(
             "public, max-age={}, stale-while-revalidate=60",
             state.cache_seconds
@@ -279,6 +308,8 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "mode": meta.mode,
         "shards": meta.shards.len(),
         "overlays": meta.overlays.len(),
+        "geoip_loaded": meta.geoip.is_some(),
+        "osm_delta": meta.osm_delta,
         "max_batch_size": state.max_batch_size,
         "endpoints": [
             "/v1/search",
@@ -287,6 +318,8 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
             "/v1/reverse",
             "/v1/nearby",
             "/v1/batch",
+            "/v1/geoip",
+            "/v1/geoip/batch",
             "/v1/meta",
             "/openapi.json",
             "/llms.txt"
@@ -326,8 +359,41 @@ async fn v1_meta(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+fn extract_client_ip(headers: &HeaderMap, peer: SocketAddr) -> String {
+    for hname in ["cf-connecting-ip", "x-forwarded-for", "x-real-ip"] {
+        if let Some(val) = headers.get(hname).and_then(|v| v.to_str().ok()) {
+            let first = val.split(',').next().unwrap_or("").trim();
+            if !first.is_empty() {
+                return first.to_string();
+            }
+        }
+    }
+    peer.ip().to_string()
+}
+
+fn resolve_focus_ip(
+    engine: &TexspaceEngine,
+    focus_ip_param: Option<&str>,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+) -> Option<(f64, f64)> {
+    let raw = focus_ip_param?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let ip = if raw.eq_ignore_ascii_case("auto") || raw.eq_ignore_ascii_case("me") {
+        extract_client_ip(headers, peer)
+    } else {
+        raw.to_string()
+    };
+    let res = engine.geoip(&ip).ok()?;
+    res.lat.zip(res.lon)
+}
+
 async fn v1_search(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<Value>, ApiError> {
     if params.text.trim().is_empty() {
@@ -338,12 +404,16 @@ async fn v1_search(
             "Pass ?text=4865+Mission+St+San+Francisco+CA",
         ));
     }
-    let opts = search_params_to_opts(&params)?;
+    let mut opts = search_params_to_opts(&params)?;
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
+    let focus_ip = params.focus_ip.clone();
     let engine = state.engine.clone();
     let text = params.text;
 
     let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        if opts.focus_point.is_none() {
+            opts.focus_point = resolve_focus_ip(&engine, focus_ip.as_deref(), &headers, peer);
+        }
         let resp = engine.query(&text, &opts)?;
         Ok(format_search_output(&resp, &fmt))
     })
@@ -420,6 +490,8 @@ async fn execute_structured_http(
 
 async fn v1_autocomplete(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<Value>, ApiError> {
     if params.text.trim().is_empty() {
@@ -430,18 +502,125 @@ async fn v1_autocomplete(
             "Pass ?text=4865+Miss",
         ));
     }
-    let opts = search_params_to_opts(&params)?;
+    let mut opts = search_params_to_opts(&params)?;
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
+    let focus_ip = params.focus_ip.clone();
     let engine = state.engine.clone();
     let text = params.text;
 
     let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        if opts.focus_point.is_none() {
+            opts.focus_point = resolve_focus_ip(&engine, focus_ip.as_deref(), &headers, peer);
+        }
         let resp = engine.autocomplete(&text, &opts)?;
         Ok(format_search_output(&resp, &fmt))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "autocomplete_failed", e.to_string(), "Check query parameters"))?;
+
+    Ok(Json(body))
+}
+
+async fn v1_geoip(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(params): Query<GeoIpParams>,
+) -> Result<Json<Value>, ApiError> {
+    if state.engine.geoip_metadata().is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "geoip_not_loaded",
+            "no offline GeoIP database is attached to this server",
+            "Build geoip.db via `python3 scripts/build_geoip.py` or start `texspace serve --geoip <path>`",
+        ));
+    }
+    let ip = params
+        .ip
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| extract_client_ip(&headers, peer));
+    let engine = state.engine.clone();
+
+    let res = tokio::task::spawn_blocking(move || engine.geoip(&ip))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_ip",
+                e.to_string(),
+                "Pass a valid IPv4 or IPv6 address via ?ip=8.8.8.8",
+            )
+        })?;
+
+    Ok(Json(serde_json::to_value(res).unwrap_or_else(|_| json!({}))))
+}
+
+async fn v1_geoip_batch(
+    State(state): State<AppState>,
+    Json(req): Json<GeoIpBatchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if state.engine.geoip_metadata().is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "geoip_not_loaded",
+            "no offline GeoIP database is attached to this server",
+            "Build geoip.db via `python3 scripts/build_geoip.py` or start `texspace serve --geoip <path>`",
+        ));
+    }
+    if req.ips.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'ips' array must not be empty",
+            "Send {\"ips\": [\"8.8.8.8\", \"1.1.1.1\"]}",
+        ));
+    }
+    if req.ips.len() > state.max_batch_size {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "batch_too_large",
+            format!(
+                "batch contains {} IPs (max {} per HTTP request)",
+                req.ips.len(),
+                state.max_batch_size
+            ),
+            "Split into smaller chunks",
+        ));
+    }
+    let engine = state.engine.clone();
+    let ips = req.ips;
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let t0 = Instant::now();
+        let outcomes = engine.geoip_batch(&ips)?;
+        let results: Vec<Value> = ips
+            .iter()
+            .zip(outcomes.into_iter())
+            .map(|(ip, out)| match out {
+                Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "ip": ip, "error": e }),
+            })
+            .collect();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let qps = if elapsed_ms > 0.0 {
+            (results.len() as f64) / (elapsed_ms / 1000.0)
+        } else {
+            0.0
+        };
+        Ok(json!({
+            "count": results.len(),
+            "total_ms": (elapsed_ms * 100.0).round() / 100.0,
+            "qps": qps.round(),
+            "results": results,
+        }))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "geoip_batch_failed", e.to_string(), "Check IP payload"))?;
 
     Ok(Json(body))
 }
@@ -693,12 +872,14 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
          - Native stdio MCP server for Claude / Cursor / Antigravity: `texspace mcp --db <path>`\n\
          \n\
          ## Endpoints\n\
-         - `GET /v1/search?text=<query>&size=5&profile=balanced&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities)\n\
+         - `GET /v1/search?text=<query>&size=5&profile=balanced&focus.ip=auto&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities, optional offline GeoIP bias)\n\
          - `GET|POST /v1/search/structured` — Field-level geocoding (`housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn`, `address`) with `field_conflicts`\n\
          - `GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact` — 4-tier reverse geocoding (Parcel PIP -> Address -> POI/Street -> WOF hierarchy)\n\
          - `GET /v1/autocomplete?text=<prefix>&focus.point.lat=<lat>&focus.point.lon=<lon>&format=compact` — Sub-2ms incremental typeahead\n\
          - `GET|POST /v1/nearby?q=hospitals+within+2km+of+SFO&format=compact` — Relational proximity & directional search (`within 2km of`, `near`, `200m north of`)\n\
          - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request)\n\
+         - `GET /v1/geoip?ip=<ipv4|ipv6>` — Sub-millisecond offline IPv4/IPv6 geolocation + ASN lookup (omit `ip` to geolocate caller)\n\
+         - `POST /v1/geoip/batch` — Parallel bulk offline IPv4/IPv6 geolocation\n\
          \n\
          ## Ranking Profiles (`profile=`)\n\
          - `balanced` (default): calibrated GBDT ranker\n\
@@ -827,6 +1008,23 @@ async fn openapi_spec() -> Json<Value> {
                     "operationId": "geocodeBatch",
                     "summary": "Parallel multi-threaded bulk geocoding (up to 10,000 queries per request)",
                     "responses": {"200": {"description": "Batch results with QPS telemetry"}}
+                }
+            },
+            "/v1/geoip": {
+                "get": {
+                    "operationId": "geocodeGeoIp",
+                    "summary": "Sub-millisecond offline IPv4/IPv6 geolocation and ASN lookup (auto-detects caller IP if omitted)",
+                    "parameters": [
+                        {"name": "ip", "in": "query", "schema": {"type": "string"}}
+                    ],
+                    "responses": {"200": {"description": "GeoIP location and ASN result"}}
+                }
+            },
+            "/v1/geoip/batch": {
+                "post": {
+                    "operationId": "geocodeGeoIpBatch",
+                    "summary": "Parallel bulk offline IPv4/IPv6 geolocation",
+                    "responses": {"200": {"description": "Batch GeoIP results"}}
                 }
             },
             "/v1/meta": {

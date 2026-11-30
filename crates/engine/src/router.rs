@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
@@ -7,12 +7,13 @@ use anyhow::{Context, Result};
 use rayon::prelude::*;
 use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
-use texspace_index::{IndexReader, RouterReader, ShardDescriptor};
+use texspace_index::{
+    GeoIpMetadata, GeoIpReader, GeoIpResult, IndexReader, OsmDeltaMetadata, OsmDeltaStore,
+    RouterReader, ShardDescriptor,
+};
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::haversine_meters;
-use texspace_text::{
-    enumerate_subsequences, extract_sub_premise, parse_direct_coordinate, tokenize,
-};
+use texspace_text::{extract_sub_premise, parse_direct_coordinate, tokenize};
 
 use crate::{
     execute_autocomplete, execute_query, execute_reverse, extract_apn_candidates, ExplainTrace,
@@ -24,17 +25,29 @@ use crate::{
 struct FileFingerprint {
     len: u64,
     modified: Option<SystemTime>,
+    ino: u64,
 }
 
 fn file_fingerprint(path: &Path) -> FileFingerprint {
     match std::fs::metadata(path) {
-        Ok(m) => FileFingerprint {
-            len: m.len(),
-            modified: m.modified().ok(),
-        },
+        Ok(m) => {
+            #[cfg(unix)]
+            let ino = {
+                use std::os::unix::fs::MetadataExt;
+                m.ino()
+            };
+            #[cfg(not(unix))]
+            let ino = 0u64;
+            FileFingerprint {
+                len: m.len(),
+                modified: m.modified().ok(),
+                ino,
+            }
+        }
         Err(_) => FileFingerprint {
             len: 0,
             modified: None,
+            ino: 0,
         },
     }
 }
@@ -60,10 +73,68 @@ struct CachedReader {
     reader: IndexReader,
 }
 
+struct CachedGeoIp {
+    fp: FileFingerprint,
+    reader: GeoIpReader,
+}
+
+struct CachedTombstones {
+    fp: FileFingerprint,
+    tombstones: HashSet<String>,
+}
+
 thread_local! {
     static THREAD_ROUTERS: RefCell<HashMap<PathBuf, CachedRouter>> = RefCell::new(HashMap::new());
     static THREAD_READERS: RefCell<(u64, HashMap<ReaderCacheKey, CachedReader>)> =
         RefCell::new((0, HashMap::new()));
+    static THREAD_GEOIP: RefCell<HashMap<PathBuf, CachedGeoIp>> = RefCell::new(HashMap::new());
+    static THREAD_TOMBSTONES: RefCell<HashMap<PathBuf, CachedTombstones>> =
+        RefCell::new(HashMap::new());
+}
+
+fn with_cached_tombstones<T>(delta_path: &Path, f: impl FnOnce(&HashSet<String>) -> T) -> T {
+    let fp = file_fingerprint(delta_path);
+    THREAD_TOMBSTONES.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let needs_load = match map.get(delta_path) {
+            Some(entry) => entry.fp != fp,
+            None => true,
+        };
+        if needs_load {
+            let tombstones = if fp.len > 0 {
+                OsmDeltaStore::read_tombstones(delta_path).unwrap_or_default()
+            } else {
+                HashSet::new()
+            };
+            map.insert(
+                delta_path.to_path_buf(),
+                CachedTombstones { fp, tombstones },
+            );
+        }
+        let entry = map.get(delta_path).expect("tombstones just inserted");
+        f(&entry.tombstones)
+    })
+}
+
+/// Borrow a warm, thread-local persistent `GeoIpReader` (auto-reopening if `geoip.db` changed).
+pub(crate) fn with_cached_geoip<T>(
+    geoip_path: &Path,
+    f: impl FnOnce(&GeoIpReader) -> Result<T>,
+) -> Result<T> {
+    let fp = file_fingerprint(geoip_path);
+    THREAD_GEOIP.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let needs_open = match map.get(geoip_path) {
+            Some(entry) => entry.fp != fp,
+            None => true,
+        };
+        if needs_open {
+            let reader = GeoIpReader::open(geoip_path)?;
+            map.insert(geoip_path.to_path_buf(), CachedGeoIp { fp, reader });
+        }
+        let entry = map.get(geoip_path).expect("geoip reader just inserted");
+        f(&entry.reader)
+    })
 }
 
 /// Borrow a warm, thread-local persistent `RouterReader` (auto-reopening if the underlying file changed).
@@ -172,6 +243,10 @@ pub struct EngineMetadata {
     pub total_parcels: i64,
     pub shards: Vec<ShardDescriptor>,
     pub overlays: Vec<OverlayDescriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub geoip: Option<GeoIpMetadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub osm_delta: Option<OsmDeltaMetadata>,
     pub ranking_profiles: Vec<String>,
 }
 
@@ -208,6 +283,8 @@ enum EngineInner {
 pub struct TexspaceEngine {
     inner: EngineInner,
     overlays: Vec<OverlayDescriptor>,
+    geoip: Option<GeoIpMetadata>,
+    delta_path: Option<PathBuf>,
 }
 
 impl TexspaceEngine {
@@ -293,10 +370,24 @@ impl TexspaceEngine {
                 parcels: parcs,
             });
         }
+        let auto_geoip = pack_paths
+            .first()
+            .and_then(|p| p.parent())
+            .map(|d| d.join("geoip.db"))
+            .filter(|p| p.exists());
+        let auto_delta = pack_paths
+            .first()
+            .and_then(|p| p.parent())
+            .map(|d| d.join("osm_delta.db"));
         let mut engine = Self {
             inner: EngineInner::MultiPack { shards },
             overlays: Vec::new(),
+            geoip: None,
+            delta_path: auto_delta,
         };
+        if let Some(gp) = auto_geoip {
+            let _ = engine.attach_geoip(&gp);
+        }
         for ov in overlay_paths {
             engine.attach_overlay(ov)?;
         }
@@ -314,7 +405,7 @@ impl TexspaceEngine {
                         && p.extension().and_then(|s| s.to_str()) == Some("db")
                         && !matches!(
                             p.file_name().and_then(|s| s.to_str()),
-                            Some("router.db" | "parcels.db" | "buildings.db")
+                            Some("router.db" | "parcels.db" | "buildings.db" | "geoip.db" | "osm_delta.db")
                         )
                 })
                 .collect();
@@ -396,14 +487,130 @@ impl TexspaceEngine {
             }
         };
 
+        // Auto-discover sibling `geoip.db` and `osm_delta.db` next to `router.db` or `core.db`.
+        // Note: `delta_path` is watched dynamically so `osm_delta.db` created or swapped at
+        // runtime by `texspace sync-osm` / `apply-osc` hot-reloads with zero server restart!
+        let base_dir = if path.is_dir() {
+            Some(path.to_path_buf())
+        } else {
+            path.parent().map(Path::to_path_buf)
+        };
+        let auto_geoip = base_dir
+            .as_ref()
+            .map(|d| d.join("geoip.db"))
+            .filter(|p| p.exists());
+        let auto_delta = base_dir.map(|d| d.join("osm_delta.db"));
+
         let mut engine = Self {
             inner,
             overlays: Vec::new(),
+            geoip: None,
+            delta_path: auto_delta,
         };
+        if let Some(gp) = auto_geoip {
+            let _ = engine.attach_geoip(&gp);
+        }
         for ov in overlay_paths {
             engine.attach_overlay(ov)?;
         }
         Ok(engine)
+    }
+
+    /// Explicitly point this engine at an `osm_delta.db` live OSM replication file.
+    pub fn attach_osm_delta(&mut self, delta_path: &Path) {
+        self.delta_path = Some(delta_path.to_path_buf());
+    }
+
+    /// Path where this engine expects/watches its live `osm_delta.db` replication file.
+    pub fn osm_delta_path(&self) -> Option<&Path> {
+        self.delta_path.as_deref()
+    }
+
+    /// Live metadata of the active `osm_delta.db` (if present on disk).
+    pub fn osm_delta_metadata(&self) -> Option<OsmDeltaMetadata> {
+        let p = self.delta_path.as_deref()?;
+        if file_fingerprint(p).len == 0 {
+            return None;
+        }
+        OsmDeltaStore::read_metadata(p).ok()
+    }
+
+    fn active_delta_path(&self) -> Option<&Path> {
+        let p = self.delta_path.as_deref()?;
+        (file_fingerprint(p).len > 0).then_some(p)
+    }
+
+    /// Attach (or replace) an offline SQLite `geoip.db` database for sub-millisecond IPv4/IPv6
+    /// geolocation, ASN lookup, and automatic `focus.ip` search biasing.
+    pub fn attach_geoip(&mut self, geoip_path: &Path) -> Result<()> {
+        let gp_abs = std::fs::canonicalize(geoip_path)
+            .with_context(|| format!("resolving GeoIP database {}", geoip_path.display()))?;
+        let meta = with_cached_geoip(&gp_abs, |reader| Ok(reader.metadata()))?;
+        self.geoip = Some(meta);
+        Ok(())
+    }
+
+    pub fn geoip_metadata(&self) -> Option<&GeoIpMetadata> {
+        self.geoip.as_ref()
+    }
+
+    /// Resolve a single IPv4 or IPv6 address offline using the attached `geoip.db`.
+    pub fn geoip(&self, ip: &str) -> Result<GeoIpResult> {
+        let Some(meta) = &self.geoip else {
+            anyhow::bail!(
+                "no GeoIP database loaded (place geoip.db alongside router.db/core.db or pass --geoip)"
+            );
+        };
+        let mut res = with_cached_geoip(&meta.path, |reader| reader.lookup(ip))?;
+        // If a public IP block has coordinates without a city/region name, enrich via reverse PIP.
+        if res.found && !res.is_private && res.city.is_none() {
+            if let (Some(lat), Some(lon)) = (res.lat, res.lon) {
+                if let Ok(rev) = self.reverse(
+                    lat,
+                    lon,
+                    &ReverseOptions {
+                        limit: 1,
+                        max_radius_m: 15_000.0,
+                    },
+                ) {
+                    if let Some(first) = rev.results.first() {
+                        if res.city.is_none() {
+                            res.city = first
+                                .hierarchy
+                                .locality
+                                .clone()
+                                .or_else(|| first.hierarchy.macrohood.clone());
+                        }
+                        if res.region.is_none() {
+                            res.region = first.hierarchy.region.clone();
+                        }
+                        if res.postcode.is_none() {
+                            res.postcode = first.hierarchy.postalcode.clone();
+                        }
+                        res.label = texspace_index::format_geoip_label(
+                            res.city.as_deref(),
+                            res.region.as_deref(),
+                            res.country_name.as_deref(),
+                            res.country_code.as_deref(),
+                        );
+                    }
+                }
+            }
+        }
+        Ok(res)
+    }
+
+    /// Resolve a batch of IPv4/IPv6 addresses in parallel using the attached `geoip.db`.
+    pub fn geoip_batch(&self, ips: &[String]) -> Result<Vec<Result<GeoIpResult, String>>> {
+        if self.geoip.is_none() {
+            anyhow::bail!(
+                "no GeoIP database loaded (place geoip.db alongside router.db/core.db or pass --geoip)"
+            );
+        }
+        Ok(ips
+            .par_iter()
+            .map(|ip| self.geoip(ip).map_err(|e| e.to_string()))
+            .collect())
     }
 
     /// Dynamically mount a private overlay SQLite shard on top of the base index without rebuilding.
@@ -519,6 +726,8 @@ impl TexspaceEngine {
             total_parcels,
             shards,
             overlays: self.overlays.clone(),
+            geoip: self.geoip.clone(),
+            osm_delta: self.osm_delta_metadata(),
             ranking_profiles: vec![
                 "balanced".to_string(),
                 "delivery".to_string(),
@@ -610,41 +819,70 @@ impl TexspaceEngine {
             EngineInner::MultiPack { shards } => execute_multipack_query(shards, text, opts)?,
         };
 
-        if self.overlays.is_empty() {
+        let active_delta = self.active_delta_path();
+        if self.overlays.is_empty() && active_delta.is_none() {
             return Ok(base);
         }
 
         let t_ov = Instant::now();
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
-        let ov_responses: Vec<Result<(String, SearchResponse)>> = self
-            .overlays
-            .par_iter()
-            .map(|ov| {
-                with_cached_reader(&ov.path, None, |reader| {
-                    Ok((ov.name.clone(), execute_query(reader, text, opts)?))
-                })
-            })
-            .collect();
 
+        // Suppress any deleted OSM source_ids from immutable base shards via cached tombstones.
         let mut merged = std::mem::take(&mut base.results);
-        for res in ov_responses {
-            let (ov_name, sr) = res?;
-            if let Some(exp) = &mut base.explain {
-                exp.routed_shards.push(format!("overlay:{ov_name}"));
-                if let Some(oexp) = sr.explain {
-                    exp.states_explored += oexp.states_explored;
-                    exp.raw_interpretations += oexp.raw_interpretations;
-                    exp.amrs.extend(oexp.amrs);
+        if let Some(dp) = active_delta {
+            with_cached_tombstones(dp, |tombs| {
+                if !tombs.is_empty() {
+                    merged.retain(|r| !tombs.contains(&r.source_id));
+                }
+            });
+            if let Ok(sr) = with_cached_reader(dp, None, |reader| execute_query(reader, text, opts)) {
+                if let Some(exp) = &mut base.explain {
+                    exp.routed_shards.push("osm_delta".to_string());
+                    if let Some(dexp) = sr.explain {
+                        exp.states_explored += dexp.states_explored;
+                        exp.raw_interpretations += dexp.raw_interpretations;
+                        exp.amrs.extend(dexp.amrs);
+                    }
+                }
+                for mut hit in sr.results {
+                    // Fresh live OSM diff tiebreak (+0.20) so modified/created records override
+                    // older base-shard snapshots without beating stronger base matches.
+                    hit.score += 0.20;
+                    merged.push(hit);
                 }
             }
-            for mut hit in sr.results {
-                // Slight tiebreak (+0.15) so caller's private overlay record overrides generic
-                // public duplicates at identical coordinates without distorting unrelated matches.
-                hit.score += 0.15;
-                if !hit.source_id.starts_with("overlay:") {
-                    hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+        }
+
+        if !self.overlays.is_empty() {
+            let ov_responses: Vec<Result<(String, SearchResponse)>> = self
+                .overlays
+                .par_iter()
+                .map(|ov| {
+                    with_cached_reader(&ov.path, None, |reader| {
+                        Ok((ov.name.clone(), execute_query(reader, text, opts)?))
+                    })
+                })
+                .collect();
+
+            for res in ov_responses {
+                let (ov_name, sr) = res?;
+                if let Some(exp) = &mut base.explain {
+                    exp.routed_shards.push(format!("overlay:{ov_name}"));
+                    if let Some(oexp) = sr.explain {
+                        exp.states_explored += oexp.states_explored;
+                        exp.raw_interpretations += oexp.raw_interpretations;
+                        exp.amrs.extend(oexp.amrs);
+                    }
                 }
-                merged.push(hit);
+                for mut hit in sr.results {
+                    // Slight tiebreak (+0.15) so caller's private overlay record overrides generic
+                    // public duplicates at identical coordinates without distorting unrelated matches.
+                    hit.score += 0.15;
+                    if !hit.source_id.starts_with("overlay:") {
+                        hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+                    }
+                    merged.push(hit);
+                }
             }
         }
         base.results = merge_and_dedupe_results(merged, limit);
@@ -670,30 +908,48 @@ impl TexspaceEngine {
             }
         };
 
-        if self.overlays.is_empty() {
+        let active_delta = self.active_delta_path();
+        if self.overlays.is_empty() && active_delta.is_none() {
             return Ok(base);
         }
 
         let t_ov = Instant::now();
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
-        let ov_res: Vec<Result<(String, ReverseResponse)>> = self
-            .overlays
-            .par_iter()
-            .map(|ov| {
-                with_cached_reader(&ov.path, None, |reader| {
-                    Ok((ov.name.clone(), execute_reverse(reader, lat, lon, opts)?))
-                })
-            })
-            .collect();
 
-        for r in ov_res {
-            let (ov_name, resp) = r?;
-            base.routed_shards.push(format!("overlay:{ov_name}"));
-            for mut hit in resp.results {
-                if !hit.source_id.starts_with("overlay:") {
-                    hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+        if let Some(dp) = active_delta {
+            with_cached_tombstones(dp, |tombs| {
+                if !tombs.is_empty() {
+                    base.results.retain(|r| !tombs.contains(&r.source_id));
                 }
-                base.results.push(hit);
+            });
+            if let Ok(resp) =
+                with_cached_reader(dp, None, |reader| execute_reverse(reader, lat, lon, opts))
+            {
+                base.routed_shards.push("osm_delta".to_string());
+                base.results.extend(resp.results);
+            }
+        }
+
+        if !self.overlays.is_empty() {
+            let ov_res: Vec<Result<(String, ReverseResponse)>> = self
+                .overlays
+                .par_iter()
+                .map(|ov| {
+                    with_cached_reader(&ov.path, None, |reader| {
+                        Ok((ov.name.clone(), execute_reverse(reader, lat, lon, opts)?))
+                    })
+                })
+                .collect();
+
+            for r in ov_res {
+                let (ov_name, resp) = r?;
+                base.routed_shards.push(format!("overlay:{ov_name}"));
+                for mut hit in resp.results {
+                    if !hit.source_id.starts_with("overlay:") {
+                        hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+                    }
+                    base.results.push(hit);
+                }
             }
         }
         base.results.sort_unstable_by(|a, b| {
@@ -726,30 +982,49 @@ impl TexspaceEngine {
             }
         };
 
-        if self.overlays.is_empty() {
+        let active_delta = self.active_delta_path();
+        if self.overlays.is_empty() && active_delta.is_none() {
             return Ok(base);
         }
 
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
-        let ov_res: Vec<Result<(String, SearchResponse)>> = self
-            .overlays
-            .par_iter()
-            .map(|ov| {
-                with_cached_reader(&ov.path, None, |reader| {
-                    Ok((ov.name.clone(), execute_autocomplete(reader, text, opts)?))
-                })
-            })
-            .collect();
-
         let mut merged = std::mem::take(&mut base.results);
-        for r in ov_res {
-            let (ov_name, resp) = r?;
-            for mut hit in resp.results {
-                hit.score += 0.15;
-                if !hit.source_id.starts_with("overlay:") {
-                    hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+        if let Some(dp) = active_delta {
+            with_cached_tombstones(dp, |tombs| {
+                if !tombs.is_empty() {
+                    merged.retain(|r| !tombs.contains(&r.source_id));
                 }
-                merged.push(hit);
+            });
+            if let Ok(resp) =
+                with_cached_reader(dp, None, |reader| execute_autocomplete(reader, text, opts))
+            {
+                for mut hit in resp.results {
+                    hit.score += 0.20;
+                    merged.push(hit);
+                }
+            }
+        }
+
+        if !self.overlays.is_empty() {
+            let ov_res: Vec<Result<(String, SearchResponse)>> = self
+                .overlays
+                .par_iter()
+                .map(|ov| {
+                    with_cached_reader(&ov.path, None, |reader| {
+                        Ok((ov.name.clone(), execute_autocomplete(reader, text, opts)?))
+                    })
+                })
+                .collect();
+
+            for r in ov_res {
+                let (ov_name, resp) = r?;
+                for mut hit in resp.results {
+                    hit.score += 0.15;
+                    if !hit.source_id.starts_with("overlay:") {
+                        hit.source_id = format!("overlay:{ov_name}:{}", hit.source_id);
+                    }
+                    merged.push(hit);
+                }
             }
         }
         base.results = merge_and_dedupe_autocomplete(merged, limit);
@@ -939,45 +1214,115 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
     //    e.g. `in_north` matching `["taj mahal", "agra"]`) covering the exact same token count, penalize
     //    a noisy single-attribute Overture commercial POI from another shard (e.g. a restaurant in
     //    South India literally named `"Taj Mahal, Agra."`) so genuine spatial joins always win!
-    let mut grounded_word_tokens: std::collections::HashSet<String> =
-        std::collections::HashSet::new();
-    let mut grounded_admin_tokens: std::collections::HashSet<String> =
-        std::collections::HashSet::new();
+    let mut grounded_word_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    let mut grounded_admin_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    let mut grounded_local_admin_tokens: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
     let mut max_spatial_join_tokens: usize = 0;
     for r in &all_results {
         if r.matched_attributes.len() >= 2 {
             max_spatial_join_tokens = max_spatial_join_tokens.max(r.matched_tokens.len());
             for t in &r.matched_tokens {
                 if t.chars().count() >= 3 && !t.bytes().any(|b| b.is_ascii_digit()) {
-                    grounded_word_tokens.insert(t.clone());
+                    grounded_word_tokens
+                        .entry(t.clone())
+                        .or_default()
+                        .push((r.lat, r.lon));
                 }
             }
         }
         if matches!(
             r.layer,
             texspace_ingest::Layer::Locality
+                | texspace_ingest::Layer::Macrohood
+                | texspace_ingest::Layer::PostalCode
                 | texspace_ingest::Layer::Region
                 | texspace_ingest::Layer::Country
-        ) && r.confidence >= 0.30
+        ) && r.confidence >= 0.25
         {
+            let is_local_admin = matches!(
+                r.layer,
+                texspace_ingest::Layer::Locality
+                    | texspace_ingest::Layer::Macrohood
+                    | texspace_ingest::Layer::PostalCode
+            );
             for t in &r.matched_tokens {
-                if t.chars().count() >= 4 && !t.bytes().any(|b| b.is_ascii_digit()) {
-                    grounded_admin_tokens.insert(t.clone());
+                // Only ground tokens that matched an exact attribute token (never fuzzy village
+                // typos like `"Longdon"` fuzzy-matching `"london"`!).
+                let is_exact_attr_tok = r
+                    .matched_attributes
+                    .iter()
+                    .any(|a| a.split_whitespace().any(|w| w == t));
+                if !is_exact_attr_tok {
+                    continue;
+                }
+                if (t.chars().count() >= 4 && !t.bytes().any(|b| b.is_ascii_digit()))
+                    || (t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    grounded_admin_tokens
+                        .entry(t.clone())
+                        .or_default()
+                        .push((r.lat, r.lon));
+                    if is_local_admin && !is_broad_country_token(t) {
+                        grounded_local_admin_tokens
+                            .entry(t.clone())
+                            .or_default()
+                            .push((r.lat, r.lon));
+                    }
                 }
             }
         }
     }
-    if !grounded_word_tokens.is_empty() || !grounded_admin_tokens.is_empty() {
+    let is_spatially_far_drop =
+        |r_lat: f64, r_lon: f64, tok: &str, map: &HashMap<String, Vec<(f64, f64)>>| -> bool {
+            match map.get(tok) {
+                None => false,
+                Some(coords) => coords
+                    .iter()
+                    .all(|&(la, lo)| haversine_meters(r_lat, r_lon, la, lo) > 35_000.0),
+            }
+        };
+    if !grounded_word_tokens.is_empty()
+        || !grounded_admin_tokens.is_empty()
+        || !grounded_local_admin_tokens.is_empty()
+    {
         for r in &mut all_results {
+            // Count matched attributes that are narrower than a bare country name or 2-letter code.
+            let specific_attr_cnt = r
+                .matched_attributes
+                .iter()
+                .filter(|a| !is_broad_country_or_code_attr(a))
+                .count();
             if r.matched_attributes.len() <= 1 && r.match_type == "interpolated" {
-                let dropped_grounded = r
+                let dropped_grounded = r.unmatched_tokens.iter().any(|u| {
+                    is_spatially_far_drop(r.lat, r.lon, u, &grounded_word_tokens)
+                        || is_spatially_far_drop(r.lat, r.lon, u, &grounded_admin_tokens)
+                });
+                if dropped_grounded {
+                    r.score -= 3.2;
+                }
+            } else if specific_attr_cnt <= 1
+                && matches!(
+                    r.layer,
+                    texspace_ingest::Layer::Address
+                        | texspace_ingest::Layer::Parcel
+                        | texspace_ingest::Layer::PostalCode
+                )
+            {
+                let dropped_admin_cnt = r
                     .unmatched_tokens
                     .iter()
-                    .any(|u| grounded_word_tokens.contains(u));
-                if dropped_grounded {
-                    r.score -= 2.4;
+                    .filter(|u| {
+                        is_spatially_far_drop(r.lat, r.lon, u, &grounded_admin_tokens)
+                            || is_spatially_far_drop(r.lat, r.lon, u, &grounded_local_admin_tokens)
+                    })
+                    .count();
+                if dropped_admin_cnt > 0 {
+                    // Penalize an ungrounded Address/Parcel/PostalCode (> 35 km from any grounded
+                    // match for the dropped city/postcode/country) so rural addresses 10 km outside
+                    // an unincorporated town stay untouched while remote wrong-region hits lose.
+                    r.score -= (2.8 + 1.4 * (dropped_admin_cnt as f64)).min(6.0);
                 }
-            } else if r.matched_attributes.len() == 1
+            } else if specific_attr_cnt <= 1
                 && matches!(
                     r.layer,
                     texspace_ingest::Layer::Venue
@@ -986,15 +1331,23 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
                         | texspace_ingest::Layer::Street
                 )
             {
+                let dropped_local_cnt = r
+                    .unmatched_tokens
+                    .iter()
+                    .filter(|u| {
+                        is_spatially_far_drop(r.lat, r.lon, u, &grounded_local_admin_tokens)
+                    })
+                    .count();
                 let dropped_admin = r
                     .unmatched_tokens
                     .iter()
-                    .any(|u| grounded_admin_tokens.contains(u));
-                if dropped_admin {
-                    // Penalize a remote 1-AMR POI/Street in another shard that silently drops a
-                    // real matched city/country from the query (e.g. San Diego `"Skytower"`
-                    // dropping `"auckland"` in `"Sky Tower, Auckland"`).
-                    r.score -= 2.0;
+                    .any(|u| is_spatially_far_drop(r.lat, r.lon, u, &grounded_admin_tokens));
+                if dropped_local_cnt > 0 {
+                    // Penalize a remote POI/Street (> 35 km from the grounded city/borough/postcode,
+                    // even when it matched the same country like `UK` or `France`).
+                    r.score -= (3.6 + 1.4 * (dropped_local_cnt as f64)).min(6.5);
+                } else if dropped_admin {
+                    r.score -= 2.4;
                 } else if r.source == texspace_ingest::Source::Overture
                     && max_spatial_join_tokens >= r.matched_tokens.len()
                     && max_spatial_join_tokens >= 2
@@ -1022,6 +1375,57 @@ fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit: usize) ->
         }
     }
     deduped
+}
+
+fn is_broad_country_token(tok: &str) -> bool {
+    matches!(
+        tok,
+        "france"
+            | "germany"
+            | "deutschland"
+            | "spain"
+            | "espana"
+            | "italy"
+            | "italia"
+            | "netherlands"
+            | "nederland"
+            | "canada"
+            | "australia"
+            | "brazil"
+            | "brasil"
+            | "mexico"
+            | "japan"
+            | "china"
+            | "taiwan"
+            | "india"
+            | "poland"
+            | "polska"
+            | "switzerland"
+            | "austria"
+            | "belgium"
+            | "sweden"
+            | "norway"
+            | "denmark"
+            | "finland"
+            | "portugal"
+            | "ireland"
+            | "england"
+            | "scotland"
+            | "wales"
+            | "united"
+            | "states"
+            | "kingdom"
+            | "america"
+    )
+}
+
+fn is_broad_country_or_code_attr(attr: &str) -> bool {
+    (attr.len() == 2 && attr.bytes().all(|b| b.is_ascii_alphabetic()))
+        || matches!(
+            attr,
+            "usa" | "united states" | "united kingdom" | "great britain" | "new zealand"
+        )
+        || is_broad_country_token(attr)
 }
 
 fn merge_and_dedupe_autocomplete(
@@ -1091,14 +1495,18 @@ fn route_shards(
     }
 
     // 3. Attribute subsequence shard lookup (including compound split/merge variants),
-    //    excluding extracted sub-premise / PO Box tokens (`Apt 4B`, `Suite 300`, `PO Box 1234`).
+    //    excluding extracted sub-premise / PO Box tokens (`Apt 4B`, `Suite 300`, `PO Box 1234`),
+    //    and bridging mid-query parentheticals (`Hammersmith (H&C Line) Underground Station`).
     let unit_skip_mask = extract_sub_premise(raw_query, tokens)
         .map(|u| u.token_mask)
         .unwrap_or(0);
-    let mut subseqs = enumerate_subsequences(tokens, opts.search_config.max_subseq_tokens);
-    if unit_skip_mask != 0 {
-        subseqs.retain(|s| (s.mask & unit_skip_mask) == 0);
-    }
+    let paren_mask = crate::subsequence::compute_mid_paren_mask(raw_query, tokens);
+    let subseqs = crate::subsequence::enumerate_subsequences_with_paren(
+        tokens,
+        opts.search_config.max_subseq_tokens,
+        unit_skip_mask,
+        paren_mask,
+    );
     let compounds: Vec<Vec<String>> = subseqs
         .iter()
         .map(crate::subsequence::generate_compound_variants)

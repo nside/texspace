@@ -41,9 +41,63 @@ pub fn contains_cjk(input: &str) -> bool {
     input.chars().any(is_cjk_char)
 }
 
+/// Decode common HTML character entities (`&amp;`, `&ntilde;`, `&aacute;`, etc.) that
+/// occasionally survive web-scraped or government CSV address fields. Fast-paths zero-allocation
+/// when `&` is absent.
+fn decode_html_entities(input: &str) -> std::borrow::Cow<'_, str> {
+    if !input.contains('&') {
+        return std::borrow::Cow::Borrowed(input);
+    }
+    let mut s = input.to_string();
+    // Unescape double-encoded `&amp;` first (e.g. `SE&amp;Ntilde;ORA` -> `SE&Ntilde;ORA`).
+    if s.contains("&amp;") || s.contains("&AMP;") {
+        s = s.replace("&amp;", "&").replace("&AMP;", "&");
+    }
+    const ENTITIES: &[(&str, &str)] = &[
+        ("&ntilde;", "n"),
+        ("&Ntilde;", "N"),
+        ("&aacute;", "a"),
+        ("&Aacute;", "A"),
+        ("&eacute;", "e"),
+        ("&Eacute;", "E"),
+        ("&iacute;", "i"),
+        ("&Iacute;", "I"),
+        ("&oacute;", "o"),
+        ("&Oacute;", "O"),
+        ("&uacute;", "u"),
+        ("&Uacute;", "U"),
+        ("&uuml;", "u"),
+        ("&Uuml;", "U"),
+        ("&ouml;", "o"),
+        ("&Ouml;", "O"),
+        ("&auml;", "a"),
+        ("&Auml;", "A"),
+        ("&ccedil;", "c"),
+        ("&Ccedil;", "C"),
+        ("&szlig;", "ss"),
+        ("&egrave;", "e"),
+        ("&Egrave;", "E"),
+        ("&agrave;", "a"),
+        ("&Agrave;", "A"),
+        ("&ecirc;", "e"),
+        ("&Ecirc;", "E"),
+        ("&ocirc;", "o"),
+        ("&Ocirc;", "O"),
+        ("&nbsp;", " "),
+    ];
+    for &(ent, rep) in ENTITIES {
+        if s.contains(ent) {
+            s = s.replace(ent, rep);
+        }
+    }
+    std::borrow::Cow::Owned(s)
+}
+
 /// Tokenize and canonicalize a query or attribute string across Latin, Hawaiian, European,
 /// and non-space-delimited CJK/Japanese/Chinese/Korean scripts.
 pub fn tokenize(input: &str) -> Vec<String> {
+    let decoded = decode_html_entities(input);
+    let input = decoded.as_ref();
     if contains_cjk(input) {
         return tokenize_multilingual_cjk(input);
     }
@@ -217,7 +271,44 @@ fn tokenize_multilingual_cjk(input: &str) -> Vec<String> {
             i += 1;
         }
     }
+    normalize_cjk_section_tokens(&mut tokens);
     tokens
+}
+
+/// Normalize Arabic section numerals before Taiwan/Chinese `段` (`["內湖路", "1", "段"]` ->
+/// `["內湖路", "一段"]`, `["舊宗路", "2", "段"]` -> `["舊宗路", "二段"]`) so government/user
+/// queries match OSM/Overture's standard Chinese section numerals (`一段`..`十段`).
+fn normalize_cjk_section_tokens(tokens: &mut Vec<String>) {
+    if tokens.len() < 2 {
+        return;
+    }
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+    while i < tokens.len() {
+        if i + 1 < tokens.len() && tokens[i + 1] == "段" {
+            let kanji = match tokens[i].as_str() {
+                "1" => Some("一段"),
+                "2" => Some("二段"),
+                "3" => Some("三段"),
+                "4" => Some("四段"),
+                "5" => Some("五段"),
+                "6" => Some("六段"),
+                "7" => Some("七段"),
+                "8" => Some("八段"),
+                "9" => Some("九段"),
+                "10" => Some("十段"),
+                _ => None,
+            };
+            if let Some(sec) = kanji {
+                out.push(sec.to_string());
+                i += 2;
+                continue;
+            }
+        }
+        out.push(std::mem::take(&mut tokens[i]));
+        i += 1;
+    }
+    *tokens = out;
 }
 
 fn segment_cjk_run(run: &[char], out: &mut Vec<String>) {
@@ -1014,5 +1105,37 @@ mod tests {
             tokenize("12–16 Via Neri di Bicci\n00188 Rome Latium Region\nItaly"),
             vec!["12", "16", "via", "neri", "di", "bicci", "00188", "rome", "latium", "region", "italy"]
         );
+    }
+
+    #[test]
+    fn html_entity_unescaping_and_cjk_section_normalization() {
+        // Double-encoded and single-encoded HTML entities from messy open-data portals.
+        assert_eq!(
+            normalize_attribute("CALLE NUESTRA SE&amp;Ntilde;ORA DE LUZ 42"),
+            "calle nuestra senora de luz 42"
+        );
+        assert_eq!(
+            normalize_attribute("Caf&eacute; Fran&ccedil;ais &amp; Co"),
+            "cafe francais co"
+        );
+        assert_eq!(
+            normalize_attribute("Hammersmith (H&amp;C Line) Station"),
+            "hammersmith h c line station"
+        );
+
+        // Taiwan Arabic road section numbers (`1段`..`10段`) fold to canonical Chinese sections (`一段`..`十段`).
+        let tw1 = tokenize("台北市內湖區內湖路1段607號");
+        assert!(tw1.contains(&"內湖路".to_string()), "got {tw1:?}");
+        assert!(tw1.contains(&"一段".to_string()), "got {tw1:?}");
+        assert!(tw1.contains(&"607".to_string()), "got {tw1:?}");
+
+        let tw2 = tokenize("台北市內湖區堤頂大道2段407巷");
+        assert!(tw2.contains(&"堤頂大道".to_string()), "got {tw2:?}");
+        assert!(tw2.contains(&"二段".to_string()), "got {tw2:?}");
+        assert!(tw2.contains(&"407".to_string()), "got {tw2:?}");
+
+        let tw6 = tokenize("民權東路6段180巷");
+        assert!(tw6.contains(&"民權東路".to_string()), "got {tw6:?}");
+        assert!(tw6.contains(&"六段".to_string()), "got {tw6:?}");
     }
 }

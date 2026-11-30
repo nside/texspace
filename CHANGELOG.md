@@ -2,6 +2,21 @@
 
 All notable changes to `texspace` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Built-in offline GeoIP (`geoip.db`)**: sub-millisecond IPv4/IPv6 + BGP ASN/org lookup and RFC private/bogon classification across Rust (`TexspaceEngine::geoip`), CLI (`texspace geoip`, `texspace build-geoip`), HTTP (`GET /v1/geoip`, `POST /v1/geoip/batch`, and `focus.ip=<ip|auto>` spatial search biasing), MCP (`geocode_geoip`), C ABI (`texspace_geoip_json`), and Python SDK (`geo.geoip()`), plus reproducible builder `scripts/build_geoip.py` (DB-IP City Lite + IPtoASN).
+- **Live incremental OSM diff replication & zero-downtime hot-reload**: pure-Rust streaming `.osc`/`.osc.gz` parser (`crates/ingest/src/osm_diff.rs`), atomic LSM-style `osm_delta.db` store with base-shard `<delete>` tombstone suppression (`crates/index/src/delta.rs`), CLI `texspace apply-osc` and `texspace sync-osm` (`minute`/`hour`/`day`/Geofabrik), and `texspace serve --osm-sync` background worker with automatic inode/mtime hot-reload.
+- **Automatic deterministic non-Latin romanization (`crates/text/src/romanize.rs`)**: Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai romanization wired into both `IndexBuilder` and focus-scoped query rescue (zero rebuild required on existing shards).
+- **128th planet shard (`fr_center`) & expanded `jp_chubu`**: raises planet coverage to **99.984%** of world cities ≥50k (12,402 / 12,404), plus Geofabrik OSM rooftop enrichment pipeline (`scripts/enrich_osm_addresses.py`) injecting 4.75M Taiwan rooftops (`tw_hk_mo`) and 729k Romania/Bulgaria rooftops (`eu_east`).
+- **Strictly independent 9-country third-party global eval suites** (`eval/third_party_global_dev.json`, `eval/third_party_global_holdout.json`, `scripts/build_third_party_global_eval.py`).
+
+### Fixed
+- Residual-token fuzzy anti-hijack guard in `crates/text/src/trigram.rs` (eliminates generic suffix hijacking across transit stations and opposite-directional streets).
+- Compact-locality polygon containment guard and European omitted-given-name street rescue (`Rue Gambetta` ↔ `Rue Léon Gambetta`) for multi-commune rural postal codes.
+- Queens/Hawaii hyphenated house numbers vs ascending same-parity building ranges (`31-13` → `3113`, `2-40` → `2`), directional swap co-emission (`W Broadway` ↔ `Broadway W`), North American highway prefixes & frontage roads (`FM`, `SH`, `SR`, `US`, `NB`/`SB`/`SVRD`), leading commercial sub-premises (`Part Ground`, `Level 5`, `Shop 4`, `Flat 3B`), CJK floor/room & Taiwan section normalization (`內湖路1段607號4樓`, `6樓之1`), HTML entity unescaping, and Australian/UK LGA wrapper label deduplication.
+- Cross-shard remote local-admin drop guard with exact-token grounding (blocks fuzzy village typos like `Longdon` from neutralizing `London` grounding).
+
 ## [v0.2.2] - 2026-11-29
 
 ### Fixed

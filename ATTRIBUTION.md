@@ -9,3 +9,5 @@ Pre-built geographic index shards distributed via `texspace pull` (Cloudflare R2
 - **GeoNames** (global city populations, multilingual Wikipedia notoriety aliases, notable landmarks, and IATA airport codes): Licensed under **Creative Commons Attribution 4.0 (CC-BY-4.0)**. Source: https://www.geonames.org/
 - **US National Address Database (U.S. Department of Transportation)** & **State/County Open GIS Portals** (California, Hawaii, and US municipal address/parcel feeds): Public Domain / Open Government Data.
 - **Who's On First (Mapzen / Linux Foundation)**: CC0 / Open Data. Source: https://whosonfirst.org/
+- **DB-IP City Lite** (offline IPv4/IPv6 geolocation blocks compiled into `geoip.db`): IP Geolocation by DB-IP (https://db-ip.com), licensed under **Creative Commons Attribution 4.0 (CC-BY-4.0)**.
+- **IPtoASN** (offline BGP ASN & organization ranges compiled into `geoip.db`): Public Domain Dedication and License (**PDDL-1.0**). Source: https://iptoasn.com/

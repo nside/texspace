@@ -13,7 +13,10 @@ use texspace_spatial::wkb::encode_wkb;
 use texspace_spatial::{
     cell_to_sqlite_i64, cover_geo_geometry, cover_point, haversine_meters, Footprint, S2Footprint,
 };
-use texspace_text::{encode_roaring, normalize_attribute, strip_directional_affix, TrigramIndexBuilder};
+use texspace_text::{
+    encode_roaring, has_non_latin_script, normalize_attribute, romanize_to_latin_variants,
+    strip_directional_affix, TrigramIndexBuilder,
+};
 use tracing::info;
 
 use crate::schema::{
@@ -311,6 +314,13 @@ impl IndexBuilder {
         for (idx, ent) in entities.iter().enumerate() {
             for attr in &ent.attributes {
                 attr_to_entities.entry(attr.clone()).or_default().push(idx);
+            }
+            if has_non_latin_script(&ent.name) {
+                for rom in romanize_to_latin_variants(&ent.name) {
+                    if !ent.attributes.iter().any(|a| a == &rom) {
+                        attr_to_entities.entry(rom).or_default().push(idx);
+                    }
+                }
             }
         }
 

@@ -23,6 +23,10 @@ use texspace_text::{
     extract_sub_premise, parse_direct_coordinate, tokenize,
 };
 
+pub use texspace_index::{
+    GeoIpAsnInput, GeoIpBlockInput, GeoIpBuilder, GeoIpMetadata, GeoIpReader, GeoIpResult,
+    OsmDeltaMetadata, OsmDeltaStore,
+};
 pub use autocomplete::execute_autocomplete;
 pub use relational::{
     execute_nearby, parse_relational_query, to_compact_nearby_json, to_pelias_nearby_geojson,
@@ -223,14 +227,21 @@ pub fn execute_query(
         });
     }
 
-    // 0b. Sub-premise & secondary unit extraction (`Apt 4B`, `Suite 300`, `#2B`, `Floor 3`, `PO Box 1234`).
+    // 0b. Sub-premise & secondary unit extraction (`Apt 4B`, `Suite 300`, `#2B`, `Floor 3`, `PO Box 1234`),
+    //     plus mid-query parenthetical bridge mask (`Hammersmith (H&C Line) Underground Station`).
     let sub_premise = extract_sub_premise(query, &tokens);
     let unit_skip_mask = sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0);
+    let paren_mask = subsequence::compute_mid_paren_mask(query, &tokens);
 
     // 1. Subsequence Mapping -> candidate AMRs (skipping sub-premise tokens so units never pollute AMRs)
     let t1 = Instant::now();
-    let amrs =
-        subsequence::map_subsequences_with_skip(reader, &tokens, &opts.search_config, unit_skip_mask)?;
+    let amrs = subsequence::map_subsequences_with_masks(
+        reader,
+        &tokens,
+        &opts.search_config,
+        unit_skip_mask,
+        paren_mask,
+    )?;
     let subsequence_ms = t1.elapsed().as_secs_f64() * 1000.0;
 
     // 2. In-RAM TEXSPACE DFS

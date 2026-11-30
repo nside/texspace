@@ -35,6 +35,13 @@ pub fn extract_sub_premise(raw_query: &str, tokens: &[String]) -> Option<SubPrem
         return Some(pob);
     }
 
+    // 1b. Leading commercial/residential sub-premise prefixes (`"Level 5, 100 George St"`,
+    //     `"Part Ground, 226 Swanston St"`, `"Ground Floor, 120 Collins St"`, `"Shop 4, 50 Queen St"`,
+    //     `"Flat 3B, 10 Downing St"`, `"Unit 12, 88 Market St"`).
+    if let Some(u) = detect_leading_sub_premise(tokens) {
+        return Some(u);
+    }
+
     // 2. Explicit unit designator + value (`Apt 4B`, `Suite 300`, `Unit #5`, `Floor 3`, `Bldg C`, etc.)
     //    and reversed ordinal floors (`3rd Floor`, `2nd Fl`).
     if let Some(u) = detect_designator_unit(tokens) {
@@ -47,7 +54,79 @@ pub fn extract_sub_premise(raw_query: &str, tokens: &[String]) -> Option<SubPrem
     }
 
     // 4. Standalone trailing sub-premise designator (`"123 Main St Bsmt, Chicago"` / `"PH"`).
-    detect_standalone_suffix_unit(tokens)
+    if let Some(u) = detect_standalone_suffix_unit(tokens) {
+        return Some(u);
+    }
+
+    // 5. CJK floor / room / suite suffixes (`4樓`, `6樓之1`, `1、2樓`, `地下1樓`, `3階`, `12室`).
+    detect_cjk_unit(tokens)
+}
+
+fn detect_cjk_unit(tokens: &[String]) -> Option<SubPremise> {
+    let n = tokens.len();
+    for i in 1..n {
+        let t = tokens[i].as_str();
+        let (is_glued_sub, is_room) = match t {
+            "樓" | "楼" | "階" => (false, false),
+            "室" => (false, true),
+            "樓之" | "楼之" => (true, false),
+            "室之" => (true, true),
+            _ => continue,
+        };
+        let prev = tokens[i - 1].as_str();
+        let prev_is_num = !prev.is_empty()
+            && prev.len() <= 3
+            && prev.bytes().all(|b| b.is_ascii_digit());
+        if !prev_is_num {
+            continue;
+        }
+        let mut mask = bit(i - 1) | bit(i);
+        let mut val = prev.to_string();
+        // Handle multi-floor prefix (`"1、2樓"` -> `["1", "2", "樓"]`) or basement (`"地下", "1", "樓"`).
+        if i >= 2 {
+            let pp = tokens[i - 2].as_str();
+            if pp == "地下" {
+                mask |= bit(i - 2);
+                val = format!("B{val}");
+            } else if !pp.is_empty()
+                && pp.len() <= 2
+                && pp.bytes().all(|b| b.is_ascii_digit())
+                && i >= 3
+                && matches!(tokens[i - 3].as_str(), "號" | "号")
+            {
+                mask |= bit(i - 2);
+                val = format!("{pp}-{val}");
+            }
+        }
+        // Handle Taiwan sub-unit suffix `"6樓之1"` -> `["6", "樓之", "1"]` or `["6", "樓", "之", "1"]`.
+        if is_glued_sub {
+            if i + 1 < n
+                && tokens[i + 1].len() <= 3
+                && tokens[i + 1].bytes().all(|b| b.is_ascii_alphanumeric())
+            {
+                mask |= bit(i + 1);
+                val = format!("{val}-{}", tokens[i + 1].to_ascii_uppercase());
+            }
+        } else if i + 1 < n && tokens[i + 1] == "之" {
+            mask |= bit(i + 1);
+            if i + 2 < n
+                && tokens[i + 2].len() <= 3
+                && tokens[i + 2].bytes().all(|b| b.is_ascii_alphanumeric())
+            {
+                mask |= bit(i + 2);
+                val = format!("{val}-{}", tokens[i + 2].to_ascii_uppercase());
+            }
+        }
+        let unit_type = if is_room { "Room" } else { "Floor" };
+        return Some(SubPremise {
+            unit_type: unit_type.to_string(),
+            display: format!("{unit_type} {val}"),
+            value: val,
+            is_po_box: false,
+            token_mask: mask,
+        });
+    }
+    None
 }
 
 fn bit(idx: usize) -> u64 {
@@ -133,6 +212,9 @@ fn canonical_unambiguous_designator(tok: &str) -> Option<&'static str> {
         "suite" | "ste" => Some("Suite"),
         "unit" => Some("Unit"),
         "fl" | "floor" => Some("Floor"),
+        "level" | "lvl" => Some("Level"),
+        "shop" => Some("Shop"),
+        "flat" => Some("Flat"),
         "bldg" => Some("Bldg"),
         "rm" => Some("Room"),
         "spc" => Some("Space"),
@@ -140,6 +222,101 @@ fn canonical_unambiguous_designator(tok: &str) -> Option<&'static str> {
         "ph" | "penthouse" => Some("PH"),
         _ => None,
     }
+}
+
+/// Detect leading sub-premise prefixes immediately preceding a street address (`<prefix> <hn> <street...>`):
+/// - `"Part Ground, 226 Swanston St"`, `"Ground Floor, 120 Collins St"`, `"Lower Ground, 80 Bourke St"`
+/// - `"Level 5, 100 George St"`, `"Shop 4, 50 Queen St"`, `"Flat 3B, 10 Downing St"`, `"Suite 400, 350 5th Ave"`
+/// Strictly requires a following house number + alphabetic street token so standalone names like
+/// `"Level 42"` or `"Ground Zero"` are never stripped.
+fn detect_leading_sub_premise(tokens: &[String]) -> Option<SubPremise> {
+    let n = tokens.len();
+    if n < 3 {
+        return None;
+    }
+    let has_following_address = |start: usize| -> bool {
+        if start + 1 >= n {
+            return false;
+        }
+        let hn_tok = tokens[start].as_str();
+        let is_hn = !hn_tok.is_empty()
+            && hn_tok.len() <= 6
+            && hn_tok.as_bytes()[0].is_ascii_digit()
+            && hn_tok.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !is_hn {
+            return false;
+        }
+        tokens[start + 1..]
+            .iter()
+            .any(|t| t.len() >= 2 && t.bytes().any(|b| b.is_ascii_alphabetic()))
+    };
+
+    let t0 = tokens[0].as_str();
+    let t1 = tokens[1].as_str();
+
+    // 2-token leading floor qualifiers (`"part ground"`, `"ground floor"`, `"ground fl"`,
+    // `"lower ground"`, `"upper ground"`, `"sub basement"`).
+    let two_tok_floor = match (t0, t1) {
+        ("part", "ground") => Some(("Floor", "G", "Part Ground")),
+        ("ground", "floor" | "fl") => Some(("Floor", "G", "Ground Floor")),
+        ("lower", "ground") => Some(("Floor", "LG", "Lower Ground")),
+        ("upper", "ground") => Some(("Floor", "UG", "Upper Ground")),
+        _ => None,
+    };
+    if let Some((ut, val, disp)) = two_tok_floor {
+        if has_following_address(2) {
+            return Some(SubPremise {
+                unit_type: ut.to_string(),
+                value: val.to_string(),
+                display: disp.to_string(),
+                is_po_box: false,
+                token_mask: bit(0) | bit(1),
+            });
+        }
+    }
+
+    // 1-token leading floor qualifiers (`"ground 226 swanston st"`, `"basement ..."`, `"mezzanine ..."`).
+    let one_tok_floor = match t0 {
+        "ground" => Some(("Floor", "G", "Ground")),
+        "basement" | "bsmt" => Some(("Bsmt", "", "Bsmt")),
+        "mezzanine" => Some(("Floor", "M", "Mezzanine")),
+        _ => None,
+    };
+    if let Some((ut, val, disp)) = one_tok_floor {
+        if has_following_address(1) {
+            return Some(SubPremise {
+                unit_type: ut.to_string(),
+                value: val.to_string(),
+                display: disp.to_string(),
+                is_po_box: false,
+                token_mask: bit(0),
+            });
+        }
+    }
+
+    // Leading `<designator> <value> <hn> <street...>` (`"Level 5, 100 George St"`, `"Shop 4, 50 Queen St"`,
+    // `"Flat 3B, 10 Downing St"`, `"Suite 400, 350 5th Ave"`, `"Unit 12, 88 Market St"`).
+    let lead_canon = canonical_unambiguous_designator(t0).or_else(|| match t0 {
+        "office" => Some("Office"),
+        "tenancy" => Some("Tenancy"),
+        "kiosk" => Some("Kiosk"),
+        "room" => Some("Room"),
+        _ => None,
+    });
+    if let Some(canon) = lead_canon {
+        if n >= 4 && is_valid_unit_value(t1, true) && has_following_address(2) {
+            let val = t1.to_ascii_uppercase();
+            return Some(SubPremise {
+                unit_type: canon.to_string(),
+                display: format!("{canon} {val}"),
+                value: val,
+                is_po_box: false,
+                token_mask: bit(0) | bit(1),
+            });
+        }
+    }
+
+    None
 }
 
 fn canonical_contextual_designator(tok: &str) -> Option<&'static str> {
@@ -209,7 +386,9 @@ fn parse_ordinal_floor(tok: &str) -> Option<String> {
 
 fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
     let n = tokens.len();
-    for i in 1..n {
+    let mut primary: Option<SubPremise> = None;
+    let mut i = 1;
+    while i < n {
         let t = tokens[i].as_str();
 
         // Reversed ordinal floor (`"3rd floor"`, `"2nd fl"`).
@@ -218,36 +397,54 @@ fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
                 // Ensure the ordinal isn't a numbered street like `"5th Ave"` (here next is `floor`,
                 // so `"100 Main St 3rd Floor"` has address context before `i - 1`).
                 if has_preceding_address_context(tokens, i - 1) {
-                    return Some(SubPremise {
-                        unit_type: "Floor".to_string(),
-                        display: format!("Floor {fl_num}"),
-                        value: fl_num,
-                        is_po_box: false,
-                        token_mask: bit(i - 1) | bit(i),
-                    });
+                    let mask = bit(i - 1) | bit(i);
+                    match &mut primary {
+                        None => {
+                            primary = Some(SubPremise {
+                                unit_type: "Floor".to_string(),
+                                display: format!("Floor {fl_num}"),
+                                value: fl_num,
+                                is_po_box: false,
+                                token_mask: mask,
+                            });
+                        }
+                        Some(p) => p.token_mask |= mask,
+                    }
+                    i += 1;
+                    continue;
                 }
             }
         }
 
         // Standard `<designator> <value>` (require `i + 1 < n`).
         if i + 1 >= n {
+            i += 1;
             continue;
         }
         let next = &tokens[i + 1];
         if is_likely_trailing_postal(tokens, i + 1) {
+            i += 1;
             continue;
         }
 
         if let Some(canon) = canonical_unambiguous_designator(t) {
             if is_valid_unit_value(next, true) {
-                let val = next.to_ascii_uppercase();
-                return Some(SubPremise {
-                    unit_type: canon.to_string(),
-                    display: format!("{canon} {val}"),
-                    value: val,
-                    is_po_box: false,
-                    token_mask: bit(i) | bit(i + 1),
-                });
+                let mask = bit(i) | bit(i + 1);
+                match &mut primary {
+                    None => {
+                        let val = next.to_ascii_uppercase();
+                        primary = Some(SubPremise {
+                            unit_type: canon.to_string(),
+                            display: format!("{canon} {val}"),
+                            value: val,
+                            is_po_box: false,
+                            token_mask: mask,
+                        });
+                    }
+                    Some(p) => p.token_mask |= mask,
+                }
+                i += 2;
+                continue;
             }
         } else if let Some(canon) = canonical_contextual_designator(t) {
             // Protect landmark names (`"Golden Gate Bridge"`, `"Empire State Building"`,
@@ -261,18 +458,27 @@ fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
                 && has_preceding_address_context(tokens, i)
                 && is_valid_unit_value(next, matches!(canon, "Bldg" | "Gate" | "Terminal"))
             {
-                let val = next.to_ascii_uppercase();
-                return Some(SubPremise {
-                    unit_type: canon.to_string(),
-                    display: format!("{canon} {val}"),
-                    value: val,
-                    is_po_box: false,
-                    token_mask: bit(i) | bit(i + 1),
-                });
+                let mask = bit(i) | bit(i + 1);
+                match &mut primary {
+                    None => {
+                        let val = next.to_ascii_uppercase();
+                        primary = Some(SubPremise {
+                            unit_type: canon.to_string(),
+                            display: format!("{canon} {val}"),
+                            value: val,
+                            is_po_box: false,
+                            token_mask: mask,
+                        });
+                    }
+                    Some(p) => p.token_mask |= mask,
+                }
+                i += 2;
+                continue;
             }
         }
+        i += 1;
     }
-    None
+    primary
 }
 
 fn detect_hash_unit(raw_query: &str, tokens: &[String]) -> Option<SubPremise> {
@@ -431,5 +637,58 @@ mod tests {
                 "should not misclassify landmark {landmark:?}"
             );
         }
+    }
+
+    #[test]
+    fn extracts_multi_unit_masks_and_cjk_floors() {
+        // Multiple unit designators in a single address must all be absorbed into `token_mask`.
+        let q1 = "4545 S Lamar Blvd Unit 750 Bldg 7, Austin, TX 78745";
+        let toks1 = tokenize(q1);
+        let u1 = extract_sub_premise(q1, &toks1).unwrap();
+        assert_eq!(u1.display, "Unit 750");
+        assert_eq!(u1.token_mask.count_ones(), 4, "expected Unit+750+Bldg+7 masked, got {:b}", u1.token_mask);
+
+        let q2 = "500 Airport Blvd Terminal 2 Gate B12, San Francisco, CA";
+        let toks2 = tokenize(q2);
+        let u2 = extract_sub_premise(q2, &toks2).unwrap();
+        assert_eq!(u2.display, "Terminal 2");
+        assert_eq!(u2.token_mask.count_ones(), 4, "expected Terminal+2+Gate+B12 masked");
+
+        // CJK floor/room suffixes (Taiwan/Japan/China)
+        let q3 = "台北市內湖區內湖路1段607號4樓";
+        let toks3 = tokenize(q3);
+        let u3 = extract_sub_premise(q3, &toks3).unwrap();
+        assert_eq!(u3.unit_type, "Floor");
+        assert_eq!(u3.value, "4");
+        assert!(u3.token_mask != 0);
+
+        let q4 = "台北市內湖區陽光街360號6樓之1";
+        let toks4 = tokenize(q4);
+        let u4 = extract_sub_premise(q4, &toks4).unwrap();
+        assert_eq!(u4.unit_type, "Floor");
+        assert!(u4.token_mask.count_ones() >= 2, "expected floor+sub-unit tokens masked");
+
+        // Leading commercial sub-premises (Australia/UK/Singapore/US)
+        let q5 = "Part Ground , 226 Swanston Street MELBOURNE 3000, VIC, Australia";
+        let u5 = extract_sub_premise(q5, &tokenize(q5)).unwrap();
+        assert_eq!(u5.display, "Part Ground");
+        assert_eq!(u5.token_mask, 0b11);
+
+        let q6 = "Level 5, 100 George Street, Sydney NSW 2000";
+        let u6 = extract_sub_premise(q6, &tokenize(q6)).unwrap();
+        assert_eq!(u6.display, "Level 5");
+        assert_eq!(u6.token_mask, 0b11);
+
+        let q7 = "Shop 4, 50 Queen Street, Auckland";
+        let u7 = extract_sub_premise(q7, &tokenize(q7)).unwrap();
+        assert_eq!(u7.display, "Shop 4");
+
+        let q8 = "Flat 3B, 10 Downing Street, London SW1A 2AA";
+        let u8 = extract_sub_premise(q8, &tokenize(q8)).unwrap();
+        assert_eq!(u8.display, "Flat 3B");
+
+        // Guard against stripping standalone landmark / place names
+        assert_eq!(extract_sub_premise("Ground Zero, New York", &tokenize("Ground Zero, New York")), None);
+        assert_eq!(extract_sub_premise("Flat Rock, Michigan", &tokenize("Flat Rock, Michigan")), None);
     }
 }
