@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Offline Rust Geocoding, GeoIP &amp; Timezone Engine</title>
-  <meta name="description" content="Open-source Rust spatial engine implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. Self-hosted geocoding, offline GeoIP, and IANA timezone lookups with live OSM diffs." />
+  <title>texspace — Offline Spatial-First Geocoding Engine in Rust</title>
+  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 12.4M parcels across 128 global shards with live OSM diffs and zero per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -12,8 +12,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — Offline Rust Geocoding, GeoIP &amp; Timezone Engine" />
-  <meta property="og:description" content="Self-hosted geocoding, offline GeoIP, and IANA timezone lookups in one Rust binary over memory-mapped SQLite and S2 geometry." />
+  <meta property="og:title" content="texspace — Offline Spatial-First Geocoding Engine in Rust" />
+  <meta property="og:description" content="Sub-25 ms self-hosted and embedded Rust geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops across 128 global shards with zero per-request fees." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=8" />
+  <link rel="stylesheet" href="./assets/styles.css?v=9" />
 </head>
 <body>
 
@@ -55,9 +55,9 @@
         <!-- Left column: Concise pitch + Install + Live API Controls & JSON -->
         <div class="hero-left">
           <div class="hero-intro">
-            <h1>Offline geocoding, GeoIP, and timezone in one Rust binary.</h1>
+            <h1>Spatial-first geocoding in one Rust binary.</h1>
             <p class="lead">
-              Spatial-first location search over memory-mapped SQLite shards and S2 geometry, compiled from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, DB-IP, and IANA TZDB. Self-host on a single NVMe VPS or embed on iOS and Android &mdash; zero Elasticsearch, PostgreSQL, or per-request fees.
+              Sub-25 ms forward, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 12.4M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS or embed on iOS and Android with zero Elasticsearch, PostgreSQL, or per-request fees.
             </p>
 
             <div class="cmd-bar mono">
@@ -552,8 +552,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   </footer>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./assets/shards-data.js?v=3"></script>
+  <script src="./assets/shards-data.js?v=4"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=6"></script>
+  <script src="./assets/app.js?v=7"></script>
 </body>
 </html>
