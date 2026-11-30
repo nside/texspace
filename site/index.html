@@ -104,7 +104,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/styles.css?v=3" />
+  <link rel="stylesheet" href="./assets/styles.css?v=4" />
 </head>
 <body>
 
@@ -1146,30 +1146,30 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
         <div class="road-card">
           <div class="road-top">
             <h4>Mobile Offline Data Packs</h4>
+            <span class="road-tag shipped">SHIPPED</span>
+          </div>
+          <p><strong>17 live offline packs</strong> on <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile</a>: <strong>5.1&ndash;43.6 MB</strong> city/metro rooftop packs (parity-aware chord thinning) + a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer. Pull via <code>texspace pull --mobile</code> or build any custom bbox.</p>
+        </div>
+        <div class="road-card">
+          <div class="road-top">
+            <h4>iOS Swift &amp; Android Kotlin SDKs</h4>
+            <span class="road-tag shipped">SHIPPED</span>
+          </div>
+          <p>Native <a href="https://github.com/nside/texspace/tree/main/mobile" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">Swift Package (<code>XCFramework</code>) &amp; Android Kotlin/JNI SDKs</a> wrapping <code>texspace-ffi</code> (<strong>4.4 MB</strong> native lib, <strong>9.8 MB</strong> peak memory, router-less multi-pack mounting &amp; SHA-256 pack manager).</p>
+        </div>
+        <div class="road-card">
+          <div class="road-top">
+            <h4>WASM, DuckDB &amp; Binary Diffs</h4>
             <span class="road-tag next">NEXT</span>
           </div>
-          <p>Slimmed <strong>5&ndash;35 MB</strong> city/metro shards (core-only, delta-encoded address ranges) + a <strong>~50 MB global base gazetteer</strong> (cities, postcodes, IATA airports) for OsmAnd-style on-demand offline packs on iOS &amp; Android.</p>
+          <p>Client-side <code>texspace-wasm</code> for browser geocoding, a zero-HTTP <strong>DuckDB spatial extension</strong> (<code>texspace_geocode(addr)</code>), and monthly zstd binary diff patches so mobile &amp; edge nodes sync only changed blocks.</p>
         </div>
         <div class="road-card">
           <div class="road-top">
-            <h4>Swift, Kotlin, WASM &amp; DuckDB</h4>
-            <span class="road-tag next">NEXT</span>
-          </div>
-          <p>Native <code>XCFramework</code> &amp; Kotlin <code>JNI</code> mobile SDKs (~5 MB binary, &lt;25 MB mmap RAM), client-side <code>texspace-wasm</code>, and a zero-HTTP <strong>DuckDB spatial extension</strong> (<code>texspace_geocode(addr)</code>).</p>
-        </div>
-        <div class="road-card">
-          <div class="road-top">
-            <h4>Monthly Freshness &amp; Binary Diffs</h4>
+            <h4>Monthly Freshness &amp; Deeper POIs</h4>
             <span class="road-tag planned">PLANNED</span>
           </div>
-          <p>Automated monthly <code>vYYYY.MM</code> Overture + OSM shard builds on <code>shards.texspace.dev</code> with compact zstd binary diff patches so servers and mobile devices sync only changed blocks.</p>
-        </div>
-        <div class="road-card">
-          <div class="road-top">
-            <h4>Deeper Open POIs &amp; Parcel Packs</h4>
-            <span class="road-tag planned">PLANNED</span>
-          </div>
-          <p>Expanded Wikidata &amp; Overture Places prominence signals to close the commercial landmark gap, plus optional county/national <code>parcels.db</code> cadastral polygon sidecars for APN/TMK lookups.</p>
+          <p>Automated monthly <code>vYYYY.MM</code> Overture + OSM planet releases, expanded Wikidata prominence to close the commercial landmark gap, and optional county/national <code>parcels.db</code> cadastral polygon sidecars.</p>
         </div>
       </div>
     </div>

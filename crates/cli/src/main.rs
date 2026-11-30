@@ -19,7 +19,10 @@ use texspace_engine::{
     TexspaceEngine,
 };
 use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
-use texspace_index::{BuildConfig, IndexBuilder, IndexReader, RouterReader, ShardInput};
+use texspace_index::{
+    build_metro_pack, build_world_base_pack, BuildConfig, IndexBuilder, IndexReader,
+    MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, WorldBaseConfig,
+};
 use texspace_ingest::{
     buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
     RawParcel,
@@ -36,6 +39,76 @@ use tracing_subscriber::EnvFilter;
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+}
+
+#[derive(Subcommand)]
+enum PackMobileMode {
+    /// Extract a slimmed city/metro offline pack for an arbitrary bounding box directly from existing shards.
+    Metro {
+        /// Source shard (`core.db`) or partitioned planet directory containing `router.db`
+        #[arg(long)]
+        from: PathBuf,
+
+        /// Pack identifier stored in SQLite `meta` (e.g. `sf_bay`, `london`, `nyc_metro`)
+        #[arg(long)]
+        id: String,
+
+        /// Bounding box `min_lat,min_lon,max_lat,max_lon` (WGS84 decimal degrees)
+        #[arg(long, allow_hyphen_values = true)]
+        bbox: String,
+
+        /// Output SQLite pack path (e.g. `mobile_packs/sf_bay.db`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Address storage strategy: `full`, `compact` (default, ~60% smaller with <=15m deviation), or `none`
+        #[arg(long, default_value = "compact")]
+        address_mode: String,
+
+        /// Maximum chord deviation in meters for `compact` rooftop thinning
+        #[arg(long, default_value_t = 15.0)]
+        max_deviation_m: f64,
+
+        /// Periodic anchor stride per parity for `compact` rooftop thinning
+        #[arg(long, default_value_t = 4)]
+        anchor_stride: usize,
+    },
+
+    /// Build a single compact worldwide base gazetteer (`world_base.db`) with global countries,
+    /// regions, counties, cities, IATA airports, and iconic landmarks.
+    WorldBase {
+        /// Source partitioned planet directory containing `router.db`
+        #[arg(long)]
+        from: PathBuf,
+
+        /// Output SQLite pack path (e.g. `mobile_packs/world_base.db`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Minimum popularity threshold for global cities/towns (`Locality`)
+        #[arg(long, default_value_t = 0.56)]
+        min_locality_pop: f64,
+
+        /// Minimum popularity threshold for global landmarks & IATA airports (`Landmark`)
+        #[arg(long, default_value_t = 0.75)]
+        min_landmark_pop: f64,
+
+        /// Also include global `PostalCode` entities (increases size substantially)
+        #[arg(long)]
+        include_postcodes: bool,
+    },
+}
+
+fn parse_bbox_arg(raw: &str) -> Result<(f64, f64, f64, f64)> {
+    let parts: Vec<f64> = raw
+        .split(',')
+        .map(|p| p.trim().parse::<f64>())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .with_context(|| format!("invalid bbox '{}': expected min_lat,min_lon,max_lat,max_lon", raw))?;
+    if parts.len() != 4 {
+        bail!("invalid bbox '{}': expected 4 comma-separated floats", raw);
+    }
+    Ok((parts[0], parts[1], parts[2], parts[3]))
 }
 
 #[derive(Subcommand)]
@@ -180,39 +253,46 @@ enum Commands {
         out: PathBuf,
     },
 
-    /// Download pre-built regional or full-planet SQLite shards from Cloudflare R2 CDN.
+    /// Download pre-built regional/planet SQLite shards or ultra-compact mobile packs from Cloudflare R2 CDN.
     Pull {
-        /// Preset (`us_ca`, `us_ny`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`) or
-        /// comma-separated shard IDs (e.g. `us_ca,gb_lon,jp_kanto`)
-        #[arg(default_value = "us_ca")]
-        target: String,
+        /// Preset (`us_ca`, `us_ny`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`),
+        /// comma-separated shard IDs (e.g. `us_ca,gb_lon,jp_kanto`), or with `--mobile`:
+        /// comma-separated mobile pack IDs (e.g. `world_base,sf_bay,london` or `all`)
+        target: Option<String>,
 
-        /// Output index directory (writes `<out>/shards/<id>/core.db` and `<out>/router.db`)
+        /// Output index directory (writes `<out>/shards/<id>/core.db` + `router.db`, or `<out>/<pack>.db` with `--mobile`)
         #[arg(long, short = 'o', default_value = "data/texspace")]
         out: PathBuf,
+
+        /// Download ultra-compact mobile offline packs (`world_base` + city/metro packs) instead of full server shards
+        #[arg(long)]
+        mobile: bool,
 
         /// Also download Tier-2.5 `buildings.db` rooftop sidecars where available
         #[arg(long)]
         with_buildings: bool,
 
-        /// List available presets and compressed download sizes without downloading
+        /// List available presets/packs and compressed download sizes without downloading
         #[arg(long)]
         list: bool,
 
-        /// Manifest URL (defaults to official Cloudflare R2 mirror)
-        #[arg(
-            long,
-            default_value = "https://shards.texspace.dev/latest.json"
-        )]
-        manifest: String,
+        /// Manifest URL (defaults to official Cloudflare R2 mirror for server shards or mobile packs)
+        #[arg(long)]
+        manifest: Option<String>,
 
-        /// Number of parallel shard downloads
+        /// Number of parallel downloads
         #[arg(long, short = 'j', default_value_t = 4)]
         jobs: usize,
 
-        /// Re-download shards even if they already exist locally
+        /// Re-download files even if they already exist locally
         #[arg(long)]
         force: bool,
+    },
+
+    /// Build ultra-compact offline mobile packs (city/metro bbox packs or global `world_base.db`).
+    PackMobile {
+        #[command(subcommand)]
+        mode: PackMobileMode,
     },
 
     /// Inspect index size, source/layer breakdown, and highest-cardinality attributes.
@@ -894,14 +974,68 @@ async fn main() -> Result<()> {
         Commands::Pull {
             target,
             out,
+            mobile,
             with_buildings,
             list,
             manifest,
             jobs,
             force,
         } => {
-            cmd_pull(&target, &out, with_buildings, list, &manifest, jobs, force)?;
+            if mobile {
+                let target_str = target.as_deref().unwrap_or("world_base,sf_bay");
+                let manifest_url = manifest
+                    .as_deref()
+                    .unwrap_or("https://shards.texspace.dev/mobile/latest.json");
+                cmd_pull_mobile(target_str, &out, list, manifest_url, jobs, force)?;
+            } else {
+                let target_str = target.as_deref().unwrap_or("us_ca");
+                let manifest_url = manifest
+                    .as_deref()
+                    .unwrap_or("https://shards.texspace.dev/latest.json");
+                cmd_pull(target_str, &out, with_buildings, list, manifest_url, jobs, force)?;
+            }
         }
+
+        Commands::PackMobile { mode } => match mode {
+            PackMobileMode::Metro {
+                from,
+                id,
+                bbox,
+                out,
+                address_mode,
+                max_deviation_m,
+                anchor_stride,
+            } => {
+                let parsed_bbox = parse_bbox_arg(&bbox)?;
+                let addr_mode = MobileAddressMode::from_str(&address_mode)?;
+                let cfg = MetroPackConfig {
+                    pack_id: id,
+                    bbox: parsed_bbox,
+                    address_mode: addr_mode,
+                    compact_max_deviation_m: max_deviation_m,
+                    compact_anchor_stride: anchor_stride,
+                    ..MetroPackConfig::default()
+                };
+                let rep = build_metro_pack(&from, &out, &cfg)?;
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            }
+            PackMobileMode::WorldBase {
+                from,
+                out,
+                min_locality_pop,
+                min_landmark_pop,
+                include_postcodes,
+            } => {
+                let cfg = WorldBaseConfig {
+                    min_locality_pop,
+                    min_landmark_pop,
+                    include_postcodes,
+                    ..WorldBaseConfig::default()
+                };
+                let rep = build_world_base_pack(&from, &out, &cfg)?;
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            }
+        },
 
         Commands::Audit { db, top, check } => {
             if let Some(router_path) = RouterReader::resolve_router_path(&db) {
@@ -1932,6 +2066,185 @@ fn cmd_pull(
     println!(
         "\nReady in {:.1}s! Try:\n  texspace query --db {} \"4865 Mission St, San Francisco, CA 94112\"",
         t0.elapsed().as_secs_f64(),
+        out_dir.display()
+    );
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct MobilePackEntry {
+    id: String,
+    name: String,
+    kind: String,
+    path: String,
+    entities: u64,
+    addresses: u64,
+    raw_bytes: u64,
+    compressed_bytes: u64,
+    sha256: String,
+}
+
+#[derive(serde::Deserialize)]
+struct MobileManifest {
+    release: String,
+    base_url: String,
+    packs: Vec<MobilePackEntry>,
+}
+
+fn cmd_pull_mobile(
+    target: &str,
+    out_dir: &std::path::Path,
+    list_only: bool,
+    manifest_url: &str,
+    jobs: usize,
+    force: bool,
+) -> Result<()> {
+    let t0 = Instant::now();
+    let manifest_out = std::process::Command::new("curl")
+        .args(["-fsSL", manifest_url])
+        .output()
+        .context("failed to run `curl` (install curl to use `texspace pull --mobile`)")?;
+    anyhow::ensure!(
+        manifest_out.status.success(),
+        "failed to fetch mobile manifest {}: {}",
+        manifest_url,
+        String::from_utf8_lossy(&manifest_out.stderr).trim()
+    );
+    let manifest: MobileManifest = serde_json::from_slice(&manifest_out.stdout)
+        .context("parsing remote mobile manifest.json")?;
+    let base_url = manifest.base_url.trim_end_matches('/');
+
+    if list_only {
+        println!(
+            "texspace mobile packs release {} ({} packs available)\nCatalog: {}\n",
+            manifest.release,
+            manifest.packs.len(),
+            base_url
+        );
+        println!(
+            "{:<14} {:>9} {:>9} {:>10} {:>10}  {}",
+            "Pack ID", "zstd MB", "Raw MB", "Entities", "Rooftops", "Region"
+        );
+        println!("{}", "-".repeat(86));
+        for p in &manifest.packs {
+            println!(
+                "{:<14} {:>9.1} {:>9.1} {:>10} {:>10}  {}",
+                p.id,
+                p.compressed_bytes as f64 / 1e6,
+                p.raw_bytes as f64 / 1e6,
+                p.entities,
+                p.addresses,
+                p.name
+            );
+        }
+        return Ok(());
+    }
+
+    let by_id: std::collections::HashMap<&str, &MobilePackEntry> =
+        manifest.packs.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut selected: Vec<&MobilePackEntry> = Vec::new();
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for piece in target.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if piece.eq_ignore_ascii_case("all") {
+            for p in &manifest.packs {
+                if seen.insert(p.id.as_str()) {
+                    selected.push(p);
+                }
+            }
+        } else if let Some(&p) = by_id.get(piece) {
+            if seen.insert(p.id.as_str()) {
+                selected.push(p);
+            }
+        } else {
+            bail!(
+                "unknown mobile pack `{piece}` — run `texspace pull --mobile --list` to inspect available packs"
+            );
+        }
+    }
+    anyhow::ensure!(!selected.is_empty(), "no mobile packs selected");
+
+    let zstd_ok = std::process::Command::new("zstd")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    anyhow::ensure!(
+        zstd_ok,
+        "`zstd` binary not found in PATH (install via `brew install zstd` or `apt install zstd`)"
+    );
+
+    let total_zst: u64 = selected.iter().map(|p| p.compressed_bytes).sum();
+    let total_raw: u64 = selected.iter().map(|p| p.raw_bytes).sum();
+    println!(
+        "Pulling {} texspace mobile pack(s) [{}] ({:.1} MB download -> {:.1} MB on disk) -> {}",
+        selected.len(),
+        manifest.release,
+        total_zst as f64 / 1e6,
+        total_raw as f64 / 1e6,
+        out_dir.display()
+    );
+    std::fs::create_dir_all(out_dir)?;
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.clamp(1, 16))
+        .build()?;
+    let results: Vec<Result<()>> = pool.install(|| {
+        selected
+            .par_iter()
+            .map(|p| {
+                let dest = out_dir.join(format!("{}.db", p.id));
+                if !force
+                    && dest.exists()
+                    && dest.metadata().map(|m| m.len()).unwrap_or(0) == p.raw_bytes
+                {
+                    println!("  [cached] {}.db ({})", p.id, p.kind);
+                    return Ok(());
+                }
+                let url = format!("{base_url}/{}", p.path);
+                let tmp_zst = dest.with_extension("db.zst.part");
+                let tmp_db = dest.with_extension("db.part");
+                let st = std::process::Command::new("curl")
+                    .args(["-fsSL", "--retry", "3", "-o"])
+                    .arg(&tmp_zst)
+                    .arg(&url)
+                    .status()
+                    .with_context(|| format!("downloading {url}"))?;
+                anyhow::ensure!(st.success(), "curl failed for {url}");
+
+                verify_sha256(&tmp_zst, &p.sha256)?;
+
+                let st_dec = std::process::Command::new("zstd")
+                    .args(["-d", "-f", "-q"])
+                    .arg(&tmp_zst)
+                    .arg("-o")
+                    .arg(&tmp_db)
+                    .status()
+                    .context("running zstd decompress")?;
+                let _ = std::fs::remove_file(&tmp_zst);
+                anyhow::ensure!(
+                    st_dec.success(),
+                    "zstd decompression failed for {}",
+                    p.id
+                );
+                std::fs::rename(&tmp_db, &dest)?;
+                println!(
+                    "  [ok] {:<16} ({:.1} MB -> {:.1} MB)",
+                    format!("{}.db", p.id),
+                    p.compressed_bytes as f64 / 1e6,
+                    p.raw_bytes as f64 / 1e6
+                );
+                Ok(())
+            })
+            .collect()
+    });
+    for r in results {
+        r?;
+    }
+
+    println!(
+        "\nReady in {:.1}s! Multi-pack engine auto-mounts every *.db in {}:\n  texspace query --db {} \"4865 Mission St, San Francisco\"",
+        t0.elapsed().as_secs_f64(),
+        out_dir.display(),
         out_dir.display()
     );
     Ok(())

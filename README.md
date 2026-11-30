@@ -212,6 +212,37 @@ Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-c
 
 ---
 
+## Mobile Offline Packs & Native SDKs (iOS & Android)
+
+Embed offline rooftop geocoding directly inside iOS, Android, and edge apps using **`libtexspace_ffi` (`4.4 MB`)**, **`9.8 MB` peak memory footprint** (`25.0 MB` RSS across 3 mounted packs), and **17 pre-built mobile offline packs** live on Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) — zero `router.db` rebuild on device:
+
+```bash
+# List all 17 mobile offline packs (global base + 16 major metros)
+texspace pull --mobile --list
+
+# Pull the global base gazetteer (31.7 MB) + SF City full rooftops (5.2 MB) in <2s
+texspace pull --mobile world_base,sf_city --out data/mobile
+
+# Engine auto-mounts all *.db mobile packs in the directory (`multi_pack` mode)
+texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco"
+texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through to world_base.db
+```
+
+| Pack ID | zstd Download | On Disk | Coverage |
+|---|---:|---:|---|
+| **`world_base`** | **`31.7 MB`** | `91.7 MB` | All 253 countries, 3.4k regions, 41k counties, 53k+ cities, 17,957 IATA airports & iconic landmarks |
+| **`honolulu` / `sf_city`** | **`5.1 – 5.2 MB`** | `16.0 MB` | 100% full rooftop addresses (`196k` / `245k` exact rooftops) |
+| **`austin` / `seattle` / `berlin` / `amsterdam`** | **`9.4 – 11.1 MB`** | `29 – 41 MB` | Parity-aware chord-thinned metro rooftops (`<= 15m` max deviation) |
+| **`miami` / `sydney` / `chicago` / `toronto`** | **`13.6 – 18.2 MB`** | `47 – 70 MB` | Full metro streets, POIs, postcodes & compact rooftops |
+| **`tokyo` / `paris` / `nyc_metro` / `sf_bay` / `la_metro`** | **`21.2 – 35.7 MB`** | `68 – 119 MB` | Megacity rooftops (`393k – 1.19M` kept anchors representing up to `3.09M` addresses) |
+| **`london`** | **`43.6 MB`** | `189.8 MB` | Greater London rooftops + full 7-char UK postcodes (`SW1A 1AA`) |
+
+- **iOS / macOS Swift Package:** [`mobile/ios/`](mobile/ios/) (`TexspaceEngine`, `TexspacePackManager`, `build_xcframework.sh`)
+- **Android Kotlin / JNI Library:** [`mobile/android/`](mobile/android/) (`TexspaceEngine.kt`, `TexspacePackManager.kt`, `build_android_libs.sh`)
+- **Custom City Packs:** Build any custom bounding-box pack in seconds directly from existing shards with `texspace pack-mobile metro --from data/global --id my_city --bbox ...` — see [`mobile/README.md`](mobile/README.md).
+
+---
+
 ## Usage Everywhere
 
 ### CLI — Forward, Structured, Reverse, Autocomplete, Nearby, Batch
@@ -316,7 +347,7 @@ println!("{:?}", resp.results.first());
 ## Reproducing Benchmarks & Tests
 
 ```bash
-# 65 offline unit & end-to-end integration tests
+# 68 offline unit & end-to-end integration tests
 cargo test --offline
 
 # Inspect shard integrity & cardinality stats
@@ -340,10 +371,10 @@ See [ROADMAP.md](ROADMAP.md) for detailed design notes, full slice breakdowns, a
 
 ## Roadmap
 
-- **Mobile Offline Data Packs (iOS & Android):** Slimmed `5–35 MB` city/metro packs (no `buildings.db`, delta-encoded ranges), a `~40–60 MB` global base gazetteer (cities, postcodes, IATA airports, landmarks), and on-demand regional pack downloads from `shards.texspace.dev`.
-- **Native Mobile & Analytical SDKs:** First-class Swift (`XCFramework`) and Kotlin (`JNI`/`UniFFI`) packages wrapping `texspace-ffi` (`~5 MB` binary, `<25 MB` mmap RAM), plus `texspace-wasm` for browser geocoding and a native **DuckDB extension** (`texspace_geocode(addr)`).
-- **Automated Monthly Shard Freshness & Binary Diffs:** Scheduled `vYYYY.MM` releases tracking upstream Overture Maps & OpenStreetMap with small binary diffs for edge/mobile updates.
-- **Deeper Open POI Recall & Optional Parcel Sidecars:** Expanded Wikidata/Overture Places prominence and regional APN/TMK cadastral polygon packs (`parcels.db`).
+- **Shipped — Mobile Offline Data Packs & Native iOS/Android SDKs:** 17 live R2 mobile packs (`5.1–43.6 MB` zstd metros + `31.7 MB` `world_base.db` global gazetteer), router-less multi-pack engine (`9.8 MB` peak memory), Swift Package (`XCFramework`), and Android Kotlin/JNI SDK (`mobile/`).
+- **Next — Browser WASM & DuckDB Spatial Extension:** `texspace-wasm` for client-side browser geocoding against mobile packs and a native DuckDB extension (`texspace_geocode(addr)`) for multi-million-row SQL enrichment without HTTP round trips.
+- **Planned — Automated Monthly Shard Freshness & Binary Diffs:** Scheduled `vYYYY.MM` releases tracking upstream Overture Maps & OpenStreetMap with small binary diffs for edge/mobile updates.
+- **Planned — Deeper Open POI Recall & Optional Parcel Sidecars:** Expanded Wikidata/Overture Places prominence and regional APN/TMK cadastral polygon packs (`parcels.db`).
 
 ---
 

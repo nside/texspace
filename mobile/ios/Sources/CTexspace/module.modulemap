@@ -1,0 +1,4 @@
+module CTexspace {
+    header "include/texspace.h"
+    export *
+}

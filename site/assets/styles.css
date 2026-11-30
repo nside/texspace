@@ -1248,10 +1248,15 @@ input[type="range"].geo-slider::-webkit-slider-thumb {
   padding: 3px 8px;
   border-radius: 4px;
 }
+.road-tag.shipped {
+  color: #022c22;
+  background: var(--emerald);
+  border: 1px solid var(--emerald);
+}
 .road-tag.next {
-  color: var(--emerald);
-  background: rgba(16, 185, 129, 0.13);
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: var(--cyan);
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.35);
 }
 .road-tag.planned {
   color: var(--amber);

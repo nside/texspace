@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Build, zstd-compress, SHA-256 hash, and publish texspace mobile offline packs to Cloudflare R2.
+
+Outputs:
+  s3://<R2_BUCKET>/mobile/<release>/<pack_id>.db.zst
+  s3://<R2_BUCKET>/mobile/<release>/manifest.json
+  s3://<R2_BUCKET>/mobile/latest.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compress_zst(src: Path, dst: Path, level: int, force: bool) -> dict:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if force or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run(
+            ["zstd", f"-{level}", "-T0", "--force", str(src), "-o", str(dst)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    return {
+        "raw_bytes": src.stat().st_size,
+        "compressed_bytes": dst.stat().st_size,
+        "sha256": sha256_file(dst),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Build & publish texspace mobile packs to R2")
+    ap.add_argument("--config", type=Path, default=ROOT / "config" / "mobile_packs.json")
+    ap.add_argument("--db", type=Path, default=ROOT / "data" / "global")
+    ap.add_argument("--bin", type=Path, default=ROOT / "target" / "release" / "texspace")
+    ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "mobile_packs")
+    ap.add_argument("--zstd-level", type=int, default=12)
+    ap.add_argument("--force-build", action="store_true")
+    ap.add_argument("--no-upload", action="store_true")
+    ap.add_argument("--jobs", type=int, default=4)
+    args = ap.parse_args()
+
+    load_dotenv(ROOT / ".env")
+    cfg = json.loads(args.config.read_text())
+    release = cfg["release"]
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    zst_dir = args.out_dir / "zst"
+    zst_dir.mkdir(parents=True, exist_ok=True)
+
+    packs_meta: list[dict] = []
+
+    # 1. Build world_base
+    wb = cfg["world_base"]
+    wb_db = args.out_dir / "world_base.db"
+    wb_rep_file = args.out_dir / "world_base.report.json"
+    if args.force_build or not wb_db.exists() or not wb_rep_file.exists():
+        cmd = [
+            str(args.bin), "pack-mobile", "world-base",
+            "--from", str(args.db),
+            "--min-locality-pop", str(wb["min_locality_pop"]),
+            "--min-landmark-pop", str(wb["min_landmark_pop"]),
+            "--out", str(wb_db),
+        ]
+        if wb.get("include_postcodes"):
+            cmd.append("--include-postcodes")
+        print(f"[mobile] building world_base...", flush=True)
+        out = subprocess.check_output(cmd, text=True)
+        wb_rep_file.write_text(out)
+    wb_rep = json.loads(wb_rep_file.read_text())
+    wb_zst = zst_dir / "world_base.db.zst"
+    wb_comp = compress_zst(wb_db, wb_zst, args.zstd_level, args.force_build)
+    packs_meta.append({
+        "id": "world_base",
+        "name": wb["name"],
+        "kind": "mobile_world_base",
+        "path": "world_base.db.zst",
+        "entities": wb_rep["entities"],
+        "addresses": wb_rep["addresses_kept"],
+        "bbox": [round(x, 4) for x in wb_rep["bbox"]],
+        **wb_comp,
+    })
+    print(
+        f"  world_base: {wb_comp['raw_bytes']/1e6:.1f} MB raw -> {wb_comp['compressed_bytes']/1e6:.1f} MB zst "
+        f"({wb_rep['entities']:,} entities)",
+        flush=True,
+    )
+
+    # 2. Build all metro packs
+    for m in cfg["metros"]:
+        pid = m["id"]
+        db_path = args.out_dir / f"{pid}.db"
+        rep_path = args.out_dir / f"{pid}.report.json"
+        if args.force_build or not db_path.exists() or not rep_path.exists():
+            bbox_s = ",".join(str(x) for x in m["bbox"])
+            cmd = [
+                str(args.bin), "pack-mobile", "metro",
+                "--from", str(args.db),
+                "--id", pid,
+                f"--bbox={bbox_s}",
+                "--address-mode", m.get("address_mode", "compact"),
+                "--out", str(db_path),
+            ]
+            out = subprocess.check_output(cmd, text=True)
+            rep_path.write_text(out)
+        rep = json.loads(rep_path.read_text())
+        zst_path = zst_dir / f"{pid}.db.zst"
+        comp = compress_zst(db_path, zst_path, args.zstd_level, args.force_build)
+        packs_meta.append({
+            "id": pid,
+            "name": m["name"],
+            "kind": "mobile_metro",
+            "path": f"{pid}.db.zst",
+            "entities": rep["entities"],
+            "addresses": rep["addresses_kept"],
+            "bbox": m["bbox"],
+            **comp,
+        })
+        print(
+            f"  {pid:12s}: {comp['raw_bytes']/1e6:5.1f} MB raw -> {comp['compressed_bytes']/1e6:4.1f} MB zst "
+            f"({rep['addresses_kept']:,}/{rep['addresses_input']:,} rooftops)",
+            flush=True,
+        )
+
+    public_url = os.environ.get("R2_PUBLIC_URL", "https://shards.texspace.dev").rstrip("/")
+    manifest = {
+        "schema_version": "1",
+        "release": release,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "base_url": f"{public_url}/mobile/{release}",
+        "packs": packs_meta,
+    }
+    manifest_path = zst_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"[mobile] wrote {manifest_path} ({len(packs_meta)} packs)", flush=True)
+
+    if args.no_upload:
+        return
+
+    endpoint = os.environ["R2_ENDPOINT"]
+    bucket = os.environ["R2_BUCKET"]
+    env = os.environ.copy()
+    env["AWS_ACCESS_KEY_ID"] = os.environ["R2_ACCESS_KEY_ID"]
+    env["AWS_SECRET_ACCESS_KEY"] = os.environ["R2_SECRET_ACCESS_KEY"]
+    env["AWS_DEFAULT_REGION"] = "auto"
+
+    def upload_one(local: Path, key: str, ctype: str, cache: str) -> str:
+        subprocess.run(
+            [
+                "aws", "s3", "cp", str(local), f"s3://{bucket}/{key}",
+                "--endpoint-url", endpoint,
+                "--content-type", ctype,
+                "--cache-control", cache,
+            ],
+            env=env,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        return key
+
+    jobs = [
+        (zst_dir / p["path"], f"mobile/{release}/{p['path']}", "application/zstd", "public, max-age=31536000, immutable")
+        for p in packs_meta
+    ]
+    print(f"[mobile] uploading {len(jobs)} compressed packs to s3://{bucket}/mobile/{release}/ ...", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        futs = [ex.submit(upload_one, *j) for j in jobs]
+        for fut in concurrent.futures.as_completed(futs):
+            print("  uploaded:", fut.result(), flush=True)
+
+    for key in (f"mobile/{release}/manifest.json", "mobile/latest.json"):
+        upload_one(manifest_path, key, "application/json", "public, max-age=300")
+        print("  uploaded:", key, flush=True)
+
+    print(f"\nLIVE MOBILE CATALOG: {public_url}/mobile/latest.json", flush=True)
+
+
+if __name__ == "__main__":
+    main()

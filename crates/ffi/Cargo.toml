@@ -12,10 +12,16 @@ categories.workspace = true
 
 [lib]
 name = "texspace_ffi"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 texspace-engine.workspace = true
+
+[dev-dependencies]
+geo.workspace = true
+texspace-index.workspace = true
+texspace-ingest.workspace = true
+texspace-text.workspace = true

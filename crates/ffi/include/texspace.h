@@ -15,6 +15,12 @@ TexspaceHandle* texspace_open(const char* db_path);
 /* Open an index with private overlay SQLite shards (overlays_json: JSON string array or NULL). */
 TexspaceHandle* texspace_open_with_overlays(const char* db_path, const char* overlays_json);
 
+/* Open 1..N standalone mobile SQLite packs (packs_json: JSON array of .db paths, overlays_json: JSON array or NULL). */
+TexspaceHandle* texspace_open_packs(const char* packs_json, const char* overlays_json);
+
+/* Return static library version string (do NOT free). */
+const char* texspace_version(void);
+
 /* Close and free a TexspaceHandle. */
 void texspace_close(TexspaceHandle* handle);
 

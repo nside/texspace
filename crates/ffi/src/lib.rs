@@ -85,7 +85,42 @@ pub extern "C" fn texspace_open_with_overlays(
     }
 }
 
-/// Free a handle opened via `texspace_open` or `texspace_open_with_overlays`.
+/// Open 1..N standalone mobile SQLite packs (`packs_json`: JSON string array of `.db` paths,
+/// e.g. `["/docs/world_base.db", "/docs/sf_bay.db"]`) with optional private overlay paths.
+/// Returns `NULL` on error.
+#[no_mangle]
+pub extern "C" fn texspace_open_packs(
+    packs_json: *const c_char,
+    overlays_json: *const c_char,
+) -> *mut TexspaceHandle {
+    let Some(packs_str) = cstr_to_str(packs_json) else {
+        return std::ptr::null_mut();
+    };
+    let packs: Vec<PathBuf> = match serde_json::from_str::<Vec<String>>(packs_str) {
+        Ok(list) if !list.is_empty() => list.into_iter().map(PathBuf::from).collect(),
+        _ => return std::ptr::null_mut(),
+    };
+    let overlays: Vec<PathBuf> = match cstr_to_str(overlays_json) {
+        Some(s) if !s.trim().is_empty() => match serde_json::from_str::<Vec<String>>(s) {
+            Ok(list) => list.into_iter().map(PathBuf::from).collect(),
+            Err(_) => return std::ptr::null_mut(),
+        },
+        _ => Vec::new(),
+    };
+    match TexspaceEngine::open_packs_with_overlays(&packs, &overlays) {
+        Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Return static NUL-terminated crate version string (do NOT free).
+#[no_mangle]
+pub extern "C" fn texspace_version() -> *const c_char {
+    static VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
+    VERSION.as_ptr() as *const c_char
+}
+
+/// Free a handle opened via `texspace_open`, `texspace_open_with_overlays`, or `texspace_open_packs`.
 #[no_mangle]
 pub extern "C" fn texspace_close(handle: *mut TexspaceHandle) {
     if !handle.is_null() {
@@ -398,4 +433,115 @@ pub extern "C" fn texspace_batch_json(
         })
         .collect();
     json_to_c(&json!({ "count": results.len(), "results": results }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::{Geometry, Point};
+    use texspace_index::{BuildConfig, IndexBuilder};
+    use texspace_ingest::{Layer, RawEntity, Source};
+    use texspace_text::normalize_attribute;
+
+    #[test]
+    fn ffi_version_and_open_packs_roundtrip() {
+        let ver = unsafe { CStr::from_ptr(texspace_version()) }
+            .to_str()
+            .unwrap();
+        assert!(!ver.is_empty());
+
+        // Null / invalid safety
+        assert!(texspace_open_packs(std::ptr::null(), std::ptr::null()).is_null());
+        let empty = CString::new("[]").unwrap();
+        assert!(texspace_open_packs(empty.as_ptr(), std::ptr::null()).is_null());
+
+        // Build two tiny standalone packs and open them together through the C ABI
+        let uniq = format!(
+            "texspace_ffi_packs_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let tmp = std::env::temp_dir().join(uniq);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let p1 = tmp.join("world_base.db");
+        let p2 = tmp.join("sf.db");
+
+        {
+            let entities = vec![RawEntity {
+                source: Source::Wof,
+                layer: Layer::Locality,
+                source_id: "wof:tokyo".into(),
+                name: "Tokyo".into(),
+                shortcode: String::new(),
+                lat: 35.6762,
+                lon: 139.6503,
+                popularity: 0.96,
+                attributes: vec![normalize_attribute("Tokyo")],
+                parents: vec![],
+                geometry: Geometry::Point(Point::new(139.6503, 35.6762)),
+                point_radius_m: 8000.0,
+            }];
+            IndexBuilder::new(BuildConfig::default())
+                .build(&p1, entities, Vec::new(), Vec::new())
+                .unwrap();
+        }
+        {
+            let entities = vec![RawEntity {
+                source: Source::Geonames,
+                layer: Layer::Landmark,
+                source_id: "gn:5352844".into(),
+                name: "Golden Gate Bridge".into(),
+                shortcode: String::new(),
+                lat: 37.8199,
+                lon: -122.4783,
+                popularity: 0.96,
+                attributes: vec![normalize_attribute("Golden Gate Bridge")],
+                parents: vec![],
+                geometry: Geometry::Point(Point::new(-122.4783, 37.8199)),
+                point_radius_m: 500.0,
+            }];
+            IndexBuilder::new(BuildConfig::default())
+                .build(&p2, entities, Vec::new(), Vec::new())
+                .unwrap();
+        }
+
+        let packs_json = serde_json::to_string(&vec![
+            p1.to_string_lossy().into_owned(),
+            p2.to_string_lossy().into_owned(),
+        ])
+        .unwrap();
+        let c_packs = CString::new(packs_json).unwrap();
+        let handle = texspace_open_packs(c_packs.as_ptr(), std::ptr::null());
+        assert!(!handle.is_null(), "texspace_open_packs should open 2 packs");
+
+        let q = CString::new("Golden Gate Bridge").unwrap();
+        let opts = CString::new(r#"{"limit":3,"profile":"balanced"}"#).unwrap();
+        let raw_ptr = texspace_search_json(handle, q.as_ptr(), opts.as_ptr());
+        assert!(!raw_ptr.is_null());
+        let resp_str = unsafe { CStr::from_ptr(raw_ptr) }.to_str().unwrap().to_owned();
+        texspace_free_string(raw_ptr);
+        let v: Value = serde_json::from_str(&resp_str).unwrap();
+        assert_eq!(v["results"][0]["label"], "Golden Gate Bridge");
+
+        let q2 = CString::new("Tokyo").unwrap();
+        let raw_ptr2 = texspace_search_json(handle, q2.as_ptr(), opts.as_ptr());
+        let resp_str2 = unsafe { CStr::from_ptr(raw_ptr2) }.to_str().unwrap().to_owned();
+        texspace_free_string(raw_ptr2);
+        let v2: Value = serde_json::from_str(&resp_str2).unwrap();
+        assert_eq!(v2["results"][0]["label"], "Tokyo");
+
+        let rev_fmt = CString::new("compact").unwrap();
+        let rev_ptr = texspace_reverse_json(handle, 37.8199, -122.4783, 500.0, 3, rev_fmt.as_ptr());
+        assert!(!rev_ptr.is_null());
+        let rev_str = unsafe { CStr::from_ptr(rev_ptr) }.to_str().unwrap().to_owned();
+        texspace_free_string(rev_ptr);
+        let vr: Value = serde_json::from_str(&rev_str).unwrap();
+        assert_eq!(vr["results"][0]["label"], "Golden Gate Bridge");
+
+        texspace_close(handle);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

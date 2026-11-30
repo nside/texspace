@@ -222,16 +222,17 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 
 ## Phase 9: Mobile Offline Data Packs, Edge SDKs & Continuous Freshness
 
-- [ ] **9.1 Mobile Offline Data Packs (iOS & Android)**
-  - **City & Metro Mobile Packs (`5–35 MB` zstd):** Compact single-city and metro-bbox SQLite shards (`core.db` without `buildings.db`, delta-compressed address ranges, quantized coords) built for on-demand offline download from `shards.texspace.dev` or direct bundling inside field/delivery apps.
-  - **Global Base Gazetteer Pack (`~40–60 MB`):** Worldwide cities, postcodes, IATA airports, and major landmarks bundled offline inside mobile apps, paired with on-demand regional rooftop packs (OsmAnd / Organic Maps model) and optional online fallback to `api.texspace.dev`.
-  - **Delta Shard Patching:** Monthly binary diff patches between `vYYYY.MM` shard releases so mobile and edge nodes update over cellular without re-downloading full regions.
-- [ ] **9.2 Native Mobile & Analytical SDKs (`Swift`, `Kotlin`, `WASM`, `DuckDB`)**
-  - First-class **Swift (`XCFramework`)** and **Kotlin (`JNI` / `UniFFI`)** packages wrapping `texspace-ffi` (`~5 MB` binary, `<25 MB` mmap RAM) with built-in pack manager, SHA-256 verification, and resume support.
-  - **`texspace-wasm`** for client-side browser geocoding against regional packs and a native **DuckDB extension** (`texspace_geocode(addr)`) for multi-million-row SQL enrichment without HTTP round trips.
-- [ ] **9.3 Automated Monthly Overture & OSM Shard Releases**
-  - Scheduled CI/build pipeline publishing fresh monthly `vYYYY.MM` planet shards to Cloudflare R2 (`shards.texspace.dev`) tracking upstream Overture Maps and OSM planet releases.
-- [ ] **9.4 Deeper Open POI Recall & Optional Cadastral Parcel Packs**
+- [x] **9.1 Mobile Offline Data Packs & Multi-Pack Engine (`crates/index/src/mobile.rs`, `crates/engine/src/router.rs`, `texspace pack-mobile`, `texspace pull --mobile`)**
+  - **17 Live Mobile Packs on Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`):** `world_base.db` (**`31.7 MB` zstd** / `91.7 MB` raw — `108,898` global countries, states, counties, 53k+ cities, 17,957 IATA airports & iconic landmarks via S2-coarsened covers) + **16 global city/metro rooftop packs (`5.1–43.6 MB` zstd)** (`honolulu` `5.1 MB`, `sf_city` `5.2 MB`, `austin` `9.4 MB`, `seattle` `10.5 MB`, `berlin` `10.7 MB`, `amsterdam` `11.1 MB`, `miami` `13.6 MB`, `sydney` `16.4 MB`, `chicago` `17.6 MB`, `toronto` `18.2 MB`, `tokyo` `21.2 MB`, `paris` `22.4 MB`, `nyc_metro` `25.5 MB`, `sf_bay` `27.7 MB`, `la_metro` `35.7 MB`, `london` `43.6 MB`).
+  - **Parity-Aware Chord-Deviation Rooftop Thinning:** Keeps all alphanumeric house numbers (`221B`), street endpoints, bends `> 15 m`, and stride-4 anchors—shrinking address storage ~55–70% while keeping `< 15 m` accuracy (`1.6 m` on Mission St SF, exact rooftop on `221B Baker St`).
+  - **Router-less Multi-Pack Engine (`TexspaceEngine::open_packs` + auto-discovered `*.db` folder):** Mounts `world_base.db` + any number of metro packs simultaneously with zero `router.db` rebuild on device (`9.8 MB` peak dirty memory / `25.0 MB` RSS across 3 mounted packs, `0.28–5.7 ms` offline latency).
+- [x] **9.2 Native Mobile SDKs — iOS Swift & Android Kotlin (`mobile/ios/`, `mobile/android/`, `crates/ffi`)**
+  - Shipped `staticlib` + `cdylib` C ABI (`texspace_open_packs`, `texspace_version`, **`4.4 MB`** native library), Swift Package (`TexspaceEngine`, `TexspacePackManager`, `build_xcframework.sh` for iOS device + simulator + macOS), and Android Gradle/CMake/JNI library (`TexspaceEngine.kt`, `TexspacePackManager.kt`, `build_android_libs.sh` for `arm64-v8a` / `armeabi-v7a` / `x86_64`) with SHA-256 verification and on-demand R2 pack streaming.
+- [ ] **9.3 Browser WASM, DuckDB Extension & Delta Shard Patching**
+  - **`texspace-wasm`** for client-side browser geocoding against mobile packs, a native **DuckDB extension** (`texspace_geocode(addr)`) for multi-million-row SQL enrichment without HTTP round trips, and monthly zstd binary diff patches between `vYYYY.MM` shard releases.
+- [ ] **9.4 Automated Monthly Overture & OSM Shard Releases**
+  - Scheduled CI/build pipeline publishing fresh monthly `vYYYY.MM` planet & mobile shards to Cloudflare R2 (`shards.texspace.dev`) tracking upstream Overture Maps and OSM planet releases.
+- [ ] **9.5 Deeper Open POI Recall & Optional Cadastral Parcel Packs**
   - Expand Wikidata + Overture Places prominence signals to close the remaining commercial landmark/POI gap, plus optional county/national cadastral polygon sidecars (`parcels.db`) for APN/TMK lookups.
 
 ---
@@ -246,4 +247,4 @@ Sourced from 5 independent government GIS registries (CDE Schools, LA Building P
 | **M4 — Learned Ranker & Calibration** | Phase 4 (`4.1`–`4.4`) | Pure-Rust GBDT beats linear weights on blind holdouts with calibrated confidence (`ECE < 0.03`) |
 | **M5 — Global Planet Index** | Phase 5 + Phase 6 (`6.1`–`6.3`) | 127 regional shards, multi-script (EU + JP + CN + IN + LATAM + AU), 1.21B records |
 | **M6 — Edge + Overlays** | Phase 6 (`6.4`) + Phase 8 (`8.4`) | Python/C FFI SDKs + pluggable private overlay shards + crates.io release |
-| **M7 — Mobile Data Packs & Freshness** | Phase 9 (`9.1`–`9.4`) | `5–35 MB` mobile city packs, `~50 MB` global base gazetteer, Swift/Kotlin/DuckDB/WASM SDKs, monthly R2 delta updates |
+| **M7 — Mobile Data Packs & SDKs** | Phase 9 (`9.1`–`9.2` ✅, `9.3`–`9.5` next) | 17 live R2 mobile packs (`5.1–43.6 MB` zstd metros + `31.7 MB` `world_base.db`), iOS Swift & Android Kotlin SDKs (`4.4 MB` binary, `9.8 MB` peak memory); WASM/DuckDB & monthly diffs next |

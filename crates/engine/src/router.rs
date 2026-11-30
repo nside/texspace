@@ -191,6 +191,10 @@ enum EngineInner {
         router_schema_version: Option<String>,
         shards: Vec<ShardDescriptor>,
     },
+    /// Router-less multi-pack mode for mobile & edge apps (`world_base.db` + 0..N downloaded metro packs).
+    MultiPack {
+        shards: Vec<ShardDescriptor>,
+    },
 }
 
 /// Unified, `Clone + Send + Sync` query handle backed by a persistent thread-local SQLite
@@ -211,7 +215,115 @@ impl TexspaceEngine {
         Self::open_with_overlays(path, &[])
     }
 
+    /// Open 1..N standalone SQLite packs (e.g. `world_base.db` + downloaded mobile metro packs)
+    /// without requiring a `router.db`. Ideal for iOS / Android apps where users dynamically
+    /// add or remove offline regional packs.
+    pub fn open_packs(pack_paths: &[PathBuf]) -> Result<Self> {
+        Self::open_packs_with_overlays(pack_paths, &[])
+    }
+
+    pub fn open_packs_with_overlays(
+        pack_paths: &[PathBuf],
+        overlay_paths: &[PathBuf],
+    ) -> Result<Self> {
+        if pack_paths.is_empty() {
+            anyhow::bail!("open_packs requires at least one SQLite pack path");
+        }
+        if pack_paths.len() == 1 {
+            return Self::open_with_overlays(&pack_paths[0], overlay_paths);
+        }
+        let mut shards = Vec::with_capacity(pack_paths.len());
+        for (idx, p) in pack_paths.iter().enumerate() {
+            let core_abs = std::fs::canonicalize(p)
+                .with_context(|| format!("resolving mobile pack {}", p.display()))?;
+            let (name, ents, attrs, parcs, bbox) =
+                with_cached_reader_budget(&core_abs, None, true, |reader| {
+                    let meta = reader.read_meta().unwrap_or_default();
+                    let name = meta
+                        .get("pack_id")
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            core_abs
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("pack")
+                                .to_string()
+                        });
+                    let ents = meta
+                        .get("entities")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let attrs = meta
+                        .get("attributes")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let parcs = meta
+                        .get("parcels")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let min_la = meta
+                        .get("min_lat")
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(-90.0);
+                    let min_lo = meta
+                        .get("min_lon")
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(-180.0);
+                    let max_la = meta
+                        .get("max_lat")
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(90.0);
+                    let max_lo = meta
+                        .get("max_lon")
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(180.0);
+                    Ok((name, ents, attrs, parcs, (min_la, min_lo, max_la, max_lo)))
+                })?;
+            shards.push(ShardDescriptor {
+                shard_id: idx as u32,
+                name,
+                core_path: core_abs,
+                parcels_path: None,
+                min_lat: bbox.0,
+                min_lon: bbox.1,
+                max_lat: bbox.2,
+                max_lon: bbox.3,
+                entities: ents,
+                attributes: attrs,
+                parcels: parcs,
+            });
+        }
+        let mut engine = Self {
+            inner: EngineInner::MultiPack { shards },
+            overlays: Vec::new(),
+        };
+        for ov in overlay_paths {
+            engine.attach_overlay(ov)?;
+        }
+        Ok(engine)
+    }
+
     pub fn open_with_overlays(path: &Path, overlay_paths: &[PathBuf]) -> Result<Self> {
+        if path.is_dir() && RouterReader::resolve_router_path(path).is_none() {
+            // Auto-detect mobile pack directory containing loose `*.db` files (e.g. `world_base.db` + `sf_bay.db`).
+            let mut pack_files: Vec<PathBuf> = std::fs::read_dir(path)
+                .with_context(|| format!("reading pack directory {}", path.display()))?
+                .filter_map(|e| e.ok().map(|de| de.path()))
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension().and_then(|s| s.to_str()) == Some("db")
+                        && !matches!(
+                            p.file_name().and_then(|s| s.to_str()),
+                            Some("router.db" | "parcels.db" | "buildings.db")
+                        )
+                })
+                .collect();
+            pack_files.sort();
+            if !pack_files.is_empty() {
+                return Self::open_packs_with_overlays(&pack_files, overlay_paths);
+            }
+        }
+
         let inner = if let Some(router_path) = RouterReader::resolve_router_path(path) {
             let router_abs =
                 std::fs::canonicalize(&router_path).unwrap_or_else(|_| router_path.clone());
@@ -332,7 +444,9 @@ impl TexspaceEngine {
 
     pub fn shard_descriptors(&self) -> Option<&[ShardDescriptor]> {
         match &self.inner {
-            EngineInner::Partitioned { shards, .. } => Some(shards),
+            EngineInner::Partitioned { shards, .. } | EngineInner::MultiPack { shards } => {
+                Some(shards)
+            }
             EngineInner::Single { .. } => None,
         }
     }
@@ -385,6 +499,12 @@ impl TexspaceEngine {
                         ta,
                         tp,
                     )
+                }
+                EngineInner::MultiPack { shards } => {
+                    let te: i64 = shards.iter().map(|s| s.entities).sum();
+                    let ta: i64 = shards.iter().map(|s| s.attributes).sum();
+                    let tp: i64 = shards.iter().map(|s| s.parcels).sum();
+                    ("multi_pack".to_string(), None, shards.clone(), te, ta, tp)
                 }
             };
         let ov_entities: i64 = self.overlays.iter().map(|o| o.entities).sum();
@@ -487,6 +607,7 @@ impl TexspaceEngine {
                 shards,
                 ..
             } => execute_partitioned_query(router_path, shards, text, opts)?,
+            EngineInner::MultiPack { shards } => execute_multipack_query(shards, text, opts)?,
         };
 
         if self.overlays.is_empty() {
@@ -544,7 +665,7 @@ impl TexspaceEngine {
                 resp.routed_shards = vec![name.clone()];
                 Ok(resp)
             })?,
-            EngineInner::Partitioned { shards, .. } => {
+            EngineInner::Partitioned { shards, .. } | EngineInner::MultiPack { shards } => {
                 execute_partitioned_reverse(shards, lat, lon, opts)?
             }
         };
@@ -600,6 +721,9 @@ impl TexspaceEngine {
                 shards,
                 ..
             } => execute_partitioned_autocomplete(router_path, shards, text, opts)?,
+            EngineInner::MultiPack { shards } => {
+                execute_multipack_autocomplete(shards, text, opts)?
+            }
         };
 
         if self.overlays.is_empty() {
@@ -673,7 +797,7 @@ impl TexspaceEngine {
             } => {
                 targets.push((core_path.clone(), parcels_path.clone(), None));
             }
-            EngineInner::Partitioned { shards, .. } => {
+            EngineInner::Partitioned { shards, .. } | EngineInner::MultiPack { shards } => {
                 for sd in shards {
                     if sd.max_lat >= min_lat - 0.1
                         && sd.min_lat <= max_lat + 0.1
@@ -1391,6 +1515,123 @@ fn execute_partitioned_autocomplete(
     }
     let deduped = merge_and_dedupe_autocomplete(all, limit);
 
+    let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    Ok(SearchResponse {
+        query: text.to_string(),
+        results: deduped,
+        timings: QueryTimingsMs {
+            subsequence_ms: 0.0,
+            texspace_dfs_ms: 0.0,
+            resolve_rank_ms: total_ms,
+            total_ms,
+        },
+        explain: None,
+    })
+}
+
+fn execute_multipack_query(
+    shards: &[ShardDescriptor],
+    query: &str,
+    opts: &QueryOptions,
+) -> Result<SearchResponse> {
+    let t_total = Instant::now();
+    let limit = if opts.limit == 0 { 5 } else { opts.limit };
+    let selected: Vec<usize> = shards
+        .iter()
+        .enumerate()
+        .filter(|(_, sd)| {
+            if let Some((min_la, min_lo, max_la, max_lo)) = opts.boundary_rect {
+                sd.max_lat >= min_la
+                    && sd.min_lat <= max_la
+                    && sd.max_lon >= min_lo
+                    && sd.min_lon <= max_lo
+            } else {
+                true
+            }
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    let shard_results: Vec<Result<(String, SearchResponse)>> = selected
+        .par_iter()
+        .map(|&idx| {
+            let sd = &shards[idx];
+            with_cached_reader_budget(&sd.core_path, None, true, |reader| {
+                let resp = execute_query(reader, query, opts)?;
+                Ok((sd.name.clone(), resp))
+            })
+        })
+        .collect();
+
+    let mut all_hits: Vec<SearchResult> = Vec::new();
+    let mut routed_names: Vec<String> = Vec::with_capacity(selected.len());
+    let mut subseq_ms = 0.0f64;
+    let mut dfs_ms = 0.0f64;
+    let mut rank_ms = 0.0f64;
+    let mut states = 0usize;
+    let mut raw_interps = 0usize;
+    let mut amrs = Vec::new();
+
+    for res in shard_results {
+        let (sname, sr) = res?;
+        routed_names.push(sname);
+        subseq_ms = subseq_ms.max(sr.timings.subsequence_ms);
+        dfs_ms = dfs_ms.max(sr.timings.texspace_dfs_ms);
+        rank_ms = rank_ms.max(sr.timings.resolve_rank_ms);
+        if let Some(exp) = sr.explain {
+            states += exp.states_explored;
+            raw_interps += exp.raw_interpretations;
+            amrs.extend(exp.amrs);
+        }
+        all_hits.extend(sr.results);
+    }
+
+    let results = merge_and_dedupe_results(all_hits, limit);
+    let total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+
+    Ok(SearchResponse {
+        query: query.to_string(),
+        results,
+        timings: QueryTimingsMs {
+            subsequence_ms: subseq_ms,
+            texspace_dfs_ms: dfs_ms,
+            resolve_rank_ms: rank_ms,
+            total_ms,
+        },
+        explain: if opts.explain {
+            Some(ExplainTrace {
+                routed_shards: routed_names,
+                tokens: tokenize(query),
+                states_explored: states,
+                raw_interpretations: raw_interps,
+                amrs,
+            })
+        } else {
+            None
+        },
+    })
+}
+
+fn execute_multipack_autocomplete(
+    shards: &[ShardDescriptor],
+    text: &str,
+    opts: &QueryOptions,
+) -> Result<SearchResponse> {
+    let t0 = Instant::now();
+    let limit = if opts.limit == 0 { 5 } else { opts.limit };
+    let shard_res: Vec<Result<SearchResponse>> = shards
+        .par_iter()
+        .map(|sd| {
+            with_cached_reader_budget(&sd.core_path, None, true, |reader| {
+                execute_autocomplete(reader, text, opts)
+            })
+        })
+        .collect();
+    let mut all = Vec::new();
+    for r in shard_res {
+        all.extend(r?.results);
+    }
+    let deduped = merge_and_dedupe_autocomplete(all, limit);
     let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
     Ok(SearchResponse {
         query: text.to_string(),

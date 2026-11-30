@@ -1,0 +1,28 @@
+{
+  "release": "v2026.11",
+  "world_base": {
+    "id": "world_base",
+    "name": "Global Base Gazetteer (All Countries, Regions, Counties, 53k+ Cities, IATA Airports & Iconic Landmarks)",
+    "min_locality_pop": 0.56,
+    "min_landmark_pop": 0.75,
+    "include_postcodes": false
+  },
+  "metros": [
+    { "id": "sf_bay",     "name": "San Francisco Bay Area, US",  "bbox": [37.20, -122.60, 38.05, -121.70], "address_mode": "compact" },
+    { "id": "sf_city",    "name": "San Francisco City, US",      "bbox": [37.68, -122.53, 37.84, -122.34], "address_mode": "full" },
+    { "id": "nyc_metro",  "name": "New York City Metro, US",     "bbox": [40.48, -74.28, 41.00, -73.68],   "address_mode": "compact" },
+    { "id": "la_metro",   "name": "Greater Los Angeles, US",     "bbox": [33.70, -118.68, 34.35, -117.75], "address_mode": "compact" },
+    { "id": "chicago",    "name": "Greater Chicago, US",         "bbox": [41.60, -88.10, 42.15, -87.50],   "address_mode": "compact" },
+    { "id": "seattle",    "name": "Seattle & Puget Sound, US",   "bbox": [47.35, -122.55, 47.85, -122.05], "address_mode": "compact" },
+    { "id": "austin",     "name": "Austin Metro, US",            "bbox": [30.08, -98.00, 30.55, -97.50],   "address_mode": "compact" },
+    { "id": "miami",      "name": "Greater Miami, US",           "bbox": [25.55, -80.48, 26.25, -80.05],   "address_mode": "compact" },
+    { "id": "honolulu",   "name": "Oahu & Honolulu, US",         "bbox": [21.24, -158.30, 21.72, -157.64], "address_mode": "full" },
+    { "id": "toronto",    "name": "Greater Toronto, CA",         "bbox": [43.52, -79.75, 43.92, -79.05],   "address_mode": "compact" },
+    { "id": "london",     "name": "Greater London, UK",          "bbox": [51.28, -0.52, 51.70, 0.34],      "address_mode": "compact" },
+    { "id": "paris",      "name": "Greater Paris, FR",           "bbox": [48.68, 2.05, 49.02, 2.65],       "address_mode": "compact" },
+    { "id": "berlin",     "name": "Berlin, DE",                  "bbox": [52.34, 13.08, 52.68, 13.76],     "address_mode": "compact" },
+    { "id": "amsterdam",  "name": "Amsterdam & Randstad, NL",    "bbox": [52.18, 4.62, 52.48, 5.12],       "address_mode": "compact" },
+    { "id": "tokyo",      "name": "Greater Tokyo, JP",           "bbox": [35.48, 139.42, 35.88, 140.02],   "address_mode": "compact" },
+    { "id": "sydney",     "name": "Greater Sydney, AU",          "bbox": [-34.08, 150.85, -33.62, 151.35], "address_mode": "compact" }
+  ]
+}
