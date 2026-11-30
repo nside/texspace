@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Fast Self-Hosted Rust Geocoder | 1.9ms Planet Rooftop Search</title>
-  <meta name="description" content="Open-source pure-Rust geocoder and fast Nominatim/Pelias alternative. 1.9ms reverse, 13ms global search, 4–16 GB RAM for 1.21B OSM &amp; Overture rooftops, 96.4% Top-1 accuracy, $0/1M self-hosted." />
-  <meta name="keywords" content="self-hosted geocoder, open-source geocoder, Rust geocoder, Nominatim alternative, Pelias alternative, OpenStreetMap geocoding, offline geocoder, rooftop geocoding, Google Maps geocoding alternative, Overture Maps, S2 geometry, SQLite spatial index" />
+  <title>texspace — Fast Self-Hosted &amp; Offline Mobile Rust Geocoder | 1.9ms Rooftop Search</title>
+  <meta name="description" content="Open-source pure-Rust geocoder for servers, iOS &amp; Android. Runs offline on mobile in 4.4 MB binary / 9.8 MB RAM with 5–44 MB city packs, or self-hosts all 1.21B planet rooftops in 4–16 GB RAM." />
+  <meta name="keywords" content="self-hosted geocoder, offline mobile geocoder, iOS offline geocoding, Android offline geocoding, Rust geocoder, Nominatim alternative, Pelias alternative, OpenStreetMap geocoding, rooftop geocoding, Overture Maps, S2 geometry, SQLite spatial index, XCFramework, JNI" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#060b12" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -15,17 +15,17 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — 1.9ms Self-Hosted Planet Geocoder in 1 Rust Binary" />
-  <meta property="og:description" content="4–16 GB RAM for the entire planet (1.21B OSM &amp; Overture rooftops). 1.9ms reverse, 13ms global search, 111 QPS on 1 box, 96.4% Top-1 accuracy, 0.0% hallucination FPR." />
+  <meta property="og:title" content="texspace — 1.9ms Planet &amp; Offline Mobile Geocoder in Pure Rust" />
+  <meta property="og:description" content="Runs offline on iOS &amp; Android (4.4 MB SDK, 9.8 MB RAM, 5–44 MB city packs + 31.7 MB world base) or self-hosts all 1.21B planet rooftops in 4–16 GB RAM. 96.4% Top-1, 0.0% hallucination FPR." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="texspace pure-Rust rooftop geocoding engine telemetry and dark cartographic footprint map" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="texspace — 1.9ms Self-Hosted Planet Geocoder in 1 Rust Binary" />
-  <meta name="twitter:description" content="7–16x faster than commercial geocoding APIs. Runs the whole 1.21B-record planet in 4–16 GB RAM with 96.4% Top-1 accuracy and zero ToS storage bans." />
+  <meta name="twitter:title" content="texspace — 1.9ms Planet &amp; Offline Mobile Geocoder in Pure Rust" />
+  <meta name="twitter:description" content="From a 4.4 MB offline iOS/Android SDK (9.8 MB RAM, 5–44 MB metro packs) to a 127-shard planet cluster in 4–16 GB RAM. 96.4% Top-1 accuracy, $0/1M queries." />
   <meta name="twitter:image" content="https://texspace.dev/assets/og.png" />
-  <meta name="twitter:image:alt" content="texspace pure-Rust planet geocoding benchmarks and hardware footprint" />
+  <meta name="twitter:image:alt" content="texspace pure-Rust planet and mobile offline geocoding benchmarks" />
 
   <!-- Structured Data (SoftwareApplication + FAQPage) -->
   <script type="application/ld+json">
@@ -38,13 +38,13 @@
         "url": "https://texspace.dev/",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Geospatial Geocoding Engine",
-        "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.1.0",
-        "programmingLanguage": "Rust",
+        "operatingSystem": "Linux, macOS, Windows, iOS, Android",
+        "softwareVersion": "0.2.0",
+        "programmingLanguage": "Rust, Swift, Kotlin, C, Python",
         "license": "https://opensource.org/licenses/MIT",
         "codeRepository": "https://github.com/nside/texspace",
-        "downloadUrl": "https://crates.io/crates/texspace",
-        "description": "Self-hosted pure-Rust planet-scale rooftop geocoding engine using memory-mapped SQLite shards, S2 Hilbert cell indexing, and Roaring bitmaps over OpenStreetMap, Overture Maps, OpenAddresses, and GeoNames.",
+        "downloadUrl": "https://github.com/nside/texspace/releases",
+        "description": "Self-hosted and offline mobile pure-Rust rooftop geocoding engine using memory-mapped SQLite shards, S2 Hilbert cell indexing, and Roaring bitmaps over OpenStreetMap, Overture Maps, OpenAddresses, and GeoNames.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -53,10 +53,10 @@
         "featureList": [
           "1.88ms p50 full-planet reverse geocoding and 13.1ms forward search",
           "Runs the full 127-shard planet (1.21B records) in 4 to 16 GB RAM",
-          "96.4% Top-1 accuracy across 6 continents with 85.0% within 10 meters",
-          "0.0% hallucination false-positive rate and 0.034 ECE confidence calibration",
-          "Pelias-compatible GeoJSON HTTP API, Rust crate, C FFI, and native MCP server",
-          "Pre-built SHA-256 verified zstd shards streamed from Cloudflare R2"
+          "Offline iOS Swift (XCFramework) and Android Kotlin/JNI SDKs in 4.4 MB binary and 9.8 MB peak memory",
+          "17 pre-built mobile offline packs on Cloudflare R2 (5.1 to 43.6 MB metro packs plus 31.7 MB global base)",
+          "96.4% Top-1 accuracy across 6 continents with 85.0% within 10 meters and 0.0% hallucination FPR",
+          "Pelias-compatible GeoJSON HTTP API, Rust crate, C FFI, and native MCP server"
         ]
       },
       {
@@ -68,6 +68,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "The full 127-shard planet (1.21B records, 98 GiB on NVMe) runs with a minimum of 4 GB RAM (65 MB idle heap, peaking at 2.0 GB heap under 8-core batch load) and 16 GB RAM recommended so Linux page-caches hot SQLite B-trees. A single state or metro shard such as California or London needs only 256 MB RAM (8 MB for single CLI queries)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can texspace run completely offline inside iOS and Android mobile apps?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. texspace ships native iOS Swift (TexspaceFFI.xcframework) and Android Kotlin/JNI SDKs (~4.4 MB native Rust binary, 9.8 MB peak dirty memory / 25 MB RSS across 3 mounted packs). Apps mount a 31.7 MB world_base.db global gazetteer alongside on-demand 5.1 to 43.6 MB city/metro rooftop packs streamed from shards.texspace.dev/mobile/latest.json with zero router rebuild on device."
             }
           },
           {
@@ -104,7 +112,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/styles.css?v=4" />
+  <link rel="stylesheet" href="./assets/styles.css?v=5" />
 </head>
 <body>
 
@@ -116,18 +124,19 @@
         <span>texspace</span>
         <span class="brand-badge">
           <span class="live-dot"></span>
-          <span id="nav-health-text">v0.1.0 · 127 shards</span>
+          <span id="nav-health-text">v0.2.0 · 127 shards</span>
         </span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
-        <a href="#engine">Under the Hood</a>
+        <a href="#engine">Engine</a>
         <a href="#atlas">127 Shards</a>
         <a href="#benchmarks">Accuracy</a>
         <a href="#performance">Speed &amp; RAM</a>
-        <a href="#calculator">Cost &amp; ToS</a>
-        <a href="#interfaces">Interfaces</a>
-        <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener">crates.io</a>
+        <a href="#mobile">Mobile SDKs</a>
+        <a href="#calculator">Cost</a>
+        <a href="#interfaces">APIs</a>
+        <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">Releases</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
 
@@ -154,18 +163,18 @@
         <!-- Left: Pitch + Install + Hard Telemetry -->
         <div>
           <div class="eyebrow">
-            <span>PURE RUST &middot; 1.9 MS REVERSE &middot; 4&ndash;16 GB PLANET RAM &middot; ZERO API KEYS</span>
+            <span>PURE RUST &middot; SERVER, IOS &amp; ANDROID &middot; 1.9 MS REVERSE &middot; ZERO API KEYS</span>
           </div>
           <h1>Planet-scale rooftop geocoding in a <span class="hl">single Rust binary.</span></h1>
           <p class="hero-sub">
-            <strong>7&ndash;16&times; faster than commercial APIs</strong> and <strong>4&ndash;16 GB RAM for the entire Earth</strong> (vs. 64&ndash;128 GB for Nominatim or Pelias).
-            Memory-mapped SQLite + S2 shards over <strong>OpenStreetMap</strong>, <strong>Overture</strong>, <strong>OpenAddresses</strong> &amp; <strong>GeoNames</strong>: <strong>96.4% Top-1</strong>, <strong>85.0% &le; 10m</strong>, <strong>111 QPS</strong> on one box, and <strong>$0/1M queries</strong>.
+            Scale from a <strong>4.4 MB offline iOS/Android SDK</strong> (<strong>9.8 MB</strong> RAM, 5&ndash;44 MB city packs) all the way to the <strong>entire 1.21B-record planet in 4&ndash;16 GB RAM</strong> (vs. 64&ndash;128 GB for Nominatim/Pelias).
+            Memory-mapped SQLite + S2 over <strong>OSM</strong>, <strong>Overture</strong>, <strong>OpenAddresses</strong> &amp; <strong>GeoNames</strong>: <strong>96.4% Top-1</strong>, <strong>7&ndash;16&times; faster</strong> than cloud APIs, and <strong>$0/1M queries</strong>.
           </p>
 
           <div class="hero-cta-row">
             <a href="/demo" class="btn btn-primary">Open Interactive Map &amp; Batch Demo &rarr;</a>
-            <a href="#performance" class="btn btn-ghost">Speed &amp; RAM</a>
-            <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener" class="btn btn-ghost">crates.io</a>
+            <a href="#mobile" class="btn btn-ghost">Offline Mobile SDKs</a>
+            <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-ghost">v0.2.0 Releases</a>
           </div>
 
           <div class="install-bar">
@@ -944,6 +953,232 @@
     </div>
   </section>
 
+  <!-- SECTION 4C: OFFLINE MOBILE & EDGE GEOCODING (iOS SWIFT + ANDROID KOTLIN + 17 R2 PACKS) -->
+  <section id="mobile" class="topo-grid-bg">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">NEW IN v0.2.0 &middot; OFFLINE MOBILE &amp; EDGE GEOCODING (iOS &amp; ANDROID)</div>
+        <h2>Offline rooftop geocoding inside your mobile app. 4.4 MB SDK. 9.8 MB RAM.</h2>
+        <p>
+          Cloud geocoders break in parking garages, rural delivery routes, aircraft cockpits, and air-gapped field ops &mdash; and bill per lookup. <code>texspace</code> runs natively on <strong>iOS (Swift / XCFramework)</strong> and <strong>Android (Kotlin / JNI)</strong> using an OsmAnd-style hybrid pack model: mount a <strong>31.7 MB global gazetteer</strong> alongside on-demand <strong>5&ndash;44 MB city rooftop packs</strong> with zero on-device indexing.
+        </p>
+      </div>
+
+      <div class="mobile-grid">
+        <!-- Left: Cartographic Plate + KPIs + Real-World Use Cases -->
+        <div class="survey-frame viz-card">
+          <div class="mobile-plate-wrap">
+            <img src="./assets/mobile-offline-plate.jpg" width="1376" height="768" loading="lazy" alt="Isometric dark-glass smartphone floating over glowing emerald rooftop address points and modular offline SQLite city data packs" />
+            <div class="mobile-plate-hud">
+              <span>ENGINE: <strong>MULTI-PACK MMAP SQLITE</strong></span>
+              <span>MEASURED: <strong>9.8 MB PEAK RAM &middot; 0.28&ndash;5.7 MS</strong></span>
+            </div>
+          </div>
+
+          <div class="perf-kpis">
+            <div class="perf-kpi">
+              <div class="val">4.4 MB</div>
+              <div class="cap">Native Rust C ABI library (<code>libtexspace_ffi</code>)</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val cy">9.8 MB</div>
+              <div class="cap">Peak dirty memory (25 MB RSS across 3 packs)</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val">5.1&ndash;43.6 MB</div>
+              <div class="cap">Compressed zstd download per city/metro</div>
+            </div>
+            <div class="perf-kpi">
+              <div class="val am">31.7 MB</div>
+              <div class="cap"><code>world_base.db</code> (all countries, 53k+ cities, IATA)</div>
+            </div>
+          </div>
+
+          <div class="mobile-use-cases">
+            <div class="use-pill">
+              <strong>Last-Mile Delivery &amp; Fleet Apps</strong>
+              <span>Resolve exact rooftops &amp; apartment units offline in basements, rural zones, and dead-zone corridors.</span>
+            </div>
+            <div class="use-pill">
+              <strong>Field Service, Utilities &amp; GIS</strong>
+              <span>Mount custom asset/pole/valve overlays alongside city packs with zero cellular dependency or data egress.</span>
+            </div>
+            <div class="use-pill">
+              <strong>Emergency, Aviation &amp; Maritime</strong>
+              <span>Sub-millisecond offline reverse geocoding &amp; 17,957 IATA airports when networks fail or in flight.</span>
+            </div>
+            <div class="use-pill">
+              <strong>In-Vehicle, Drones &amp; Robotics</strong>
+              <span>Embed the static C/Rust library directly into Linux ARM64, iOS, or Android edge compute with zero runtime daemons.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: How Hybrid Multi-Pack Works + Live 17-Pack R2 Catalog -->
+        <div class="survey-frame viz-card">
+          <div class="viz-header">
+            <div>
+              <h3>17 Pre-Built Mobile Packs Live on Cloudflare R2</h3>
+              <p>Streamed with SHA-256 verification from <code>shards.texspace.dev/mobile/latest.json</code>, or extract any custom bounding box in seconds via <code>texspace pack-mobile</code>.</p>
+            </div>
+          </div>
+
+          <div class="mobile-arch-steps">
+            <div class="mobile-step">
+              <div class="step-num">1</div>
+              <div>
+                <strong>Parity-Aware Rooftop Thinning (&le; 15 m deviation)</strong>
+                <p>Keeps 100% of alphanumeric house numbers (<code>221B</code>), street endpoints, bends &gt;15 m, and stride-4 anchors &mdash; shrinking metro address tables 55&ndash;70% while resolving Mission St SF within 1.6 m.</p>
+              </div>
+            </div>
+            <div class="mobile-step">
+              <div class="step-num">2</div>
+              <div>
+                <strong>Zero On-Device <code>router.db</code> Rebuild</strong>
+                <p>Drop <code>world_base.db</code> + any downloaded metro <code>.db</code> files into one folder. <code>TexspaceEngine.openPacks()</code> bbox-prunes and merges results automatically across packs.</p>
+              </div>
+            </div>
+            <div class="mobile-step">
+              <div class="step-num">3</div>
+              <div>
+                <strong>Pre-Compiled Native Mobile Binaries on GitHub Releases</strong>
+                <p>Ship with universal iOS/macOS <code>TexspaceFFI.xcframework.zip</code> + Android <code>arm64-v8a / armeabi-v7a / x86_64</code> JNI libs &mdash; no local Rust toolchain required.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="mobile-pack-scroll">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Pack ID</th>
+                  <th>zstd DL</th>
+                  <th>On Disk</th>
+                  <th>Coverage / Rooftops</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="winner">
+                  <td><code>world_base</code></td>
+                  <td class="num-hi">31.7 MB</td>
+                  <td>91.7 MB</td>
+                  <td>Global: 253 countries, 53k+ cities, 17.9k IATA &amp; landmarks</td>
+                </tr>
+                <tr>
+                  <td><code>honolulu</code></td>
+                  <td class="num-hi">5.1 MB</td>
+                  <td>16.1 MB</td>
+                  <td>Oahu &amp; Honolulu &middot; 195,780 full rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>sf_city</code></td>
+                  <td class="num-hi">5.2 MB</td>
+                  <td>16.0 MB</td>
+                  <td>San Francisco City &middot; 244,989 full rooftops</td>
+                </tr>
+                <tr>
+                  <td><code>austin</code></td>
+                  <td class="num-hi">9.4 MB</td>
+                  <td>28.9 MB</td>
+                  <td>Austin Metro &middot; 307k anchors (521k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>seattle</code></td>
+                  <td class="num-hi">10.5 MB</td>
+                  <td>34.6 MB</td>
+                  <td>Seattle &amp; Puget Sound &middot; 362k (584k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>berlin</code></td>
+                  <td class="num-hi">10.7 MB</td>
+                  <td>33.7 MB</td>
+                  <td>Berlin, DE &middot; 351k anchors (1.33M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>amsterdam</code></td>
+                  <td class="num-hi">11.1 MB</td>
+                  <td>40.8 MB</td>
+                  <td>Amsterdam &amp; Randstad &middot; 271k (752k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>miami</code></td>
+                  <td class="num-hi">13.6 MB</td>
+                  <td>46.8 MB</td>
+                  <td>Greater Miami &middot; 407k anchors (908k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>sydney</code></td>
+                  <td class="num-hi">16.4 MB</td>
+                  <td>48.5 MB</td>
+                  <td>Greater Sydney, AU &middot; 562k (1.06M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>chicago</code></td>
+                  <td class="num-hi">17.6 MB</td>
+                  <td>59.3 MB</td>
+                  <td>Greater Chicago &middot; 572k (3.03M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>toronto</code></td>
+                  <td class="num-hi">18.2 MB</td>
+                  <td>69.8 MB</td>
+                  <td>Greater Toronto, CA &middot; 376k (910k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>tokyo</code></td>
+                  <td class="num-hi">21.2 MB</td>
+                  <td>86.4 MB</td>
+                  <td>Greater Tokyo, JP &middot; 393k (500k rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>paris</code></td>
+                  <td class="num-hi">22.4 MB</td>
+                  <td>68.0 MB</td>
+                  <td>Greater Paris, FR &middot; 609k (1.96M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>nyc_metro</code></td>
+                  <td class="num-hi">25.5 MB</td>
+                  <td>82.7 MB</td>
+                  <td>NYC Metro &middot; 707k anchors (3.09M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>sf_bay</code></td>
+                  <td class="num-hi">27.7 MB</td>
+                  <td>86.8 MB</td>
+                  <td>SF Bay Area &middot; 776k anchors (1.72M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>la_metro</code></td>
+                  <td class="num-hi">35.7 MB</td>
+                  <td>118.8 MB</td>
+                  <td>Greater Los Angeles &middot; 1.19M (2.59M rooftops)</td>
+                </tr>
+                <tr>
+                  <td><code>london</code></td>
+                  <td class="num-hi">43.6 MB</td>
+                  <td>189.8 MB</td>
+                  <td>Greater London &middot; 289k rooftops + all UK postcodes</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="install-bar">
+            <code id="mobile-pull-cmd"><span class="prompt">$</span>texspace pull --mobile world_base,sf_city -o ./mobile</code>
+            <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
+          </div>
+
+          <div class="mobile-actions">
+            <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Download XCFramework &amp; Android JNI &rarr;</a>
+            <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Live Catalog JSON</a>
+            <a href="https://github.com/nside/texspace/tree/main/mobile" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">SDK Docs</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- SECTION 5: INTERACTIVE COST & TOS FREEDOM CALCULATOR -->
   <section id="calculator">
     <div class="container">
@@ -992,16 +1227,18 @@
   <section id="interfaces" class="topo-grid-bg">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">DROP-IN INTERFACES &middot; CLI &middot; PELIAS HTTP &middot; RUST &middot; MCP &middot; FFI</div>
-        <h2>Drop it into QGIS pipelines, Pelias apps, or AI agents.</h2>
+        <div class="section-kicker">DROP-IN INTERFACES &middot; CLI &middot; PELIAS HTTP &middot; iOS SWIFT &middot; ANDROID KOTLIN &middot; RUST &middot; MCP</div>
+        <h2>Drop it into mobile apps, QGIS pipelines, Pelias services, or AI agents.</h2>
         <p>
-          Full Pelias-compatible GeoJSON endpoints (<code>/v1/search</code>, <code>/v1/reverse</code>, <code>/v1/autocomplete</code>, <code>/v1/nearby</code>, <code>/v1/batch</code>), embedded Rust library, C FFI, and a native zero-API-key MCP server.
+          Native <strong>iOS Swift</strong> and <strong>Android Kotlin/JNI</strong> offline SDKs, Pelias-compatible GeoJSON endpoints (<code>/v1/search</code>, <code>/v1/reverse</code>, <code>/v1/autocomplete</code>, <code>/v1/nearby</code>, <code>/v1/batch</code>), embedded Rust library, C FFI, Python SDK, and a native zero-API-key MCP server.
         </p>
       </div>
 
       <div class="survey-frame code-shell">
         <div class="code-tabs" role="tablist">
-          <button class="code-tab active" data-tab="cli">CLI &amp; CSV Batch</button>
+          <button class="code-tab active" data-tab="cli">CLI &amp; Mobile Pull</button>
+          <button class="code-tab" data-tab="swift">iOS (Swift)</button>
+          <button class="code-tab" data-tab="kotlin">Android (Kotlin)</button>
           <button class="code-tab" data-tab="http">Pelias HTTP / GeoJSON</button>
           <button class="code-tab" data-tab="rust">Embedded Rust</button>
           <button class="code-tab" data-tab="mcp">AI Agents (MCP)</button>
@@ -1009,17 +1246,45 @@
 
         <div id="pane-cli" class="code-pane active">
           <button class="copy-btn" data-copy="#code-cli">Copy</button>
-<pre id="code-cli"><span class="tok-c"># 1. Install the single static Rust binary from crates.io</span>
+<pre id="code-cli"><span class="tok-c"># 1. Install via crates.io (or grab pre-built binaries for 7 platforms on GitHub Releases)</span>
 cargo install texspace
 
-<span class="tok-c"># 2. Pull pre-built shards from R2 (e.g. gb, us_ca, eu, or planet)</span>
+<span class="tok-c"># 2. Pull ultra-compact mobile packs (~5.2 MB SF rooftops + 31.7 MB global base)</span>
+texspace pull --mobile world_base,sf_city --out ./mobile-packs
+texspace query --db ./mobile-packs <span class="tok-s">"4865 Mission St Apt 4B, San Francisco"</span>
+
+<span class="tok-c"># 3. Or pull full server shards + Tier-2.5 buildings &amp; geocode 100k CSV rows in parallel</span>
 texspace pull gb --with-buildings --out ./texspace-data
+texspace batch --db ./texspace-data --input addresses.csv --output geocoded.csv</pre>
+        </div>
 
-<span class="tok-c"># 3. Geocode 100,000 addresses in parallel across all CPU cores</span>
-texspace batch --db ./texspace-data --input addresses.csv --output geocoded.csv
+        <div id="pane-swift" class="code-pane">
+          <button class="copy-btn" data-copy="#code-swift">Copy</button>
+<pre id="code-swift"><span class="tok-k">import</span> Texspace
 
-<span class="tok-c"># 4. Or boot the Pelias-compatible HTTP API + embedded MapLibre demo UI</span>
-texspace serve --db ./texspace-data --host 0.0.0.0 --port 4000</pre>
+<span class="tok-c">// 1. Fetch live R2 catalog &amp; mount world_base.db + any downloaded city packs</span>
+<span class="tok-k">let</span> manager = <span class="tok-k">try</span> TexspacePackManager(packsDirectory: packsDir)
+<span class="tok-k">let</span> catalog = <span class="tok-k">try await</span> manager.fetchCatalog() <span class="tok-c">// shards.texspace.dev/mobile/latest.json</span>
+<span class="tok-k">let</span> engine  = <span class="tok-k">try await</span> manager.openInstalledEngine()
+
+<span class="tok-c">// 2. 100% offline rooftop search &amp; reverse geocode (9.8 MB peak RAM, ~1-5 ms)</span>
+<span class="tok-k">let</span> search = <span class="tok-k">try</span> engine.search(<span class="tok-s">"221B Baker St, London"</span>, options: .init(limit: 3))
+<span class="tok-k">let</span> rev    = <span class="tok-k">try</span> engine.reverse(lat: 48.8584, lon: 2.2945) <span class="tok-c">// Tour Eiffel via world_base</span></pre>
+        </div>
+
+        <div id="pane-kotlin" class="code-pane">
+          <button class="copy-btn" data-copy="#code-kotlin">Copy</button>
+<pre id="code-kotlin"><span class="tok-k">import</span> dev.texspace.*
+
+<span class="tok-c">// 1. Discover &amp; mount installed offline SQLite packs (zero router.db rebuild on device)</span>
+<span class="tok-k">val</span> manager = TexspacePackManager(File(context.filesDir, <span class="tok-s">"texspace_packs"</span>))
+<span class="tok-k">val</span> catalog = manager.fetchCatalog() <span class="tok-c">// 17 pre-built packs on Cloudflare R2</span>
+
+<span class="tok-c">// 2. Thread-safe JNI wrapper around libtexspace_ffi.so (4.4 MB, arm64-v8a/v7a/x86_64)</span>
+manager.openInstalledEngine().use { engine -&gt;
+    <span class="tok-k">val</span> hits = engine.search(<span class="tok-s">"4865 Mission St Apt 4B, San Francisco"</span>)
+    <span class="tok-k">val</span> rev  = engine.reverse(lat = 37.72047, lon = -122.43765)
+}</pre>
         </div>
 
         <div id="pane-http" class="code-pane">
@@ -1040,16 +1305,16 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
 
         <div id="pane-rust" class="code-pane">
           <button class="copy-btn" data-copy="#code-rust">Copy</button>
-<pre id="code-rust"><span class="tok-c">// Cargo.toml: texspace-engine = "0.1"</span>
+<pre id="code-rust"><span class="tok-c">// Cargo.toml: texspace-engine = "0.2"</span>
 <span class="tok-k">use</span> texspace_engine::{QueryOptions, TexspaceEngine};
 
 <span class="tok-k">fn</span> <span class="tok-f">main</span>() -&gt; anyhow::Result&lt;()&gt; {
-    <span class="tok-c">// Zero network calls. Opens memory-mapped SQLite shards in-process.</span>
-    <span class="tok-k">let</span> engine = TexspaceEngine::open(<span class="tok-s">"./texspace-data"</span>)?;
-    <span class="tok-k">let</span> resp = engine.search(<span class="tok-s">"221B Baker St, London"</span>, QueryOptions::default())?;
+    <span class="tok-c">// Opens either a 127-shard planet dir OR a folder of loose mobile *.db packs</span>
+    <span class="tok-k">let</span> engine = TexspaceEngine::open(<span class="tok-s">"./mobile-packs"</span>)?;
+    <span class="tok-k">let</span> resp = engine.query(<span class="tok-s">"221B Baker St, London"</span>, &amp;QueryOptions::default())?;
 
     <span class="tok-k">if let</span> Some(hit) = resp.results.first() {
-        println!(<span class="tok-s">"{} =&gt; ({:.6}, {:.6}) [{:?}]"</span>, hit.label, hit.lat, hit.lon, hit.match_type);
+        println!(<span class="tok-s">"{} =&gt; ({:.6}, {:.6}) [{}]"</span>, hit.label, hit.lat, hit.lon, hit.match_level);
     }
     Ok(())
 }</pre>
@@ -1189,6 +1454,10 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
           <p>The full 127-shard planet (1.21B records, 98 GiB on NVMe) runs with a minimum of <strong>4 GB RAM</strong> (measured <code>65 MB</code> idle heap, peaking at <code>2.0 GB</code> heap / <code>3.9 GB</code> active cgroup memory under saturated 8-core batch load) and <strong>16 GB RAM recommended</strong> so Linux page-caches hot SQLite B-trees. A single state or metro shard (e.g. California or London) needs just <strong>256 MB RAM</strong> (<code>8 MB</code> for single CLI queries).</p>
         </details>
         <details class="faq-item">
+          <summary>Can texspace run completely offline inside iOS and Android mobile apps?</summary>
+          <p>Yes. <code>texspace</code> ships pre-compiled universal iOS/macOS <strong><code>TexspaceFFI.xcframework</code></strong> and Android <strong>JNI</strong> (<code>arm64-v8a</code>, <code>armeabi-v7a</code>, <code>x86_64</code>) native libraries (~<strong>4.4 MB</strong> binary, <strong>9.8 MB</strong> peak dirty memory / <strong>25 MB</strong> RSS across 3 mounted packs). Apps combine a <strong>31.7 MB <code>world_base.db</code></strong> global gazetteer with on-demand <strong>5.1&ndash;43.6 MB</strong> city/metro rooftop packs from <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">shards.texspace.dev/mobile/latest.json</a> with zero router rebuild on device.</p>
+        </details>
+        <details class="faq-item">
           <summary>How fast is texspace compared to Google Maps, Mapbox, Nominatim, and Pelias?</summary>
           <p>On a live 8-vCPU AMD Hetzner CPX42 serving all 127 shards, <code>texspace</code> measures <strong>1.88 ms p50</strong> for reverse geocoding, <strong>4.86 ms p50</strong> for prefix autocomplete, <strong>13.1&ndash;20.5 ms p50</strong> for forward rooftop search (7&ndash;16&times; faster than Google Maps at 90.8 ms, Mapbox at 173.7 ms, and ArcGIS at 212.9 ms), and <strong>111 QPS</strong> sustained parallel batch throughput (~9.6M geocodes/day on one box).</p>
         </details>
@@ -1213,8 +1482,8 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
       </p>
       <div class="btns">
         <a href="/demo" class="btn btn-primary">Launch Full-Screen Map Playground &rarr;</a>
+        <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener" class="btn btn-ghost">Download v0.2.0 Binaries &amp; Mobile SDKs</a>
         <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener" class="btn btn-ghost">cargo install texspace</a>
-        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener" class="btn btn-ghost">View Source on GitHub</a>
       </div>
     </div>
   </div>
@@ -1230,9 +1499,10 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
       </div>
       <div class="footer-links">
         <a href="/demo">/demo</a>
+        <a href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener">mobile-packs</a>
         <a href="/openapi.json">/openapi.json</a>
         <a href="/llms.txt">/llms.txt</a>
-        <a href="/health">/health</a>
+        <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">releases</a>
         <a href="https://crates.io/users/nside" target="_blank" rel="noopener">crates.io</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
@@ -1241,6 +1511,6 @@ curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <
 
   <script src="./assets/shards-data.js"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js"></script>
+  <script src="./assets/app.js?v=2"></script>
 </body>
 </html>

@@ -2,36 +2,38 @@
 
 # 🌍 texspace
 
-**Planet-scale rooftop geocoding in ~1–4 ms on a single machine.**  
-Pure Rust · mmap'd SQLite · S2 Geometry · Zero servers · Zero API bills · `0.0%` Hallucination FPR
+**Planet-scale & offline mobile rooftop geocoding in pure Rust.**  
+From a **4.4 MB offline iOS/Android SDK** (`9.8 MB` RAM) to a **127-shard planet cluster** (`4–16 GB` RAM) · Zero API bills · `0.0%` Hallucination FPR
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-texspace.dev-10b981.svg)](https://texspace.dev)
+[![GitHub Release](https://img.shields.io/github/v/release/nside/texspace?color=38bdf8)](https://github.com/nside/texspace/releases)
 [![crates.io](https://img.shields.io/crates/v/texspace.svg)](https://crates.io/crates/texspace)
-[![Rust](https://img.shields.io/badge/Rust-pure_Rust-orange.svg)](#workspace-architecture)
-[![Storage](https://img.shields.io/badge/Index-mmap_SQLite_+_S2-blue.svg)](#pre-built-planet-shards-cloudflare-r2)
+[![Mobile SDKs](https://img.shields.io/badge/Mobile-iOS_Swift_%2B_Android_Kotlin-10b981.svg)](#mobile-offline-packs--native-sdks-ios--android)
 [![MCP](https://img.shields.io/badge/AI_Agents-Native_MCP_+_OpenAPI_3.1-purple.svg)](#ai-agents--mcp-server)
 [![Cost](https://img.shields.io/badge/Cost-$0_%2F_1M_queries-brightgreen.svg)](#blind-6-continent-global-shootout)
 
-**[Live Interactive Demo &rarr; texspace.dev](https://texspace.dev)** &middot; **[Map &amp; Batch Playground &rarr; texspace.dev/demo](https://texspace.dev/demo)** &middot; **[Rust Crates &rarr; crates.io/crates/texspace](https://crates.io/crates/texspace)**
+**[Live Demo &rarr; texspace.dev](https://texspace.dev)** &middot; **[Map &amp; Batch Playground &rarr; texspace.dev/demo](https://texspace.dev/demo)** &middot; **[Pre-Built Releases (7 Platforms) &rarr; GitHub Releases](https://github.com/nside/texspace/releases)** &middot; **[crates.io](https://crates.io/crates/texspace)**
 
 </div>
 
 ---
 
-`texspace` is a self-hosted, pure-Rust spatial geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over **127 planet-wide SQLite shards** (**73.3M** spatial entities, **390.9M** exact rooftop addresses, **750.7M** S2-clustered Tier-2.5 building rooftops across 59 Tier-1 shards, **2.83M** global postal codes, **17,957** IATA airports — **1.21 billion** total spatial records).
+`texspace` is a self-hosted & offline-mobile pure-Rust spatial geocoding engine implementing **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over **127 planet-wide SQLite shards** (**73.3M** spatial entities, **390.9M** exact rooftop addresses, **750.7M** S2-clustered Tier-2.5 building rooftops across 59 Tier-1 shards, **2.83M** global postal codes, **17,957** IATA airports — **1.21 billion** total spatial records) **plus 17 ultra-compact mobile offline packs** (`5.1–43.6 MB` zstd per metro + `31.7 MB` `world_base.db`).
 
-No Elasticsearch. No Node.js. No `libpostal`. No C++ S2. No API keys, rate limits, or per-query cloud bills. Just one compiled Rust binary reading mmap'd SQLite files straight off NVMe.
+No Elasticsearch. No Node.js. No `libpostal`. No C++ S2. No API keys, rate limits, or per-query cloud bills. Just one compiled Rust binary or **`4.4 MB` native mobile library** reading mmap'd SQLite files straight off NVMe or flash storage.
 
-### 30-Second Quickstart
+### 30-Second Quickstart (Server, Laptop, or Mobile)
 
 ```bash
-# 1. Install the single Rust binary from crates.io (zero external runtime services)
+# Option A: Install via crates.io (or download pre-built binaries from GitHub Releases)
 cargo install texspace
 
-# 2. Pull a regional shard (~161 MB for London, ~344 MB for California, or full planet)
-texspace pull us_ca --out data/us_ca
+# Option B: Try ultra-compact offline mobile packs (5.2 MB SF rooftops + 31.7 MB world base — <2s!)
+texspace pull --mobile world_base,sf_city --out data/mobile
+texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
 
-# 3. Geocode in ~1–4 ms
+# Option C: Pull full server shards (161 MB London, 344 MB California, or full 127-shard planet)
+texspace pull us_ca --with-buildings --out data/us_ca
 texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
 ```
 
@@ -40,14 +42,28 @@ texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112"
   "label": "4865 Mission Street, San Francisco, 94112, California",
   "lat": 37.72047,
   "lon": -122.43765,
-  "match_level": "parcel",
+  "match_level": "rooftop",
   "housenumber": "4865",
   "unit": "Apt 4B",
-  "confidence": 0.99,
+  "confidence": 0.96,
   "conflicting_tokens": [],
-  "latency_ms": 1.26
+  "ms": 3.15
 }
 ```
+
+### Pre-Built Binaries & Mobile SDK Archives ([GitHub Releases](https://github.com/nside/texspace/releases))
+
+Every tagged release (`v0.2.0+`) ships automated, SHA-256 checksummed native builds across **7 platforms** — zero Rust toolchain required:
+
+| Platform | Target / Architecture | Contents |
+|---|---|---|
+| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `texspace` CLI, `libtexspace_ffi.so`, `libtexspace_ffi.a`, `include/texspace.h` |
+| **Linux (ARM64)** | `aarch64-unknown-linux-gnu` | `texspace` CLI, `libtexspace_ffi.so`, `libtexspace_ffi.a`, `include/texspace.h` |
+| **macOS (Apple Silicon)** | `aarch64-apple-darwin` | `texspace` CLI, `libtexspace_ffi.dylib`, `libtexspace_ffi.a`, `include/texspace.h` |
+| **macOS (Intel)** | `x86_64-apple-darwin` | `texspace` CLI, `libtexspace_ffi.dylib`, `libtexspace_ffi.a`, `include/texspace.h` |
+| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `texspace.exe`, `texspace_ffi.dll`, `texspace_ffi.dll.lib`, `include/texspace.h` |
+| **iOS & macOS Mobile** | `TexspaceFFI.xcframework.zip` | Universal `ios-arm64` + `ios-arm64_x86_64-simulator` + `macos-arm64_x86_64` |
+| **Android Mobile (JNI)** | `texspace-android-jni.zip` | `arm64-v8a`, `armeabi-v7a`, `x86_64` `libtexspace_ffi.so` + JNI C bridge + Kotlin SDK |
 
 ---
 
@@ -180,8 +196,9 @@ Measured directly on the live full-planet production node (`texspace.dev`: Hetzn
 
 ### Recommended Hardware by Scope
 
-| Scope | Shards | Min RAM | Recommended RAM | Disk (NVMe) | Typical Machine |
+| Scope | Shards / Packs | Min RAM | Recommended RAM | Disk / Flash | Typical Target |
 |---|---:|---:|---:|---:|---|
+| **Mobile / Edge** (`world_base` + city packs) | 1–5 packs | **`10 MB`** *(9.8 MB dirty / 25 MB RSS)* | `32 – 64 MB` | `16 – 190 MB` *(5–44 MB zstd)* | **iOS, Android, vehicles, drones, rugged field tablets** |
 | **Metro / State** (`us_ca`, `gb_lon`, `us_hi`) | 1 | `256 MB` | `512 MB – 1 GB` | `0.2 – 0.8 GB` | Raspberry Pi / `$4/mo` VPS / laptop |
 | **Country** (`gb`, `de`, `fr`, `jp`) | 5–8 | `1 GB` | `2 – 4 GB` | `3 – 8 GB` | 2 vCPU VPS (`~$7/mo`) |
 | **Continent** (`us` or `eu`) | 30–52 | `2 GB` | `8 GB` | `25 – 35 GB` | 4 vCPU NVMe VPS (`~$15–25/mo`) |
@@ -214,7 +231,16 @@ Don't want to spend hours ingesting Overture/OSM/GeoNames? Pull verified, zstd-c
 
 ## Mobile Offline Packs & Native SDKs (iOS & Android)
 
-Embed offline rooftop geocoding directly inside iOS, Android, and edge apps using **`libtexspace_ffi` (`4.4 MB`)**, **`9.8 MB` peak memory footprint** (`25.0 MB` RSS across 3 mounted packs), and **17 pre-built mobile offline packs** live on Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) — zero `router.db` rebuild on device:
+<p align="center">
+  <img src="site/assets/mobile-offline-plate.jpg" alt="texspace offline mobile rooftop geocoding and modular city SQLite data packs" width="760" />
+</p>
+
+Cloud geocoding APIs fail in underground garages, rural delivery routes, aircraft cockpits, and air-gapped field ops—and charge per lookup. `texspace` embeds directly inside **iOS**, **Android**, and **edge/embedded** apps using **`libtexspace_ffi` (`4.4 MB`)**, **`9.8 MB` peak dirty memory** (`25.0 MB` RSS across 3 mounted packs), and **17 pre-built mobile offline packs** streamed live from Cloudflare R2 (`https://shards.texspace.dev/mobile/latest.json`) with **zero `router.db` rebuild on device**:
+
+- **Last-Mile Delivery & Fleet Apps:** Resolve exact rooftops & sub-premise units (`Apt 4B`, `Suite 200`) offline in dead zones.
+- **Field Service, Utilities & Offline GIS:** Mount private asset/pole/depot overlay packs (`--overlay`) alongside metro packs with zero cellular data egress.
+- **Emergency, Aviation & Maritime:** Sub-millisecond offline reverse geocoding (`0.28–1.10 ms`) + all `17,957` IATA airports when networks fail.
+- **In-Vehicle, Drones & Robotics:** Link `libtexspace_ffi.a` statically on Linux ARM64, iOS, or Android with zero background daemons.
 
 ```bash
 # List all 17 mobile offline packs (global base + 16 major metros)
@@ -225,7 +251,7 @@ texspace pull --mobile world_base,sf_city --out data/mobile
 
 # Engine auto-mounts all *.db mobile packs in the directory (`multi_pack` mode)
 texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco"
-texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through to world_base.db
+texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through seamlessly to world_base.db
 ```
 
 | Pack ID | zstd Download | On Disk | Coverage |
@@ -237,9 +263,30 @@ texspace query --db data/mobile "Tour Eiffel, Paris"   # falls through to world_
 | **`tokyo` / `paris` / `nyc_metro` / `sf_bay` / `la_metro`** | **`21.2 – 35.7 MB`** | `68 – 119 MB` | Megacity rooftops (`393k – 1.19M` kept anchors representing up to `3.09M` addresses) |
 | **`london`** | **`43.6 MB`** | `189.8 MB` | Greater London rooftops + full 7-char UK postcodes (`SW1A 1AA`) |
 
-- **iOS / macOS Swift Package:** [`mobile/ios/`](mobile/ios/) (`TexspaceEngine`, `TexspacePackManager`, `build_xcframework.sh`)
-- **Android Kotlin / JNI Library:** [`mobile/android/`](mobile/android/) (`TexspaceEngine.kt`, `TexspacePackManager.kt`, `build_android_libs.sh`)
-- **Custom City Packs:** Build any custom bounding-box pack in seconds directly from existing shards with `texspace pack-mobile metro --from data/global --id my_city --bbox ...` — see [`mobile/README.md`](mobile/README.md).
+**iOS / macOS (Swift Package — [`mobile/ios/`](mobile/ios/), pre-compiled `TexspaceFFI.xcframework.zip` on [Releases](https://github.com/nside/texspace/releases)):**
+```swift
+import Texspace
+
+let manager = try TexspacePackManager(packsDirectory: packsDir)
+let catalog = try await manager.fetchCatalog()          // shards.texspace.dev/mobile/latest.json
+let engine  = try await manager.openInstalledEngine()   // auto-mounts world_base.db + metro *.db
+let hits    = try engine.search("221B Baker St, London", options: .init(limit: 3))
+let rev     = try engine.reverse(lat: 48.8584, lon: 2.2945) // 0.28ms via world_base.db
+```
+
+**Android (Kotlin + JNI — [`mobile/android/`](mobile/android/), pre-compiled `texspace-android-jni.zip` on [Releases](https://github.com/nside/texspace/releases)):**
+```kotlin
+import dev.texspace.*
+
+val manager = TexspacePackManager(File(context.filesDir, "texspace_packs"))
+val catalog = manager.fetchCatalog()
+manager.openInstalledEngine().use { engine ->
+    val hits = engine.search("4865 Mission St Apt 4B, San Francisco")
+    val rev  = engine.reverse(lat = 37.72047, lon = -122.43765)
+}
+```
+
+- **Build custom city packs:** Extract any custom bounding box in seconds directly from existing shards via `texspace pack-mobile metro --from data/global --id my_city --bbox ...` — see [`mobile/README.md`](mobile/README.md).
 
 ---
 

@@ -828,15 +828,17 @@
   // 6. Code Tabs & Live Hero Mouse Coordinates
   // ---------------------------------------------------------------------------
   function initCodeTabs() {
-    const tabs = document.querySelectorAll('.code-tab');
-    const panes = document.querySelectorAll('.code-pane');
-    tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const id = tab.getAttribute('data-tab');
-        tabs.forEach((t) => t.classList.remove('active'));
-        panes.forEach((p) => p.classList.remove('active'));
-        tab.classList.add('active');
-        document.getElementById(`pane-${id}`)?.classList.add('active');
+    document.querySelectorAll('.code-shell').forEach((shell) => {
+      const tabs = shell.querySelectorAll('.code-tab');
+      const panes = shell.querySelectorAll('.code-pane');
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const id = tab.getAttribute('data-tab');
+          tabs.forEach((t) => t.classList.remove('active'));
+          panes.forEach((p) => p.classList.remove('active'));
+          tab.classList.add('active');
+          shell.querySelector(`#pane-${id}`)?.classList.add('active');
+        });
       });
     });
   }
