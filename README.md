@@ -2,10 +2,10 @@
 
 A Rust geocoder implementing TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over memory-mapped SQLite shards and S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, and GeoNames.
 
-It runs as a CLI, HTTP server, embeddable Rust crate, C/Python library, or offline mobile library on iOS and Android without Elasticsearch, PostgreSQL, or `libpostal`.
+It runs as a CLI, HTTP server, embeddable Rust crate, native DuckDB SQL extension, C/Python library, or offline mobile library on iOS and Android without Elasticsearch, PostgreSQL, or `libpostal`.
 
 - Live demo: [texspace.dev](https://texspace.dev) / [texspace.dev/demo](https://texspace.dev/demo)
-- Releases (7 platforms + iOS/Android archives): [GitHub Releases](https://github.com/nside/texspace/releases)
+- Releases (7 platforms + DuckDB + iOS/Android archives): [GitHub Releases](https://github.com/nside/texspace/releases)
 - Crates: [crates.io/crates/texspace](https://crates.io/crates/texspace)
 
 ## Quickstart
@@ -65,22 +65,23 @@ query
 ```
 
 1. **Spatial footprints (`crates/spatial`):** Entities and normalized attributes are stored as S2 `CellUnion` coverings in SQLite `WITHOUT ROWID` tables using sign-bit-flipped Hilbert keys for B-tree range scans.
-2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `1.88 GB` `router.db`, plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
-3. **Subsequence search, romanization & lazy rescue (`crates/text/src/romanize.rs`, `crates/engine/src/subsequence.rs`, `resolve.rs`, `rescue.rs`):** Contiguous query token spans (`u64` bitmasks) are looked up exact-first, intersected via galloping S2 union in RAM, and lazily expanded inside spatial focuses for typos, omitted suffixes/given names, Double Metaphone phonetic variants, and automatic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai).
-4. **Address resolution (`crates/index/src/reader.rs`):** Resolves house numbers in order: parcel polygon, exact rooftop point, building-snapped interpolation (using S2-L16 building footprints), then curved polyline interpolation.
+2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `2.79 GB` `router.db` (`36.9M` attributes, `17.9M` APNs, `4.0M` admin places), plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
+3. **Subsequence search, romanization & lazy rescue (`crates/text/src/romanize.rs`, `crates/engine/src/subsequence.rs`, `resolve.rs`, `rescue.rs`):** Contiguous query token spans (`u64` bitmasks) are looked up exact-first, intersected via bounded galloping S2 union in RAM, and lazily expanded inside spatial focuses for typos, omitted suffixes/given names, Double Metaphone phonetic variants, and automatic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai).
+4. **Address resolution & conflation (`crates/index/src/reader.rs`, `crates/engine/src/router.rs`):** Resolves house numbers in order: parcel polygon, exact rooftop point, building-snapped interpolation (using S2-L16 building footprints), then curved polyline interpolation — with locality-polygon containment guards, coincident alias-street fallback, and deterministic multi-source conflation promoting overlapping rooftop hits to authoritative Tier-1 parcel polygons.
 
 ## Resource usage
 
-Measured on a single Hetzner CPX42 (8 vCPU, 16 GB RAM, NVMe) hosting all 128 planet shards + 59 building sidecars + `geoip.db` (~100 GiB on disk), and on Apple Silicon for mobile packs:
+Measured on a single Hetzner CPX42 (8 vCPU, 16 GB RAM, NVMe) hosting all 128 planet shards + 59 building sidecars + 12 parcel sidecars + `geoip.db` + `tz.db` (`116.7 GB` raw / `38.5 GB` zstd), and on Apple Silicon for mobile packs:
 
 | Scope | Packs / Shards | Min RAM | Disk (raw / zstd) | Notes |
 |---|---:|---:|---:|---|
 | Mobile (`world_base` + city) | 1–5 packs | ~10 MB dirty (~25 MB RSS) | 16–190 MB / 5–44 MB per metro | iOS Swift & Android Kotlin SDKs (`mobile/`) |
-| State / Metro (`us_ca`, `gb_lon`) | 1 shard | 256 MB | 0.2–0.8 GB | Single laptop or small VPS |
+| State / Metro (`us_ca`, `gb_lon`) | 1 shard | 256 MB | 0.2–1.0 GB | Single laptop or small VPS |
 | Continent (`us` or `eu`) | 30–52 shards | 2 GB | 25–35 GB | 4 vCPU NVMe VPS |
-| Full planet + GeoIP | 128 shards + `geoip.db` | 4 GB (16 GB rec.) | ~100 GiB / 34.3 GB | ~65 MB idle heap; OS page cache handles hot pages |
+| Full planet (core + router) | 128 shards + `router.db` | 4 GB (16 GB rec.) | 63.8 GB / 22.3 GB | ~65 MB idle heap; OS page cache handles hot pages |
+| Full planet (`--with-all`) | +59 buildings, 12 parcels, GeoIP, TZ | 4 GB (16 GB rec.) | 116.7 GB / 38.5 GB | Includes 18.56M parcel polygons, GeoIP & IANA TZ |
 
-On the 8-vCPU full-planet box, `/v1/geoip` runs at `~0.02 ms` (15–40 µs), `/v1/reverse` around `1.3–1.9 ms` p50, `/v1/autocomplete` `3.5–4.9 ms` p50, `/v1/search` `21–24 ms` p50, and parallel `/v1/batch` ~111 queries/sec.
+On the 8-vCPU full-planet box, `/v1/geoip` runs at `~0.02 ms` (15–40 µs), `/v1/timezone` `<0.3 ms`, `/v1/reverse` around `1.3–1.9 ms` p50, `/v1/autocomplete` `3.5–4.9 ms` p50, `/v1/search` `21–24 ms` p50, and parallel `/v1/batch` ~111 queries/sec.
 
 ## Interfaces
 
@@ -94,6 +95,9 @@ texspace autocomplete --db data/global "4865 Miss" --focus-lat 37.72 --focus-lon
 texspace nearby --db data/global "hospitals within 3km of SFO"
 texspace geoip --db data/global 8.8.8.8 2606:4700:4700::1111
 texspace timezone --db data/global --lat 37.7749 --lon -122.4194
+texspace pull --list
+texspace update --db data/global --check
+texspace update --db data/global --prune-delta
 texspace sync-osm --db data/global --source minute --watch
 texspace apply-osc --db data/global local_diff.osc.gz
 texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
@@ -168,10 +172,12 @@ docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=us_ca tex
 | [`crates/index`](crates/index) | Partitioned SQLite builder, reader, `router.db`, mobile pack extractor, integrity audit |
 | [`crates/engine`](crates/engine) | Thread-local mmap reader pool, TEXSPACE DFS, focus-scoped rescue, 4-tier address lookup, GBDT ranker, reverse/autocomplete/nearby |
 | [`crates/cli`](crates/cli) | `texspace` CLI, Axum HTTP server, embedded MapLibre demo UI, stdio MCP server |
-| [`crates/ffi`](crates/ffi) | C ABI (`cdylib` + `staticlib`), `ruzstd` decompression helper, Python ctypes bindings ([`python/texspace`](python/texspace)) |
+| [`crates/ffi`](crates/ffi) | C ABI (`cdylib` + `staticlib`), thread-safe cached-engine Rayon batch helpers, `ruzstd` decompression, Python ctypes bindings ([`python/texspace`](python/texspace)) |
+| [`duckdb/`](duckdb) | Native DuckDB C-API loadable extension (`texspace.duckdb_extension`) exposing 6 vectorized SQL functions |
 
 ## Live updates, romanization & coverage notes
 
+- **One-command incremental DB updates (`texspace update`):** `texspace pull` records installed presets, shards, optional sidecars, and verified compressed SHA-256 digests in `<db>/.texspace-manifest.json`. Running `texspace update --db <dir>` (or `--check` for a dry-run) diffs local state against `latest.json`, downloads and atomically swaps **only** changed or newly added shards/sidecars (with per-file resumable checkpointing, automatic regional `router.db` rebuild, optional `--prune-delta` to clear stale `osm_delta.db` after monthly upgrades, `file://` local mirror support, and seamless auto-inference for existing pre-v0.3.0 directories).
 - **Live incremental OSM diff replication:** `texspace sync-osm` (or `texspace serve --osm-sync minute|hour|day`) streams official OpenStreetMap `.osc.gz` changefiles in pure Rust and atomically hot-reloads `<db>/osm_delta.db` (including `<delete>` tombstones against immutable base shards) with zero server downtime. Offline `.osc` / `.osc.gz` files can also be applied via `texspace apply-osc`.
 - **Automatic non-Latin romanization:** `crates/text/src/romanize.rs` deterministically romanizes Chinese Hanzi (Pinyin), Japanese Kana (Hepburn), Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai at both index build time and focus-scoped query time (so native-only streets like `建国门外大街` in Beijing or `Тверская улица` in Moscow resolve when queried in Latin script even without upstream `name:en`). Japanese Kanji readings without Kana/aliases still depend on upstream `name:en` where available.
 - **Global rooftop & cadastral parcel coverage:** All **128 / 128** planet shards carry rooftop address coverage (**416.2M** rooftop points total, zero zero-rooftop shards) combining Overture Maps, OpenAddresses, and Geofabrik OSM PBF extracts (`scripts/enrich_osm_addresses.py` across 44 global regions). Twelve shards also bundle `parcels.db` cadastral polygon sidecars (**18.56M** polygons across Texas StratMap `us_tx`, NYC MapPLUTO `us_ny`, Washington DC `us_dc`, California `us_ca`, Hawaii `us_hi`, Vancouver `ca_bc`, and all 6 French shards via Cadastre Etalab; extensible via `texspace build-parcels` and `scripts/build_parcels.py`). Regions with sparser upstream OSM `addr:*` tagging can be supplemented with custom overlays (`texspace build-overlay`).
