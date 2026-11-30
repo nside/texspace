@@ -74,30 +74,20 @@
     const el = document.getElementById('hero-map');
     if (!el || typeof window.maplibregl === 'undefined') return;
 
-    const CARTO_DARK_STYLE = {
-      version: 8,
-      sources: {
-        carto: {
-          type: 'raster',
-          tiles: [
-            'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-            'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-            'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          ],
-          tileSize: 256,
-          attribution: '© OpenStreetMap contributors © CARTO',
-        },
-      },
-      layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }],
-    };
-
     try {
       heroMap = new window.maplibregl.Map({
         container: 'hero-map',
-        style: CARTO_DARK_STYLE,
+        style: 'https://tiles.openfreemap.org/styles/dark',
         center: [-0.12764, 51.503396],
-        zoom: 15.2,
+        zoom: 15.6,
         attributionControl: false,
+      });
+      let triedFallback = false;
+      heroMap.on('error', () => {
+        if (!triedFallback) {
+          triedFallback = true;
+          heroMap.setStyle('https://tiles.openfreemap.org/styles/fiord');
+        }
       });
       heroMap.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
       heroMap.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');

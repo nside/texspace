@@ -13,3 +13,5 @@ Pre-built geographic index shards distributed via `texspace pull` (Cloudflare R2
 - **IPtoASN** (offline BGP ASN & organization ranges compiled into `geoip.db`): Public Domain Dedication and License (**PDDL-1.0**). Source: https://iptoasn.com/
 - **timezone-boundary-builder** (global IANA timezone polygons including oceans compiled into `tz.db`): Derived from OpenStreetMap contributors, licensed under the **Open Database License (ODbL-1.0)**. Source: https://github.com/evansiroky/timezone-boundary-builder
 - **IANA Time Zone Database (TZDB / TZif v2/v3 rules)** (historical, current, and future DST transition rules embedded inside `tz.db`): Public Domain. Source: https://www.iana.org/time-zones
+- **Cadastre de France (Etalab / DGFiP)** (cadastral parcel polygons compiled into French `parcels.db` sidecars): Licensed under **Licence Ouverte / Open Licence 2.0**. Source: https://cadastre.data.gouv.fr/
+- **City of Vancouver Open Data** (property parcel polygons compiled into `ca_bc/parcels.db`): Licensed under the **Open Government Licence – Vancouver**. Source: https://opendata.vancouver.ca/

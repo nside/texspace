@@ -467,6 +467,30 @@ pre code, .cmd-bar code {
   box-shadow: 0 0 0 4px rgba(45, 212, 160, 0.25);
 }
 
+.hero-map .maplibregl-ctrl-group {
+  background: rgba(15, 18, 23, 0.92);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: none;
+}
+.hero-map .maplibregl-ctrl-group button {
+  background: transparent;
+  border-color: var(--line);
+}
+.hero-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.85);
+}
+.hero-map .maplibregl-ctrl-attrib {
+  background: rgba(10, 12, 15, 0.85);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 10px;
+}
+.hero-map .maplibregl-ctrl-attrib a {
+  color: var(--text-2);
+}
+
 /* Sections */
 .section {
   padding: 68px 0;

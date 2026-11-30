@@ -434,8 +434,10 @@ pub(crate) fn extract_apn_candidates(raw_query: &str) -> Vec<String> {
         let trimmed = raw_tok.trim_matches(|c: char| matches!(c, ',' | ';' | '(' | ')'));
         let norm = normalize_apn(trimmed);
         let digit_count = norm.chars().filter(|c| c.is_ascii_digit()).count();
-        // APNs / TMKs are 6-12 alphanumeric chars with >= 5 digits (excludes 5-digit ZIP codes).
-        if (6..=12).contains(&norm.len()) && digit_count >= 5 && !cands.contains(&norm) {
+        // Global APNs / TMKs / cadastral IDs (e.g., US 7-10 digits, French 14-char INSEE
+        // parcel IDs like "75104000AE0003", Spanish 20-char Catastro refs): 6-20 alphanumeric
+        // chars with >= 5 digits (excludes 5-digit ZIP codes and ordinary words).
+        if (6..=20).contains(&norm.len()) && digit_count >= 5 && !cands.contains(&norm) {
             cands.push(norm);
         }
     }

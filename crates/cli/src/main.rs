@@ -176,9 +176,13 @@ enum Commands {
         #[arg(long)]
         core: PathBuf,
 
-        /// Parcel CSV (WKT) or GeoJSON file(s) / directory(ies)
+        /// Parcel CSV/TSV/GeoJSON/NDJSON (plain or `.gz`) file(s) or directory(ies)
         #[arg(long)]
         parcels: Vec<PathBuf>,
+
+        /// Optional bounding box filter (min_lat,min_lon,max_lat,max_lon)
+        #[arg(long, allow_hyphen_values = true)]
+        bbox: Option<String>,
 
         /// Output `parcels.db` path (e.g. data/index/shards/ca/parcels.db)
         #[arg(long, short = 'o')]
@@ -968,11 +972,18 @@ async fn main() -> Result<()> {
         Commands::BuildParcels {
             core,
             parcels: parcel_paths,
+            bbox,
             out,
         } => {
+            let bbox_filter = parse_bbox(bbox.as_deref())?;
             let mut parcel_rows = Vec::new();
             for p in parcel_paths {
                 parcel_rows.extend(parcels::read_parcels_path(&p)?);
+            }
+            if let Some((min_la, min_lo, max_la, max_lo)) = bbox_filter {
+                parcel_rows.retain(|p| {
+                    p.lat >= min_la && p.lat <= max_la && p.lon >= min_lo && p.lon <= max_lo
+                });
             }
             let report = IndexBuilder::build_parcels_db(&core, &out, parcel_rows)?;
             println!(
@@ -1135,7 +1146,7 @@ async fn main() -> Result<()> {
 
         Commands::ExtractOsmAddresses { osm, out } => {
             let t0 = Instant::now();
-            let parsed = osm::read_osm_pbf(&osm)?;
+            let addresses = osm::read_osm_addresses_only(&osm)?;
             if let Some(parent) = out.parent() {
                 if !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent)?;
@@ -1143,7 +1154,7 @@ async fn main() -> Result<()> {
             }
             let mut wtr = csv::Writer::from_path(&out)?;
             wtr.write_record(["LON", "LAT", "NUMBER", "STREET", "CITY", "POSTCODE"])?;
-            for a in &parsed.addresses {
+            for a in &addresses {
                 wtr.write_record([
                     format!("{:.6}", a.lon),
                     format!("{:.6}", a.lat),
@@ -1156,7 +1167,7 @@ async fn main() -> Result<()> {
             wtr.flush()?;
             println!(
                 "Extracted {} OSM rooftop addresses from {} -> {} in {:.2}s",
-                parsed.addresses.len(),
+                addresses.len(),
                 osm.display(),
                 out.display(),
                 t0.elapsed().as_secs_f64()

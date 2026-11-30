@@ -456,25 +456,11 @@ const SAMPLE_BATCH = [
 ];
 
 const STADIA_API_KEY = __STADIA_API_KEY_JSON__;
-const CARTO_DARK_STYLE = {
-  version: 8,
-  sources: {
-    carto: {
-      type: 'raster',
-      tiles: [
-        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
-      ],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors © CARTO'
-    }
-  },
-  layers: [{ id: 'carto-dark', type: 'raster', source: 'carto' }]
-};
+const OPENFREEMAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const OPENFREEMAP_FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
 const MAP_STYLE = STADIA_API_KEY
   ? `https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json?api_key=${encodeURIComponent(STADIA_API_KEY)}`
-  : CARTO_DARK_STYLE;
+  : OPENFREEMAP_DARK_STYLE;
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -482,12 +468,15 @@ const map = new maplibregl.Map({
   center: [-15, 28],
   zoom: 2.1
 });
-let fellBackToCarto = !STADIA_API_KEY;
+let fallbackStage = STADIA_API_KEY ? 0 : 1;
 map.on('error', (e) => {
   const status = e?.error?.status;
-  if (!fellBackToCarto && (status === 401 || status === 402 || status === 403 || status === 429 || String(e?.error?.message || '').includes('stadiamaps'))) {
-    fellBackToCarto = true;
-    map.setStyle(CARTO_DARK_STYLE);
+  if (fallbackStage === 0 && (status === 401 || status === 402 || status === 403 || status === 429 || String(e?.error?.message || '').includes('stadiamaps'))) {
+    fallbackStage = 1;
+    map.setStyle(OPENFREEMAP_DARK_STYLE);
+  } else if (fallbackStage === 1) {
+    fallbackStage = 2;
+    map.setStyle(OPENFREEMAP_FALLBACK_STYLE);
   }
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-left');
