@@ -253,6 +253,25 @@
     .legend { bottom: 8px; left: 8px; right: 8px; padding: 5px 8px; font-size: 10px; flex-wrap: wrap; gap: 6px; justify-content: center; }
     .footer { padding: 7px 12px; font-size: 10px; flex-wrap: wrap; gap: 4px; }
   }
+
+  .maplibregl-ctrl-group {
+    background: rgba(13, 18, 28, 0.92) !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: none !important;
+  }
+  .maplibregl-ctrl-group button + button {
+    border-top: 1px solid var(--border) !important;
+  }
+  .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(0.88);
+  }
+  .maplibregl-ctrl-attrib {
+    background: rgba(13, 18, 28, 0.88) !important;
+    color: var(--muted) !important;
+    border: 1px solid var(--border) !important;
+    font-size: 10px !important;
+  }
+  .maplibregl-ctrl-attrib a { color: var(--muted) !important; }
 </style>
 </head>
 <body>
@@ -455,27 +474,20 @@ const SAMPLE_BATCH = [
   "9999 Zyxqwk Blvd, San Francisco, CA 94112"
 ];
 
-const STADIA_API_KEY = __STADIA_API_KEY_JSON__;
+const _STADIA_API_KEY = __STADIA_API_KEY_JSON__;
 const OPENFREEMAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const OPENFREEMAP_FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
-const MAP_STYLE = STADIA_API_KEY
-  ? `https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json?api_key=${encodeURIComponent(STADIA_API_KEY)}`
-  : OPENFREEMAP_DARK_STYLE;
 
 const map = new maplibregl.Map({
   container: 'map',
-  style: MAP_STYLE,
-  center: [-15, 28],
-  zoom: 2.1
+  style: OPENFREEMAP_DARK_STYLE,
+  center: [-0.1276, 51.5034],
+  zoom: 15.2
 });
-let fallbackStage = STADIA_API_KEY ? 0 : 1;
-map.on('error', (e) => {
-  const status = e?.error?.status;
-  if (fallbackStage === 0 && (status === 401 || status === 402 || status === 403 || status === 429 || String(e?.error?.message || '').includes('stadiamaps'))) {
-    fallbackStage = 1;
-    map.setStyle(OPENFREEMAP_DARK_STYLE);
-  } else if (fallbackStage === 1) {
-    fallbackStage = 2;
+let triedFallback = false;
+map.on('error', () => {
+  if (!triedFallback) {
+    triedFallback = true;
     map.setStyle(OPENFREEMAP_FALLBACK_STYLE);
   }
 });
@@ -489,9 +501,11 @@ let csvMeta = null;
 function clearMarkers() {
   markers.forEach(m => m.remove());
   markers = [];
-  if (map.getLayer('parcel-fill')) map.removeLayer('parcel-fill');
-  if (map.getLayer('parcel-line')) map.removeLayer('parcel-line');
-  if (map.getSource('parcel-src')) map.removeSource('parcel-src');
+  if (map.isStyleLoaded()) {
+    if (map.getLayer('parcel-fill')) map.removeLayer('parcel-fill');
+    if (map.getLayer('parcel-line')) map.removeLayer('parcel-line');
+    if (map.getSource('parcel-src')) map.removeSource('parcel-src');
+  }
 }
 
 function levelColor(lvl) {
@@ -910,10 +924,8 @@ document.getElementById('st-go').addEventListener('click', async () => {
 });
 
 // Auto-run query from ?q=... or an iconic global query on load
-map.on('load', () => {
-  const initQ = new URLSearchParams(window.location.search).get('q') || '350 5th Ave Apt 4B, New York, NY 10118';
-  runSearch(initQ);
-});
+const initQ = new URLSearchParams(window.location.search).get('q') || '350 5th Ave Apt 4B, New York, NY 10118';
+runSearch(initQ);
 </script>
 </body>
 </html>
