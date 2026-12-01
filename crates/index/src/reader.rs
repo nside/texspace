@@ -1995,7 +1995,7 @@ fn find_capped_extrapolation(
             let frac = (delta as f64) / (span as f64);
             let extrap_m = step_dist * frac;
             if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
-                let eff_frac = if extrap_m > 600.0 && extrap_m > 1e-6 {
+                let eff_frac = if extrap_m > 600.0 {
                     frac * (600.0 / extrap_m)
                 } else {
                     frac
@@ -2015,7 +2015,7 @@ fn find_capped_extrapolation(
             let frac = (delta as f64) / (span as f64);
             let extrap_m = step_dist * frac;
             if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
-                let eff_frac = if extrap_m > 600.0 && extrap_m > 1e-6 {
+                let eff_frac = if extrap_m > 600.0 {
                     frac * (600.0 / extrap_m)
                 } else {
                     frac

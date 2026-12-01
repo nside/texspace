@@ -2572,13 +2572,21 @@ fn download_and_install_artifact(
     } else if !url.starts_with("http://") && !url.starts_with("https://") {
         std::fs::copy(&url, &tmp_zst).with_context(|| format!("copying local artifact {url}"))?;
     } else {
+        // Append a content-hash query tag so immutable CDN edge caches never serve a stale blob
+        // after an in-place shard refresh under the same release prefix.
+        let fetch_url = if !art.sha256.is_empty() && !url.contains('?') {
+            let tag: String = art.sha256.chars().take(12).collect();
+            format!("{url}?v={tag}")
+        } else {
+            url.clone()
+        };
         let st = std::process::Command::new("curl")
             .args(["-fsSL", "--retry", "3", "-o"])
             .arg(&tmp_zst)
-            .arg(&url)
+            .arg(&fetch_url)
             .status()
-            .with_context(|| format!("downloading {url}"))?;
-        anyhow::ensure!(st.success(), "curl failed for {url}");
+            .with_context(|| format!("downloading {fetch_url}"))?;
+        anyhow::ensure!(st.success(), "curl failed for {fetch_url}");
     }
 
     if let Err(e) = verify_sha256(&tmp_zst, &art.sha256) {
