@@ -1,6 +1,6 @@
 //! Global shard routing (`router.txg` ATTR + ADMIN prominence) and query span generation.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
 use texspace_spatial::haversine_meters;
@@ -270,7 +270,7 @@ pub(super) fn route_query_shards(
         // `top_shards` prominence weighting): only fires when `pop_q8` genuinely differentiates shards
         // (never on uniform country-wide ties like `"united states"` across 52 US shards).
         if shard_cnt > 1.0 && is_admin_prominence_span(sc) {
-            let mut best_by_shard: HashMap<usize, (u8, u8)> = HashMap::new();
+            let mut best_by_shard: BTreeMap<usize, (u8, u8)> = BTreeMap::new();
             for f in router.find_admin_prefix_blocks(&sc.raw_norm, 2) {
                 if let Some(rows) = admin_block_map.get(&f.block.offset) {
                     for r in rows {
@@ -295,7 +295,11 @@ pub(super) fn route_query_shards(
                     .into_iter()
                     .map(|(sid, (pop, lyr))| (sid, pop, lyr))
                     .collect();
-                top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+                top.sort_by(|a, b| {
+                    b.1.cmp(&a.1)
+                        .then_with(|| a.2.cmp(&b.2))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
                 let total_admin_shards = top.len();
                 top.truncate(6);
                 let top_pop = top[0].1;
@@ -342,7 +346,9 @@ pub(super) fn route_query_shards(
     ranked.sort_by(|a, b| {
         let sa = (a.1 as f64) * 1.15 + a.2;
         let sb = (b.1 as f64) * 1.15 + b.2;
-        sb.total_cmp(&sa).then_with(|| b.1.cmp(&a.1))
+        sb.total_cmp(&sa)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.0.cmp(&b.0))
     });
 
     let take_n = if ranked.len() >= 2

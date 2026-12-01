@@ -1,9 +1,10 @@
 //! Unified, transparent candidate scoring, postcode concordance, house-hit unpacking, and deduplication.
 
 use texspace_spatial::haversine_meters;
-use texspace_text::normalize_attribute;
+use texspace_text::{normalize_attribute, score_and_calibrate, RankFeatures};
 use texspace_text::query_parse::*;
 
+use crate::codec::NO_ADMIN;
 use crate::format::*;
 use super::house::{HouseHit, snap_street_to_anchor};
 use super::types::*;
@@ -16,6 +17,7 @@ pub(super) struct ResolvedHouse {
     pub layer: &'static str,
     pub apn: Option<String>,
     pub postcode: Option<String>,
+    pub locality_override: u32,
     pub precision_boost: f64,
 }
 
@@ -35,6 +37,7 @@ pub(super) fn unpack_house_hit(
             layer: "parcel",
             apn: (!a.apn.is_empty()).then(|| a.apn.clone()),
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
+            locality_override: a.locality_override,
             precision_boost: 3.8,
         },
         Some(HouseHit::Rooftop(a)) => ResolvedHouse {
@@ -44,6 +47,7 @@ pub(super) fn unpack_house_hit(
             layer: "address",
             apn: None,
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
+            locality_override: a.locality_override,
             precision_boost: 3.4,
         },
         Some(HouseHit::Interpolated { lat, lon, postcode }) => ResolvedHouse {
@@ -53,6 +57,7 @@ pub(super) fn unpack_house_hit(
             layer: "address",
             apn: None,
             postcode,
+            locality_override: NO_ADMIN,
             precision_boost: if is_rescued { 1.9 } else { 2.1 },
         },
         None => {
@@ -68,6 +73,7 @@ pub(super) fn unpack_house_hit(
                 layer: "street",
                 apn: None,
                 postcode: None,
+                locality_override: NO_ADMIN,
                 precision_boost: if is_rescued { 0.4 } else { 0.6 },
             }
         }
@@ -166,7 +172,10 @@ pub(super) fn collect_conflicting_tokens(
         .collect()
 }
 
-/// Transparent feature inputs for address/entity ranking (all weights in one place).
+/// `texspace_ingest::Source::Overture` discriminant (`5`).
+pub(super) const SOURCE_OVERTURE: u8 = 5;
+
+/// Transparent feature inputs for address/entity ranking (shared learned GBDT + calibration).
 pub(super) struct ScoreInputs {
     pub coverage: f64,
     pub idf_sum: f64,
@@ -179,12 +188,18 @@ pub(super) struct ScoreInputs {
     pub fine_unit_adj: f64,
     pub dir_adj: f64,
     pub avg_text_score: f64,
+    pub min_text_score: f64,
+    pub exact_amr_ratio: f64,
     pub focus_bias: f64,
     pub dropped_zip_penalty: f64,
     pub conflicting_count: usize,
-    pub conf_divisor: f64,
-    pub conf_min: f64,
-    pub conf_max: f64,
+    pub match_level: &'static str,
+    pub specificity: f64,
+    pub popularity: f64,
+    pub num_amrs: usize,
+    pub is_rescued: bool,
+    pub is_overture: bool,
+    pub has_unmapped_hn: bool,
 }
 
 pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
@@ -202,8 +217,58 @@ pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
         + s.focus_bias
         - s.dropped_zip_penalty
         - (s.conflicting_count as f64) * 0.40;
-    let conf = (raw / s.conf_divisor).clamp(s.conf_min, s.conf_max);
-    ((raw * 1000.0).round() / 1000.0, (conf * 1000.0).round() / 1000.0)
+    let dir_concordance = if s.dir_adj > 0.2 {
+        1.0
+    } else if s.dir_adj < -0.5 {
+        -1.0
+    } else {
+        0.0
+    };
+    let feats = RankFeatures {
+        coverage_ratio: s.coverage.clamp(0.0, 1.0) as f32,
+        uncovered_tokens: s.conflicting_count as f32,
+        avg_text_score: s.avg_text_score as f32,
+        min_text_score: s.min_text_score as f32,
+        exact_amr_ratio: s.exact_amr_ratio as f32,
+        num_amrs: s.num_amrs as f32,
+        specificity: s.specificity as f32,
+        popularity: s.popularity.clamp(0.0, 1.0) as f32,
+        compactness: s.compactness.clamp(0.0, 1.0) as f32,
+        is_parcel: if s.match_level == "parcel" { 1.0 } else { 0.0 },
+        is_exact_address: if s.match_level == "rooftop" { 1.0 } else { 0.0 },
+        is_interpolated: if s.match_level == "interpolated" { 1.0 } else { 0.0 },
+        is_building_snapped: 0.0,
+        is_intersection: 0.0,
+        is_rescued: if s.is_rescued { 1.0 } else { 0.0 },
+        dir_concordance,
+        dropped_zip: if s.dropped_zip_penalty > 0.0 { 1.0 } else { 0.0 },
+        is_overture: if s.is_overture { 1.0 } else { 0.0 },
+        focus_bias: s.focus_bias as f32,
+        has_unmapped_hn: if s.has_unmapped_hn { 1.0 } else { 0.0 },
+    };
+    let (_, cal_conf) = score_and_calibrate(raw, &feats);
+    ((raw * 1000.0).round() / 1000.0, cal_conf)
+}
+
+/// Specificity weight matching `texspace_ingest::Layer::specificity_weight()` 1:1 for the shared GBDT.
+pub(super) fn layer_specificity_weight(layer: u8) -> f64 {
+    match layer {
+        LAYER_PARCEL => 1.02,
+        LAYER_ADDRESS => 1.00,
+        LAYER_VENUE => 0.90,
+        LAYER_STREET => 0.89,
+        LAYER_LANDMARK => 0.87,
+        LAYER_CAMPUS => 0.80,
+        LAYER_POSTALCODE => 0.75,
+        LAYER_MICROHOOD => 0.72,
+        LAYER_NEIGHBOURHOOD => 0.70,
+        LAYER_MACROHOOD => 0.65,
+        LAYER_LOCALITY => 0.60,
+        LAYER_COUNTY => 0.45,
+        LAYER_REGION => 0.30,
+        LAYER_COUNTRY => 0.15,
+        _ => 0.50,
+    }
 }
 
 pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {

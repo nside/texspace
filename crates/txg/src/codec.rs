@@ -9,9 +9,11 @@ use flate2::write::DeflateEncoder;
 use geo::{Coord, Geometry, LineString, MultiPolygon, Polygon, Simplify};
 use s2rst::s2::{CellId, LatLng};
 
-pub const MAGIC_ROUTER: [u8; 8] = *b"TXGR\x01\x00\x00\x00";
-pub const MAGIC_SHARD: [u8; 8] = *b"TXGS\x01\x00\x00\x00";
+pub const MAGIC_ROUTER: [u8; 8] = *b"TXGR\x02\x00\x00\x00";
+pub const MAGIC_SHARD: [u8; 8] = *b"TXGS\x02\x00\x00\x00";
 pub const HEADER_SIZE: usize = 64;
+/// Sentinel index indicating no precomputed parent admin in `ADMIN_MACRO`.
+pub const NO_ADMIN: u32 = u32::MAX;
 
 /// Block compression codec recorded in the 64-byte archive header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

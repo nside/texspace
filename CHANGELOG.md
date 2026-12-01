@@ -4,6 +4,38 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-01
+
+### Breaking Changes
+- **TXG v2 Archive Format (`TXGR\x02` / `TXGS\x02`, `crates/txg`, `TXG_SPEC.md`):**
+  - Replaced runtime polygon-guessing heuristics in `crates/txg/src/query/admin.rs` (~170 lines deleted) with exact full-resolution pack-time `parent_admins` (`[country, region, county, locality]` into `ADMIN_MACRO`, delta-flagged via `ENT_FLAG_SAME_PARENTS = 0x04` for ~0% size overhead) and cross-border arterial `locality_override` (`ADDR_FLAG_CUSTOM_LOCALITY = 0x02`) on `TxgAddr`.
+  - Repacked and published all 128 planet shards + `router.txg` (`8.55 GB`, largest shard `441 MB`, `254 KB` router root) to Cloudflare R2 at `https://shards.texspace.dev/txg/v2` with Edge CDN caching; updated `texspace` npm SDK (`0.6.0`), `site/`, and `examples/` to target `/txg/v2` and cache bucket `texspace-txg-v2`.
+
+### Changed
+- **Unified shared text/ranking core (`crates/text`):**
+  - Consolidated `query_parse.rs` (span/house/postcode/directional/highlight helpers) and moved the compiled GBDT ranker + Platt confidence calibration (`ranker.rs`, `gbdt_model.rs`) into `crates/text` so both SQLite (`texspace-engine`) and serverless TXG (`texspace-txg`) share one source of truth (`-1,259` lines deleted from `crates/txg/src/text_helpers.rs` and duplicates stripped from `engine` and `wasm`).
+  - Removed coarse-postcode heuristic over-boosting in TXG entity scoring; verified via ablation: TXG v2 holds **`93.9%` Top-1 / `95.5%` Top-3 / `14.0 m` median** on the 440-query blind third-party holdout (`96.1%` Top-1 on dev) and climbs **`+0.6 pp`** to **`71.6%` GH6 / `48.0 m` median** on MESSY STREETS Table 4 (1,000 Gold), while SQLite remains **`95.2%` Top-1 / `96.6%` Top-3 / `12.7 m` median**.
+- **Large monolith decomposition across workspace:**
+  - Split `crates/txg/src/query.rs` (4,418L) into `crates/txg/src/query/{mod,types,cache,router,house,admin,rank,search,search_stages,reverse,autocomplete,verify}.rs`.
+  - Split `crates/cli/src/main.rs` (4,345L → 1,315L) into `args.rs`, `batch.rs`, `format_out.rs`, `pull.rs`, and `pull_mobile.rs`.
+  - Split `crates/engine/src/router.rs` (2,486L) into `crates/engine/src/router/{mod,pool,merge,shard_select,partitioned}.rs`.
+  - Split `crates/engine/src/resolve.rs` (3,207L) into `crates/engine/src/resolve/{mod,scoring,select,geom,label}.rs`.
+  - Split `crates/wasm/src/lib.rs` (1,283L → 359L) into `txw.rs` + thin `wasm_bindgen` facade `lib.rs`.
+
+### Fixed
+- **Deterministic Sans-I/O shard routing (`crates/txg/src/query/router.rs`):** Replaced `HashMap` tie-breaking in `route_query_shards` with `BTreeMap` + `shard_idx` tie-breakers (plus `hilbert_id` tie-breakers in `search_stages.rs`), cutting unfocused multi-shard RTTs from 12–13 down to 7 and eliminating >16 RTT replay overflows on MESSY STREETS batch runs.
+- **Leading 4-digit US house-number routing & admin prominence (`crates/engine/src/router`, `crates/txg/src/query/router.rs`):** Fixed leading 4-digit house numbers (e.g. `2750 middlefield rd`) colliding with foreign 4-digit postcodes, weighted `router.txg` global `ADMIN` prominence for unfocused city disambiguation (`2750 middlefield rd palo alto`), relaxed the hard `cov == max_exact_cov` focus cliff, and wired non-blocking `/v1/geoip` focus + background `prefetch()` on `texspace.dev`.
+- **50× faster pack-time PIP on Arctic/fjord coastlines (`crates/txg/src/writer.rs`):** Precomputed per-sub-polygon bounding boxes, fast-path street-locality containment checks for rooftops, and 30 m simplification only for extreme >1,500-vertex exterior rings, cutting full 128-shard planet TXG v2 packing to **2m 54s**.
+
+## [v0.5.0] - 2026-12-01
+
+### Added
+- **Serverless planet-scale TXG v1 engine & JS/MapLibre SDK (`crates/txg`, `js/`, `examples/`):**
+  - Introduced the static HTTP-Range `.txg` binary archive format (`router.txg` + 128 `shards/*.txg`, `8.5 GB` total on Cloudflare R2 + Edge CDN) with pure-Rust Sans-I/O WASM client (`TxgClient`), `texspace pack-txg`, `texspace txg`, and Cloudflare Worker example.
+  - Published the zero-dependency `texspace` npm package (`Texspace`, `TexspaceOffline`, `TexspaceControl` for MapLibre GL JS) with `prefetch()`, persistent Web `Cache API` range transport, and interactive serverless workbench on `texspace.dev`.
+- **Verified serverless planet benchmarks (`eval/txg_benchmark_report.md`, `eval/txg_messy_streets_report.md`):**
+  - Reached `93.9%` Top-1 / `95.5%` Top-3 on the untouched 440-query third-party civic holdout and `72.6%` full 10k Gold GH6 (`71.0%` Table 4) on MESSY STREETS over pure HTTP 206 Range reads.
+
 ## [v0.4.0] - 2026-12-01
 
 ### Added

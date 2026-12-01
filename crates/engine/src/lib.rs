@@ -1,6 +1,5 @@
 pub mod autocomplete;
-pub mod gbdt_model;
-pub mod ranker;
+pub use texspace_text::{gbdt_model, ranker};
 pub mod relational;
 pub(crate) mod rescue;
 pub mod resolve;
@@ -652,6 +651,3 @@ fn resolve_direct_apn_queries(
     }
     Ok(out)
 }
-
-#[allow(dead_code)]
-fn _assert_reexports(_s: Source, _l: Layer) {}

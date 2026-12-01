@@ -1,4 +1,4 @@
-//! CLI helpers for packing and querying TXG v1 HTTP-Range archives (`router.txg` + `shards/*.txg`).
+//! CLI helpers for packing and querying TXG v2 HTTP-Range archives (`router.txg` + `shards/*.txg`).
 
 use std::path::Path;
 use std::process::Command;
@@ -46,7 +46,7 @@ impl RangeSource for HttpRangeSource {
                         "-r",
                         &range,
                         "-H",
-                        "User-Agent: texspace-txg/0.4",
+                        "User-Agent: texspace-txg/0.6",
                         &url,
                     ])
                     .output()

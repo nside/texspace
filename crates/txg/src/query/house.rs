@@ -30,8 +30,6 @@ pub(super) struct Interp {
 }
 
 pub(super) struct ShardInterpPlan {
-    #[allow(dead_code)]
-    pub(super) shard_idx: usize,
     pub(super) interp_entities: Vec<(Interp, Vec<Vec<u32>>)>,
     pub(super) entity_ids: Vec<u32>,
     pub(super) rescue_s2_cells: Vec<u64>,

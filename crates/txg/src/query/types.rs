@@ -42,7 +42,6 @@ pub fn layer_name(layer: u8) -> &'static str {
 /// Initial speculative read size for a file's header + root block when `root_end` isn't known yet
 /// (256 KiB comfortably covers the full 128-shard planet `router.txg` root in 1 single RTT).
 pub const INITIAL_PROBE_BYTES: u32 = 262_144;
-pub(super) const POLYGON_BORDER_TOLERANCE_M: f64 = 120.0;
 
 /// One HTTP `Range: bytes=offset..(offset + len - 1)` request emitted by the Sans-I/O engine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

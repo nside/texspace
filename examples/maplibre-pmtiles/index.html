@@ -27,7 +27,7 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.5.0/maplibre.js";
+    import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.6.0/maplibre.js";
 
     // 100% serverless stack: static vector tiles + static 8.5 GB TXG geocoder over HTTP 206 Range.
     const map = new maplibregl.Map({
@@ -40,7 +40,7 @@
 
     const badge = document.getElementById("badge");
     map.addControl(
-      new TexspaceControl("https://shards.texspace.dev/txg/v1", {
+      new TexspaceControl("https://shards.texspace.dev/txg/v2", {
         reverseOnClick: true,
         onSelect: (hit) => {
           badge.textContent = `${hit.label} (${hit.match_level} · ${hit.shard_id})`;

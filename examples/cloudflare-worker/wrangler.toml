@@ -3,7 +3,7 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 
 [vars]
-TXG_BASE_URL = "https://shards.texspace.dev/txg/v1"
+TXG_BASE_URL = "https://shards.texspace.dev/txg/v2"
 
 # Optional: bind your own R2 bucket directly for zero-egress edge reads
 # [[r2_buckets]]

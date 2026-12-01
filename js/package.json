@@ -1,6 +1,6 @@
 {
   "name": "texspace",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Serverless planet-scale geocoding, address verification, autocomplete, and reverse geocoding over static HTTP Range requests (TXG) or offline city packs (TXW) in pure-Rust WebAssembly.",
   "license": "MIT",
   "type": "module",

@@ -1,4 +1,4 @@
-//! Sans-I/O HTTP-Range query engine for TXG v1 archives (`TXGR` router + `TXGS` shards).
+//! Sans-I/O HTTP-Range query engine for TXG v2 archives (`TXGR` router + `TXGS` shards).
 //!
 //! Uses a deterministic cache-driven replay model:
 //! 1. Caller invokes `step_*(&target, &mut cache, ...)`
@@ -15,12 +15,15 @@ mod rank;
 mod reverse;
 mod router;
 mod search;
+mod search_stages;
 mod types;
+mod verify;
 
 pub use autocomplete::step_autocomplete;
 pub use cache::{TxgCache, run_sync};
 pub use reverse::step_reverse;
-pub use search::{step_prefetch, step_search, step_verify};
+pub use search::step_search;
+pub use verify::{step_prefetch, step_verify};
 pub use types::{
     LAYER_ADDRESS, LAYER_CAMPUS, LAYER_COUNTRY, LAYER_COUNTY, LAYER_LANDMARK, LAYER_LOCALITY,
     LAYER_MACROHOOD, LAYER_MICROHOOD, LAYER_NEIGHBOURHOOD, LAYER_PARCEL, LAYER_POSTALCODE,

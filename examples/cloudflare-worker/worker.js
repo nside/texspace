@@ -27,7 +27,7 @@ async function getClient() {
 }
 
 async function runTxg(client, env, stepFn) {
-  const baseUrl = (env.TXG_BASE_URL || "https://shards.texspace.dev/txg/v1").replace(/\/+$/, "");
+  const baseUrl = (env.TXG_BASE_URL || "https://shards.texspace.dev/txg/v2").replace(/\/+$/, "");
   const t0 = Date.now();
   client.beginQuery();
   for (let round = 0; round < 16; round++) {
@@ -40,10 +40,10 @@ async function runTxg(client, env, stepFn) {
       step.ranges.map(async (r) => {
         // Direct R2 bucket binding (0 egress, lowest latency) or public HTTP Range fallback.
         if (env.TXG_BUCKET) {
-          const obj = await env.TXG_BUCKET.get(`txg/v1/${r.path}`, {
+          const obj = await env.TXG_BUCKET.get(`txg/v2/${r.path}`, {
             range: { offset: r.offset, length: r.len },
           });
-          if (!obj) throw new Error(`Missing R2 object: txg/v1/${r.path}`);
+          if (!obj) throw new Error(`Missing R2 object: txg/v2/${r.path}`);
           return [r, new Uint8Array(await obj.arrayBuffer())];
         }
         const end = r.offset + r.len - 1;

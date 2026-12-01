@@ -1,4 +1,4 @@
-//! Builders for immutable TXG v1 router (`router.txg`) and shard (`<shard>.txg`) archives.
+//! Builders for immutable TXG v2 router (`router.txg`) and shard (`<shard>.txg`) archives.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -7,8 +7,9 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use geo::Geometry;
-use texspace_spatial::S2Footprint;
+use geo::{BoundingRect, Contains, Coord, Geometry, LineString, Point, Polygon, Simplify};
+use texspace_spatial::{S2Footprint, haversine_meters};
+use texspace_text::normalize_attribute;
 
 use crate::codec::*;
 use crate::format::*;
@@ -271,6 +272,7 @@ pub fn write_shard_txg(
                 postcode: a.postcode,
                 is_parcel: a.is_parcel,
                 apn: a.apn,
+                locality_override: NO_ADMIN,
             });
         }
     }
@@ -319,6 +321,25 @@ pub fn write_shard_txg(
                 });
             }
             _ => {}
+        }
+    }
+
+    // 3b. TXG v2: Precompute exact full-resolution PIP parent admin indices (`[country, region,
+    //     county, locality]`) for every entity and cross-border locality overrides for rooftops
+    //     ONCE at pack time before polygon simplification!
+    let pip_index = MacroPipIndex::build(&macro_admins, min_lat, max_lat, min_lon, max_lon);
+    let ent_parents: Vec<[u32; 4]> = sorted_entities
+        .iter()
+        .map(|e| pip_index.resolve_parents(e.lat, e.lon))
+        .collect();
+    for a in &mut mapped_addrs {
+        let street_loc = ent_parents[a.street_hilbert_id as usize][3];
+        if street_loc != NO_ADMIN && pip_index.contains_macro(street_loc, a.lat, a.lon) {
+            continue;
+        }
+        let addr_loc = pip_index.resolve_locality(a.lat, a.lon);
+        if addr_loc != NO_ADMIN && addr_loc != street_loc {
+            a.locality_override = addr_loc;
         }
     }
 
@@ -443,6 +464,7 @@ pub fn write_shard_txg(
                     lon: e.lon,
                     name: e.name.clone(),
                     polyline: Vec::new(),
+                    parent_admins: ent_parents[i],
                 }
             })
             .collect();
@@ -591,4 +613,406 @@ pub fn write_shard_txg(
         admin_blocks: admin_fences_rel.len(),
         macro_admin_comp_bytes: macro_rel.comp_len,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Build-Time Full-Resolution Admin PIP Grid Index (TXG v2)
+// ---------------------------------------------------------------------------
+
+const PIP_GRID_DIM: usize = 64;
+const PIP_BORDER_SLIVER_M: f64 = 120.0;
+
+struct SubPoly {
+    min_lat: f64,
+    max_lat: f64,
+    min_lon: f64,
+    max_lon: f64,
+    poly: Polygon<f64>,
+}
+
+struct PolyEntry {
+    macro_idx: u32,
+    min_lat: f64,
+    max_lat: f64,
+    min_lon: f64,
+    max_lon: f64,
+    area: f64,
+    total_verts: usize,
+    sub_polys: Vec<SubPoly>,
+}
+
+impl PolyEntry {
+    fn from_geom(macro_idx: u32, g: &Geometry<f64>) -> Option<Self> {
+        let mut raw_polys: Vec<&Polygon<f64>> = Vec::new();
+        match g {
+            Geometry::Polygon(p) => raw_polys.push(p),
+            Geometry::MultiPolygon(mp) => raw_polys.extend(mp.0.iter()),
+            _ => return None,
+        }
+        let mut sub_polys = Vec::with_capacity(raw_polys.len());
+        let (mut min_lat, mut max_lat) = (f64::INFINITY, f64::NEG_INFINITY);
+        let (mut min_lon, mut max_lon) = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut total_verts = 0usize;
+        for p in raw_polys {
+            // Keep all city/county polygons 100% untouched full resolution; only simplify extreme
+            // >1,500-vertex Arctic/fjord coastlines (~30 m tolerance) so pack-time PIP stays fast.
+            let owned = if p.exterior().0.len() > 1_500 {
+                p.simplify(&0.0003)
+            } else {
+                p.clone()
+            };
+            let Some(r) = owned.bounding_rect() else {
+                continue;
+            };
+            total_verts += owned.exterior().0.len();
+            min_lat = min_lat.min(r.min().y);
+            max_lat = max_lat.max(r.max().y);
+            min_lon = min_lon.min(r.min().x);
+            max_lon = max_lon.max(r.max().x);
+            sub_polys.push(SubPoly {
+                min_lat: r.min().y,
+                max_lat: r.max().y,
+                min_lon: r.min().x,
+                max_lon: r.max().x,
+                poly: owned,
+            });
+        }
+        if sub_polys.is_empty() {
+            return None;
+        }
+        let area = (max_lon - min_lon).abs() * (max_lat - min_lat).abs();
+        Some(Self {
+            macro_idx,
+            min_lat,
+            max_lat,
+            min_lon,
+            max_lon,
+            area,
+            total_verts,
+            sub_polys,
+        })
+    }
+
+    #[inline]
+    fn contains(&self, lat: f64, lon: f64) -> bool {
+        if lat < self.min_lat || lat > self.max_lat || lon < self.min_lon || lon > self.max_lon {
+            return false;
+        }
+        let pt = Point::new(lon, lat);
+        for sp in &self.sub_polys {
+            if lat >= sp.min_lat
+                && lat <= sp.max_lat
+                && lon >= sp.min_lon
+                && lon <= sp.max_lon
+                && sp.poly.contains(&pt)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn edge_dist_m(&self, lat: f64, lon: f64) -> f64 {
+        let mut best = f64::INFINITY;
+        for sp in &self.sub_polys {
+            if lat >= sp.min_lat - 0.002
+                && lat <= sp.max_lat + 0.002
+                && lon >= sp.min_lon - 0.003
+                && lon <= sp.max_lon + 0.003
+            {
+                let d = linestring_dist_m(lat, lon, sp.poly.exterior());
+                if d < best {
+                    best = d;
+                }
+            }
+        }
+        best
+    }
+}
+
+struct MacroPipIndex<'a> {
+    macros: &'a [TxgAdmin],
+    min_lat: f64,
+    min_lon: f64,
+    lat_span: f64,
+    lon_span: f64,
+    polys: [Vec<PolyEntry>; 4],
+    grid: [Vec<Vec<u32>>; 4],
+    macro_to_poly: HashMap<u32, (usize, usize)>,
+    point_locs: Vec<Vec<u32>>,
+    county_to_loc: HashMap<u32, u32>,
+    region_to_loc: HashMap<u32, u32>,
+}
+
+impl<'a> MacroPipIndex<'a> {
+    fn build(
+        macros: &'a [TxgAdmin],
+        min_lat: f64,
+        max_lat: f64,
+        min_lon: f64,
+        max_lon: f64,
+    ) -> Self {
+        let lat_span = (max_lat - min_lat).max(1e-4);
+        let lon_span = (max_lon - min_lon).max(1e-4);
+        let mut polys: [Vec<PolyEntry>; 4] = Default::default();
+        let mut point_loc_indices: Vec<u32> = Vec::new();
+
+        for (i, a) in macros.iter().enumerate() {
+            let lyr = a.layer as usize;
+            if lyr > 3 {
+                continue;
+            }
+            if let Some(ref g) = a.geometry {
+                if let Some(pe) = PolyEntry::from_geom(i as u32, g) {
+                    polys[lyr].push(pe);
+                    continue;
+                }
+            }
+            if lyr == 3 {
+                point_loc_indices.push(i as u32);
+            }
+        }
+
+        let mut grid: [Vec<Vec<u32>>; 4] =
+            std::array::from_fn(|_| vec![Vec::new(); PIP_GRID_DIM * PIP_GRID_DIM]);
+        let mut macro_to_poly: HashMap<u32, (usize, usize)> = HashMap::new();
+        for lyr in 0..4 {
+            polys[lyr].sort_by(|a, b| a.area.total_cmp(&b.area));
+            let pad = if lyr == 3 { 0.002 } else { 0.001 };
+            for (pi, pe) in polys[lyr].iter().enumerate() {
+                macro_to_poly.insert(pe.macro_idx, (lyr, pi));
+                let y0 = cell_coord(pe.min_lat - pad, min_lat, lat_span);
+                let y1 = cell_coord(pe.max_lat + pad, min_lat, lat_span);
+                let x0 = cell_coord(pe.min_lon - pad, min_lon, lon_span);
+                let x1 = cell_coord(pe.max_lon + pad, min_lon, lon_span);
+                for y in y0..=y1 {
+                    let row = y * PIP_GRID_DIM;
+                    for x in x0..=x1 {
+                        grid[lyr][row + x].push(pi as u32);
+                    }
+                }
+            }
+        }
+
+        let mut point_locs = vec![Vec::new(); PIP_GRID_DIM * PIP_GRID_DIM];
+        for &mi in &point_loc_indices {
+            let a = &macros[mi as usize];
+            let pad_lat = 0.10;
+            let pad_lon = 0.10 / a.lat.to_radians().cos().abs().max(0.2);
+            let y0 = cell_coord(a.lat - pad_lat, min_lat, lat_span);
+            let y1 = cell_coord(a.lat + pad_lat, min_lat, lat_span);
+            let x0 = cell_coord(a.lon - pad_lon, min_lon, lon_span);
+            let x1 = cell_coord(a.lon + pad_lon, min_lon, lon_span);
+            for y in y0..=y1 {
+                let row = y * PIP_GRID_DIM;
+                for x in x0..=x1 {
+                    point_locs[row + x].push(mi);
+                }
+            }
+        }
+
+        let mut county_to_loc = HashMap::new();
+        let mut region_to_loc = HashMap::new();
+        let point_loc_norms: Vec<(u32, String)> = point_loc_indices
+            .iter()
+            .map(|&mi| (mi, normalize_attribute(&macros[mi as usize].name)))
+            .collect();
+        for pe in &polys[2] {
+            if pe.area < 0.50 {
+                let cty = &macros[pe.macro_idx as usize];
+                let cn = normalize_attribute(&cty.name);
+                if let Some(&(lmi, _)) = point_loc_norms.iter().find(|&&(lmi, ref ln)| {
+                    if *ln != cn {
+                        return false;
+                    }
+                    let l = &macros[lmi as usize];
+                    pe.contains(l.lat, l.lon) || pe.edge_dist_m(l.lat, l.lon) <= 500.0
+                }) {
+                    county_to_loc.insert(pe.macro_idx, lmi);
+                }
+            }
+        }
+        for pe in &polys[1] {
+            if pe.area < 1.50 {
+                let reg = &macros[pe.macro_idx as usize];
+                let rn = normalize_attribute(&reg.name);
+                if let Some(&(lmi, _)) = point_loc_norms.iter().find(|&&(lmi, ref ln)| {
+                    if *ln != rn {
+                        return false;
+                    }
+                    let l = &macros[lmi as usize];
+                    pe.contains(l.lat, l.lon) || pe.edge_dist_m(l.lat, l.lon) <= 500.0
+                }) {
+                    region_to_loc.insert(pe.macro_idx, lmi);
+                }
+            }
+        }
+
+        Self {
+            macros,
+            min_lat,
+            min_lon,
+            lat_span,
+            lon_span,
+            polys,
+            grid,
+            macro_to_poly,
+            point_locs,
+            county_to_loc,
+            region_to_loc,
+        }
+    }
+
+    #[inline]
+    fn contains_macro(&self, macro_idx: u32, lat: f64, lon: f64) -> bool {
+        self.macro_to_poly
+            .get(&macro_idx)
+            .is_some_and(|&(lyr, pi)| self.polys[lyr][pi].contains(lat, lon))
+    }
+
+    #[inline]
+    fn grid_cell_idx(&self, lat: f64, lon: f64) -> usize {
+        let y = cell_coord(lat, self.min_lat, self.lat_span);
+        let x = cell_coord(lon, self.min_lon, self.lon_span);
+        y * PIP_GRID_DIM + x
+    }
+
+    fn pick_layer_poly(&self, layer: usize, lat: f64, lon: f64) -> u32 {
+        let cell = self.grid_cell_idx(lat, lon);
+        let cands = &self.grid[layer][cell];
+        for &pi in cands {
+            let pe = &self.polys[layer][pi as usize];
+            if pe.contains(lat, lon) {
+                return pe.macro_idx;
+            }
+        }
+        if layer == 3 {
+            let mut best_sliver: Option<(f64, u32)> = None;
+            for &pi in cands {
+                let pe = &self.polys[layer][pi as usize];
+                if pe.total_verts <= 4_000
+                    && lat >= pe.min_lat - 0.002
+                    && lat <= pe.max_lat + 0.002
+                    && lon >= pe.min_lon - 0.003
+                    && lon <= pe.max_lon + 0.003
+                {
+                    let em = pe.edge_dist_m(lat, lon);
+                    if em <= PIP_BORDER_SLIVER_M && best_sliver.is_none_or(|(pd, _)| em < pd) {
+                        best_sliver = Some((em, pe.macro_idx));
+                    }
+                }
+            }
+            return best_sliver.map(|(_, idx)| idx).unwrap_or(NO_ADMIN);
+        }
+        NO_ADMIN
+    }
+
+    fn resolve_locality_with_parents(&self, lat: f64, lon: f64, region: u32, county: u32) -> u32 {
+        let poly_loc = self.pick_layer_poly(3, lat, lon);
+        if poly_loc != NO_ADMIN {
+            return poly_loc;
+        }
+        if county != NO_ADMIN {
+            if let Some(&loc) = self.county_to_loc.get(&county) {
+                return loc;
+            }
+        }
+        if region != NO_ADMIN {
+            if let Some(&loc) = self.region_to_loc.get(&region) {
+                return loc;
+            }
+        }
+        let cell = self.grid_cell_idx(lat, lon);
+        let mut best: Option<(f64, u32)> = None;
+        for &mi in &self.point_locs[cell] {
+            let a = &self.macros[mi as usize];
+            let d = haversine_meters(lat, lon, a.lat, a.lon);
+            if d > 10_000.0 {
+                continue;
+            }
+            if county != NO_ADMIN
+                && a.popularity() < 0.85
+                && !self.contains_macro(county, a.lat, a.lon)
+            {
+                continue;
+            }
+            let metric = d / (0.6 + a.popularity());
+            if best.is_none_or(|(pm, _)| metric < pm) {
+                best = Some((metric, mi));
+            }
+        }
+        best.map(|(_, mi)| mi).unwrap_or(NO_ADMIN)
+    }
+
+    fn resolve_parents(&self, lat: f64, lon: f64) -> [u32; 4] {
+        if !lat.is_finite() || !lon.is_finite() {
+            return [NO_ADMIN; 4];
+        }
+        let country = self.pick_layer_poly(0, lat, lon);
+        let region = self.pick_layer_poly(1, lat, lon);
+        let county = self.pick_layer_poly(2, lat, lon);
+        let locality = self.resolve_locality_with_parents(lat, lon, region, county);
+        [country, region, county, locality]
+    }
+
+    fn resolve_locality(&self, lat: f64, lon: f64) -> u32 {
+        if !lat.is_finite() || !lon.is_finite() {
+            return NO_ADMIN;
+        }
+        let poly_loc = self.pick_layer_poly(3, lat, lon);
+        if poly_loc != NO_ADMIN {
+            return poly_loc;
+        }
+        if !self.county_to_loc.is_empty() {
+            let county = self.pick_layer_poly(2, lat, lon);
+            if county != NO_ADMIN {
+                if let Some(&loc) = self.county_to_loc.get(&county) {
+                    return loc;
+                }
+            }
+        }
+        if !self.region_to_loc.is_empty() {
+            let region = self.pick_layer_poly(1, lat, lon);
+            if region != NO_ADMIN {
+                if let Some(&loc) = self.region_to_loc.get(&region) {
+                    return loc;
+                }
+            }
+        }
+        NO_ADMIN
+    }
+}
+
+#[inline]
+fn cell_coord(val: f64, min_val: f64, span: f64) -> usize {
+    let f = ((val - min_val) / span * (PIP_GRID_DIM as f64)).floor() as isize;
+    f.clamp(0, (PIP_GRID_DIM - 1) as isize) as usize
+}
+
+fn linestring_dist_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {
+    if ls.0.len() < 2 {
+        return ls
+            .0
+            .first()
+            .map(|c| haversine_meters(lat, lon, c.y, c.x))
+            .unwrap_or(f64::INFINITY);
+    }
+    let cos_lat = lat.to_radians().cos().abs().max(0.2);
+    let mut best = f64::INFINITY;
+    for w in ls.0.windows(2) {
+        let (a, b): (Coord<f64>, Coord<f64>) = (w[0], w[1]);
+        let dx = (b.x - a.x) * cos_lat;
+        let dy = b.y - a.y;
+        let denom = dx * dx + dy * dy;
+        let t = if denom > 1e-18 {
+            (((lon - a.x) * cos_lat * dx + (lat - a.y) * dy) / denom).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let d = haversine_meters(lat, lon, a.y + t * (b.y - a.y), a.x + t * (b.x - a.x));
+        if d < best {
+            best = d;
+        }
+    }
+    best
 }

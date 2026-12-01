@@ -4,6 +4,7 @@ use anyhow::Result;
 use s2rst::s2::CellId;
 use texspace_spatial::{cover_point, haversine_meters};
 
+use crate::codec::NO_ADMIN;
 use crate::format::*;
 use super::admin::*;
 use super::cache::TxgCache;
@@ -124,12 +125,19 @@ pub fn step_reverse(
         return Ok(Step::NeedRanges(missing));
     }
 
-    let base_comps = resolve_txg_admin_hierarchy(&macros, &locals, lat, lon);
+    let base_comps = resolve_txg_admin_for_point(&macros, &locals, lat, lon);
     let mut candidates: Vec<(u8, f64, TxgReverseHit)> = Vec::new();
 
     addr_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (d, st, a) in addr_hits.into_iter().take(limit * 2) {
-        let mut c = base_comps.clone();
+        let mut c = resolve_txg_admin_for_entity(
+            &macros,
+            &locals,
+            a.lat,
+            a.lon,
+            st.parent_admins,
+            a.locality_override,
+        );
         if !a.postcode.is_empty() {
             c.postcode = Some(a.postcode.clone());
         }
@@ -172,7 +180,15 @@ pub fn step_reverse(
     {
         let d = haversine_meters(lat, lon, poi.lat, poi.lon);
         if d <= 120.0 {
-            let label = format_address_label(&poi.name, &base_comps);
+            let poi_comps = resolve_txg_admin_for_entity(
+                &macros,
+                &locals,
+                poi.lat,
+                poi.lon,
+                poi.parent_admins,
+                NO_ADMIN,
+            );
+            let label = format_address_label(&poi.name, &poi_comps);
             let tier = if d <= 35.0 { 1 } else { 2 };
             let conf = (0.90 - d / 300.0).clamp(0.50, 0.90);
             candidates.push((
@@ -190,7 +206,7 @@ pub fn step_reverse(
                     shard_id: root.shard_id.clone(),
                     housenumber: None,
                     apn: None,
-                    components: base_comps.clone(),
+                    components: poi_comps,
                 },
             ));
         }
@@ -198,7 +214,14 @@ pub fn step_reverse(
 
     // Closest street fallback.
     for &(st, d) in streets.iter().take(2) {
-        let mut c = base_comps.clone();
+        let mut c = resolve_txg_admin_for_entity(
+            &macros,
+            &locals,
+            st.lat,
+            st.lon,
+            st.parent_admins,
+            NO_ADMIN,
+        );
         c.street = Some(st.name.clone());
         let label = format_address_label(&st.name, &c);
         candidates.push((

@@ -16,7 +16,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Zero servers — fetches only the 16-32 KB compressed blocks needed via HTTP Range
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v1");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
 const hits = await geo.search("10 Downing Street, London, SW1A 2AA");
 console.log(hits.results[0], hits.range_stats);
@@ -33,7 +33,7 @@ console.log(rev.results[0].label, rev.range_stats);
 
 ### Prefetching & Persistent Browser Cache
 
-In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges in the Web `Cache API` (`caches.open("texspace-txg-v1")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
+In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges in the Web `Cache API` (`caches.open("texspace-txg-v2")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
 
 Call `geo.prefetch(lat, lon)` on page load or map mount to pre-warm `router.txg` and the user's regional shard in the background:
 
@@ -57,7 +57,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v1", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v2", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -80,9 +80,9 @@ import wasmModule from "texspace/wasm/texspace_wasm_bg.wasm";
 
 export default {
   async fetch(request: Request, env: Env) {
-    const geo = await Texspace.open("https://shards.texspace.dev/txg/v1", {
+    const geo = await Texspace.open("https://shards.texspace.dev/txg/v2", {
       wasm: wasmModule,
-      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v1"),
+      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v2"),
     });
     const q = new URL(request.url).searchParams.get("text") || "";
     return Response.json(await geo.search(q));

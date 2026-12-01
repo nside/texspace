@@ -133,7 +133,7 @@
         { label: 'Mountain View CA', val: '1600 Amphitheatre Pkwy, Mountain View' },
         { label: 'Reverse SF', val: '37.7485, -122.5020' },
       ],
-      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v1/router.txg → 128 shards · 0 API calls`,
+      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v2/router.txg → 128 shards · 0 API calls`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) => {
         const hit = d?.results?.[0];
@@ -323,9 +323,10 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=14', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=14', window.location.href).href;
           const mod = await import(modUrl);
-          await mod.default();
+          await mod.default({ module_or_path: wasmUrl });
           return mod;
         })();
       }
@@ -363,12 +364,12 @@
         txgBrowserCachePromise = Promise.resolve(null);
         return txgBrowserCachePromise;
       }
-      txgBrowserCachePromise = window.caches.open('texspace-txg-v1').catch(() => null);
+      txgBrowserCachePromise = window.caches.open('texspace-txg-v2').catch(() => null);
       return txgBrowserCachePromise;
     }
 
     async function runTxgQuery(client, stepFn, trackStats = true) {
-      const baseUrl = 'https://shards.texspace.dev/txg/v1';
+      const baseUrl = 'https://shards.texspace.dev/txg/v2';
       const browserCache = await getTxgBrowserCache();
       if (trackStats) client.beginQuery();
       for (let round = 0; round < 16; round++) {

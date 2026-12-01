@@ -1,63 +1,79 @@
-//! Boundary-respecting admin hierarchy resolution, label formatting, and geometry helpers.
+//! Admin hierarchy resolution (TXG v2 O(1) precomputed full-res parents + exact PIP point fallback),
+//! label formatting, and geometry helpers.
 
 use geo::{BoundingRect, Contains, Coord, Geometry, LineString, Point};
 use texspace_spatial::haversine_meters;
-use texspace_text::normalize_attribute;
 
+use crate::codec::NO_ADMIN;
 use crate::format::*;
 use super::types::*;
 
-pub(super) fn resolve_txg_admin_hierarchy(
+/// O(1) TXG v2 admin hierarchy lookup using build-time full-resolution PIP parent indices on
+/// `TxgEntity` + optional cross-border rooftop `locality_override` on `TxgAddr`.
+pub(super) fn resolve_txg_admin_for_entity(
+    macros: &[TxgAdmin],
+    locals: &[TxgAdmin],
+    lat: f64,
+    lon: f64,
+    parents: [u32; 4],
+    locality_override: u32,
+) -> TxgComponents {
+    let get_macro = |idx: u32| -> Option<String> {
+        (idx != NO_ADMIN)
+            .then(|| macros.get(idx as usize).map(|a| a.name.clone()))
+            .flatten()
+    };
+    let loc_idx = if locality_override != NO_ADMIN {
+        locality_override
+    } else {
+        parents[3]
+    };
+    let mut comps = TxgComponents {
+        country: get_macro(parents[0]),
+        region: get_macro(parents[1]),
+        county: get_macro(parents[2]),
+        locality: get_macro(loc_idx),
+        ..TxgComponents::default()
+    };
+    comps.postcode = pick_postalcode(locals, lat, lon);
+    comps.neighbourhood = pick_neighbourhood(locals, lat, lon, comps.locality.is_some());
+    comps
+}
+
+/// Exact PIP fallback for raw coordinate reverse-geocoding (wilderness / ocean points with no
+/// nearby street or entity).
+pub(super) fn resolve_txg_admin_for_point(
     macros: &[TxgAdmin],
     locals: &[TxgAdmin],
     lat: f64,
     lon: f64,
 ) -> TxgComponents {
-    resolve_txg_admin_hierarchy_inner(macros, locals, lat, lon, None).0
+    let pick_exact = |layer: u8| -> Option<String> {
+        macros
+            .iter()
+            .filter(|a| a.layer == layer)
+            .filter_map(|a| {
+                let g = a.geometry.as_ref()?;
+                geom_contains_point(g, lat, lon).then(|| (geom_bbox_area(g), &a.name))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, name)| name.clone())
+    };
+    let mut comps = TxgComponents {
+        country: pick_exact(LAYER_COUNTRY),
+        region: pick_exact(LAYER_REGION),
+        county: pick_exact(LAYER_COUNTY),
+        locality: pick_exact(LAYER_LOCALITY),
+        ..TxgComponents::default()
+    };
+    comps.postcode = pick_postalcode(locals, lat, lon);
+    comps.neighbourhood = pick_neighbourhood(locals, lat, lon, comps.locality.is_some());
+    comps
 }
 
-fn pick_macro_admin<'a>(macros: &'a [TxgAdmin], layer: u8, lat: f64, lon: f64) -> Option<(f64, &'a TxgAdmin)> {
-    let mut best_exact: Option<(f64, &'a TxgAdmin)> = None;
-    let mut best_sliver: Option<(f64, f64, &'a TxgAdmin)> = None;
-    for a in macros.iter().filter(|a| a.layer == layer) {
-        let Some(ref g) = a.geometry else {
-            continue;
-        };
-        if geom_contains_point(g, lat, lon) {
-            let area = geom_bbox_area(g);
-            if best_exact.is_none_or(|(pa, _)| area < pa) {
-                best_exact = Some((area, a));
-            }
-        } else if best_exact.is_none() {
-            let em = point_to_poly_edge_m(lat, lon, g);
-            if em <= POLYGON_BORDER_TOLERANCE_M {
-                let area = geom_bbox_area(g);
-                if best_sliver.is_none_or(|(pd, _, _)| em < pd) {
-                    best_sliver = Some((em, area, a));
-                }
-            }
-        }
-    }
-    best_exact.or_else(|| best_sliver.map(|(_, area, a)| (area, a)))
-}
-
-fn pick_postalcode<'a>(
-    locals: &'a [TxgAdmin],
-    lat: f64,
-    lon: f64,
-    addr_postcode: Option<&str>,
-) -> (Option<&'a TxgAdmin>, Option<&'a TxgAdmin>) {
-    let addr_pc_norm = addr_postcode.map(normalize_attribute).filter(|s| !s.is_empty());
-    let mut hinted: Option<&'a TxgAdmin> = None;
-    let mut best: Option<(bool, f64, &'a TxgAdmin)> = None;
+fn pick_postalcode(locals: &[TxgAdmin], lat: f64, lon: f64) -> Option<String> {
+    let mut best: Option<(bool, f64, &TxgAdmin)> = None;
     for a in locals.iter().filter(|a| a.layer == LAYER_POSTALCODE) {
-        if hinted.is_none()
-            && addr_pc_norm
-                .as_deref()
-                .is_some_and(|want| normalize_attribute(&a.name) == want)
-        {
-            hinted = Some(a);
-        }
         let contains = a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, lat, lon));
         let d = haversine_meters(lat, lon, a.lat, a.lon);
         if !contains && d > 1_200.0 {
@@ -67,190 +83,32 @@ fn pick_postalcode<'a>(
             best = Some((contains, d, a));
         }
     }
-    (best.map(|(_, _, p)| p), hinted)
+    best.map(|(_, _, pc)| pc.name.clone())
 }
 
-fn pick_locality<'a>(
-    macros: &'a [TxgAdmin],
-    locals: &'a [TxgAdmin],
-    lat: f64,
-    lon: f64,
-    county_pip: Option<(f64, &'a TxgAdmin)>,
-    region_pip: Option<(f64, &'a TxgAdmin)>,
-    pc_hint: Option<&'a TxgAdmin>,
-) -> (Option<&'a TxgAdmin>, bool) {
-    // Tiers: 0 = exact PIP (smallest area), 1 = polygon sliver <= 120 m,
-    // 2 = simplified-polygon edge <= 1.5 km, 3 = point-only <= 20 km.
-    let mut best_loc: Option<(u8, f64, &'a TxgAdmin)> = None;
-    let mut fallbacks: Vec<(u8, f64, &'a TxgAdmin)> = Vec::new();
-    for a in macros.iter().chain(locals.iter()).filter(|a| a.layer == LAYER_LOCALITY) {
-        let (tier, metric) = if let Some(ref g) = a.geometry {
-            if geom_contains_point(g, lat, lon) {
-                (0u8, geom_bbox_area(g))
-            } else {
-                let em = point_to_poly_edge_m(lat, lon, g);
-                if em <= POLYGON_BORDER_TOLERANCE_M {
-                    (1u8, em)
-                } else if em <= 1_500.0 {
-                    (2u8, em)
-                } else {
-                    continue;
-                }
-            }
-        } else {
-            let dist = haversine_meters(lat, lon, a.lat, a.lon);
-            if dist > 20_000.0 {
-                continue;
-            }
-            (3u8, dist / (0.6 + a.popularity()))
-        };
-        if tier > 0 {
-            fallbacks.push((tier, metric, a));
-        }
-        if best_loc.is_none_or(|(pt, pm, _)| tier < pt || (tier == pt && metric < pm)) {
-            best_loc = Some((tier, metric, a));
-        }
-    }
-    if let Some((0, _, a)) = best_loc {
-        return (Some(a), true);
-    }
-
-    // 1. Consolidated city-county (County < 0.50 deg²) or city-state (Region < 1.50 deg²).
-    for (_, enc) in [
-        county_pip.filter(|(a, _)| *a < 0.50),
-        region_pip.filter(|(a, _)| *a < 1.50),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let en = normalize_attribute(&enc.name);
-        if let Some(&(_, _, matched)) = fallbacks.iter().find(|(t, _, l)| {
-            *t == 3
-                && normalize_attribute(&l.name) == en
-                && enc.geometry.as_ref().is_some_and(|g| {
-                    geom_contains_point(g, l.lat, l.lon)
-                        || point_to_poly_edge_m(l.lat, l.lon, g) <= 500.0
-                })
-        }) {
-            return (Some(matched), true);
-        }
-    }
-
-    // 2. Simplified-polygon gap tiebreak via postalcode centroid PIP.
-    if let Some(pc) = pc_hint {
-        let mut pc_loc: Option<(u8, f64, &'a TxgAdmin)> = None;
-        for &(t, m, a) in &fallbacks {
-            if t <= 2
-                && a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, pc.lat, pc.lon))
-                && pc_loc.is_none_or(|(pt, pm, _)| t < pt || (t == pt && m < pm))
-            {
-                pc_loc = Some((t, m, a));
-            }
-        }
-        if let Some((_, _, a)) = pc_loc {
-            return (Some(a), true);
-        }
-    }
-
-    // 3. Cross-county guard on point-only fallbacks.
-    if let Some((_, cty)) = county_pip {
-        let mut best_in: Option<(u8, f64, &'a TxgAdmin)> = None;
-        for &(t, m, a) in &fallbacks {
-            let ok = t <= 2
-                || cty.geometry.as_ref().is_some_and(|g| geom_contains_point(g, a.lat, a.lon))
-                || (a.popularity() >= 0.85 && m <= 10_000.0);
-            if ok && best_in.is_none_or(|(pt, pm, _)| t < pt || (t == pt && m < pm)) {
-                best_in = Some((t, m, a));
-            }
-        }
-        if let Some((_, _, a)) = best_in {
-            return (Some(a), false);
-        }
-    }
-
-    (best_loc.map(|(_, _, a)| a), false)
-}
-
-fn pick_neighbourhood<'a>(
-    locals: &'a [TxgAdmin],
-    lat: f64,
-    lon: f64,
-    has_locality: bool,
-) -> Option<&'a TxgAdmin> {
-    let mut best: Option<(bool, f64, &'a TxgAdmin)> = None;
+fn pick_neighbourhood(locals: &[TxgAdmin], lat: f64, lon: f64, has_locality: bool) -> Option<String> {
+    let mut best: Option<(bool, f64, &TxgAdmin)> = None;
     for a in locals
         .iter()
         .filter(|a| matches!(a.layer, LAYER_NEIGHBOURHOOD | LAYER_MACROHOOD))
     {
         let contains = a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, lat, lon));
         let d = haversine_meters(lat, lon, a.lat, a.lon);
-        if !contains {
-            if let Some(ref g) = a.geometry {
-                if point_to_poly_edge_m(lat, lon, g) > POLYGON_BORDER_TOLERANCE_M {
-                    continue;
-                }
-            } else if d > 400.0 && has_locality {
-                continue;
-            }
+        if !contains && (a.geometry.is_some() || (d > 400.0 && has_locality)) {
+            continue;
         }
         if best.is_none_or(|(pc, pd, _)| (contains && !pc) || (contains == pc && d < pd)) {
             best = Some((contains, d, a));
         }
     }
-    best.map(|(_, _, nb)| nb)
+    best.map(|(_, _, nb)| nb.name.clone())
 }
 
-pub(super) fn resolve_txg_admin_hierarchy_inner(
-    macros: &[TxgAdmin],
-    locals: &[TxgAdmin],
-    lat: f64,
-    lon: f64,
-    addr_postcode: Option<&str>,
-) -> (TxgComponents, bool) {
-    let mut comps = TxgComponents::default();
-    let county_pip = pick_macro_admin(macros, LAYER_COUNTY, lat, lon);
-    let region_pip = pick_macro_admin(macros, LAYER_REGION, lat, lon);
-    let country_pip = pick_macro_admin(macros, LAYER_COUNTRY, lat, lon);
-
-    comps.county = county_pip.map(|(_, c)| c.name.clone());
-    comps.region = region_pip.map(|(_, r)| r.name.clone());
-    comps.country = country_pip.map(|(_, co)| co.name.clone());
-
-    let (best_pc, hinted_pc) = pick_postalcode(locals, lat, lon, addr_postcode);
-    comps.postcode = best_pc.map(|pc| pc.name.clone());
-
-    let (loc, locality_is_pip) = pick_locality(
-        macros,
-        locals,
-        lat,
-        lon,
-        county_pip,
-        region_pip,
-        hinted_pc.or(best_pc),
-    );
-    comps.locality = loc.map(|a| a.name.clone());
-    comps.neighbourhood =
-        pick_neighbourhood(locals, lat, lon, comps.locality.is_some()).map(|nb| nb.name.clone());
-
-    (comps, locality_is_pip)
-}
-
-pub(super) fn enrich_components_from_matched_ex(
-    comps: &mut TxgComponents,
-    matched: &[&TxgEntity],
-    locality_is_pip: bool,
-    lat: f64,
-    lon: f64,
-) {
+/// Fill any missing component slots from matched admin entities (never overrides precomputed parents).
+pub(super) fn enrich_components_from_matched(comps: &mut TxgComponents, matched: &[&TxgEntity]) {
     for e in matched {
         match e.layer {
-            LAYER_LOCALITY => {
-                if comps.locality.is_none()
-                    || (!locality_is_pip && haversine_meters(lat, lon, e.lat, e.lon) <= 10_000.0)
-                {
-                    comps.locality = Some(e.name.clone());
-                }
-            }
+            LAYER_LOCALITY if comps.locality.is_none() => comps.locality = Some(e.name.clone()),
             LAYER_POSTALCODE if comps.postcode.is_none() => comps.postcode = Some(e.name.clone()),
             LAYER_REGION if comps.region.is_none() => comps.region = Some(e.name.clone()),
             LAYER_COUNTRY if comps.country.is_none() => comps.country = Some(e.name.clone()),
@@ -270,9 +128,10 @@ pub(super) fn format_address_label(base: &str, c: &TxgComponents) -> String {
     .into_iter()
     .flatten()
     {
-        if !val.is_empty()
-            && !base_l.contains(&val.to_lowercase())
-            && !parts.iter().any(|p| p.eq_ignore_ascii_case(val))
+        let vl = val.to_lowercase();
+        if !vl.is_empty()
+            && vl != base_l
+            && !parts.iter().any(|p| p.to_lowercase() == vl)
         {
             parts.push(val.clone());
         }
@@ -281,39 +140,47 @@ pub(super) fn format_address_label(base: &str, c: &TxgComponents) -> String {
 }
 
 pub(super) fn format_postal_lines(c: &TxgComponents, fallback_name: &str) -> Vec<String> {
-    let mut line1 = match (&c.housenumber, &c.street) {
-        (Some(hn), Some(st)) => format!("{hn} {st}"),
-        (None, Some(st)) => st.clone(),
-        _ => fallback_name.to_string(),
-    };
-    if let Some(ref u) = c.unit {
-        if !u.is_empty() {
-            line1 = format!("{line1} {u}");
-        }
+    let mut lines = Vec::new();
+    let mut line1 = String::new();
+    if let Some(ref hn) = c.housenumber {
+        line1.push_str(hn);
     }
-    let mut lines = vec![line1];
-    let mut line2 = String::new();
+    if let Some(ref st) = c.street {
+        if !line1.is_empty() {
+            line1.push(' ');
+        }
+        line1.push_str(st);
+    }
+    if let Some(ref u) = c.unit {
+        if !line1.is_empty() {
+            line1.push(' ');
+        }
+        line1.push_str(u);
+    }
+    if line1.is_empty() && !fallback_name.is_empty() {
+        line1.push_str(fallback_name);
+    }
+    if !line1.is_empty() {
+        lines.push(line1);
+    }
+    let mut line2_parts = Vec::new();
     if let Some(ref loc) = c.locality {
-        line2.push_str(loc);
+        line2_parts.push(loc.clone());
     }
     if let Some(ref reg) = c.region {
-        if !line2.is_empty() {
-            line2.push_str(", ");
-        }
-        line2.push_str(reg);
+        line2_parts.push(reg.clone());
     }
     if let Some(ref pc) = c.postcode {
-        if !line2.is_empty() {
-            line2.push(' ');
-        }
-        line2.push_str(pc);
+        line2_parts.push(pc.clone());
     }
-    if !line2.is_empty() {
-        lines.push(line2);
+    if !line2_parts.is_empty() {
+        lines.push(line2_parts.join(", "));
+    }
+    if let Some(ref co) = c.country {
+        lines.push(co.clone());
     }
     lines
 }
-
 
 pub(super) fn entity_dist_m(lat: f64, lon: f64, e: &TxgEntity) -> f64 {
     if e.polyline.len() >= 2 {
@@ -342,30 +209,6 @@ pub(super) fn geom_bbox_area(geom: &Geometry<f64>) -> f64 {
     geom.bounding_rect()
         .map(|r| (r.max().x - r.min().x).abs() * (r.max().y - r.min().y).abs())
         .unwrap_or(f64::INFINITY)
-}
-
-pub(super) fn point_to_poly_edge_m(lat: f64, lon: f64, geom: &Geometry<f64>) -> f64 {
-    if let Some(r) = geom.bounding_rect() {
-        let cos_lat = lat.to_radians().cos().abs().max(0.2);
-        let pad_lat = 0.015;
-        let pad_lon = pad_lat / cos_lat;
-        if lat < r.min().y - pad_lat
-            || lat > r.max().y + pad_lat
-            || lon < r.min().x - pad_lon
-            || lon > r.max().x + pad_lon
-        {
-            return f64::INFINITY;
-        }
-    }
-    match geom {
-        Geometry::Polygon(p) => point_to_linestring_m(lat, lon, p.exterior()),
-        Geometry::MultiPolygon(mp) => mp
-            .0
-            .iter()
-            .map(|p| point_to_linestring_m(lat, lon, p.exterior()))
-            .fold(f64::INFINITY, f64::min),
-        _ => f64::INFINITY,
-    }
 }
 
 pub(super) fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {

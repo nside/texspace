@@ -1,6 +1,6 @@
-# TXG — TEXSPACE GeoArchive Specification (v1)
+# TXG — TEXSPACE GeoArchive Specification (v2)
 
-**Status:** Draft v1 (`TXGR` / `TXGS`)  
+**Status:** Stable v2 (`TXGR\x02` / `TXGS\x02`)  
 **Goal:** Cloud-native, immutable, HTTP-Range-queryable binary geocoding archives that serve planet-scale forward geocoding, address verification, autocomplete, and reverse geocoding directly from static object storage (S3, Cloudflare R2, GCS, or local disk) with **zero backend servers**.
 
 ---
@@ -48,7 +48,7 @@ Maps normalized attribute strings across up to 128 shards and embeds global admi
 
 | Offset | Size | Field | Description |
 |---:|---:|---|---|
-| `0` | 8 | `magic` | ASCII `TXGR` + version `\x01\x00\x00\x00` |
+| `0` | 8 | `magic` | ASCII `TXGR` + version `\x02\x00\x00\x00` |
 | `8` | 1 | `compression` | Block compression codec (`0`, `1`, or `2`) |
 | `9` | 1 | `flags` | Bitmask (reserved, `0`) |
 | `10` | 2 | `shard_count` | Number of shards in catalog (`<= 128`) |
@@ -103,7 +103,7 @@ Self-contained archive for one geographic shard (usable standalone or routed via
 
 | Offset | Size | Field | Description |
 |---:|---:|---|---|
-| `0` | 8 | `magic` | ASCII `TXGS` + version `\x01\x00\x00\x00` |
+| `0` | 8 | `magic` | ASCII `TXGS` + version `\x02\x00\x00\x00` |
 | `8` | 1 | `compression` | Block compression codec (`0`, `1`, or `2`) |
 | `9` | 1 | `flags` | Bitmask (reserved, `0`) |
 | `10` | 2 | `reserved_u16` | `0` |
@@ -144,11 +144,13 @@ For high-frequency attributes (`entity_count > 24`), postings are sorted by `(s2
 Entities sorted by `(s2_cell_l30(lat, lon), layer, original_entity_id)`. Block `b` starts at `first_hilbert_id`. Each entry:
 - `s2_cell_delta: uvarint` (delta from previous entity's `s2_cell_l30`)
 - `layer: u8`, `source: u8`, `pop_q8: u8`, `flags: u8`
-  - `flags & 0x01`: has rooftop/parcel addresses in `ADDR`
-  - `flags & 0x02`: has compact street polyline (for interpolation & reverse snapping)
+  - `flags & 0x01` (`ENT_FLAG_HAS_ADDRS`): has rooftop/parcel addresses in `ADDR`
+  - `flags & 0x02` (`ENT_FLAG_HAS_POLYLINE`): has compact street polyline (for interpolation & reverse snapping)
+  - `flags & 0x04` (`ENT_FLAG_SAME_PARENTS`): inherits the immediately preceding entity's `[country, region, county, locality]` `ADMIN_MACRO` indices in 0 bytes (~98% hit rate along the Hilbert curve)
 - `lat_e7_delta: svarint`, `lon_e7_delta: svarint`
 - `name: String`
 - If `flags & 0x02`: `uvarint(vertex_count)` + delta-encoded `(dlat_e7, dlon_e7)` polyline vertices (max 32 simplified vertices).
+- If `flags & 0x04 == 0`: 4 × `uvarint` (`idx + 1`, with `0` encoding `NO_ADMIN`) giving precomputed full-resolution `[country, region, county, locality]` indices into `ADMIN_MACRO`.
 
 ### 4.6 Section 4 — `ADDR` Blocks (`~16 KB` compressed)
 
@@ -158,12 +160,14 @@ Each block begins with a mini postcode dictionary (`uvarint(n_pcs)` + strings) f
 - `housenumber: String`
 - `dlat_e7: svarint`, `dlon_e7: svarint`
 - `postcode_idx: uvarint` (`0` = empty, `1..=n_pcs` = dictionary index)
-- `kind: u8` (`0` = rooftop address, `1` = cadastral parcel followed by `apn: String`)
+- `addr_flags: u8`:
+  - `addr_flags & 0x01` (`ADDR_FLAG_IS_PARCEL`): cadastral parcel, followed by `apn: String`
+  - `addr_flags & 0x02` (`ADDR_FLAG_CUSTOM_LOCALITY`): cross-border arterial override, followed by `uvarint(locality_macro_idx + 1)` when a rooftop belongs to a different full-resolution `ADMIN_MACRO` locality than its parent street centroid (e.g. Mission St crossing San Francisco / Daly City)
 
 ### 4.7 Section 5 — `ADMIN` & `ADMIN_MACRO` Blocks (`~24–32 KB` compressed)
 
-- **`ADMIN_MACRO`** (1 block per shard, cached once): all `Country`, `Region`, and `County` entities in the shard with simplified exterior polygon rings (`delta-e7` vertices) for exact point-in-polygon and consolidated city-county promotion (e.g. San Francisco, Toronto, Berlin).
-- **`ADMIN` Local Blocks** (sorted by `s2_cell_l30`): `Locality`, `Macrohood`, `Neighbourhood`, and `PostalCode` entities with simplified exterior polygon rings (or point-only centroids) for exact boundary-respecting reverse geocoding and label enrichment.
+- **`ADMIN_MACRO`** (1 block per shard, cached once): all `Country`, `Region`, `County`, and `Locality` entities in the shard with simplified exterior polygon rings (`delta-e7` vertices). Referenced in O(1) at runtime via precomputed full-resolution `parent_admins` / `locality_override` indices computed once at pack time before polygon simplification.
+- **`ADMIN` Local Blocks** (sorted by `s2_cell_l30`): `Macrohood`, `Neighbourhood`, and `PostalCode` entities with simplified exterior polygon rings (or point-only centroids) for fine-grained reverse geocoding and display label enrichment.
 
 ---
 

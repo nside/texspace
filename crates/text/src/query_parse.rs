@@ -5,7 +5,8 @@
 
 use crate::{
     Subsequence, decompound_street_variants, enumerate_subsequences, is_bare_street_affix,
-    is_international_postal_token, is_numeric_like, is_stopword, normalize_housenumber, tokenize,
+    is_international_postal_token, is_numeric_like, is_stopword, normalize_attribute,
+    normalize_housenumber, tokenize,
 };
 
 /// Identify token indices enclosed in a mid-query parenthetical note such as
@@ -1268,4 +1269,53 @@ pub fn should_skip_attr_span(
         }
     }
     false
+}
+
+/// Compute merged character-offset `[start, end]` highlight spans in `label` matching query tokens
+/// (Unicode/diacritic-aware via `normalize_attribute`).
+pub fn compute_highlights(label: &str, query: &str) -> Vec<[usize; 2]> {
+    let q_tokens = tokenize(query);
+    if q_tokens.is_empty() || label.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<char> = label.chars().collect();
+    let mut spans: Vec<[usize; 2]> = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i].is_alphanumeric() {
+            let start = i;
+            while i < chars.len() && chars[i].is_alphanumeric() {
+                i += 1;
+            }
+            let raw: String = chars[start..i].iter().collect();
+            let norm = normalize_attribute(&raw);
+            for qt in &q_tokens {
+                if norm == *qt {
+                    spans.push([start, i]);
+                    break;
+                } else if norm.starts_with(qt.as_str()) {
+                    let len = qt.chars().count().min(i - start);
+                    if len > 0 {
+                        spans.push([start, start + len]);
+                        break;
+                    }
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    let mut merged: Vec<[usize; 2]> = Vec::new();
+    for sp in spans {
+        if let Some(last) = merged.last_mut() {
+            if sp[0] <= last[1]
+                || (sp[0] == last[1] + 1 && chars.get(last[1]).is_some_and(|c| *c == ' '))
+            {
+                last[1] = last[1].max(sp[1]);
+                continue;
+            }
+        }
+        merged.push(sp);
+    }
+    merged
 }

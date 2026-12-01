@@ -5,7 +5,7 @@ import path from "node:path";
 import { Texspace, TexspaceOffline } from "./index.js";
 import { TexspaceControl } from "./maplibre.js";
 
-const planetDir = path.resolve("../data/txg_planet");
+const planetDir = path.resolve("../data/txg_planet_v2");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
 
 // 1. Start a dumb static-only HTTP server supporting ONLY `Range: bytes=start-end` (206 Partial Content).
@@ -104,6 +104,19 @@ try {
   const revSf = await geo.reverse(37.7485, -122.5020, { limit: 2 });
   assert.equal(revSf.results[0].components.locality, "San Francisco");
   console.log("  [OK] SF border  :", revSf.results[0].label, `(${revSf.elapsed_ms} ms, ${revSf.range_stats.rtt_rounds} RTTs)`);
+
+  // TXG v2 precomputed admin + cross-border arterial + focus regression tests
+  const paFocused = await geo.search("2750 middlefield rd", { focus: [37.4419, -122.1430], limit: 2 });
+  assert.ok(paFocused.results[0].label.includes("Palo Alto"));
+  console.log("  [OK] PA focused :", paFocused.results[0].label, `(${paFocused.elapsed_ms} ms, ${paFocused.range_stats.rtt_rounds} RTTs)`);
+
+  const paUnf = await geo.search("2750 middlefield rd palo alto", { limit: 2 });
+  assert.ok(paUnf.results[0].label.includes("Palo Alto"));
+  console.log("  [OK] PA unfocus :", paUnf.results[0].label, `(${paUnf.elapsed_ms} ms, ${paUnf.range_stats.rtt_rounds} RTTs)`);
+
+  const daly = await geo.search("6500 Mission St Daly City", { limit: 2 });
+  assert.equal(daly.results[0].components.locality, "Daly City");
+  console.log("  [OK] Daly City  :", daly.results[0].label, `(${daly.elapsed_ms} ms, ${daly.range_stats.rtt_rounds} RTTs)`);
 
   console.log(`  Cache stats: ${JSON.stringify(geo.cacheStats())} | HTTP 206 total: ${totalReqs} reqs, ${(totalBytes/1024).toFixed(0)} KB`);
   geo.free();

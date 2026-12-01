@@ -70,7 +70,7 @@ export function httpRangeTransport(baseUrl, options = {}) {
  * get 0-RTT router boot and instant sub-100ms repeat queries across page reloads.
  * Silently falls back to `inner` in Node.js or restricted private browsing contexts.
  */
-export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v1") {
+export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v2") {
   const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
   const isSingleFile = cleanBase.endsWith(".txg");
   let cachePromise = null;
@@ -137,14 +137,14 @@ function buildTransport(baseUrl, options) {
   if (cacheOpt === false) {
     return raw;
   }
-  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v1";
+  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v2";
   return cachedRangeTransport(baseUrl, raw, name);
 }
 
 /**
  * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
  */
-export function r2BucketTransport(bucket, prefix = "txg/v1") {
+export function r2BucketTransport(bucket, prefix = "txg/v2") {
   const cleanPrefix = String(prefix || "").replace(/^\/+|\/+$/g, "");
   return async (req) => {
     const key = cleanPrefix ? `${cleanPrefix}/${req.path}` : req.path;
@@ -177,7 +177,7 @@ export class Texspace {
   }
 
   /**
-   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v1"`).
+   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v2"`).
    */
   static async open(baseUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);
@@ -188,7 +188,7 @@ export class Texspace {
   }
 
   /**
-   * Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v1/shards/us_ca.txg"`).
+   * Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v2/shards/us_ca.txg"`).
    */
   static async openShard(shardUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);

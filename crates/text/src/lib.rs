@@ -1,7 +1,9 @@
 pub mod coords;
+pub mod gbdt_model;
 pub mod normalize;
 pub mod phonetic;
 pub mod query_parse;
+pub mod ranker;
 pub mod romanize;
 pub mod trigram;
 pub mod unit;
@@ -17,16 +19,18 @@ pub use normalize::{
 pub use phonetic::{double_metaphone, phonetic_match, phrase_phonetic_match};
 pub use query_parse::{
     are_opposite_directionals, attr_has_street_suffix, canonical_dir_str, compact_postcode,
-    compute_mid_paren_mask, count_meaningful_tokens, directional_concordance_adjust,
-    effective_housenumber_for_street, enumerate_subsequences_with_paren,
-    expand_highway_and_roadway_variants, extract_query_directional, extract_query_postcodes,
-    extract_street_directional, extract_unmapped_house_numbers, generate_compound_variants,
-    is_directional, is_fine_unit_postcode, is_generic_facility_phrase, is_house_number_adjacent,
+    compute_highlights, compute_mid_paren_mask, count_meaningful_tokens,
+    directional_concordance_adjust, effective_housenumber_for_street,
+    enumerate_subsequences_with_paren, expand_highway_and_roadway_variants,
+    extract_query_directional, extract_query_postcodes, extract_street_directional,
+    extract_unmapped_house_numbers, generate_compound_variants, is_directional,
+    is_fine_unit_postcode, is_generic_facility_phrase, is_house_number_adjacent,
     is_house_number_prefix, is_housenumber_modifier, is_likely_zip_token,
     is_polish_postcode_pl_tail, is_single_unit_letter, is_unit_designator, is_zip_plus4_extension,
     parse_adjacent_house_range, postcode_concordance, score_local_street_rescue,
     should_skip_attr_span, street_coemit_aliases, try_hyphenated_zone_prefix, PostcodeConcordance,
 };
+pub use ranker::{evaluate_gbdt, score_and_calibrate, GbdtNode, RankFeatures, NUM_RANK_FEATURES};
 pub use romanize::{has_non_latin_script, romanize_to_latin_variants};
 pub use trigram::{
     decode_roaring, encode_roaring, extract_trigrams, score_fuzzy_similarity, TrigramIndexBuilder,

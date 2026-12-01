@@ -5,17 +5,18 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, cover_point};
-use texspace_text::{is_bare_street_affix, normalize_attribute, normalize_housenumber, tokenize};
+use texspace_text::{
+    compute_highlights, is_bare_street_affix, normalize_attribute, normalize_housenumber, tokenize,
+};
 
-use crate::codec::hn_sort_key;
+use crate::codec::{NO_ADMIN, hn_sort_key};
 use crate::format::*;
 use super::admin::*;
 use super::cache::TxgCache;
 use super::house::{
-    HouseHit, block_overlaps_ranges, cell_overlaps_ranges, footprint_to_ranges,
-    resolve_house_on_street,
+    block_overlaps_ranges, cell_overlaps_ranges, footprint_to_ranges, resolve_house_on_street,
 };
-use super::rank::focus_proximity_bias;
+use super::rank::{focus_proximity_bias, unpack_house_hit};
 use super::router::pick_shard_for_point;
 use super::types::*;
 
@@ -381,35 +382,20 @@ pub fn step_autocomplete(
                 continue;
             }
             let addrs = addr_map.get(&e.hilbert_id).map(|v| v.as_slice()).unwrap_or(&[]);
-            let Some(hit) = resolve_house_on_street(e, hn, addrs) else {
+            let Some(raw_hit) = resolve_house_on_street(e, hn, addrs) else {
                 continue;
             };
-            let (lat, lon, match_level, layer_str, apn, pc, bonus) = match hit {
-                HouseHit::Parcel(a) => (
-                    a.lat,
-                    a.lon,
-                    "parcel",
-                    "parcel",
-                    if a.apn.is_empty() { None } else { Some(a.apn.clone()) },
-                    if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                    2.4,
-                ),
-                HouseHit::Rooftop(a) => (
-                    a.lat,
-                    a.lon,
-                    "rooftop",
-                    "address",
-                    None,
-                    if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                    2.0,
-                ),
-                HouseHit::Interpolated { lat, lon, postcode } => {
-                    (lat, lon, "interpolated", "address", None, postcode, 1.2)
-                }
-            };
-            let mut comps = resolve_txg_admin_hierarchy(&macros, &locals, lat, lon);
+            let hit = unpack_house_hit(Some(raw_hit), &[e], None, None, false);
+            let mut comps = resolve_txg_admin_for_entity(
+                &macros,
+                &locals,
+                hit.lat,
+                hit.lon,
+                e.parent_admins,
+                hit.locality_override,
+            );
             if comps.postcode.is_none() {
-                comps.postcode = pc;
+                comps.postcode = hit.postcode;
             }
             comps.housenumber = Some(hn.clone());
             comps.street = Some(e.name.clone());
@@ -420,21 +406,24 @@ pub fn step_autocomplete(
                     continue;
                 }
             }
-            let score = 4.5 + bonus + e.popularity() + focus_proximity_bias(focus_pt, lat, lon);
+            let score = 4.5
+                + hit.precision_boost * 0.65
+                + e.popularity()
+                + focus_proximity_bias(focus_pt, hit.lat, hit.lon);
             let hl = compute_highlights(&label, trimmed);
             results.push(TxgHit {
                 label,
                 name,
-                lat,
-                lon,
-                layer: layer_str.to_string(),
-                match_level: match_level.to_string(),
+                lat: hit.lat,
+                lon: hit.lon,
+                layer: hit.layer.to_string(),
+                match_level: hit.match_level.to_string(),
                 confidence: (score / 9.5).clamp(0.35, 0.99),
                 score,
                 shard_id: root.shard_id.clone(),
                 housenumber: Some(hn.clone()),
                 unit: None,
-                apn,
+                apn: hit.apn,
                 postcode: comps.postcode.clone(),
                 highlights: hl,
                 matched_tokens: vec![street_prefix.clone()],
@@ -442,7 +431,14 @@ pub fn step_autocomplete(
                 components: Some(comps),
             });
         } else {
-            let comps = resolve_txg_admin_hierarchy(&macros, &locals, e.lat, e.lon);
+            let comps = resolve_txg_admin_for_entity(
+                &macros,
+                &locals,
+                e.lat,
+                e.lon,
+                e.parent_admins,
+                NO_ADMIN,
+            );
             let label = format_address_label(&e.name, &comps);
             let score = 4.0 + e.popularity() * 2.0 + focus_proximity_bias(focus_pt, e.lat, e.lon);
             let hl = compute_highlights(&label, trimmed);
@@ -493,43 +489,5 @@ fn split_street_and_ctx(rest: &[String]) -> (String, Option<String>) {
         }
     }
     (normalize_attribute(&rest.join(" ")), None)
-}
-
-fn compute_highlights(label: &str, query: &str) -> Vec<[usize; 2]> {
-    let q_toks: Vec<String> = query
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_lowercase())
-        .collect();
-    if q_toks.is_empty() {
-        return Vec::new();
-    }
-    let lower: Vec<char> = label.to_lowercase().chars().collect();
-    let mut spans: Vec<[usize; 2]> = Vec::new();
-    for qt in &q_toks {
-        let qchars: Vec<char> = qt.chars().collect();
-        if qchars.is_empty() || qchars.len() > lower.len() {
-            continue;
-        }
-        for i in 0..=(lower.len() - qchars.len()) {
-            let boundary_ok = i == 0 || !lower[i - 1].is_alphanumeric();
-            if boundary_ok && lower[i..i + qchars.len()] == qchars[..] {
-                spans.push([i, i + qchars.len()]);
-                break;
-            }
-        }
-    }
-    spans.sort_unstable();
-    let mut merged: Vec<[usize; 2]> = Vec::new();
-    for sp in spans {
-        if let Some(last) = merged.last_mut() {
-            if sp[0] <= last[1] + 1 {
-                last[1] = last[1].max(sp[1]);
-                continue;
-            }
-        }
-        merged.push(sp);
-    }
-    merged
 }
 

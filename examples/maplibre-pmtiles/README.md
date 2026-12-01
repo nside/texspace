@@ -20,7 +20,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v1", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v2", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),

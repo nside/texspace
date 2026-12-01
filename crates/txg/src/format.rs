@@ -893,6 +893,7 @@ pub fn decode_post_block(raw: &[u8]) -> Result<Vec<(u64, u32)>> {
 
 pub const ENT_FLAG_HAS_ADDRS: u8 = 0x01;
 pub const ENT_FLAG_HAS_POLYLINE: u8 = 0x02;
+pub const ENT_FLAG_SAME_PARENTS: u8 = 0x04;
 
 #[derive(Clone, Debug)]
 pub struct TxgEntity {
@@ -906,6 +907,9 @@ pub struct TxgEntity {
     pub lon: f64,
     pub name: String,
     pub polyline: Vec<(f64, f64)>,
+    /// Precomputed full-resolution PIP parent indices into `ADMIN_MACRO`:
+    /// `[country_idx, region_idx, county_idx, locality_idx]` (`NO_ADMIN` if none).
+    pub parent_admins: [u32; 4],
 }
 
 impl TxgEntity {
@@ -916,11 +920,12 @@ impl TxgEntity {
 }
 
 pub fn encode_ent_block(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64>>]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(rows.len() * 44);
+    let mut out = Vec::with_capacity(rows.len() * 48);
     write_uvarint(&mut out, rows.len() as u64);
     let mut prev_cell = 0u64;
     let mut prev_la = 0i64;
     let mut prev_lo = 0i64;
+    let mut prev_parents = [NO_ADMIN; 4];
     for (i, e) in rows.iter().enumerate() {
         if i == 0 {
             out.extend_from_slice(&e.s2_cell.to_le_bytes());
@@ -935,17 +940,35 @@ pub fn encode_ent_block(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64>>]
             .and_then(|g| *g)
             .is_some_and(|g| matches!(g, Geometry::LineString(_) | Geometry::MultiLineString(_)))
             || !e.polyline.is_empty();
-        let flags = if has_line {
-            e.flags | ENT_FLAG_HAS_POLYLINE
-        } else {
-            e.flags & !ENT_FLAG_HAS_POLYLINE
-        };
+        let same_parents = i > 0 && e.parent_admins == prev_parents;
+        let mut flags = e.flags & ENT_FLAG_HAS_ADDRS;
+        if has_line {
+            flags |= ENT_FLAG_HAS_POLYLINE;
+        }
+        if same_parents {
+            flags |= ENT_FLAG_SAME_PARENTS;
+        }
         out.push(flags);
         let la = deg_to_e7(e.lat) as i64;
         let lo = deg_to_e7(e.lon) as i64;
         write_svarint(&mut out, la - prev_la);
         write_svarint(&mut out, lo - prev_lo);
         write_str(&mut out, &e.name);
+        if !same_parents {
+            let mut pmask = 0u8;
+            for (slot, &idx) in e.parent_admins.iter().enumerate() {
+                if idx != NO_ADMIN {
+                    pmask |= 1u8 << slot;
+                }
+            }
+            out.push(pmask);
+            for &idx in &e.parent_admins {
+                if idx != NO_ADMIN {
+                    write_uvarint(&mut out, idx as u64);
+                }
+            }
+            prev_parents = e.parent_admins;
+        }
         if flags & ENT_FLAG_HAS_POLYLINE != 0 {
             if let Some(Some(g)) = raw_geoms.get(i) {
                 write_compact_polyline(&mut out, g, 24);
@@ -977,6 +1000,7 @@ pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEnti
     let mut prev_cell = 0u64;
     let mut la = 0i64;
     let mut lo = 0i64;
+    let mut prev_parents = [NO_ADMIN; 4];
     for i in 0..n {
         let cell = if i == 0 {
             r.read_u64()?
@@ -990,6 +1014,19 @@ pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEnti
         la += r.read_svarint()?;
         lo += r.read_svarint()?;
         let name = r.read_str()?;
+        let parent_admins = if flags & ENT_FLAG_SAME_PARENTS != 0 {
+            prev_parents
+        } else {
+            let pmask = r.read_u8()?;
+            let mut p = [NO_ADMIN; 4];
+            for (slot, item) in p.iter_mut().enumerate() {
+                if (pmask & (1u8 << slot)) != 0 {
+                    *item = r.read_uvarint()? as u32;
+                }
+            }
+            prev_parents = p;
+            p
+        };
         let polyline = if flags & ENT_FLAG_HAS_POLYLINE != 0 {
             read_compact_polyline(&mut r)?
         } else {
@@ -1007,6 +1044,7 @@ pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEnti
             lon: e7_to_deg(lo as i32),
             name,
             polyline,
+            parent_admins,
         });
     }
     Ok(out)
@@ -1015,6 +1053,9 @@ pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEnti
 // ---------------------------------------------------------------------------
 // Section 4: ADDR Blocks (Rooftop + Parcel Addresses)
 // ---------------------------------------------------------------------------
+
+pub const ADDR_FLAG_IS_PARCEL: u8 = 0x01;
+pub const ADDR_FLAG_CUSTOM_LOCALITY: u8 = 0x02;
 
 #[derive(Clone, Debug)]
 pub struct TxgAddr {
@@ -1026,6 +1067,9 @@ pub struct TxgAddr {
     pub postcode: String,
     pub is_parcel: bool,
     pub apn: String,
+    /// Full-resolution PIP locality index into `ADMIN_MACRO` when this rooftop sits in a different
+    /// locality than its parent street's `parent_admins[3]` (`NO_ADMIN` = inherit street's parents).
+    pub locality_override: u32,
 }
 
 pub fn encode_addr_block(rows: &[TxgAddr]) -> Vec<u8> {
@@ -1060,11 +1104,19 @@ pub fn encode_addr_block(rows: &[TxgAddr]) -> Vec<u8> {
             *pc_map.get(r.postcode.as_str()).unwrap_or(&0)
         };
         write_uvarint(&mut out, pc_idx as u64);
+        let mut kind = 0u8;
         if r.is_parcel {
-            out.push(1);
+            kind |= ADDR_FLAG_IS_PARCEL;
+        }
+        if r.locality_override != NO_ADMIN {
+            kind |= ADDR_FLAG_CUSTOM_LOCALITY;
+        }
+        out.push(kind);
+        if r.is_parcel {
             write_str(&mut out, &r.apn);
-        } else {
-            out.push(0);
+        }
+        if r.locality_override != NO_ADMIN {
+            write_uvarint(&mut out, r.locality_override as u64);
         }
         prev_sid = r.street_hilbert_id;
         prev_la = la;
@@ -1097,10 +1149,15 @@ pub fn decode_addr_block(raw: &[u8]) -> Result<Vec<TxgAddr>> {
             pc_dict[pc_idx - 1].clone()
         };
         let kind = r.read_u8()?;
-        let (is_parcel, apn) = if kind == 1 {
+        let (is_parcel, apn) = if kind & ADDR_FLAG_IS_PARCEL != 0 {
             (true, r.read_str()?)
         } else {
             (false, String::new())
+        };
+        let locality_override = if kind & ADDR_FLAG_CUSTOM_LOCALITY != 0 {
+            r.read_uvarint()? as u32
+        } else {
+            NO_ADMIN
         };
         let hn_key = hn_sort_key(&housenumber);
         out.push(TxgAddr {
@@ -1112,6 +1169,7 @@ pub fn decode_addr_block(raw: &[u8]) -> Result<Vec<TxgAddr>> {
             postcode,
             is_parcel,
             apn,
+            locality_override,
         });
     }
     Ok(out)

@@ -36,7 +36,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
 SEED = 20261201
-OUT_RS = Path("crates/engine/src/gbdt_model.rs")
+OUT_RS = Path("crates/text/src/gbdt_model.rs")
 
 GLOBAL_TRAIN_SHARDS = [
     ("us_ca", "California", "US"),

@@ -19,7 +19,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Queries 427M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v1");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
 const uk  = await geo.search("10 Downing Street, London, SW1A 2AA");
 const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
@@ -31,13 +31,13 @@ Or drop a 100% serverless geocoder onto any **MapLibre GL + PMTiles** map in 3 l
 
 ```js
 import { TexspaceControl } from "texspace/maplibre";
-map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v1", { reverseOnClick: true }), "top-left");
+map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v2", { reverseOnClick: true }), "top-left");
 ```
 
 Or query from the Rust CLI with zero local download:
 
 ```bash
-texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing Street, London, SW1A 2AA"
+texspace txg --txg https://shards.texspace.dev/txg/v2 "10 Downing Street, London, SW1A 2AA"
 ```
 
 > **Verified Serverless Benchmarks (8.52 GB `.txg` v1, 0 servers):** **93.9% Top-1 / 95.5% Top-3** (`14.6 m` median) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **70.4% GH6** on MESSY STREETS Table 4 (`72.58%` full 10k Gold, `44.7 m` median, `174 QPS`) — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
