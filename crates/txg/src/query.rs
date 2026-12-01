@@ -1622,10 +1622,23 @@ pub fn step_search(
                                     }
                                 };
 
-                            let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
+                            let (mut comps, locality_is_pip) = resolve_txg_admin_hierarchy_inner(
+                                macros,
+                                locals,
+                                lat,
+                                lon,
+                                addr_pc.as_deref(),
+                            );
                             if addr_pc.is_some() {
                                 comps.postcode = addr_pc.clone();
                             }
+                            enrich_components_from_matched_ex(
+                                &mut comps,
+                                &all_matched_ents,
+                                locality_is_pip,
+                                lat,
+                                lon,
+                            );
                             let pc_check = addr_pc
                                 .as_deref()
                                 .or(comps.postcode.as_deref())
@@ -1685,7 +1698,6 @@ pub fn step_search(
                                 })
                                 .unwrap_or(0.0);
 
-                            enrich_components_from_matched(&mut comps, &all_matched_ents);
                             comps.housenumber = Some(display_hn.to_string());
                             comps.street = Some(primary_st.name.clone());
                             comps.unit = unit_display.clone();
@@ -1799,8 +1811,15 @@ pub fn step_search(
                     } else {
                         (primary.lat, primary.lon)
                     };
-                    let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
-                    enrich_components_from_matched(&mut comps, &all_matched_ents);
+                    let (mut comps, locality_is_pip) =
+                        resolve_txg_admin_hierarchy_inner(macros, locals, lat, lon, None);
+                    enrich_components_from_matched_ex(
+                        &mut comps,
+                        &all_matched_ents,
+                        locality_is_pip,
+                        lat,
+                        lon,
+                    );
                     if primary.layer == LAYER_STREET {
                         comps.street = Some(primary.name.clone());
                     } else if primary.layer == LAYER_LOCALITY && comps.locality.is_none() {
@@ -2998,12 +3017,37 @@ fn route_query_shards(
     focus_pt: Option<(f64, f64)>,
     missing: &mut Vec<RangeReq>,
 ) -> Result<Option<RoutedShardList>> {
-    let mut needed: Vec<BlockRef> = Vec::new();
-    for sc in spans {
-        if sc.len == 1
-            && sc.raw_norm.len() <= 3
+    let has_following_street_affix = tokens
+        .iter()
+        .skip(1)
+        .take(4)
+        .any(|t| is_bare_street_affix(t));
+    let is_skipped_leading_num = |sc: &SpanCandidate| -> bool {
+        sc.len == 1
             && sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
-        {
+            && (sc.raw_norm.len() <= 3
+                || (sc.raw_norm.len() == 4 && sc.start == 0 && has_following_street_affix))
+    };
+    let is_admin_prominence_span = |sc: &SpanCandidate| -> bool {
+        (1..=3).contains(&sc.len)
+            && sc.raw_norm.len() >= 2
+            && !sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
+            && !sc
+                .raw_norm
+                .split_whitespace()
+                .last()
+                .is_some_and(is_bare_street_affix)
+            && !matches!(
+                sc.raw_norm.as_str(),
+                "of" | "the" | "and" | "in" | "at" | "to" | "for" | "on" | "de" | "la" | "el"
+                    | "le" | "du" | "van" | "von"
+            )
+    };
+
+    let mut needed: Vec<BlockRef> = Vec::new();
+    let mut needed_admin: Vec<BlockRef> = Vec::new();
+    for sc in spans {
+        if is_skipped_leading_num(sc) {
             continue;
         }
         if is_polish_postcode_pl_tail(tokens, sc.start, sc.len) {
@@ -3024,6 +3068,16 @@ fn route_query_shards(
                 }
             }
         }
+        // Piggyback `router.txg` global ADMIN prominence blocks in the exact same parallel RTT
+        // so major cities (`Palo Alto, CA`) beat minor homonyms (`Palo Alto, TX / MX`) without
+        // needing a focus point or extra round-trips!
+        if is_admin_prominence_span(sc) {
+            for f in router.find_admin_prefix_blocks(&sc.raw_norm, 2) {
+                if !needed_admin.contains(&f.block) {
+                    needed_admin.push(f.block);
+                }
+            }
+        }
     }
     let mut block_map: HashMap<u64, Vec<AttrShardRow>> = HashMap::new();
     for bref in needed {
@@ -3031,6 +3085,14 @@ fn route_query_shards(
             cache.get_router_attr_block(router_path, router.compression, bref, missing)?
         {
             block_map.insert(bref.offset, rows);
+        }
+    }
+    let mut admin_block_map: HashMap<u64, Vec<RouterAdminRow>> = HashMap::new();
+    for bref in needed_admin {
+        if let Some(rows) =
+            cache.get_router_admin_block(router_path, router.compression, bref, missing)?
+        {
+            admin_block_map.insert(bref.offset, rows);
         }
     }
     if !missing.is_empty() {
@@ -3070,10 +3132,7 @@ fn route_query_shards(
     let mut shard_has_postal: Vec<bool> = vec![false; n];
 
     for sc in spans {
-        if sc.len == 1
-            && sc.raw_norm.len() <= 3
-            && sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
-        {
+        if is_skipped_leading_num(sc) {
             continue;
         }
         if is_polish_postcode_pl_tail(tokens, sc.start, sc.len) {
@@ -3136,6 +3195,56 @@ fn route_query_shards(
             }
             m &= m - 1;
         }
+
+        // Global admin prominence tiebreak from `router.txg` `ADMIN` rows (mirrors SQLite Router v3
+        // `top_shards` prominence weighting): only fires when `pop_q8` genuinely differentiates shards
+        // (never on uniform country-wide ties like `"united states"` across 52 US shards).
+        if shard_cnt > 1.0 && is_admin_prominence_span(sc) {
+            let mut best_by_shard: HashMap<usize, (u8, u8)> = HashMap::new();
+            for f in router.find_admin_prefix_blocks(&sc.raw_norm, 2) {
+                if let Some(rows) = admin_block_map.get(&f.block.offset) {
+                    for r in rows {
+                        if r.name_norm == sc.raw_norm {
+                            let sid = r.shard_idx as usize;
+                            if sid < n && (sm & (1u128 << sid)) != 0 {
+                                best_by_shard
+                                    .entry(sid)
+                                    .and_modify(|e| {
+                                        if r.pop_q8 > e.0 || (r.pop_q8 == e.0 && r.layer < e.1) {
+                                            *e = (r.pop_q8, r.layer);
+                                        }
+                                    })
+                                    .or_insert((r.pop_q8, r.layer));
+                            }
+                        }
+                    }
+                }
+            }
+            if !best_by_shard.is_empty() {
+                let mut top: Vec<(usize, u8, u8)> = best_by_shard
+                    .into_iter()
+                    .map(|(sid, (pop, lyr))| (sid, pop, lyr))
+                    .collect();
+                top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+                let total_admin_shards = top.len();
+                top.truncate(6);
+                let top_pop = top[0].1;
+                let low_pop = top.last().map(|t| t.1).unwrap_or(0);
+                let uniform_country_tie =
+                    total_admin_shards > 8 && top_pop <= low_pop.saturating_add(6);
+                let has_contrast = !uniform_country_tie
+                    && (shard_cnt <= 6.0
+                        || top_pop > low_pop.saturating_add(6)
+                        || total_admin_shards < shard_cnt as usize);
+                if has_contrast {
+                    for (sid, pop_u8, layer) in top {
+                        let p = (pop_u8 as f64) / 255.0;
+                        let layer_mult = if layer <= 3 { 1.0 } else { 0.45 };
+                        shard_weight[sid] += p * p * 1.80 * layer_mult * subspan_factor;
+                    }
+                }
+            }
+        }
     }
 
     // Co-occurrence boost: a shard matching BOTH a postal code AND >= 1 other token gets +1.25.
@@ -3171,6 +3280,13 @@ fn route_query_shards(
         && ranked[0].2 >= ranked[1].2
     {
         1
+    } else if ranked.len() >= 3
+        && ranked[2].1 >= ranked[0].1
+        && ((ranked[0].1 as f64) * 1.15 + ranked[0].2)
+            - ((ranked[2].1 as f64) * 1.15 + ranked[2].2)
+            < 0.35
+    {
+        3
     } else {
         ranked.len().min(2)
     };
@@ -3773,6 +3889,16 @@ fn resolve_txg_admin_hierarchy(
     lat: f64,
     lon: f64,
 ) -> TxgComponents {
+    resolve_txg_admin_hierarchy_inner(macros, locals, lat, lon, None).0
+}
+
+fn resolve_txg_admin_hierarchy_inner(
+    macros: &[TxgAdmin],
+    locals: &[TxgAdmin],
+    lat: f64,
+    lon: f64,
+    addr_postcode: Option<&str>,
+) -> (TxgComponents, bool) {
     let mut comps = TxgComponents::default();
 
     let pick_macro = |layer: u8| -> Option<(f64, &TxgAdmin)> {
@@ -3815,9 +3941,11 @@ fn resolve_txg_admin_hierarchy(
     }
 
     // Resolve `Locality` across BOTH `macros` (where Locality lives in v1+) and `locals` with strict
-    // polygon exclusion + consolidated city-county/city-state promotion!
-    let mut best_loc: Option<(bool, bool, f64, f64, &TxgAdmin)> = None; // (pip, sliver, area, dist, admin)
-    let mut loc_fallbacks: Vec<(bool, f64, &TxgAdmin)> = Vec::new();
+    // polygon exclusion + simplified-boundary rescue + consolidated city-county/city-state promotion!
+    // Tiers: 0 = exact PIP (smallest area), 1 = polygon sliver <= 120 m, 2 = simplified-polygon edge
+    // <= 1.5 km (rescues 28-vertex city borders when NO polygon claims PIP!), 3 = point-only <= 20 km.
+    let mut best_loc: Option<(u8, f64, &TxgAdmin)> = None; // (tier, metric, admin)
+    let mut loc_fallbacks: Vec<(u8, f64, &TxgAdmin)> = Vec::new();
     for a in macros
         .iter()
         .chain(locals.iter())
@@ -3826,93 +3954,56 @@ fn resolve_txg_admin_hierarchy(
         let has_poly = a.geometry.is_some();
         let contains = a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, lat, lon));
         let dist = haversine_meters(lat, lon, a.lat, a.lon);
-        let (sliver, eff_dist) = if contains {
-            (false, dist)
+        let (tier, metric) = if contains {
+            let area = a
+                .geometry
+                .as_ref()
+                .map(geom_bbox_area)
+                .unwrap_or(f64::INFINITY);
+            (0u8, area)
         } else if has_poly {
-            let em = a.geometry.as_ref().map(|g| point_to_poly_edge_m(lat, lon, g)).unwrap_or(f64::INFINITY);
-            if em > POLYGON_BORDER_TOLERANCE_M {
+            let em = a
+                .geometry
+                .as_ref()
+                .map(|g| point_to_poly_edge_m(lat, lon, g))
+                .unwrap_or(f64::INFINITY);
+            if em <= POLYGON_BORDER_TOLERANCE_M {
+                (1u8, em)
+            } else if em <= 1_500.0 {
+                (2u8, em)
+            } else {
                 continue;
             }
-            (true, em)
         } else {
             if dist > 20_000.0 {
                 continue;
             }
-            (false, dist)
+            (3u8, dist / (0.6 + a.popularity()))
         };
-        let area = if contains {
-            a.geometry.as_ref().map(geom_bbox_area).unwrap_or(f64::INFINITY)
-        } else {
-            f64::INFINITY
-        };
-        if !contains {
-            loc_fallbacks.push((sliver, eff_dist, a));
+        if tier > 0 {
+            loc_fallbacks.push((tier, metric, a));
         }
         let better = match best_loc {
             None => true,
-            Some((pc, ps, pa, pd, _)) => {
-                if contains != pc {
-                    contains
-                } else if contains {
-                    area < pa
-                } else if sliver != ps {
-                    sliver
-                } else {
-                    eff_dist < pd
-                }
-            }
+            Some((pt, pm, _)) => tier < pt || (tier == pt && metric < pm),
         };
         if better {
-            best_loc = Some((contains, sliver, area, eff_dist, a));
+            best_loc = Some((tier, metric, a));
         }
-    }
-
-    let mut locality_is_pip = best_loc.is_some_and(|b| b.0);
-    if !locality_is_pip {
-        // Consolidated city-county (`County` area < 0.50 deg²) or city-state (`Region` area < 1.50 deg²).
-        let encs = [
-            county_pip.filter(|(a, _)| *a < 0.50),
-            region_pip.filter(|(a, _)| *a < 1.50),
-        ];
-        for (area, enc) in encs.into_iter().flatten() {
-            let en = normalize_attribute(&enc.name);
-            if let Some(&(_, d, matched)) = loc_fallbacks.iter().find(|(slv, _, l)| {
-                !slv && normalize_attribute(&l.name) == en
-                    && enc.geometry.as_ref().is_some_and(|g| {
-                        geom_contains_point(g, l.lat, l.lon)
-                            || point_to_poly_edge_m(l.lat, l.lon, g) <= 500.0
-                    })
-            }) {
-                best_loc = Some((true, false, area, d, matched));
-                locality_is_pip = true;
-                break;
-            }
-        }
-        // Cross-county guard on point-only localities.
-        if !locality_is_pip {
-            if let Some((_, cty)) = county_pip {
-                let mut best_in: Option<(bool, f64, &TxgAdmin)> = None;
-                for &(slv, d, a) in &loc_fallbacks {
-                    let ok = slv
-                        || cty.geometry.as_ref().is_some_and(|g| geom_contains_point(g, a.lat, a.lon))
-                        || (a.popularity() >= 0.85 && d <= 10_000.0);
-                    if ok && best_in.is_none_or(|(ps, pd, _)| (slv && !ps) || (slv == ps && d < pd)) {
-                        best_in = Some((slv, d, a));
-                    }
-                }
-                if let Some((slv, d, a)) = best_in {
-                    best_loc = Some((false, slv, f64::INFINITY, d, a));
-                }
-            }
-        }
-    }
-    if let Some((_, _, _, _, a)) = best_loc {
-        comps.locality = Some(a.name.clone());
     }
 
     // PostalCode (exact PIP or closest <= 1.2 km so distant micro-postcodes never mislabel).
     let mut best_pc: Option<(bool, f64, &TxgAdmin)> = None;
+    let addr_pc_norm = addr_postcode.map(normalize_attribute).filter(|s| !s.is_empty());
+    let mut hinted_pc: Option<&TxgAdmin> = None;
     for a in locals.iter().filter(|a| a.layer == LAYER_POSTALCODE) {
+        if hinted_pc.is_none()
+            && addr_pc_norm
+                .as_deref()
+                .is_some_and(|want| normalize_attribute(&a.name) == want)
+        {
+            hinted_pc = Some(a);
+        }
         let contains = a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, lat, lon));
         let d = haversine_meters(lat, lon, a.lat, a.lon);
         if !contains && d > 1_200.0 {
@@ -3924,6 +4015,73 @@ fn resolve_txg_admin_hierarchy(
     }
     if let Some((_, _, pc)) = best_pc {
         comps.postcode = Some(pc.name.clone());
+    }
+
+    let mut locality_is_pip = best_loc.is_some_and(|b| b.0 == 0);
+    if !locality_is_pip {
+        // Consolidated city-county (`County` area < 0.50 deg²) or city-state (`Region` area < 1.50 deg²).
+        let encs = [
+            county_pip.filter(|(a, _)| *a < 0.50),
+            region_pip.filter(|(a, _)| *a < 1.50),
+        ];
+        for (area, enc) in encs.into_iter().flatten() {
+            let en = normalize_attribute(&enc.name);
+            if let Some(&(_, _, matched)) = loc_fallbacks.iter().find(|(t, _, l)| {
+                *t == 3
+                    && normalize_attribute(&l.name) == en
+                    && enc.geometry.as_ref().is_some_and(|g| {
+                        geom_contains_point(g, l.lat, l.lon)
+                            || point_to_poly_edge_m(l.lat, l.lon, g) <= 500.0
+                    })
+            }) {
+                best_loc = Some((0, area, matched));
+                locality_is_pip = true;
+                break;
+            }
+        }
+        // Simplified-polygon border tiebreak via postalcode centroid PIP: when a point falls into
+        // the narrow simplification gap between two 28-vertex city polygons (e.g. Palo Alto 94306
+        // near Mountain View), prefer the nearby polygon (`t <= 2`) whose interior contains the
+        // address's own postalcode centroid!
+        if !locality_is_pip {
+            if let Some(pc) = hinted_pc.or_else(|| best_pc.map(|(_, _, p)| p)) {
+                let mut pc_loc: Option<(u8, f64, &TxgAdmin)> = None;
+                for &(t, m, a) in &loc_fallbacks {
+                    if t <= 2
+                        && a.geometry
+                            .as_ref()
+                            .is_some_and(|g| geom_contains_point(g, pc.lat, pc.lon))
+                        && pc_loc.is_none_or(|(pt, pm, _)| t < pt || (t == pt && m < pm))
+                    {
+                        pc_loc = Some((t, m, a));
+                    }
+                }
+                if let Some(hit) = pc_loc {
+                    best_loc = Some(hit);
+                    locality_is_pip = true;
+                }
+            }
+        }
+        // Cross-county guard on non-PIP fallbacks (polygon slivers/near-poly <= 1.5 km always stay valid).
+        if !locality_is_pip {
+            if let Some((_, cty)) = county_pip {
+                let mut best_in: Option<(u8, f64, &TxgAdmin)> = None;
+                for &(t, m, a) in &loc_fallbacks {
+                    let ok = t <= 2
+                        || cty.geometry.as_ref().is_some_and(|g| geom_contains_point(g, a.lat, a.lon))
+                        || (a.popularity() >= 0.85 && m <= 10_000.0);
+                    if ok && best_in.is_none_or(|(pt, pm, _)| t < pt || (t == pt && m < pm)) {
+                        best_in = Some((t, m, a));
+                    }
+                }
+                if let Some(hit) = best_in {
+                    best_loc = Some(hit);
+                }
+            }
+        }
+    }
+    if let Some((_, _, a)) = best_loc {
+        comps.locality = Some(a.name.clone());
     }
 
     // Neighbourhood / Macrohood (exact PIP or <= 400m point-only!).
@@ -3953,13 +4111,25 @@ fn resolve_txg_admin_hierarchy(
         comps.neighbourhood = Some(nb.name.clone());
     }
 
-    comps
+    (comps, locality_is_pip)
 }
 
-fn enrich_components_from_matched(comps: &mut TxgComponents, matched: &[&TxgEntity]) {
+fn enrich_components_from_matched_ex(
+    comps: &mut TxgComponents,
+    matched: &[&TxgEntity],
+    locality_is_pip: bool,
+    lat: f64,
+    lon: f64,
+) {
     for e in matched {
         match e.layer {
-            LAYER_LOCALITY if comps.locality.is_none() => comps.locality = Some(e.name.clone()),
+            LAYER_LOCALITY => {
+                if comps.locality.is_none()
+                    || (!locality_is_pip && haversine_meters(lat, lon, e.lat, e.lon) <= 10_000.0)
+                {
+                    comps.locality = Some(e.name.clone());
+                }
+            }
             LAYER_POSTALCODE if comps.postcode.is_none() => comps.postcode = Some(e.name.clone()),
             LAYER_REGION if comps.region.is_none() => comps.region = Some(e.name.clone()),
             LAYER_COUNTRY if comps.country.is_none() => comps.country = Some(e.name.clone()),
@@ -4161,7 +4331,7 @@ fn geom_bbox_area(geom: &Geometry<f64>) -> f64 {
 fn point_to_poly_edge_m(lat: f64, lon: f64, geom: &Geometry<f64>) -> f64 {
     if let Some(r) = geom.bounding_rect() {
         let cos_lat = lat.to_radians().cos().abs().max(0.2);
-        let pad_lat = 0.002;
+        let pad_lat = 0.015;
         let pad_lon = pad_lat / cos_lat;
         if lat < r.min().y - pad_lat
             || lat > r.max().y + pad_lat

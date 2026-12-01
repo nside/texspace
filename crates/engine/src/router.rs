@@ -1837,13 +1837,22 @@ fn route_shards(
 
     let mut prominent_admin_shards: Vec<usize> = Vec::new();
     let mut shard_has_postal = vec![false; n];
+    let has_following_street_affix = tokens
+        .iter()
+        .skip(1)
+        .take(4)
+        .any(|t| texspace_text::is_bare_street_affix(t));
     for (sub, cands) in subseqs.iter().zip(compounds.iter()) {
-        // Ignore bare 1–3 digit house numbers (e.g. `"400"`, `"43"`, `"1"`, `"99"`) during
-        // shard routing so random numbered roads on other continents never trigger cross-continent fan-out,
-        // while PRESERVING 4-digit postcodes (AU/CH/BE/AT/DK/NO: `2160`, `8165`, `3930`, `8562`)!
+        // Ignore bare 1–3 digit house numbers (e.g. `"400"`, `"43"`, `"1"`, `"99"`) AND leading
+        // 4-digit street house numbers right before a street phrase (`"2750 middlefield rd"` — so `"4101"`
+        // isn't hijacked by South Brisbane's Australian postcode!), while PRESERVING real 4-digit
+        // postcodes (AU/CH/BE/AT/DK/NO: `"2750 penrith"`, `"8001 zurich"`, `"2160 merrylands"`).
         if sub.len == 1
-            && sub.text.len() <= 3
             && sub.text.bytes().all(|b| b.is_ascii_digit())
+            && (sub.text.len() <= 3
+                || (sub.text.len() == 4
+                    && sub.start == 0
+                    && (has_following_street_affix || (street_phrase_mask & 0b110) != 0)))
         {
             continue;
         }

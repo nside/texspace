@@ -300,6 +300,25 @@
     let wasmModPromise = null;
     let wasmEnginePromise = null;
     let txgClientPromise = null;
+    let visitorFocus = null;
+    let visitorPrefetched = false;
+
+    // Non-blocking city-level focus bias via /v1/geoip so street-only queries (e.g. "2750 middlefield rd")
+    // bias toward the visitor's region while full addresses still resolve globally.
+    const visitorFocusPromise = (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/v1/geoip`);
+        if (!r.ok) return null;
+        const d = await r.json();
+        if (d && d.found && typeof d.lat === 'number' && typeof d.lon === 'number') {
+          visitorFocus = { lat: d.lat, lon: d.lon, city: d.city || d.region || '' };
+          return visitorFocus;
+        }
+      } catch {
+        // Optional focus hint; TXG still runs 100% serverless without it.
+      }
+      return null;
+    })();
 
     async function ensureWasmModule() {
       if (!wasmModPromise) {
@@ -348,10 +367,10 @@
       return txgBrowserCachePromise;
     }
 
-    async function runTxgQuery(client, stepFn) {
+    async function runTxgQuery(client, stepFn, trackStats = true) {
       const baseUrl = 'https://shards.texspace.dev/txg/v1';
       const browserCache = await getTxgBrowserCache();
-      client.beginQuery();
+      if (trackStats) client.beginQuery();
       for (let round = 0; round < 16; round++) {
         const step = JSON.parse(stepFn());
         if (step.error) throw new Error(step.error);
@@ -396,7 +415,7 @@
         for (const [r, buf] of fetched) {
           client.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
         }
-        client.finishRound();
+        if (trackStats) client.finishRound();
       }
       throw new Error('TXG exceeded max range rounds');
     }
@@ -454,13 +473,21 @@
         statusEl.textContent = txgClientPromise ? 'fetching HTTP 206 Ranges...' : 'loading WASM + router.txg...';
         try {
           const client = await ensureTxgClient();
+          const focus =
+            visitorFocus ||
+            (await Promise.race([
+              visitorFocusPromise,
+              new Promise((resolve) => setTimeout(() => resolve(null), 200)),
+            ]));
+          const focusLat = focus ? focus.lat : NaN;
+          const focusLon = focus ? focus.lon : NaN;
           const t0 = performance.now();
           const coordMatch = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(val);
           const data = coordMatch
             ? await runTxgQuery(client, () =>
                 client.stepReverseJson(parseFloat(coordMatch[1]), parseFloat(coordMatch[2]), 3)
               )
-            : await runTxgQuery(client, () => client.stepSearchJson(val, 3, NaN, NaN));
+            : await runTxgQuery(client, () => client.stepSearchJson(val, 3, focusLat, focusLon));
           const dt = Math.round(performance.now() - t0);
           const rs = data.range_stats || {};
           const kb = ((rs.bytes_fetched || 0) / 1024).toFixed(1);
@@ -468,6 +495,10 @@
           outEl.innerHTML = highlightJson(data);
           const pt = ep.extractCoords(data);
           if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          if (!visitorPrefetched && focus && typeof client.stepPrefetchJson === 'function') {
+            visitorPrefetched = true;
+            runTxgQuery(client, () => client.stepPrefetchJson(focus.lat, focus.lon), false).catch(() => {});
+          }
         } catch (err) {
           statusEl.textContent = 'txg range error';
           outEl.textContent = String(err);
