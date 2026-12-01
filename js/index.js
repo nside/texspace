@@ -65,6 +65,83 @@ export function httpRangeTransport(baseUrl, options = {}) {
 }
 
 /**
+ * Wrap any `RangeTransport` with persistent browser / Edge Cache API storage (`caches.open`).
+ * Because immutable `.txg` byte ranges never change for a given release URL, returning visitors
+ * get 0-RTT router boot and instant sub-100ms repeat queries across page reloads.
+ * Silently falls back to `inner` in Node.js or restricted private browsing contexts.
+ */
+export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v1") {
+  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+  const isSingleFile = cleanBase.endsWith(".txg");
+  let cachePromise = null;
+
+  function getCache() {
+    if (cachePromise !== null) return cachePromise;
+    if (typeof globalThis.caches === "undefined" || typeof Response === "undefined") {
+      cachePromise = Promise.resolve(null);
+      return cachePromise;
+    }
+    try {
+      cachePromise =
+        typeof globalThis.caches.open === "function"
+          ? globalThis.caches.open(cacheName).catch(() => null)
+          : Promise.resolve(globalThis.caches.default || null);
+    } catch {
+      cachePromise = Promise.resolve(null);
+    }
+    return cachePromise;
+  }
+
+  return async (req) => {
+    const cache = await getCache();
+    const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
+    const end = req.offset + req.len - 1;
+    const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range=${req.offset}-${end}`;
+
+    if (cache) {
+      try {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          return new Uint8Array(await hit.arrayBuffer());
+        }
+      } catch {
+        // Ignore Cache API read errors (e.g. private mode / quota).
+      }
+    }
+
+    const bytes = await inner(req);
+    if (cache && bytes.byteLength > 0) {
+      try {
+        const resp = new Response(bytes.slice().buffer, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        });
+        cache.put(cacheKey, resp).catch(() => {});
+      } catch {
+        // Ignore Cache API write errors.
+      }
+    }
+    return bytes;
+  };
+}
+
+function buildTransport(baseUrl, options) {
+  if (options.transport) {
+    return options.transport;
+  }
+  const raw = httpRangeTransport(baseUrl, options);
+  const cacheOpt = options.cache ?? "auto";
+  if (cacheOpt === false) {
+    return raw;
+  }
+  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v1";
+  return cachedRangeTransport(baseUrl, raw, name);
+}
+
+/**
  * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
  */
 export function r2BucketTransport(bucket, prefix = "txg/v1") {
@@ -104,7 +181,7 @@ export class Texspace {
    */
   static async open(baseUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);
-    const transport = options.transport || httpRangeTransport(baseUrl, options);
+    const transport = buildTransport(baseUrl, options);
     const routerPath = options.routerPath || "router.txg";
     const client = TxgClient.routed(routerPath);
     return new Texspace(client, transport);
@@ -115,7 +192,7 @@ export class Texspace {
    */
   static async openShard(shardUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);
-    const transport = options.transport || httpRangeTransport(shardUrl, options);
+    const transport = buildTransport(shardUrl, options);
     const fileName = String(shardUrl).split("/").pop() || "shard.txg";
     const client = TxgClient.singleShard(fileName);
     return new Texspace(client, transport);
@@ -170,6 +247,17 @@ export class Texspace {
   async reverse(lat, lon, options = {}) {
     const limit = options.limit ?? 5;
     return this.#run((c) => c.stepReverseJson(Number(lat), Number(lon), limit));
+  }
+
+  /**
+   * Pre-warm `router.txg` root — and optionally the enclosing regional shard root + macro admin
+   * polygons when `(lat, lon)` are supplied (e.g. on map mount or page load) so the first user
+   * search runs in fewer RTTs.
+   */
+  async prefetch(lat, lon) {
+    const la = lat !== undefined && lat !== null ? Number(lat) : NaN;
+    const lo = lon !== undefined && lon !== null ? Number(lon) : NaN;
+    return this.#run((c) => c.stepPrefetchJson(la, lo));
   }
 
   cacheStats() {

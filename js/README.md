@@ -31,6 +31,40 @@ const rev = await geo.reverse(37.7485, -122.5020);
 console.log(rev.results[0].label, rev.range_stats);
 ```
 
+### Prefetching & Persistent Browser Cache
+
+In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges in the Web `Cache API` (`caches.open("texspace-txg-v1")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
+
+Call `geo.prefetch(lat, lon)` on page load or map mount to pre-warm `router.txg` and the user's regional shard in the background:
+
+```ts
+await geo.prefetch(37.7749, -122.4194); // warms router.txg + us_ca.txg root & macro polygons
+```
+
+## MapLibre GL + PMTiles Drop-in Control (`texspace/maplibre`)
+
+100% serverless global vector map + 427M-rooftop geocoder in 3 lines (zero API keys, zero backend servers, zero external CSS):
+
+```ts
+import maplibregl from "maplibre-gl";
+import { TexspaceControl } from "texspace/maplibre";
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [-122.4194, 37.7749],
+  zoom: 12,
+});
+
+map.addControl(
+  new TexspaceControl("https://shards.texspace.dev/txg/v1", {
+    maplibre: maplibregl,
+    reverseOnClick: true,
+  }),
+  "top-left"
+);
+```
+
 ## Single-Shard Mode (Self-Host One State/Metro on S3 or GitHub Pages)
 
 ```ts

@@ -1,0 +1,576 @@
+/**
+ * `texspace/maplibre` — Zero-dependency MapLibre GL JS geocoder control (`IControl`)
+ * powered by serverless TXG HTTP `206 Partial Content` Range requests.
+ *
+ * 3-line usage:
+ *   import { TexspaceControl } from "texspace/maplibre";
+ *   map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v1"), "top-left");
+ */
+
+import { Texspace } from "./index.js";
+
+const STYLE_ID = "texspace-maplibre-control-styles";
+
+const CONTROL_CSS = `
+.tx-ctrl {
+  position: relative;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--tx-fg, #111827);
+  box-sizing: border-box;
+}
+.tx-ctrl * { box-sizing: border-box; }
+.tx-ctrl[data-theme="dark"] {
+  --tx-bg: #11161f;
+  --tx-bg-hover: #1b2433;
+  --tx-border: #2a3446;
+  --tx-fg: #f3f4f6;
+  --tx-muted: #9ca3af;
+  --tx-accent: #38bdf8;
+  --tx-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.tx-ctrl[data-theme="light"] {
+  --tx-bg: #ffffff;
+  --tx-bg-hover: #f3f4f6;
+  --tx-border: #d1d5db;
+  --tx-fg: #111827;
+  --tx-muted: #6b7280;
+  --tx-accent: #0284c7;
+  --tx-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+}
+.tx-input-wrap {
+  display: flex;
+  align-items: center;
+  background: var(--tx-bg);
+  border: 1px solid var(--tx-border);
+  border-radius: 8px;
+  box-shadow: var(--tx-shadow);
+  padding: 0 8px 0 10px;
+  height: 38px;
+}
+.tx-input-wrap:focus-within {
+  border-color: var(--tx-accent);
+}
+.tx-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--tx-muted);
+  margin-right: 7px;
+}
+.tx-input {
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--tx-fg);
+  font: inherit;
+  padding: 0;
+}
+.tx-input::placeholder { color: var(--tx-muted); }
+.tx-clear {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--tx-muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  display: none;
+}
+.tx-clear.visible { display: inline-flex; align-items: center; }
+.tx-clear:hover { color: var(--tx-fg); }
+.tx-dropdown {
+  margin-top: 6px;
+  background: var(--tx-bg);
+  border: 1px solid var(--tx-border);
+  border-radius: 8px;
+  box-shadow: var(--tx-shadow);
+  overflow: hidden;
+  display: none;
+}
+.tx-dropdown.open { display: block; }
+.tx-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.tx-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tx-item:hover, .tx-item.active {
+  background: var(--tx-bg-hover);
+}
+.tx-item-label {
+  color: var(--tx-fg);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tx-item-label mark {
+  background: transparent;
+  color: var(--tx-accent);
+  font-weight: 700;
+}
+.tx-item-meta {
+  font-size: 11px;
+  color: var(--tx-muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tx-footer {
+  padding: 5px 12px;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--tx-muted);
+  border-top: 1px solid var(--tx-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+`;
+
+function injectStyles() {
+  if (typeof document === "undefined" || document.getElementById(STYLE_ID)) {
+    return;
+  }
+  const el = document.createElement("style");
+  el.id = STYLE_ID;
+  el.textContent = CONTROL_CSS;
+  document.head.appendChild(el);
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderHighlighted(label, highlights) {
+  if (!Array.isArray(highlights) || highlights.length === 0) {
+    return escapeHtml(label);
+  }
+  const chars = Array.from(String(label || ""));
+  let out = "";
+  let pos = 0;
+  for (const [start, end] of highlights) {
+    const s = Math.max(pos, Math.min(chars.length, start));
+    const e = Math.max(s, Math.min(chars.length, end));
+    if (s > pos) out += escapeHtml(chars.slice(pos, s).join(""));
+    if (e > s) out += `<mark>${escapeHtml(chars.slice(s, e).join(""))}</mark>`;
+    pos = e;
+  }
+  if (pos < chars.length) out += escapeHtml(chars.slice(pos).join(""));
+  return out;
+}
+
+function zoomForLayer(layer, defaultZoom) {
+  switch (layer) {
+    case "parcel":
+    case "address":
+      return defaultZoom;
+    case "venue":
+    case "landmark":
+    case "campus":
+      return Math.min(defaultZoom, 15.5);
+    case "street":
+    case "postalcode":
+      return Math.min(defaultZoom, 14.5);
+    case "neighbourhood":
+    case "macrohood":
+      return Math.min(defaultZoom, 13);
+    case "locality":
+      return Math.min(defaultZoom, 11.5);
+    case "region":
+      return Math.min(defaultZoom, 7);
+    case "country":
+      return Math.min(defaultZoom, 5);
+    default:
+      return defaultZoom;
+  }
+}
+
+export class TexspaceControl {
+  #source;
+  #opts;
+  #clientPromise = null;
+  #map = null;
+  #container = null;
+  #input = null;
+  #clearBtn = null;
+  #dropdown = null;
+  #list = null;
+  #footer = null;
+  #marker = null;
+  #results = [];
+  #activeIdx = -1;
+  #debounceTimer = null;
+  #reqSeq = 0;
+  #onMapClickBound = null;
+
+  /**
+   * @param {string | Texspace | Promise<Texspace>} source TXG archive base URL (e.g. `"https://shards.texspace.dev/txg/v1"`) or `Texspace` instance.
+   * @param {import("./maplibre.d.ts").TexspaceControlOptions} [options]
+   */
+  constructor(source, options = {}) {
+    this.#source = source || "https://shards.texspace.dev/txg/v1";
+    this.#opts = {
+      placeholder: options.placeholder ?? "Search any address or place...",
+      limit: options.limit ?? 5,
+      debounceMs: options.debounceMs ?? 120,
+      minLength: options.minLength ?? 2,
+      proximity: options.proximity ?? true,
+      flyTo: options.flyTo ?? true,
+      zoom: options.zoom ?? 16,
+      marker: options.marker ?? true,
+      maplibre: options.maplibre ?? null,
+      prefetch: options.prefetch ?? true,
+      reverseOnClick: options.reverseOnClick ?? false,
+      showStats: options.showStats ?? true,
+      theme: options.theme ?? "auto",
+      openOptions: options.openOptions ?? {},
+      onSelect: options.onSelect ?? null,
+      onResults: options.onResults ?? null,
+      onReverse: options.onReverse ?? null,
+      onError: options.onError ?? null,
+    };
+  }
+
+  #getClient() {
+    if (!this.#clientPromise) {
+      if (typeof this.#source === "string") {
+        this.#clientPromise = this.#source.endsWith(".txg")
+          ? Texspace.openShard(this.#source, this.#opts.openOptions)
+          : Texspace.open(this.#source, this.#opts.openOptions);
+      } else {
+        this.#clientPromise = Promise.resolve(this.#source);
+      }
+    }
+    return this.#clientPromise;
+  }
+
+  #resolveTheme() {
+    if (this.#opts.theme === "dark" || this.#opts.theme === "light") {
+      return this.#opts.theme;
+    }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches
+    ) {
+      return "dark";
+    }
+    return "light";
+  }
+
+  onAdd(map) {
+    injectStyles();
+    this.#map = map;
+
+    const root = document.createElement("div");
+    root.className = "maplibregl-ctrl tx-ctrl";
+    root.setAttribute("data-theme", this.#resolveTheme());
+
+    root.innerHTML = `
+      <div class="tx-input-wrap">
+        <svg class="tx-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="9" cy="9" r="6"></circle>
+          <path d="M13.5 13.5L18 18" stroke-linecap="round"></path>
+        </svg>
+        <input class="tx-input" type="search" autocomplete="off" spellcheck="false" aria-label="Search location" />
+        <button class="tx-clear" type="button" aria-label="Clear search">&times;</button>
+      </div>
+      <div class="tx-dropdown" role="listbox">
+        <ul class="tx-list"></ul>
+        <div class="tx-footer"><span></span><span>texspace · 0 servers</span></div>
+      </div>
+    `;
+
+    this.#container = root;
+    this.#input = root.querySelector(".tx-input");
+    this.#clearBtn = root.querySelector(".tx-clear");
+    this.#dropdown = root.querySelector(".tx-dropdown");
+    this.#list = root.querySelector(".tx-list");
+    this.#footer = root.querySelector(".tx-footer");
+    this.#input.placeholder = this.#opts.placeholder;
+    if (!this.#opts.showStats) {
+      this.#footer.style.display = "none";
+    }
+
+    this.#input.addEventListener("input", () => this.#onInput());
+    this.#input.addEventListener("keydown", (e) => this.#onKeyDown(e));
+    this.#input.addEventListener("focus", () => {
+      if (this.#results.length > 0) this.#dropdown.classList.add("open");
+    });
+    this.#clearBtn.addEventListener("click", () => this.clear());
+    document.addEventListener("click", this.#onDocClick);
+
+    if (this.#opts.reverseOnClick && map && typeof map.on === "function") {
+      this.#onMapClickBound = (ev) => this.#handleMapClick(ev);
+      map.on("click", this.#onMapClickBound);
+    }
+
+    if (this.#opts.prefetch) {
+      const center = map && typeof map.getCenter === "function" ? map.getCenter() : null;
+      this.#getClient()
+        .then((geo) =>
+          center ? geo.prefetch(center.lat, center.lng) : geo.prefetch()
+        )
+        .catch(() => {});
+    }
+
+    return root;
+  }
+
+  onRemove() {
+    if (this.#debounceTimer) clearTimeout(this.#debounceTimer);
+    document.removeEventListener("click", this.#onDocClick);
+    if (this.#map && this.#onMapClickBound && typeof this.#map.off === "function") {
+      this.#map.off("click", this.#onMapClickBound);
+    }
+    this.#removeMarker();
+    if (this.#container && this.#container.parentNode) {
+      this.#container.parentNode.removeChild(this.#container);
+    }
+    this.#map = null;
+    this.#container = null;
+  }
+
+  clear() {
+    if (this.#input) {
+      this.#input.value = "";
+      this.#input.focus();
+    }
+    if (this.#clearBtn) this.#clearBtn.classList.remove("visible");
+    this.#results = [];
+    this.#activeIdx = -1;
+    this.#closeDropdown();
+    this.#removeMarker();
+  }
+
+  async query(text) {
+    if (this.#input) {
+      this.#input.value = String(text || "");
+      this.#clearBtn?.classList.toggle("visible", this.#input.value.length > 0);
+    }
+    return this.#runQuery(String(text || ""), "search");
+  }
+
+  #onDocClick = (ev) => {
+    if (this.#container && !this.#container.contains(ev.target)) {
+      this.#closeDropdown();
+    }
+  };
+
+  #onInput() {
+    const val = this.#input.value;
+    this.#clearBtn.classList.toggle("visible", val.length > 0);
+    if (this.#debounceTimer) clearTimeout(this.#debounceTimer);
+    if (val.trim().length < this.#opts.minLength) {
+      this.#results = [];
+      this.#closeDropdown();
+      return;
+    }
+    this.#debounceTimer = setTimeout(() => {
+      this.#runQuery(val, "autocomplete");
+    }, this.#opts.debounceMs);
+  }
+
+  #onKeyDown(e) {
+    if (e.key === "ArrowDown") {
+      if (this.#results.length === 0) return;
+      e.preventDefault();
+      this.#activeIdx = (this.#activeIdx + 1) % this.#results.length;
+      this.#syncActiveClass();
+    } else if (e.key === "ArrowUp") {
+      if (this.#results.length === 0) return;
+      e.preventDefault();
+      this.#activeIdx = (this.#activeIdx - 1 + this.#results.length) % this.#results.length;
+      this.#syncActiveClass();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (this.#activeIdx >= 0 && this.#results[this.#activeIdx]) {
+        this.#selectHit(this.#results[this.#activeIdx]);
+      } else {
+        const val = this.#input.value.trim();
+        if (val.length > 0) {
+          this.#runQuery(val, "search").then((resp) => {
+            if (resp && resp.results && resp.results[0]) {
+              this.#selectHit(resp.results[0]);
+            }
+          });
+        }
+      }
+    } else if (e.key === "Escape") {
+      this.#closeDropdown();
+    }
+  }
+
+  #focusOption() {
+    if (!this.#opts.proximity || !this.#map || typeof this.#map.getCenter !== "function") {
+      return undefined;
+    }
+    const c = this.#map.getCenter();
+    if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+      return [c.lat, c.lng];
+    }
+    return undefined;
+  }
+
+  async #runQuery(text, mode) {
+    const seq = ++this.#reqSeq;
+    try {
+      const geo = await this.#getClient();
+      const qOpts = { limit: this.#opts.limit, focus: this.#focusOption() };
+      let resp =
+        mode === "autocomplete"
+          ? await geo.autocomplete(text, qOpts)
+          : await geo.search(text, qOpts);
+      if (seq !== this.#reqSeq) return null;
+      // Fallback to full search if autocomplete returned 0 hits for a complete multi-word address.
+      if (mode === "autocomplete" && (!resp.results || resp.results.length === 0) && text.trim().includes(" ")) {
+        resp = await geo.search(text, qOpts);
+        if (seq !== this.#reqSeq) return null;
+      }
+      this.#results = resp.results || [];
+      this.#activeIdx = this.#results.length > 0 ? 0 : -1;
+      this.#renderResults(resp);
+      if (typeof this.#opts.onResults === "function") {
+        this.#opts.onResults(resp);
+      }
+      return resp;
+    } catch (err) {
+      if (typeof this.#opts.onError === "function") {
+        this.#opts.onError(err);
+      }
+      return null;
+    }
+  }
+
+  async #handleMapClick(ev) {
+    const lngLat = ev?.lngLat;
+    if (!lngLat) return;
+    try {
+      const geo = await this.#getClient();
+      const resp = await geo.reverse(lngLat.lat, lngLat.lng, { limit: 1 });
+      const hit = resp.results?.[0];
+      if (hit) {
+        if (this.#input) {
+          this.#input.value = hit.label;
+          this.#clearBtn?.classList.add("visible");
+        }
+        this.#placeMarker(hit.lon, hit.lat);
+      }
+      if (typeof this.#opts.onReverse === "function") {
+        this.#opts.onReverse(resp);
+      }
+      this.#container?.dispatchEvent(
+        new CustomEvent("texspace:reverse", { bubbles: true, detail: resp })
+      );
+    } catch (err) {
+      if (typeof this.#opts.onError === "function") {
+        this.#opts.onError(err);
+      }
+    }
+  }
+
+  #renderResults(resp) {
+    if (!this.#list || !this.#dropdown) return;
+    this.#list.innerHTML = "";
+    if (this.#results.length === 0) {
+      this.#closeDropdown();
+      return;
+    }
+    this.#results.forEach((hit, idx) => {
+      const li = document.createElement("li");
+      li.className = "tx-item" + (idx === this.#activeIdx ? " active" : "");
+      li.setAttribute("role", "option");
+      const badge = hit.match_level || hit.layer || "";
+      const coords = `${hit.lat.toFixed(4)}, ${hit.lon.toFixed(4)}`;
+      li.innerHTML = `
+        <span class="tx-item-label">${renderHighlighted(hit.label, hit.highlights)}</span>
+        <span class="tx-item-meta"><span>${escapeHtml(badge)}</span><span>${coords}</span></span>
+      `;
+      li.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        this.#selectHit(hit);
+      });
+      this.#list.appendChild(li);
+    });
+    if (this.#opts.showStats && this.#footer && resp?.range_stats) {
+      const s = resp.range_stats;
+      const kb = (s.bytes_fetched / 1024).toFixed(0);
+      const ms = resp.elapsed_ms != null ? `${Math.round(resp.elapsed_ms)} ms` : "";
+      this.#footer.firstElementChild.textContent = `HTTP 206 · ${s.rtt_rounds} RTTs · ${kb} KB · ${ms}`;
+    }
+    this.#dropdown.classList.add("open");
+  }
+
+  #syncActiveClass() {
+    if (!this.#list) return;
+    const items = this.#list.querySelectorAll(".tx-item");
+    items.forEach((el, idx) => {
+      el.classList.toggle("active", idx === this.#activeIdx);
+    });
+  }
+
+  #selectHit(hit) {
+    if (this.#input) {
+      this.#input.value = hit.label;
+      this.#clearBtn?.classList.add("visible");
+    }
+    this.#closeDropdown();
+    if (this.#opts.flyTo && this.#map && typeof this.#map.flyTo === "function") {
+      this.#map.flyTo({
+        center: [hit.lon, hit.lat],
+        zoom: zoomForLayer(hit.layer, this.#opts.zoom),
+        essential: true,
+      });
+    }
+    this.#placeMarker(hit.lon, hit.lat);
+    if (typeof this.#opts.onSelect === "function") {
+      this.#opts.onSelect(hit);
+    }
+    this.#container?.dispatchEvent(
+      new CustomEvent("texspace:select", { bubbles: true, detail: hit })
+    );
+  }
+
+  #placeMarker(lon, lat) {
+    if (!this.#opts.marker || !this.#map) return;
+    const ml = this.#opts.maplibre || (typeof globalThis !== "undefined" ? globalThis.maplibregl : null);
+    if (!ml || typeof ml.Marker !== "function") return;
+    if (!this.#marker) {
+      this.#marker = new ml.Marker().setLngLat([lon, lat]).addTo(this.#map);
+    } else {
+      this.#marker.setLngLat([lon, lat]);
+    }
+  }
+
+  #removeMarker() {
+    if (this.#marker && typeof this.#marker.remove === "function") {
+      this.#marker.remove();
+    }
+    this.#marker = null;
+  }
+
+  #closeDropdown() {
+    if (this.#dropdown) this.#dropdown.classList.remove("open");
+  }
+}
+
+export default TexspaceControl;

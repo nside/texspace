@@ -100,6 +100,15 @@ export interface TxgReverseResponse {
   elapsed_ms?: number;
 }
 
+export interface TxgPrefetchResponse {
+  router_loaded: boolean;
+  shard_id?: string;
+  shard_path?: string;
+  macro_admins_loaded: number;
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
 export interface CacheStats {
   cached_blocks: number;
   total_bytes_fetched: number;
@@ -131,6 +140,12 @@ export interface OpenOptions {
   wasm?: WebAssembly.Module | URL | string | ArrayBuffer | Uint8Array;
   /** Optional Cloudflare `cf` fetch init options (e.g. `{ cacheEverything: true, cacheTtl: 86400 }`). */
   cf?: Record<string, unknown>;
+  /**
+   * Persistent browser / Edge Cache API caching for immutable `.txg` byte ranges.
+   * Defaults to `"auto"` (enabled automatically whenever `globalThis.caches` is available).
+   * Pass `false` to disable, or a custom cache namespace string.
+   */
+  cache?: "auto" | boolean | string;
 }
 
 export interface SearchOptions {
@@ -147,6 +162,13 @@ export interface ReverseOptions {
 export function httpRangeTransport(
   baseUrl: string,
   options?: Pick<OpenOptions, "fetch" | "headers" | "cf">
+): RangeTransport;
+
+/** Wrap any `RangeTransport` with persistent browser / Edge Cache API storage (`caches.open`). */
+export function cachedRangeTransport(
+  baseUrl: string,
+  inner: RangeTransport,
+  cacheName?: string
 ): RangeTransport;
 
 /** Create a zero-egress Cloudflare Workers R2 bucket binding transport (`env.TXG_BUCKET`). */
@@ -177,6 +199,9 @@ export class Texspace {
 
   /** Reverse geocode `(lat, lon)` to nearest rooftop/parcel/POI/street + boundary-respecting hierarchy. */
   reverse(lat: number, lon: number, options?: ReverseOptions): Promise<TxgReverseResponse>;
+
+  /** Pre-warm `router.txg` root (and optionally the enclosing regional shard + macro admin block for `lat, lon`). */
+  prefetch(lat?: number, lon?: number): Promise<TxgPrefetchResponse>;
 
   /** Inspect in-memory WASM block cache hits and total wire bytes transferred. */
   cacheStats(): CacheStats;

@@ -17,6 +17,7 @@ export const txgclient_provideRange: (a: number, b: number, c: number, d: number
 export const txgclient_routed: (a: number, b: number) => number;
 export const txgclient_singleShard: (a: number, b: number) => number;
 export const txgclient_stepAutocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const txgclient_stepPrefetchJson: (a: number, b: number, c: number) => [number, number];
 export const txgclient_stepReverseJson: (a: number, b: number, c: number, d: number) => [number, number];
 export const txgclient_stepSearchJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const txgclient_stepVerifyJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];

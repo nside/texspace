@@ -337,8 +337,20 @@
       return txgClientPromise;
     }
 
+    let txgBrowserCachePromise = null;
+    function getTxgBrowserCache() {
+      if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
+      if (typeof window === 'undefined' || !window.caches || typeof Response === 'undefined') {
+        txgBrowserCachePromise = Promise.resolve(null);
+        return txgBrowserCachePromise;
+      }
+      txgBrowserCachePromise = window.caches.open('texspace-txg-v1').catch(() => null);
+      return txgBrowserCachePromise;
+    }
+
     async function runTxgQuery(client, stepFn) {
       const baseUrl = 'https://shards.texspace.dev/txg/v1';
+      const browserCache = await getTxgBrowserCache();
       client.beginQuery();
       for (let round = 0; round < 16; round++) {
         const step = JSON.parse(stepFn());
@@ -347,13 +359,38 @@
         const fetched = await Promise.all(
           step.ranges.map(async (r) => {
             const end = r.offset + r.len - 1;
-            const resp = await fetch(`${baseUrl}/${r.path}`, {
+            const url = `${baseUrl}/${r.path}`;
+            const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
+            if (browserCache) {
+              try {
+                const hit = await browserCache.match(cacheKey);
+                if (hit) {
+                  return [r, new Uint8Array(await hit.arrayBuffer())];
+                }
+              } catch (_) {}
+            }
+            const resp = await fetch(url, {
               headers: { Range: `bytes=${r.offset}-${end}` },
             });
             if (resp.status !== 206 && resp.status !== 200) {
               throw new Error(`HTTP ${resp.status} for ${r.path} bytes=${r.offset}-${end}`);
             }
-            return [r, new Uint8Array(await resp.arrayBuffer())];
+            const buf = new Uint8Array(await resp.arrayBuffer());
+            if (browserCache && buf.byteLength > 0) {
+              try {
+                browserCache.put(
+                  cacheKey,
+                  new Response(buf.slice().buffer, {
+                    status: 200,
+                    headers: {
+                      'Content-Type': 'application/octet-stream',
+                      'Cache-Control': 'public, max-age=31536000, immutable',
+                    },
+                  })
+                ).catch(() => {});
+              } catch (_) {}
+            }
+            return [r, buf];
           })
         );
         for (const [r, buf] of fetched) {

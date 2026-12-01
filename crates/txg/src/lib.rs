@@ -22,9 +22,10 @@ pub use format::{
     ShardRoot,
 };
 pub use query::{
-    RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgQueryOptions, TxgReverseHit,
-    TxgReverseResponse, TxgSearchResponse, TxgTarget, TxgVerifyResponse, run_sync,
-    step_autocomplete, step_reverse, step_search, step_verify,
+    RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgPrefetchResponse,
+    TxgQueryOptions, TxgReverseHit, TxgReverseResponse, TxgSearchResponse, TxgTarget,
+    TxgVerifyResponse, run_sync, step_autocomplete, step_prefetch, step_reverse, step_search,
+    step_verify,
 };
 pub use writer::{
     RouterWriteStats, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,

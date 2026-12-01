@@ -31,7 +31,7 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.4.0 &middot; 128 shards</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.5.0 &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -222,6 +222,20 @@
                   <td class="num">269.2 ms</td>
                   <td class="num muted">+0.2 pp (tie)</td>
                 </tr>
+                <tr class="row-hi">
+                  <td><strong>texspace TXG</strong> <span class="muted">(8.5 GB CDN, $0)</span></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>93.9%</strong><span class="bar"><i style="width:93.9%"></i></span></div>
+                  </td>
+                  <td class="num"><strong>95.5%</strong></td>
+                  <td class="num"><strong>14.6 m</strong></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>44.5%</strong><span class="bar"><i style="width:89.0%"></i></span></div>
+                  </td>
+                  <td class="num muted">&mdash;</td>
+                  <td class="num">70.5 ms <span class="muted">(NVMe)</span></td>
+                  <td class="num hi-text">0 servers</td>
+                </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
                   <td class="num">
@@ -282,7 +296,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> <code>texspace</code> scores <strong>76.0% GH6</strong> on Paper Table 4 (<code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4, <code>38.4 m</code> median), outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) &mdash; and beating Pelias by <strong>+11.1 pp</strong> on Gold high-divergence (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">full report</a>).<br />
+            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>76.0% GH6</strong> on Paper Table 4 (<code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4, <code>38.4 m</code> median), and serverless <strong>8.5 GB TXG</strong> scores <strong>70.4% GH6</strong> on Table 4 (<code>72.58%</code> full 10k Gold, <code>44.7 m</code> median, <code>174 QPS</code>) &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/txg_benchmark_report.md" target="_blank" rel="noopener">Serverless TXG report</a>).<br />
             <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs, and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
           </div>
         </div>
@@ -436,7 +450,8 @@
 
         <div class="code-shell">
           <div class="code-tabs" role="tablist">
-            <button class="code-tab active" data-tab="txg">TXG Range</button>
+            <button class="code-tab active" data-tab="txg">JS / TXG</button>
+            <button class="code-tab" data-tab="maplibre">MapLibre</button>
             <button class="code-tab" data-tab="cli">CLI</button>
             <button class="code-tab" data-tab="http">HTTP</button>
             <button class="code-tab" data-tab="wasm">WASM</button>
@@ -460,6 +475,19 @@
 <span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
 <span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
 <span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing St, London"</span></pre>
+          </div>
+
+          <div id="pane-maplibre" class="code-pane">
+            <button class="copy-btn" data-copy="#code-maplibre">Copy</button>
+<pre id="code-maplibre" class="mono"><span class="tok-c">// 100% serverless MapLibre GL + PMTiles map + 427M-rooftop geocoder (0 API keys, 0 servers)</span>
+<span class="tok-k">import</span> maplibregl <span class="tok-k">from</span> <span class="tok-s">'maplibre-gl'</span>;
+<span class="tok-k">import</span> { TexspaceControl } <span class="tok-k">from</span> <span class="tok-s">'texspace/maplibre'</span>;
+
+<span class="tok-k">const</span> map = <span class="tok-k">new</span> maplibregl.<span class="tok-f">Map</span>({ container: <span class="tok-s">'map'</span>, style: <span class="tok-s">'https://tiles.openfreemap.org/styles/liberty'</span> });
+map.<span class="tok-f">addControl</span>(
+  <span class="tok-k">new</span> <span class="tok-f">TexspaceControl</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v1'</span>, { maplibre: maplibregl, reverseOnClick: <span class="tok-k">true</span> }),
+  <span class="tok-s">'top-left'</span>
+);</pre>
           </div>
 
           <div id="pane-cli" class="code-pane">
@@ -610,6 +638,6 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=5"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=11"></script>
+  <script src="./assets/app.js?v=12"></script>
 </body>
 </html>

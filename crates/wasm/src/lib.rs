@@ -1198,6 +1198,18 @@ impl TxgClient {
         ))
     }
 
+    /// Pre-warm `router.txg` root (and optionally the enclosing regional shard root + macro admin
+    /// polygons when finite `lat`/`lon` are passed; pass `NaN` to prefetch the planet router only).
+    #[wasm_bindgen(js_name = stepPrefetchJson)]
+    pub fn step_prefetch_json(&mut self, lat: f64, lon: f64) -> String {
+        serialize_txg_step(texspace_txg::step_prefetch(
+            &self.target,
+            &mut self.cache,
+            lat.is_finite().then_some(lat),
+            lon.is_finite().then_some(lon),
+        ))
+    }
+
     /// Lifetime cache telemetry (`cached_blocks`, `total_bytes_fetched`, `total_range_requests`, `total_cache_hits`).
     #[wasm_bindgen(js_name = cacheStatsJson)]
     pub fn cache_stats_json(&self) -> String {

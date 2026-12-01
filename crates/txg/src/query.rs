@@ -213,6 +213,17 @@ pub struct TxgVerifyResponse {
     pub range_stats: RangeStats,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TxgPrefetchResponse {
+    pub router_loaded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shard_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shard_path: Option<String>,
+    pub macro_admins_loaded: usize,
+    pub range_stats: RangeStats,
+}
+
 // ---------------------------------------------------------------------------
 // Persistent Block Cache (shared across queries in a session)
 // ---------------------------------------------------------------------------
@@ -743,6 +754,14 @@ pub fn step_search(
                 &mut missing,
             )?
             else {
+                // Speculative RTT overlap: when the caller supplied a `focus` coordinate and we're
+                // already waiting on `router.txg` ATTR blocks, piggyback the enclosing focus shard's
+                // root header in the exact same parallel RTT!
+                if let Some((fla, flo)) = opts.focus_lat.zip(opts.focus_lon) {
+                    if let Some(sd) = pick_shard_for_point(&router.shards, fla, flo) {
+                        let _ = cache.ensure_shard(&sd.rel_path, Some(sd.shard_root_end), &mut missing);
+                    }
+                }
                 return Ok(Step::NeedRanges(missing));
             };
             routed
@@ -2034,6 +2053,83 @@ pub fn step_verify(
         alternatives: resp.results.into_iter().skip(1).collect(),
         range_stats: resp.range_stats,
     }))
+}
+
+/// Pre-warm `router.txg` root (and optionally the regional shard root + `ADMIN_MACRO` for `(lat, lon)`)
+/// on page load or map mount so the user's very first query runs in 1–4 RTTs instead of 6–7!
+pub fn step_prefetch(
+    target: &TxgTarget,
+    cache: &mut TxgCache,
+    lat: Option<f64>,
+    lon: Option<f64>,
+) -> Result<Step<TxgPrefetchResponse>> {
+    let mut missing: Vec<RangeReq> = Vec::new();
+    match target {
+        TxgTarget::SingleShard { shard_path } => {
+            let Some(root) = cache.ensure_shard(shard_path, None, &mut missing)? else {
+                return Ok(Step::NeedRanges(missing));
+            };
+            let Some(macros) = cache.get_shard_admin_block(
+                shard_path,
+                root.compression,
+                root.macro_admin_block,
+                &mut missing,
+            )?
+            else {
+                return Ok(Step::NeedRanges(missing));
+            };
+            Ok(Step::Done(TxgPrefetchResponse {
+                router_loaded: false,
+                shard_id: Some(root.shard_id),
+                shard_path: Some(shard_path.clone()),
+                macro_admins_loaded: macros.len(),
+                range_stats: cache.take_query_stats(),
+            }))
+        }
+        TxgTarget::Routed { router_path } => {
+            let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
+                return Ok(Step::NeedRanges(missing));
+            };
+            let Some((la, lo)) = lat.zip(lon) else {
+                return Ok(Step::Done(TxgPrefetchResponse {
+                    router_loaded: true,
+                    shard_id: None,
+                    shard_path: None,
+                    macro_admins_loaded: 0,
+                    range_stats: cache.take_query_stats(),
+                }));
+            };
+            let Some(sd) = pick_shard_for_point(&router.shards, la, lo) else {
+                return Ok(Step::Done(TxgPrefetchResponse {
+                    router_loaded: true,
+                    shard_id: None,
+                    shard_path: None,
+                    macro_admins_loaded: 0,
+                    range_stats: cache.take_query_stats(),
+                }));
+            };
+            let sp = sd.rel_path.clone();
+            let Some(root) = cache.ensure_shard(&sp, Some(sd.shard_root_end), &mut missing)? else {
+                return Ok(Step::NeedRanges(missing));
+            };
+            let Some(macros) = cache.get_shard_admin_block(
+                &sp,
+                root.compression,
+                root.macro_admin_block,
+                &mut missing,
+            )?
+            else {
+                return Ok(Step::NeedRanges(missing));
+            };
+            Ok(Step::Done(TxgPrefetchResponse {
+                router_loaded: true,
+                shard_id: Some(root.shard_id),
+                shard_path: Some(sp),
+                macro_admins_loaded: macros.len(),
+                range_stats: cache.take_query_stats(),
+            }))
+        }
+    }
 }
 
 pub fn step_reverse(

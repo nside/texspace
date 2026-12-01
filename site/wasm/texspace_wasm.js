@@ -280,6 +280,25 @@ export class TxgClient {
         }
     }
     /**
+     * Pre-warm `router.txg` root (and optionally the enclosing regional shard root + macro admin
+     * polygons when finite `lat`/`lon` are passed; pass `NaN` to prefetch the planet router only).
+     * @param {number} lat
+     * @param {number} lon
+     * @returns {string}
+     */
+    stepPrefetchJson(lat, lon) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.txgclient_stepPrefetchJson(this.__wbg_ptr, lat, lon);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * Advance a Sans-I/O reverse geocoding step.
      * @param {number} lat
      * @param {number} lon

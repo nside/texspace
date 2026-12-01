@@ -1,6 +1,6 @@
 {
   "name": "texspace",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Serverless planet-scale geocoding, address verification, autocomplete, and reverse geocoding over static HTTP Range requests (TXG) or offline city packs (TXW) in pure-Rust WebAssembly.",
   "license": "MIT",
   "type": "module",
@@ -12,11 +12,17 @@
       "types": "./index.d.ts",
       "import": "./index.js"
     },
+    "./maplibre": {
+      "types": "./maplibre.d.ts",
+      "import": "./maplibre.js"
+    },
     "./wasm/*": "./wasm/*"
   },
   "files": [
     "index.js",
     "index.d.ts",
+    "maplibre.js",
+    "maplibre.d.ts",
     "README.md",
     "wasm/texspace_wasm.js",
     "wasm/texspace_wasm.d.ts",

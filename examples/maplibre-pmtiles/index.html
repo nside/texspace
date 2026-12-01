@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>texspace + MapLibre GL — 100% Serverless Map & Planet Geocoder</title>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+    .badge {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(17, 22, 31, 0.88);
+      color: #e5e7eb;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="badge" class="badge">0 API keys · 0 backend servers · Click map to reverse geocode</div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module">
+    import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.5.0/maplibre.js";
+
+    // 100% serverless stack: static vector tiles + static 8.5 GB TXG geocoder over HTTP 206 Range.
+    const map = new maplibregl.Map({
+      container: "map",
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [-122.4194, 37.7749],
+      zoom: 12,
+    });
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    const badge = document.getElementById("badge");
+    map.addControl(
+      new TexspaceControl("https://shards.texspace.dev/txg/v1", {
+        reverseOnClick: true,
+        onSelect: (hit) => {
+          badge.textContent = `${hit.label} (${hit.match_level} · ${hit.shard_id})`;
+        },
+        onReverse: (resp) => {
+          const hit = resp.results[0];
+          const s = resp.range_stats;
+          badge.textContent = hit
+            ? `${hit.label} · ${s.rtt_rounds} RTTs · ${(s.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(resp.elapsed_ms)} ms`
+            : "No match";
+        },
+      }),
+      "top-left"
+    );
+  </script>
+</body>
+</html>

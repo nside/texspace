@@ -78,6 +78,11 @@ export class TxgClient {
      */
     stepAutocompleteJson(prefix: string, limit: number, focus_lat: number, focus_lon: number): string;
     /**
+     * Pre-warm `router.txg` root (and optionally the enclosing regional shard root + macro admin
+     * polygons when finite `lat`/`lon` are passed; pass `NaN` to prefetch the planet router only).
+     */
+    stepPrefetchJson(lat: number, lon: number): string;
+    /**
      * Advance a Sans-I/O reverse geocoding step.
      */
     stepReverseJson(lat: number, lon: number, limit: number): string;
@@ -112,6 +117,7 @@ export interface InitOutput {
     readonly txgclient_routed: (a: number, b: number) => number;
     readonly txgclient_singleShard: (a: number, b: number) => number;
     readonly txgclient_stepAutocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepPrefetchJson: (a: number, b: number, c: number) => [number, number];
     readonly txgclient_stepReverseJson: (a: number, b: number, c: number, d: number) => [number, number];
     readonly txgclient_stepSearchJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly txgclient_stepVerifyJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];

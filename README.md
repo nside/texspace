@@ -27,11 +27,20 @@ const ac  = await geo.autocomplete("4865 Mission St San F", { focus: [37.7749, -
 const rev = await geo.reverse(37.7485, -122.5020);
 ```
 
-Or from the Rust CLI with zero local download:
+Or drop a 100% serverless geocoder onto any **MapLibre GL + PMTiles** map in 3 lines (see [`examples/maplibre-pmtiles/`](examples/maplibre-pmtiles/)):
+
+```js
+import { TexspaceControl } from "texspace/maplibre";
+map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v1", { reverseOnClick: true }), "top-left");
+```
+
+Or query from the Rust CLI with zero local download:
 
 ```bash
 texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing Street, London, SW1A 2AA"
 ```
+
+> **Verified Serverless Benchmarks (8.52 GB `.txg` v1, 0 servers):** **93.9% Top-1 / 95.5% Top-3** (`14.6 m` median) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **70.4% GH6** on MESSY STREETS Table 4 (`72.58%` full 10k Gold, `44.7 m` median, `174 QPS`) — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
 
 ## Quickstart (Self-Hosted & Offline Mobile)
 

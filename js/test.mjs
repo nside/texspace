@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { Texspace, TexspaceOffline } from "./index.js";
+import { TexspaceControl } from "./maplibre.js";
 
 const planetDir = path.resolve("../data/txg_planet");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
@@ -38,6 +39,18 @@ const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
 try {
   const geo = await Texspace.open(baseUrl);
+
+  // Verify prefetch API warms router.txg + enclosing regional shard (`us_ca`).
+  const pf = await geo.prefetch(37.7749, -122.4194);
+  assert.equal(pf.router_loaded, true);
+  assert.equal(pf.shard_id, "us_ca");
+  assert.ok(pf.macro_admins_loaded > 0);
+  console.log("  [OK] Prefetch   :", pf.shard_id, `(${pf.elapsed_ms} ms, ${pf.range_stats.rtt_rounds} RTTs, ${pf.macro_admins_loaded} macro admins)`);
+
+  // Verify MapLibre control class constructs cleanly in non-DOM environments.
+  const ctrl = new TexspaceControl(geo, { reverseOnClick: true });
+  assert.equal(typeof ctrl.onAdd, "function");
+  assert.equal(typeof ctrl.onRemove, "function");
 
   // Test across 6 continents against the full 128-shard / 427M-rooftop planet!
   const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
