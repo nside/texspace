@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Serverless Planet-Scale Geocoding</title>
-  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 427M global rooftops directly from 8.5 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
+  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 450M global rooftops directly from 8.8 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
   <meta property="og:title" content="texspace — Serverless Planet-Scale Geocoding" />
-  <meta property="og:description" content="Query 427M global rooftops directly from 8.5 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
+  <meta property="og:description" content="Query 450M global rooftops directly from 8.8 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -57,7 +57,7 @@
           <div class="hero-intro">
             <h1>Serverless planet-scale geocoding.</h1>
             <p class="lead">
-              Query 427M global rooftops directly from 8.5 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
+              Query 450M global rooftops directly from 8.8 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
             </p>
 
             <div class="cmd-bar mono">
@@ -223,11 +223,11 @@
                   <td class="num muted">+0.2 pp (tie)</td>
                 </tr>
                 <tr class="row-hi">
-                  <td><strong>texspace TXG</strong> <span class="muted">(8.5 GB CDN, $0)</span></td>
+                  <td><strong>texspace TXG</strong> <span class="muted">(8.8 GB CDN, $0)</span></td>
                   <td class="num">
                     <div class="bar-cell"><strong>93.9%</strong><span class="bar"><i style="width:93.9%"></i></span></div>
                   </td>
-                  <td class="num"><strong>95.5%</strong></td>
+                  <td class="num"><strong>95.9%</strong></td>
                   <td class="num"><strong>14.6 m</strong></td>
                   <td class="num">
                     <div class="bar-cell"><strong>44.5%</strong><span class="bar"><i style="width:89.0%"></i></span></div>
@@ -296,7 +296,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>76.0% GH6</strong> on Paper Table 4 (<code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4, <code>38.4 m</code> median), and serverless <strong>8.5 GB TXG</strong> scores <strong>70.4% GH6</strong> on Table 4 (<code>72.58%</code> full 10k Gold, <code>44.7 m</code> median, <code>174 QPS</code>) &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/txg_benchmark_report.md" target="_blank" rel="noopener">Serverless TXG report</a>).<br />
+            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>75.9% GH6</strong> on Paper Table 4 (<code>37.1 m</code> median; <code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4), and serverless <strong>8.8 GB TXG v2</strong> scores <strong>71.8% GH6</strong> on Table 4 (<code>45.6 m</code> median, <code>158 QPS</code>) &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/txg_benchmark_report.md" target="_blank" rel="noopener">Serverless TXG report</a>).<br />
             <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs, and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
           </div>
         </div>
@@ -320,7 +320,7 @@
                 <tr class="row-hi">
                   <td><strong>texspace (serverless)</strong></td>
                   <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>8.5 GB</strong> <span class="muted">(static R2 / S3)</span></td>
+                  <td><strong>8.8 GB</strong> <span class="muted">(static R2 / S3)</span></td>
                   <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
                   <td>Static CDN + HTTP 206 Range (WASM / JS / Rust)</td>
                 </tr>
@@ -479,7 +479,7 @@
 
           <div id="pane-maplibre" class="code-pane">
             <button class="copy-btn" data-copy="#code-maplibre">Copy</button>
-<pre id="code-maplibre" class="mono"><span class="tok-c">// 100% serverless MapLibre GL + PMTiles map + 427M-rooftop geocoder (0 API keys, 0 servers)</span>
+<pre id="code-maplibre" class="mono"><span class="tok-c">// 100% serverless MapLibre GL + PMTiles map + 450M-rooftop geocoder (0 API keys, 0 servers)</span>
 <span class="tok-k">import</span> maplibregl <span class="tok-k">from</span> <span class="tok-s">'maplibre-gl'</span>;
 <span class="tok-k">import</span> { TexspaceControl } <span class="tok-k">from</span> <span class="tok-s">'texspace/maplibre'</span>;
 
@@ -620,7 +620,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     <div class="wrap footer-inner">
       <div class="footer-meta">
         <strong>texspace</strong> &middot; MIT License.
-        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), OpenAddresses, GeoNames (CC-BY 4.0), DB-IP City Lite (CC-BY 4.0), IPtoASN (PDDL), timezone-boundary-builder (ODbL), IANA TZDB, Cadastre Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, and City of Vancouver Open Data.
+        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, GeoNames (CC-BY 4.0), DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
         <a href="/demo">/demo</a>
@@ -636,8 +636,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   </footer>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./assets/shards-data.js?v=5"></script>
+  <script src="./assets/shards-data.js?v=6"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=14"></script>
+  <script src="./assets/app.js?v=16"></script>
 </body>
 </html>

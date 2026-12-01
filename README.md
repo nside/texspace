@@ -1,6 +1,6 @@
 # texspace
 
-**Serverless planet-scale geocoding.** Query 427M global rooftops directly from **8.5 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
+**Serverless planet-scale geocoding.** Query 450M global rooftops directly from **8.8 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
 
 Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
 
@@ -18,7 +18,7 @@ npm install texspace
 ```js
 import { Texspace } from "texspace";
 
-// Queries 427M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
+// Queries 450M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
 const uk  = await geo.search("10 Downing Street, London, SW1A 2AA");
@@ -40,7 +40,7 @@ Or query from the Rust CLI with zero local download:
 texspace txg --txg https://shards.texspace.dev/txg/v2 "10 Downing Street, London, SW1A 2AA"
 ```
 
-> **Verified Serverless Benchmarks (8.52 GB `.txg` v1, 0 servers):** **93.9% Top-1 / 95.5% Top-3** (`14.6 m` median) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **70.4% GH6** on MESSY STREETS Table 4 (`72.58%` full 10k Gold, `44.7 m` median, `174 QPS`) — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
+> **Verified Serverless Benchmarks (8.80 GB `.txg` v2, 0 servers):** **93.9% Top-1 / 95.9% Top-3** (`14.6 m` median, `100.0% <2.5 km`) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **71.8% GH6** on MESSY STREETS Table 4 (`45.6 m` median, `158 QPS`) — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
 
 ## Quickstart (Self-Hosted & Offline Mobile)
 
@@ -99,21 +99,21 @@ query
 ```
 
 1. **Spatial footprints (`crates/spatial`):** Entities and normalized attributes are stored as S2 `CellUnion` coverings in SQLite `WITHOUT ROWID` tables using sign-bit-flipped Hilbert keys for B-tree range scans.
-2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `2.79 GB` `router.db` (`36.9M` attributes, `17.9M` APNs, `4.0M` admin places), plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
+2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `2.82 GB` `router.db` (`38.5M` attributes, `20.2M` APNs, `3.8M` admin places), plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
 3. **Subsequence search, romanization & lazy rescue (`crates/text/src/romanize.rs`, `crates/engine/src/subsequence.rs`, `resolve.rs`, `rescue.rs`):** Contiguous query token spans (`u64` bitmasks) are looked up exact-first, intersected via bounded galloping S2 union in RAM, and lazily expanded inside spatial focuses for typos, omitted suffixes/given names, Double Metaphone phonetic variants, and automatic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai).
 4. **Address resolution & conflation (`crates/index/src/reader.rs`, `crates/engine/src/router.rs`):** Resolves house numbers in order: parcel polygon, exact rooftop point, building-snapped interpolation (using S2-L16 building footprints), then curved polyline interpolation — with locality-polygon containment guards, coincident alias-street fallback, and deterministic multi-source conflation promoting overlapping rooftop hits to authoritative Tier-1 parcel polygons.
 
 ## Resource usage
 
-Measured on a single Hetzner CPX42 (8 vCPU, 16 GB RAM, NVMe) hosting all 128 planet shards + 59 building sidecars + 12 parcel sidecars + `geoip.db` + `tz.db` (`116.7 GB` raw / `38.5 GB` zstd), and on Apple Silicon for mobile packs:
+Measured on a single Hetzner CPX42 (8 vCPU, 16 GB RAM, NVMe) hosting all 128 planet shards (`450.3M` rooftops, `74.8M` entities) + `parcels.db` + `buildings.db` + `geoip.db` + `tz.db`, and on Apple Silicon for mobile packs:
 
 | Scope | Packs / Shards | Min RAM | Disk (raw / zstd) | Notes |
 |---|---:|---:|---:|---|
-| Mobile (`world_base` + city) | 1–5 packs | ~10 MB dirty (~25 MB RSS) | 16–190 MB / 5–44 MB per metro | iOS Swift & Android Kotlin SDKs (`mobile/`) |
+| Mobile (`world_base` + city) | 1–5 packs | ~10 MB dirty (~25 MB RSS) | 16–236 MB / 4–58 MB per metro | iOS Swift & Android Kotlin SDKs (`mobile/`) |
 | State / Metro (`us_ca`, `gb_lon`) | 1 shard | 256 MB | 0.2–1.0 GB | Single laptop or small VPS |
 | Continent (`us` or `eu`) | 30–52 shards | 2 GB | 25–35 GB | 4 vCPU NVMe VPS |
-| Full planet (core + router) | 128 shards + `router.db` | 4 GB (16 GB rec.) | 63.8 GB / 22.3 GB | ~65 MB idle heap; OS page cache handles hot pages |
-| Full planet (`--with-all`) | +59 buildings, 12 parcels, GeoIP, TZ | 4 GB (16 GB rec.) | 116.7 GB / 38.5 GB | Includes 18.56M parcel polygons, GeoIP & IANA TZ |
+| Full planet (core + router) | 128 shards + `router.db` | 4 GB (16 GB rec.) | 66.5 GB / 23.1 GB | ~65 MB idle heap; OS page cache handles hot pages |
+| Full planet (`--with-all`) | +128 buildings (`3.54B`), 14 parcels, GeoIP, TZ | 4 GB (16 GB rec.) | 291.1 GB / 86.4 GB | 128/128 building sidecars, `20.94M` parcel polygons, GeoIP & IANA TZ |
 
 On the 8-vCPU full-planet box, `/v1/geoip` runs at `~0.02 ms` (15–40 µs), `/v1/timezone` `<0.3 ms`, `/v1/reverse` around `1.3–1.9 ms` p50, `/v1/autocomplete` `3.5–4.9 ms` p50, `/v1/search` `21–24 ms` p50, and parallel `/v1/batch` ~111 queries/sec.
 
@@ -236,7 +236,7 @@ Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](s
 
 Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
 
-We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.9%` GH1, `94.6%` GH4, `76.0%` GH6 (median `39.2 m`; full 10,000 Gold: `76.39%` GH6, `95.21%` GH4, `87.9%` ≤1 km, `38.4 m` median), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+11.1 pp` on Gold high-divergence (`70.5%` vs `59.4%`) and `+14.4 pp` on Silver high-divergence (`71.4%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
+We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.8%` GH1, `94.5%` GH4, `75.9%` GH6 (median `37.1 m`; full 10,000 Gold: `76.39%` GH6, `95.21%` GH4, `87.9%` ≤1 km), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+11.1 pp` on Gold high-divergence (`70.5%` vs `59.4%`) and `+14.4 pp` on Silver high-divergence (`71.4%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
 
 ## License & data attribution
 

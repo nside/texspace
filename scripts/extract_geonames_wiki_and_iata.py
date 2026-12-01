@@ -157,7 +157,11 @@ def main() -> None:
                 )
                 if not is_notable:
                     continue
-                add_list = list(dict.fromkeys(iatas + extras))
+                airport_aliases = []
+                for code in iatas:
+                    airport_aliases.append(f"{code} Airport")
+                    airport_aliases.append(f"{code} International Airport")
+                add_list = list(dict.fromkeys(iatas + airport_aliases + extras))
                 if add_list:
                     merged = cols[3]
                     add_str = ",".join(add_list)

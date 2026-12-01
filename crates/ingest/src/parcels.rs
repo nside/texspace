@@ -52,6 +52,8 @@ const APN_KEYS: &[&str] = &[
     "tax_coord",
     "site_id",
     "basereg",
+    "mapreg",
+    "parno",
     "brt_id",
     "identificatielokaalid",
     "lokaalid",
@@ -69,12 +71,14 @@ const COMBINED_ADDR_KEYS: &[&str] = &[
     "full_address",
     "site_addr",
     "site_address",
+    "siteadd",
     "premiseadd",
     "prop_addr",
     "street_addr",
     "addr_full",
     "addr_std",
     "addr_source",
+    "physical_address",
     "location",
 ];
 
@@ -167,7 +171,17 @@ fn split_combined_situs(raw: &str) -> (Option<String>, Option<String>) {
     }
     let mut parts = trimmed.splitn(2, char::is_whitespace);
     let first = parts.next().unwrap_or("").trim();
-    let rest = parts.next().unwrap_or("").trim();
+    let rest_raw = parts.next().unwrap_or("").trim();
+    // Strip fixed-width padded city/zip or comma suffixes like
+    // `"11350 W CIVIC CENTER DR   AVONDALE  85323"` or `"123 MAIN ST, PHOENIX"`.
+    let rest = rest_raw
+        .split("  ")
+        .next()
+        .unwrap_or(rest_raw)
+        .split(',')
+        .next()
+        .unwrap_or(rest_raw)
+        .trim();
     if rest.is_empty() || !first.chars().any(|c| c.is_ascii_digit()) {
         return (None, None);
     }
@@ -435,6 +449,8 @@ fn parse_geojson_feature(feat: &Value) -> Option<RawParcel> {
             "zip",
             "postal_code",
             "situs_zip",
+            "physical_zip",
+            "szip",
             "citystzip",
         ],
     )

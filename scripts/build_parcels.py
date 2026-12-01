@@ -64,7 +64,7 @@ TX_STRATMAP_2026_COUNTIES: dict[str, str] = {
 }
 TX_STRATMAP_BASE = "https://data.geographic.texas.gov/1d33dafb-6e9c-40ac-887d-f4577909ed9b/resources"
 
-ALL_TARGETS = ["us_tx", "us_ny", "us_dc", "nl_nl", "us_pa", "us_ma", "ca_bc", *FRANCE_CADASTRE_SHARDS.keys()]
+ALL_TARGETS = ["us_tx", "us_ny", "us_dc", "nl_nl", "us_pa", "us_nc", "us_az", "us_ma", "ca_bc", *FRANCE_CADASTRE_SHARDS.keys()]
 
 
 def download_arcgis_featureserver(
@@ -74,6 +74,7 @@ def download_arcgis_featureserver(
     force: bool = False,
     page_size: int = 2000,
     workers: int = 10,
+    where: str = "1=1",
 ) -> bool:
     """Download an entire ArcGIS FeatureServer layer in parallel as WGS84 GeoJSONSeq (.ndjson.gz)."""
     dest_gz.parent.mkdir(parents=True, exist_ok=True)
@@ -84,10 +85,11 @@ def download_arcgis_featureserver(
     t0 = time.perf_counter()
     # Query exact objectIds via returnIdsOnly=true (universal across all ArcGIS FeatureServers and
     # skips sparse OID gaps automatically!).
-    ids_params = urllib.parse.urlencode({"where": "1=1", "returnIdsOnly": "true", "f": "json"})
+    ids_params = urllib.parse.urlencode({"where": where, "returnIdsOnly": "true", "f": "json"})
     req = urllib.request.Request(f"{base_url}/query?{ids_params}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=90) as resp:
         id_doc = json.loads(resp.read().decode("utf-8"))
+    oid_field = id_doc.get("objectIdFieldName") or "OBJECTID"
     oids = sorted(id_doc.get("objectIds") or [])
     if not oids:
         return False
@@ -97,8 +99,9 @@ def download_arcgis_featureserver(
 
     def fetch_range(lo_hi: tuple[int, int]) -> list[str]:
         lo, hi = lo_hi
+        q_where = f"{oid_field} >= {lo} AND {oid_field} <= {hi}" if where == "1=1" else f"({where}) AND {oid_field} >= {lo} AND {oid_field} <= {hi}"
         params = urllib.parse.urlencode({
-            "where": f"OBJECTID >= {lo} AND OBJECTID <= {hi}",
+            "where": q_where,
             "outFields": out_fields,
             "outSR": "4326",
             "geometryPrecision": "6",
@@ -212,8 +215,35 @@ def download_target(target: str, cache_dir: Path, force: bool) -> bool:
         return download_file(url, tdir / "kadastralekaart-gml-nl-nohist.zip", force=force, min_bytes=50_000_000)
 
     if target == "us_pa":
-        url = "https://hub.arcgis.com/api/v3/datasets/1c57dd1b3ff84449a4b0e3fb29d3cafd_0/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1"
-        return download_file(url, tdir / "philadelphia_dor_parcels.geojson", force=force, min_bytes=1_000_000)
+        return download_arcgis_featureserver(
+            "https://services.arcgis.com/fLeGjb7u4uXqeF9q/arcgis/rest/services/DOR_Parcel/FeatureServer/0",
+            "basereg,mapreg,addr_std,addr_source",
+            tdir / "philadelphia_dor_parcels.ndjson.gz",
+            force=force,
+            page_size=2000,
+            workers=12,
+        )
+
+    if target == "us_nc":
+        return download_arcgis_featureserver(
+            "https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1",
+            "parno,siteadd,szip",
+            tdir / "nc_metros_parcels.ndjson.gz",
+            force=force,
+            page_size=2000,
+            workers=12,
+            where="cntyname IN ('Mecklenburg','Wake','Durham','Guilford','Forsyth')",
+        )
+
+    if target == "us_az":
+        return download_arcgis_featureserver(
+            "https://gis.mcassessor.maricopa.gov/arcgis/rest/services/Parcels/MapServer/0",
+            "APN,PHYSICAL_ADDRESS,PHYSICAL_ZIP",
+            tdir / "maricopa_parcels.ndjson.gz",
+            force=force,
+            page_size=1000,
+            workers=16,
+        )
 
     if target == "us_ma":
         url = "https://data.boston.gov/dataset/d0fe512c-80bd-4ed7-8582-c6ec38aedfa0/resource/905e3f0a-1b17-4105-a4dd-c6c3f04690cd/download/parcels_2025_geojson.zip"
@@ -403,8 +433,19 @@ def prepare_inputs(target: str, cache_dir: Path, force: bool) -> list[Path]:
         return sorted(tdir.glob("*.geojson")) + sorted(tdir.glob("*.json"))
 
     if target == "us_pa":
+        gz = tdir / "philadelphia_dor_parcels.ndjson.gz"
+        if gz.exists() and gz.stat().st_size > 1_000_000:
+            return [gz]
         p = tdir / "philadelphia_dor_parcels.geojson"
         return [p] if p.exists() else []
+
+    if target == "us_nc":
+        gz = tdir / "nc_metros_parcels.ndjson.gz"
+        return [gz] if gz.exists() and gz.stat().st_size > 1_000_000 else []
+
+    if target == "us_az":
+        gz = tdir / "maricopa_parcels.ndjson.gz"
+        return [gz] if gz.exists() and gz.stat().st_size > 1_000_000 else []
 
     if target == "ca_bc":
         p = tdir / "vancouver_parcels.geojson"

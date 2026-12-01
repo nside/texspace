@@ -360,7 +360,6 @@ pub fn step_search(
                                 .as_ref()
                                 .map(|(r, _, _)| r.as_str())
                                 .unwrap_or(eff_hn.as_str());
-                            let primary_st = segs[0];
                             let hit = unpack_house_hit(
                                 resolve_house_pooled(
                                     &segs,
@@ -375,6 +374,18 @@ pub fn step_search(
                                 fine_unit_center,
                                 false,
                             );
+                            // Select the sibling segment actually owning the winning rooftop/interpolated
+                            // point so `parent_admins` and canonical street name never leak from a same-named
+                            // street in a different city within the same shard!
+                            let primary_st = segs
+                                .iter()
+                                .copied()
+                                .min_by(|a, b| {
+                                    let da = (a.lat - hit.lat).powi(2) + (a.lon - hit.lon).powi(2);
+                                    let db = (b.lat - hit.lat).powi(2) + (b.lon - hit.lon).powi(2);
+                                    da.total_cmp(&db)
+                                })
+                                .unwrap_or(segs[0]);
 
                             let mut comps = resolve_txg_admin_for_entity(
                                 macros,

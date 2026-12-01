@@ -80,6 +80,7 @@
         style: 'https://tiles.openfreemap.org/styles/dark',
         center: [-0.12764, 51.503396],
         zoom: 15.6,
+        scrollZoom: false,
         attributionControl: false,
       });
       let triedFallback = false;
@@ -120,7 +121,14 @@
     } else {
       heroMarker.setLngLat([lon, lat]);
     }
-    heroMap.flyTo({ center: [lon, lat], zoom, speed: 1.6, essential: true });
+    const cur = heroMap.getCenter();
+    const dLat = Math.abs(cur.lat - lat);
+    const dLon = Math.abs(cur.lng - lon);
+    if (dLat < 0.5 && dLon < 0.5) {
+      heroMap.easeTo({ center: [lon, lat], zoom, duration: 450, essential: true });
+    } else {
+      heroMap.jumpTo({ center: [lon, lat], zoom });
+    }
   }
 
   const ENDPOINTS = {
@@ -323,8 +331,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=14', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=14', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=15', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=15', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -364,7 +372,7 @@
         txgBrowserCachePromise = Promise.resolve(null);
         return txgBrowserCachePromise;
       }
-      txgBrowserCachePromise = window.caches.open('texspace-txg-v2').catch(() => null);
+      txgBrowserCachePromise = window.caches.open('texspace-txg-v2-202612').catch(() => null);
       return txgBrowserCachePromise;
     }
 
