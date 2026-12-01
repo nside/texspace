@@ -55,41 +55,40 @@
         <!-- Left column: Concise pitch + Install + Live API Controls & JSON -->
         <div class="hero-left">
           <div class="hero-intro">
-            <h1>Spatial-first geocoding in one Rust binary.</h1>
+            <h1>Planet-scale geocoding over static HTTP Range requests.</h1>
             <p class="lead">
-              Sub-25 ms forward, address verification, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops and 18.5M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS, run inside DuckDB, embed on iOS/Android, or run 100% offline in the browser via WebAssembly with zero per-request fees.
+              Open-source Rust geocoder implementing TEXSPACE over Hilbert-clustered <code>.txg</code> archives and S2 geometry. Query 427M global rooftops straight from static object storage via HTTP <code>206 Partial Content</code> Range reads in your browser or Cloudflare Worker &mdash; or self-host locally on a single NVMe VPS.
             </p>
 
             <div class="cmd-bar mono">
               <span class="prompt">$</span>
-              <code id="hero-install-cmd">cargo install texspace &amp;&amp; texspace pull gb</code>
+              <code id="hero-install-cmd">texspace txg --txg https://shards.texspace.dev/txg/v1 &quot;10 Downing Street, London&quot;</code>
               <button class="copy-btn" data-copy="#hero-install-cmd">Copy</button>
             </div>
           </div>
 
-          <div class="workbench" aria-label="Live API workbench">
+          <div class="workbench" aria-label="Live geocoding workbench">
             <div class="wb-tabs" role="tablist">
-              <button class="wb-tab active" data-ep="search" role="tab" aria-selected="true">Search</button>
+              <button class="wb-tab active" data-ep="txg" role="tab" aria-selected="true">TXG Range</button>
+              <button class="wb-tab" data-ep="search" role="tab" aria-selected="false">API Search</button>
               <button class="wb-tab" data-ep="verify" role="tab" aria-selected="false">Verify</button>
               <button class="wb-tab" data-ep="reverse" role="tab" aria-selected="false">Reverse</button>
-              <button class="wb-tab" data-ep="geoip" role="tab" aria-selected="false">GeoIP</button>
-              <button class="wb-tab" data-ep="timezone" role="tab" aria-selected="false">Timezone</button>
               <button class="wb-tab" data-ep="wasm" role="tab" aria-selected="false">WASM Offline</button>
             </div>
 
             <div class="wb-input-row">
-              <input id="pg-input" class="wb-input mono" type="text" value="10 Downing Street, London" aria-label="Query input" />
+              <input id="pg-input" class="wb-input mono" type="text" value="10 Downing Street, London, SW1A 2AA" aria-label="Query input" />
               <button id="pg-run" class="btn btn-primary btn-sm">Run</button>
             </div>
 
             <div id="pg-samples" class="wb-samples" role="group" aria-label="Sample inputs"></div>
 
             <div class="wb-meta mono">
-              <span id="pg-url" class="wb-url">GET /v1/search?text=10+Downing+Street%2C+London&amp;format=compact&amp;size=2</span>
+              <span id="pg-url" class="wb-url">HTTP 206 Range · /txg/v1/router.txg · 0 API server calls</span>
               <span id="pg-status" class="wb-status">ready</span>
             </div>
 
-            <pre id="pg-output" class="wb-output mono">Querying live engine...</pre>
+            <pre id="pg-output" class="wb-output mono">Loading pure-Rust WASM + router.txg root...</pre>
           </div>
         </div>
 
@@ -430,7 +429,8 @@
 
         <div class="code-shell">
           <div class="code-tabs" role="tablist">
-            <button class="code-tab active" data-tab="cli">CLI</button>
+            <button class="code-tab active" data-tab="txg">TXG Range</button>
+            <button class="code-tab" data-tab="cli">CLI</button>
             <button class="code-tab" data-tab="http">HTTP</button>
             <button class="code-tab" data-tab="wasm">WASM</button>
             <button class="code-tab" data-tab="duckdb">DuckDB</button>
@@ -441,7 +441,30 @@
             <button class="code-tab" data-tab="mcp">MCP</button>
           </div>
 
-          <div id="pane-cli" class="code-pane active">
+          <div id="pane-txg" class="code-pane active">
+            <button class="copy-btn" data-copy="#code-txg">Copy</button>
+<pre id="code-txg" class="mono"><span class="tok-c">// Zero-server planet geocoding directly from static R2/S3 via HTTP 206 Range requests</span>
+<span class="tok-k">import</span> init, { TxgClient } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
+
+<span class="tok-k">await</span> <span class="tok-f">init</span>();
+<span class="tok-k">const</span> client = TxgClient.<span class="tok-f">routed</span>(<span class="tok-s">'router.txg'</span>);
+client.<span class="tok-f">beginQuery</span>();
+<span class="tok-k">while</span> (<span class="tok-k">true</span>) {
+  <span class="tok-k">const</span> step = JSON.parse(client.<span class="tok-f">stepSearchJson</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>, 3, NaN, NaN));
+  <span class="tok-k">if</span> (step.done) { console.log(step.result); <span class="tok-k">break</span>; }
+  <span class="tok-k">const</span> bufs = <span class="tok-k">await</span> Promise.all(step.ranges.map(<span class="tok-k">async</span> (r) =&gt; {
+    <span class="tok-k">const</span> resp = <span class="tok-k">await</span> <span class="tok-f">fetch</span>(<span class="tok-s">`https://texspace.dev/txg/v1/${r.path}`</span>, {
+      headers: { Range: <span class="tok-s">`bytes=${r.offset}-${r.offset + r.len - 1}`</span> }
+    });
+    <span class="tok-k">return</span> [r, <span class="tok-k">new</span> Uint8Array(<span class="tok-k">await</span> resp.arrayBuffer())];
+  }));
+  <span class="tok-k">for</span> (<span class="tok-k">const</span> [r, b] <span class="tok-k">of</span> bufs) client.<span class="tok-f">provideRange</span>(r.path, r.offset, r.len, r.clamp_eof, b);
+  client.<span class="tok-f">finishRound</span>();
+}
+<span class="tok-c">// CLI equivalent (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing St, London"</span></pre>
+          </div>
+
+          <div id="pane-cli" class="code-pane">
             <button class="copy-btn" data-copy="#code-cli">Copy</button>
 <pre id="code-cli" class="mono"><span class="tok-c"># Forward search, reverse geocode, offline GeoIP, and IANA timezone</span>
 texspace query    --db data/global <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span> --compact
@@ -577,6 +600,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
         <a href="/demo">/demo</a>
         <a href="/openapi.json">/openapi.json</a>
         <a href="/llms.txt">/llms.txt</a>
+        <a href="https://github.com/nside/texspace/blob/main/TXG_SPEC.md" target="_blank" rel="noopener">TXG_SPEC.md</a>
         <a href="https://github.com/nside/texspace/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">attribution</a>
         <a href="https://github.com/nside/texspace/blob/main/ROADMAP.md" target="_blank" rel="noopener">roadmap</a>
         <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener">crates.io</a>
@@ -588,6 +612,6 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=5"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=9"></script>
+  <script src="./assets/app.js?v=10"></script>
 </body>
 </html>

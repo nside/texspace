@@ -1,0 +1,24 @@
+[package]
+name = "texspace-txg"
+description = "Cloud-native HTTP-Range static geocoding archive format (TXG) — serverless planet-scale search, verify, autocomplete, and reverse in pure Rust & WASM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["geocoding", "range-requests", "s2", "wasm", "geospatial"]
+categories = ["science::geo", "encoding", "wasm"]
+
+[dependencies]
+anyhow.workspace = true
+flate2.workspace = true
+geo.workspace = true
+ruzstd = "0.9"
+s2rst.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+strsim.workspace = true
+texspace-spatial.workspace = true
+texspace-text.workspace = true

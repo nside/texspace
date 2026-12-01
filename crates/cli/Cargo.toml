@@ -29,6 +29,7 @@ texspace-index.workspace = true
 texspace-ingest.workspace = true
 texspace-spatial.workspace = true
 texspace-text.workspace = true
+texspace-txg.workspace = true
 texspace-wasm.workspace = true
 tokio.workspace = true
 tracing.workspace = true

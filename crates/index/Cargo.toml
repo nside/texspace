@@ -22,4 +22,5 @@ serde.workspace = true
 texspace-ingest.workspace = true
 texspace-spatial.workspace = true
 texspace-text.workspace = true
+texspace-txg.workspace = true
 tracing.workspace = true

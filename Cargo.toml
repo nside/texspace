@@ -8,6 +8,7 @@ members = [
     "crates/engine",
     "crates/cli",
     "crates/ffi",
+    "crates/txg",
     "crates/wasm",
 ]
 
@@ -50,6 +51,7 @@ texspace-text = { version = "0.4.0", path = "crates/text" }
 texspace-ingest = { version = "0.4.0", path = "crates/ingest" }
 texspace-index = { version = "0.4.0", path = "crates/index" }
 texspace-engine = { version = "0.4.0", path = "crates/engine" }
+texspace-txg = { version = "0.4.0", path = "crates/txg" }
 texspace-wasm = { version = "0.4.0", path = "crates/wasm" }
 
 [profile.release]

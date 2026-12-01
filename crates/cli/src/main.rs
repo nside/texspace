@@ -2,6 +2,7 @@ mod eval;
 mod mcp;
 mod osm_sync;
 mod serve;
+mod txg_cli;
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -555,6 +556,63 @@ enum Commands {
         /// Output `.txw` or `.txw.zst` path
         #[arg(long, short = 'o')]
         out: PathBuf,
+    },
+
+    /// Pack SQLite shard(s) (`data/global` or a single `core.db`) into cloud-native HTTP-Range `.txg` archives (`router.txg` + `shards/*.txg`).
+    PackTxg {
+        /// Source partitioned directory (`data/global`) or single `core.db`
+        #[arg(long)]
+        from: PathBuf,
+
+        /// Output directory for `router.txg` and `shards/<id>.txg`
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Optional comma-separated subset of shard IDs to pack (e.g. `us_ca,gb_lon,de_be`)
+        #[arg(long)]
+        shards: Option<String>,
+
+        /// Parallel worker threads
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+    },
+
+    /// Query a local directory or remote HTTP/HTTPS `.txg` archive directly via HTTP `Range:` requests (zero server).
+    Txg {
+        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg` or `https://shards.texspace.dev/txg`)
+        #[arg(long)]
+        txg: String,
+
+        /// Mode: `search`, `verify`, `autocomplete`, or `reverse`
+        #[arg(long, default_value = "search")]
+        mode: String,
+
+        /// Query or prefix text (for `search`, `verify`, `autocomplete`)
+        query: Option<String>,
+
+        /// Latitude (for `reverse`)
+        #[arg(long, allow_hyphen_values = true)]
+        lat: Option<f64>,
+
+        /// Longitude (for `reverse`)
+        #[arg(long, allow_hyphen_values = true)]
+        lon: Option<f64>,
+
+        /// Optional proximity focus latitude
+        #[arg(long, allow_hyphen_values = true)]
+        focus_lat: Option<f64>,
+
+        /// Optional proximity focus longitude
+        #[arg(long, allow_hyphen_values = true)]
+        focus_lon: Option<f64>,
+
+        /// Max results to return
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+
+        /// Emit JSON output
+        #[arg(long)]
+        json: bool,
     },
 
     /// Inspect index size, source/layer breakdown, and highest-cardinality attributes.
@@ -1495,6 +1553,39 @@ async fn main() -> Result<()> {
                     "elapsed_secs": (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0,
                 }))?
             );
+        }
+
+        Commands::PackTxg {
+            from,
+            out,
+            shards,
+            jobs,
+        } => {
+            txg_cli::run_pack_txg(&from, &out, shards.as_deref(), jobs)?;
+        }
+
+        Commands::Txg {
+            txg,
+            mode,
+            query,
+            lat,
+            lon,
+            focus_lat,
+            focus_lon,
+            limit,
+            json,
+        } => {
+            txg_cli::run_txg_query(
+                &txg,
+                &mode,
+                query.as_deref(),
+                lat,
+                lon,
+                focus_lat,
+                focus_lon,
+                limit,
+                json,
+            )?;
         }
 
         Commands::Audit { db, top, check } => {

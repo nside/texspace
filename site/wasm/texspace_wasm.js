@@ -154,6 +154,201 @@ export class TexspaceWasm {
     }
 }
 if (Symbol.dispose) TexspaceWasm.prototype[Symbol.dispose] = TexspaceWasm.prototype.free;
+
+/**
+ * Sans-I/O HTTP-Range client for cloud-native `.txg` archives (`router.txg` + 128 `shards/*.txg`).
+ *
+ * Works in Browsers, Cloudflare Workers, Deno, Bun, and Node.js with zero backend servers:
+ * call `beginQuery()`, loop `step*Json()` -> `Promise.all(fetch Range)` -> `provideRange(...)`
+ * -> `finishRound()` until `{"done": true, "result": ...}`.
+ */
+export class TxgClient {
+    static __wrap(ptr) {
+        const obj = Object.create(TxgClient.prototype);
+        obj.__wbg_ptr = ptr;
+        TxgClientFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        TxgClientFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_txgclient_free(ptr, 0);
+    }
+    /**
+     * Reset per-query telemetry counters before starting a new query loop.
+     */
+    beginQuery() {
+        wasm.txgclient_beginQuery(this.__wbg_ptr);
+    }
+    /**
+     * Lifetime cache telemetry (`cached_blocks`, `total_bytes_fetched`, `total_range_requests`, `total_cache_hits`).
+     * @returns {string}
+     */
+    cacheStatsJson() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.txgclient_cacheStatsJson(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Mark one parallel `Promise.all` fetch round complete (increments `rtt_rounds`).
+     */
+    finishRound() {
+        wasm.txgclient_finishRound(this.__wbg_ptr);
+    }
+    /**
+     * Supply fetched bytes for one `RangeReq` emitted by `step*Json()`.
+     * @param {string} path
+     * @param {number} offset
+     * @param {number} len
+     * @param {boolean} clamp_eof
+     * @param {Uint8Array | number[]} bytes
+     */
+    provideRange(path, offset, len, clamp_eof, bytes) {
+        const val3 = +offset;
+        const val4 = +len;
+        const val5 = +clamp_eof;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.txgclient_provideRange(this.__wbg_ptr, ptr0, len0, val3, val4, val5, ptr1, len1);
+    }
+    /**
+     * Create a global multi-shard TXG client anchored at `router.txg`.
+     * @param {string} router_path
+     * @returns {TxgClient}
+     */
+    static routed(router_path) {
+        const ptr0 = passStringToWasm0(router_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.txgclient_routed(ptr0, len0);
+        return TxgClient.__wrap(ret);
+    }
+    /**
+     * Create a standalone single-shard TXG client (e.g. `us_ca.txg`).
+     * @param {string} shard_path
+     * @returns {TxgClient}
+     */
+    static singleShard(shard_path) {
+        const ptr0 = passStringToWasm0(shard_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.txgclient_singleShard(ptr0, len0);
+        return TxgClient.__wrap(ret);
+    }
+    /**
+     * Advance a Sans-I/O checkout autocomplete step.
+     * @param {string} prefix
+     * @param {number} limit
+     * @param {number} focus_lat
+     * @param {number} focus_lon
+     * @returns {string}
+     */
+    stepAutocompleteJson(prefix, limit, focus_lat, focus_lon) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val2 = +limit;
+            const val3 = +focus_lat;
+            const val4 = +focus_lon;
+            const ptr0 = passStringToWasm0(prefix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepAutocompleteJson(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O reverse geocoding step.
+     * @param {number} lat
+     * @param {number} lon
+     * @param {number} limit
+     * @returns {string}
+     */
+    stepReverseJson(lat, lon, limit) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.txgclient_stepReverseJson(this.__wbg_ptr, lat, lon, limit);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O forward search step.
+     * Pass `NaN` for `focus_lat`/`focus_lon` when unfocused.
+     * @param {string} query
+     * @param {number} limit
+     * @param {number} focus_lat
+     * @param {number} focus_lon
+     * @returns {string}
+     */
+    stepSearchJson(query, limit, focus_lat, focus_lon) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val2 = +limit;
+            const val3 = +focus_lat;
+            const val4 = +focus_lon;
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepSearchJson(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O address verification step.
+     * @param {string} query
+     * @param {number} focus_lat
+     * @param {number} focus_lon
+     * @returns {string}
+     */
+    stepVerifyJson(query, focus_lat, focus_lon) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const val2 = +focus_lat;
+            const val3 = +focus_lon;
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepVerifyJson(this.__wbg_ptr, ptr0, len0, val2, val3);
+            deferred4_0 = ret[0];
+            deferred4_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) TxgClient.prototype[Symbol.dispose] = TxgClient.prototype.free;
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -183,6 +378,9 @@ function __wbg_get_imports() {
 const TexspaceWasmFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_texspacewasm_free(ptr, 1));
+const TxgClientFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_txgclient_free(ptr, 1));
 
 function getStringFromWasm0(ptr, len) {
     ptr = ptr >>> 0;

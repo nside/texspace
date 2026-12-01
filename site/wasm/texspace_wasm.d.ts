@@ -38,11 +38,66 @@ export class TexspaceWasm {
     verifyJson(query: string): string;
 }
 
+/**
+ * Sans-I/O HTTP-Range client for cloud-native `.txg` archives (`router.txg` + 128 `shards/*.txg`).
+ *
+ * Works in Browsers, Cloudflare Workers, Deno, Bun, and Node.js with zero backend servers:
+ * call `beginQuery()`, loop `step*Json()` -> `Promise.all(fetch Range)` -> `provideRange(...)`
+ * -> `finishRound()` until `{"done": true, "result": ...}`.
+ */
+export class TxgClient {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Reset per-query telemetry counters before starting a new query loop.
+     */
+    beginQuery(): void;
+    /**
+     * Lifetime cache telemetry (`cached_blocks`, `total_bytes_fetched`, `total_range_requests`, `total_cache_hits`).
+     */
+    cacheStatsJson(): string;
+    /**
+     * Mark one parallel `Promise.all` fetch round complete (increments `rtt_rounds`).
+     */
+    finishRound(): void;
+    /**
+     * Supply fetched bytes for one `RangeReq` emitted by `step*Json()`.
+     */
+    provideRange(path: string, offset: number, len: number, clamp_eof: boolean, bytes: Uint8Array | number[]): void;
+    /**
+     * Create a global multi-shard TXG client anchored at `router.txg`.
+     */
+    static routed(router_path: string): TxgClient;
+    /**
+     * Create a standalone single-shard TXG client (e.g. `us_ca.txg`).
+     */
+    static singleShard(shard_path: string): TxgClient;
+    /**
+     * Advance a Sans-I/O checkout autocomplete step.
+     */
+    stepAutocompleteJson(prefix: string, limit: number, focus_lat: number, focus_lon: number): string;
+    /**
+     * Advance a Sans-I/O reverse geocoding step.
+     */
+    stepReverseJson(lat: number, lon: number, limit: number): string;
+    /**
+     * Advance a Sans-I/O forward search step.
+     * Pass `NaN` for `focus_lat`/`focus_lon` when unfocused.
+     */
+    stepSearchJson(query: string, limit: number, focus_lat: number, focus_lon: number): string;
+    /**
+     * Advance a Sans-I/O address verification step.
+     */
+    stepVerifyJson(query: string, focus_lat: number, focus_lon: number): string;
+}
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_texspacewasm_free: (a: number, b: number) => void;
+    readonly __wbg_txgclient_free: (a: number, b: number) => void;
     readonly texspacewasm_autocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly texspacewasm_fromBytes: (a: number, b: number) => [number, number, number];
     readonly texspacewasm_fromZstdBytes: (a: number, b: number) => [number, number, number];
@@ -50,6 +105,16 @@ export interface InitOutput {
     readonly texspacewasm_searchJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly texspacewasm_statsJson: (a: number) => [number, number];
     readonly texspacewasm_verifyJson: (a: number, b: number, c: number) => [number, number];
+    readonly txgclient_beginQuery: (a: number) => void;
+    readonly txgclient_cacheStatsJson: (a: number) => [number, number];
+    readonly txgclient_finishRound: (a: number) => void;
+    readonly txgclient_provideRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly txgclient_routed: (a: number, b: number) => number;
+    readonly txgclient_singleShard: (a: number, b: number) => number;
+    readonly txgclient_stepAutocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepReverseJson: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly txgclient_stepSearchJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepVerifyJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

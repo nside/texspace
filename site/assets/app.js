@@ -124,6 +124,25 @@
   }
 
   const ENDPOINTS = {
+    txg: {
+      placeholder: 'Any address or "lat, lon" on Earth (0 API calls — static HTTP 206 Range in browser)...',
+      samples: [
+        { label: '10 Downing St, UK', val: '10 Downing Street, London, SW1A 2AA' },
+        { label: 'SF Border + Unit', val: '4865 Mission St Apt 4B 94112 Oakland' },
+        { label: 'Berlin DE', val: 'Friedrichstraße 43, Berlin' },
+        { label: 'Mountain View CA', val: '1600 Amphitheatre Pkwy, Mountain View' },
+        { label: 'Reverse SF', val: '37.7485, -122.5020' },
+      ],
+      buildUrl: (v) => `HTTP 206 Range · /txg/v1/router.txg → 128 shards · 0 API calls`,
+      demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
+      extractCoords: (d) => {
+        const hit = d?.results?.[0];
+        if (hit && typeof hit.lat === 'number') {
+          return { lat: hit.lat, lon: hit.lon, zoom: 16.0, tz: `${hit.shard_id || 'txg'} · HTTP 206 Range` };
+        }
+        return null;
+      },
+    },
     search: {
       placeholder: 'Address, intersection, Plus Code, or airport...',
       samples: [
@@ -276,17 +295,29 @@
     const openDemo = document.getElementById('pg-open-demo');
     if (!input || !outEl) return;
 
-    let currentEp = 'search';
+    let currentEp = 'txg';
     let controller = null;
+    let wasmModPromise = null;
     let wasmEnginePromise = null;
+    let txgClientPromise = null;
+
+    async function ensureWasmModule() {
+      if (!wasmModPromise) {
+        wasmModPromise = (async () => {
+          const modUrl = new URL('./wasm/texspace_wasm.js', window.location.href).href;
+          const mod = await import(modUrl);
+          await mod.default();
+          return mod;
+        })();
+      }
+      return wasmModPromise;
+    }
 
     async function ensureWasmEngine() {
       if (!wasmEnginePromise) {
         wasmEnginePromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js', window.location.href).href;
+          const mod = await ensureWasmModule();
           const packUrl = new URL('./wasm/sf_city.txw.zst', window.location.href).href;
-          const mod = await import(modUrl);
-          await mod.default();
           const packResp = await fetch(packUrl);
           if (!packResp.ok) throw new Error(`pack fetch ${packResp.status}`);
           const bytes = new Uint8Array(await packResp.arrayBuffer());
@@ -294,6 +325,43 @@
         })();
       }
       return wasmEnginePromise;
+    }
+
+    async function ensureTxgClient() {
+      if (!txgClientPromise) {
+        txgClientPromise = (async () => {
+          const mod = await ensureWasmModule();
+          return mod.TxgClient.routed('router.txg');
+        })();
+      }
+      return txgClientPromise;
+    }
+
+    async function runTxgQuery(client, stepFn) {
+      const baseUrl = new URL('./txg/v1', window.location.href).href.replace(/\/+$/, '');
+      client.beginQuery();
+      for (let round = 0; round < 16; round++) {
+        const step = JSON.parse(stepFn());
+        if (step.error) throw new Error(step.error);
+        if (step.done) return step.result;
+        const fetched = await Promise.all(
+          step.ranges.map(async (r) => {
+            const end = r.offset + r.len - 1;
+            const resp = await fetch(`${baseUrl}/${r.path}`, {
+              headers: { Range: `bytes=${r.offset}-${end}` },
+            });
+            if (resp.status !== 206 && resp.status !== 200) {
+              throw new Error(`HTTP ${resp.status} for ${r.path} bytes=${r.offset}-${end}`);
+            }
+            return [r, new Uint8Array(await resp.arrayBuffer())];
+          })
+        );
+        for (const [r, buf] of fetched) {
+          client.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+        }
+        client.finishRound();
+      }
+      throw new Error('TXG exceeded max range rounds');
     }
 
     function setTab(epName) {
@@ -342,8 +410,33 @@
       const ep = ENDPOINTS[currentEp];
       const val = input.value;
       const path = ep.buildUrl(val);
-      urlEl.textContent = currentEp === 'wasm' ? path : `GET ${path}`;
+      urlEl.textContent = (currentEp === 'wasm' || currentEp === 'txg') ? path : `GET ${path}`;
       if (openDemo) openDemo.href = ep.demoUrl(val);
+
+      if (currentEp === 'txg') {
+        statusEl.textContent = txgClientPromise ? 'fetching HTTP 206 Ranges...' : 'loading WASM + router.txg...';
+        try {
+          const client = await ensureTxgClient();
+          const t0 = performance.now();
+          const coordMatch = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(val);
+          const data = coordMatch
+            ? await runTxgQuery(client, () =>
+                client.stepReverseJson(parseFloat(coordMatch[1]), parseFloat(coordMatch[2]), 3)
+              )
+            : await runTxgQuery(client, () => client.stepSearchJson(val, 3, NaN, NaN));
+          const dt = Math.round(performance.now() - t0);
+          const rs = data.range_stats || {};
+          const kb = ((rs.bytes_fetched || 0) / 1024).toFixed(1);
+          statusEl.textContent = `206 Range · 0 API calls · ${rs.rtt_rounds || 0} RTTs · ${rs.range_requests || 0} reqs · ${kb} KB · ${dt} ms`;
+          outEl.innerHTML = highlightJson(data);
+          const pt = ep.extractCoords(data);
+          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+        } catch (err) {
+          statusEl.textContent = 'txg range error';
+          outEl.textContent = String(err);
+        }
+        return;
+      }
 
       if (currentEp === 'wasm') {
         statusEl.textContent = wasmEnginePromise ? 'running offline...' : 'loading 951 KB SF WASM pack...';
@@ -406,7 +499,7 @@
     });
 
     initHeroMap((lat, lon) => {
-      setTab('reverse');
+      if (currentEp !== 'txg') setTab('reverse');
       samplesEl.querySelectorAll('.wb-chip').forEach((c) => c.classList.remove('active'));
       input.value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
       runQuery();

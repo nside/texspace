@@ -6,6 +6,7 @@ pub mod reader;
 pub mod schema;
 pub mod shard;
 pub mod timezone;
+pub mod txg_export;
 
 pub use builder::{BuildConfig, BuildReport, BuildingBuildReport, IndexBuilder, ParcelBuildReport};
 pub use delta::{OsmDeltaMetadata, OsmDeltaStore};
@@ -29,4 +30,7 @@ pub use reader::{
 pub use shard::{
     enrich_shard_with_geonames, RouterBuildReport, RouterReader, ShardDescriptor,
     ShardEnrichStats, ShardInput,
+};
+pub use txg_export::{
+    export_sqlite_shard_to_txg, pack_directory_to_txg, TxgPackReport, TxgShardExportResult,
 };

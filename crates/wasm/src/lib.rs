@@ -1052,6 +1052,187 @@ impl TexspaceWasm {
     }
 }
 
+/// Sans-I/O HTTP-Range client for cloud-native `.txg` archives (`router.txg` + 128 `shards/*.txg`).
+///
+/// Works in Browsers, Cloudflare Workers, Deno, Bun, and Node.js with zero backend servers:
+/// call `beginQuery()`, loop `step*Json()` -> `Promise.all(fetch Range)` -> `provideRange(...)`
+/// -> `finishRound()` until `{"done": true, "result": ...}`.
+#[wasm_bindgen]
+pub struct TxgClient {
+    target: texspace_txg::TxgTarget,
+    cache: texspace_txg::TxgCache,
+}
+
+#[wasm_bindgen]
+impl TxgClient {
+    /// Create a global multi-shard TXG client anchored at `router.txg`.
+    #[wasm_bindgen(js_name = routed)]
+    pub fn routed(router_path: &str) -> Self {
+        Self {
+            target: texspace_txg::TxgTarget::Routed {
+                router_path: router_path.to_string(),
+            },
+            cache: texspace_txg::TxgCache::new(),
+        }
+    }
+
+    /// Create a standalone single-shard TXG client (e.g. `us_ca.txg`).
+    #[wasm_bindgen(js_name = singleShard)]
+    pub fn single_shard(shard_path: &str) -> Self {
+        Self {
+            target: texspace_txg::TxgTarget::SingleShard {
+                shard_path: shard_path.to_string(),
+            },
+            cache: texspace_txg::TxgCache::new(),
+        }
+    }
+
+    /// Reset per-query telemetry counters before starting a new query loop.
+    #[wasm_bindgen(js_name = beginQuery)]
+    pub fn begin_query(&mut self) {
+        self.cache.begin_query();
+    }
+
+    /// Supply fetched bytes for one `RangeReq` emitted by `step*Json()`.
+    #[wasm_bindgen(js_name = provideRange)]
+    pub fn provide_range(
+        &mut self,
+        path: &str,
+        offset: f64,
+        len: u32,
+        clamp_eof: bool,
+        bytes: &[u8],
+    ) {
+        self.cache.insert_single_range(
+            texspace_txg::RangeReq {
+                path: path.to_string(),
+                offset: offset.max(0.0) as u64,
+                len,
+                clamp_eof,
+            },
+            bytes.to_vec(),
+        );
+    }
+
+    /// Mark one parallel `Promise.all` fetch round complete (increments `rtt_rounds`).
+    #[wasm_bindgen(js_name = finishRound)]
+    pub fn finish_round(&mut self) {
+        self.cache.finish_round();
+    }
+
+    /// Advance a Sans-I/O forward search step.
+    /// Pass `NaN` for `focus_lat`/`focus_lon` when unfocused.
+    #[wasm_bindgen(js_name = stepSearchJson)]
+    pub fn step_search_json(
+        &mut self,
+        query: &str,
+        limit: usize,
+        focus_lat: f64,
+        focus_lon: f64,
+    ) -> String {
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: focus_lat.is_finite().then_some(focus_lat),
+            focus_lon: focus_lon.is_finite().then_some(focus_lon),
+        };
+        serialize_txg_step(texspace_txg::step_search(
+            &self.target,
+            &mut self.cache,
+            query,
+            &opts,
+        ))
+    }
+
+    /// Advance a Sans-I/O address verification step.
+    #[wasm_bindgen(js_name = stepVerifyJson)]
+    pub fn step_verify_json(
+        &mut self,
+        query: &str,
+        focus_lat: f64,
+        focus_lon: f64,
+    ) -> String {
+        let opts = texspace_txg::TxgQueryOptions {
+            limit: 5,
+            focus_lat: focus_lat.is_finite().then_some(focus_lat),
+            focus_lon: focus_lon.is_finite().then_some(focus_lon),
+        };
+        serialize_txg_step(texspace_txg::step_verify(
+            &self.target,
+            &mut self.cache,
+            query,
+            &opts,
+        ))
+    }
+
+    /// Advance a Sans-I/O checkout autocomplete step.
+    #[wasm_bindgen(js_name = stepAutocompleteJson)]
+    pub fn step_autocomplete_json(
+        &mut self,
+        prefix: &str,
+        limit: usize,
+        focus_lat: f64,
+        focus_lon: f64,
+    ) -> String {
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: focus_lat.is_finite().then_some(focus_lat),
+            focus_lon: focus_lon.is_finite().then_some(focus_lon),
+        };
+        serialize_txg_step(texspace_txg::step_autocomplete(
+            &self.target,
+            &mut self.cache,
+            prefix,
+            &opts,
+        ))
+    }
+
+    /// Advance a Sans-I/O reverse geocoding step.
+    #[wasm_bindgen(js_name = stepReverseJson)]
+    pub fn step_reverse_json(&mut self, lat: f64, lon: f64, limit: usize) -> String {
+        serialize_txg_step(texspace_txg::step_reverse(
+            &self.target,
+            &mut self.cache,
+            lat,
+            lon,
+            limit,
+        ))
+    }
+
+    /// Lifetime cache telemetry (`cached_blocks`, `total_bytes_fetched`, `total_range_requests`, `total_cache_hits`).
+    #[wasm_bindgen(js_name = cacheStatsJson)]
+    pub fn cache_stats_json(&self) -> String {
+        json!({
+            "cached_blocks": self.cache.cached_block_count(),
+            "total_bytes_fetched": self.cache.total_bytes_fetched,
+            "total_range_requests": self.cache.total_range_requests,
+            "total_cache_hits": self.cache.total_cache_hits,
+        })
+        .to_string()
+    }
+}
+
+fn serialize_txg_step<T: Serialize, E: std::fmt::Display>(
+    res: Result<texspace_txg::Step<T>, E>,
+) -> String {
+    match res {
+        Ok(texspace_txg::Step::NeedRanges(ranges)) => json!({
+            "done": false,
+            "ranges": ranges,
+        })
+        .to_string(),
+        Ok(texspace_txg::Step::Done(result)) => json!({
+            "done": true,
+            "result": result,
+        })
+        .to_string(),
+        Err(e) => json!({
+            "done": true,
+            "error": e.to_string(),
+        })
+        .to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
