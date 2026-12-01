@@ -295,6 +295,9 @@ jobs:
         run: |
           wasm-pack build crates/wasm --target web --release --no-opt --out-dir "../../texspace-wasm-${{ github.ref_name }}"
           rm -f "texspace-wasm-${{ github.ref_name }}/.gitignore"
+          mkdir -p js/wasm
+          cp -f "texspace-wasm-${{ github.ref_name }}"/texspace_wasm* js/wasm/
+          (cd js && npm pack --pack-destination ..)
           cp README.md LICENSE ATTRIBUTION.md "texspace-wasm-${{ github.ref_name }}/"
           tar -czf "texspace-wasm-${{ github.ref_name }}.tar.gz" "texspace-wasm-${{ github.ref_name }}"
           sha256sum "texspace-wasm-${{ github.ref_name }}.tar.gz" > "texspace-wasm-${{ github.ref_name }}.tar.gz.sha256"
@@ -304,6 +307,7 @@ jobs:
           path: |
             texspace-wasm-*.tar.gz
             texspace-wasm-*.tar.gz.sha256
+            texspace-*.tgz
 
   build-python-wheels:
     name: Python Wheel (${{ matrix.os }} / ${{ matrix.target }})

@@ -443,25 +443,16 @@
 
           <div id="pane-txg" class="code-pane active">
             <button class="copy-btn" data-copy="#code-txg">Copy</button>
-<pre id="code-txg" class="mono"><span class="tok-c">// Zero-server planet geocoding directly from static R2/S3 via HTTP 206 Range requests</span>
-<span class="tok-k">import</span> init, { TxgClient } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
+<pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — zero-server planet geocoding via static HTTP 206 Range requests</span>
+<span class="tok-k">import</span> { Texspace } <span class="tok-k">from</span> <span class="tok-s">'texspace'</span>;
 
-<span class="tok-k">await</span> <span class="tok-f">init</span>();
-<span class="tok-k">const</span> client = TxgClient.<span class="tok-f">routed</span>(<span class="tok-s">'router.txg'</span>);
-client.<span class="tok-f">beginQuery</span>();
-<span class="tok-k">while</span> (<span class="tok-k">true</span>) {
-  <span class="tok-k">const</span> step = JSON.parse(client.<span class="tok-f">stepSearchJson</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>, 3, NaN, NaN));
-  <span class="tok-k">if</span> (step.done) { console.log(step.result); <span class="tok-k">break</span>; }
-  <span class="tok-k">const</span> bufs = <span class="tok-k">await</span> Promise.all(step.ranges.map(<span class="tok-k">async</span> (r) =&gt; {
-    <span class="tok-k">const</span> resp = <span class="tok-k">await</span> <span class="tok-f">fetch</span>(<span class="tok-s">`https://texspace.dev/txg/v1/${r.path}`</span>, {
-      headers: { Range: <span class="tok-s">`bytes=${r.offset}-${r.offset + r.len - 1}`</span> }
-    });
-    <span class="tok-k">return</span> [r, <span class="tok-k">new</span> Uint8Array(<span class="tok-k">await</span> resp.arrayBuffer())];
-  }));
-  <span class="tok-k">for</span> (<span class="tok-k">const</span> [r, b] <span class="tok-k">of</span> bufs) client.<span class="tok-f">provideRange</span>(r.path, r.offset, r.len, r.clamp_eof, b);
-  client.<span class="tok-f">finishRound</span>();
-}
-<span class="tok-c">// CLI equivalent (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing St, London"</span></pre>
+<span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://texspace.dev/txg/v1'</span>);
+
+<span class="tok-k">const</span> uk  = <span class="tok-k">await</span> geo.<span class="tok-f">search</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>);
+<span class="tok-k">const</span> ver = <span class="tok-k">await</span> geo.<span class="tok-f">verify</span>(<span class="tok-s">'4865 Mission St Apt 4B 94112 Oakland'</span>);
+<span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
+<span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
+<span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing St, London"</span></pre>
           </div>
 
           <div id="pane-cli" class="code-pane">

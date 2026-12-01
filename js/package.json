@@ -1,0 +1,54 @@
+{
+  "name": "texspace",
+  "version": "0.4.0",
+  "description": "Serverless planet-scale geocoding, address verification, autocomplete, and reverse geocoding over static HTTP Range requests (TXG) or offline city packs (TXW) in pure-Rust WebAssembly.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "module": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./wasm/*": "./wasm/*"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "wasm/texspace_wasm.js",
+    "wasm/texspace_wasm.d.ts",
+    "wasm/texspace_wasm_bg.wasm",
+    "wasm/texspace_wasm_bg.wasm.d.ts"
+  ],
+  "keywords": [
+    "geocoding",
+    "geocoder",
+    "reverse-geocoding",
+    "address-verification",
+    "autocomplete",
+    "wasm",
+    "webassembly",
+    "http-range",
+    "pmtiles",
+    "geospatial",
+    "offline",
+    "cloudflare-workers"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nside/texspace.git",
+    "directory": "js"
+  },
+  "homepage": "https://texspace.dev",
+  "bugs": "https://github.com/nside/texspace/issues",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "prepare:wasm": "cp -f ../site/wasm/texspace_wasm.js ../site/wasm/texspace_wasm.d.ts ../site/wasm/texspace_wasm_bg.wasm ../site/wasm/texspace_wasm_bg.wasm.d.ts ./wasm/",
+    "test": "node ./test.mjs"
+  }
+}

@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { Texspace, TexspaceOffline } from "./index.js";
+
+const planetDir = path.resolve("../data/txg_planet");
+const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
+
+// 1. Start a dumb static-only HTTP server supporting ONLY `Range: bytes=start-end` (206 Partial Content).
+let totalReqs = 0;
+let totalBytes = 0;
+const server = http.createServer((req, res) => {
+  const rel = req.url.split("?")[0].replace(/^\/+/, "");
+  const full = path.join(planetDir, rel);
+  if (!fs.existsSync(full)) {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  const stat = fs.statSync(full);
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
+  const start = m ? parseInt(m[1], 10) : 0;
+  const end = Math.min(m && m[2] ? parseInt(m[2], 10) : stat.size - 1, stat.size - 1);
+  const len = end - start + 1;
+  totalReqs++;
+  totalBytes += len;
+  res.writeHead(206, {
+    "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+    "Accept-Ranges": "bytes",
+    "Content-Length": len,
+  });
+  fs.createReadStream(full, { start, end }).pipe(res);
+});
+
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+try {
+  const geo = await Texspace.open(baseUrl);
+
+  // Test across 6 continents against the full 128-shard / 427M-rooftop planet!
+  const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+  assert.equal(ver.verified, true);
+  assert.equal(ver.status, "verified_parcel");
+  assert.equal(ver.apn, "6272-015B");
+  assert.equal(ver.components.locality, "San Francisco");
+  console.log("  [OK] US verify  :", ver.label, `(${ver.elapsed_ms} ms, ${ver.range_stats.rtt_rounds} RTTs, ${(ver.range_stats.bytes_fetched/1024).toFixed(0)} KB)`);
+
+  const uk = await geo.search("10 Downing Street, London, SW1A 2AA", { limit: 2 });
+  assert.ok(uk.results[0].label.includes("London"));
+  console.log("  [OK] UK search  :", uk.results[0].label, `(${uk.elapsed_ms} ms, ${uk.range_stats.rtt_rounds} RTTs)`);
+
+  const de = await geo.search("Friedrichstraße 43, Berlin", { limit: 2 });
+  assert.ok(de.results[0].label.includes("Berlin"));
+  console.log("  [OK] DE search  :", de.results[0].label, `(${de.elapsed_ms} ms, ${de.range_stats.rtt_rounds} RTTs)`);
+
+  const jp = await geo.reverse(35.6595, 139.7004, { limit: 2 });
+  assert.ok(jp.results.length > 0);
+  console.log("  [OK] JP reverse :", jp.results[0].label, `(${jp.elapsed_ms} ms, ${jp.range_stats.rtt_rounds} RTTs)`);
+
+  const au = await geo.reverse(-33.8568, 151.2153, { limit: 2 });
+  assert.ok(au.results.length > 0);
+  console.log("  [OK] AU reverse :", au.results[0].label, `(${au.elapsed_ms} ms, ${au.range_stats.rtt_rounds} RTTs)`);
+
+  const br = await geo.reverse(-23.5614, -46.6559, { limit: 2 });
+  assert.ok(br.results.length > 0);
+  console.log("  [OK] BR reverse :", br.results[0].label, `(${br.elapsed_ms} ms, ${br.range_stats.rtt_rounds} RTTs)`);
+
+  const ac = await geo.autocomplete("4865 Miss", { focus: [37.72, -122.44], limit: 3 });
+  assert.ok(ac.results[0].label.includes("San Francisco"));
+  assert.ok(ac.results[0].highlights?.length > 0);
+  console.log("  [OK] US autocmp :", ac.results[0].label, `(${ac.elapsed_ms} ms, ${ac.range_stats.rtt_rounds} RTTs)`);
+
+  const revSf = await geo.reverse(37.7485, -122.5020, { limit: 2 });
+  assert.equal(revSf.results[0].components.locality, "San Francisco");
+  console.log("  [OK] SF border  :", revSf.results[0].label, `(${revSf.elapsed_ms} ms, ${revSf.range_stats.rtt_rounds} RTTs)`);
+
+  console.log(`  Cache stats: ${JSON.stringify(geo.cacheStats())} | HTTP 206 total: ${totalReqs} reqs, ${(totalBytes/1024).toFixed(0)} KB`);
+  geo.free();
+
+  // Also test offline `.txw.zst` city pack API if present
+  if (fs.existsSync(sfPack)) {
+    const sf = await TexspaceOffline.fromZstdBytes(new Uint8Array(fs.readFileSync(sfPack)));
+    const s = sf.search("Golden Gate Bridge", 2);
+    assert.ok(s.results[0].label.includes("Golden Gate"));
+    console.log("  [OK] Offline TXW:", s.results[0].label);
+    sf.free();
+  }
+
+  console.log("ALL JS SDK TESTS PASSED!");
+} finally {
+  server.close();
+}
