@@ -19,7 +19,7 @@ use crate::schema::{create_tables, finalize_build, SCHEMA_VERSION};
 use crate::shard::RouterReader;
 
 /// Controls how individual rooftop `addresses` rows are stored inside a mobile pack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MobileAddressMode {
     /// Keep 100% of exact rooftop address rows inside the pack bounding box.
@@ -28,15 +28,10 @@ pub enum MobileAddressMode {
     /// exact even/odd street endpoints, every rooftop deviating >15m from linear interpolation,
     /// and a periodic anchor stride (every 4th house number). Cuts address storage ~55-70%
     /// while preserving ~10-15m rooftop precision.
+    #[default]
     Compact,
     /// Omit individual house-number rows (streets, polylines, POIs, postcodes, admins only).
     None,
-}
-
-impl Default for MobileAddressMode {
-    fn default() -> Self {
-        Self::Compact
-    }
 }
 
 impl fmt::Display for MobileAddressMode {
@@ -734,7 +729,7 @@ fn write_mobile_pack(
         let mut map = HashMap::with_capacity(ext.entities.len());
         for (old_eid, ent) in &ext.entities {
             // Deduplicate admin / country / region / locality / landmark overlaps across shard borders
-            let should_dedup = ext.entities.len() > 0 && shard_paths.len() > 1 && ent.layer <= 11;
+            let should_dedup = !ext.entities.is_empty() && shard_paths.len() > 1 && ent.layer <= 11;
             if should_dedup {
                 let key = (
                     ent.layer,

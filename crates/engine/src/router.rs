@@ -1974,8 +1974,29 @@ fn route_shards(
         }
     }
 
-    // Identify the highest-exact-coverage shard (breaking ties by exact selective score) when
-    // exact attributes matched so fuzzy assist can never push it out of the routed set.
+    // Precompute shard distance to `focus_point` (when provided) for proximity routing & tie-breaking.
+    let shard_dist_m: Option<Vec<f64>> = opts.focus_point.map(|(fla, flo)| {
+        shards
+            .iter()
+            .map(|sd| dist_to_bbox(fla, flo, sd))
+            .collect()
+    });
+    let max_exact_cov: u32 = if exact_covered_any_shard != 0 {
+        allowed
+            .iter()
+            .filter_map(|sid| {
+                let i = sid as usize;
+                (i < n).then(|| shard_token_cov[i].count_ones())
+            })
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
+    // Identify the highest-exact-coverage shard (breaking ties by exact selective score, then
+    // proximity to `focus_point` if provided) when exact attributes matched so fuzzy assist
+    // can never push it out of the routed set.
     let top_exact_shard: Option<usize> = if exact_covered_any_shard != 0 {
         allowed
             .iter()
@@ -1987,8 +2008,40 @@ fn route_shards(
                     None
                 }
             })
-            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.total_cmp(&b.2)))
+            .max_by(|a, b| {
+                a.1.cmp(&b.1)
+                    .then_with(|| a.2.total_cmp(&b.2))
+                    .then_with(|| match &shard_dist_m {
+                        Some(dists) => dists[b.0].total_cmp(&dists[a.0]),
+                        None => std::cmp::Ordering::Equal,
+                    })
+            })
             .map(|x| x.0)
+    } else {
+        None
+    };
+
+    // Closest shard matching the full maximum exact token coverage (for ambiguous queries like
+    // `"Main Street"` or `"Springfield"` with a focus point / origin IP). Never triggers on a
+    // shard with strictly lower token coverage (e.g. `"1600 Pennsylvania Ave, Washington DC"` from SF).
+    let focus_local_shard: Option<usize> = if max_exact_cov > 0 {
+        shard_dist_m.as_ref().and_then(|dists| {
+            allowed
+                .iter()
+                .filter_map(|sid| {
+                    let i = sid as usize;
+                    if i < n
+                        && shard_token_cov[i].count_ones() == max_exact_cov
+                        && dists[i] <= 250_000.0
+                    {
+                        Some((i, dists[i]))
+                    } else {
+                        None
+                    }
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|x| x.0)
+        })
     } else {
         None
     };
@@ -2002,10 +2055,18 @@ fn route_shards(
                 return None;
             }
             let apn_bonus = if apn_union.contains(sid) { 100.0 } else { 0.0 };
+            let cov = shard_token_cov[i].count_ones();
+            let focus_shard_bonus = match &shard_dist_m {
+                Some(dists) if max_exact_cov > 0 && cov == max_exact_cov => {
+                    let dist_km = dists[i] / 1000.0;
+                    1.6 / (1.0 + dist_km / 300.0)
+                }
+                _ => 0.0,
+            };
             Some((
                 i,
-                shard_token_cov[i].count_ones(),
-                shard_selective_score[i] + apn_bonus,
+                cov,
+                shard_selective_score[i] + apn_bonus + focus_shard_bonus,
             ))
         })
         .collect();
@@ -2013,6 +2074,10 @@ fn route_shards(
     scored.sort_unstable_by(|a, b| {
         b.2.total_cmp(&a.2)
             .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| match &shard_dist_m {
+                Some(dists) => dists[a.0].total_cmp(&dists[b.0]),
+                None => std::cmp::Ordering::Equal,
+            })
             .then_with(|| a.0.cmp(&b.0))
     });
 
@@ -2021,12 +2086,8 @@ fn route_shards(
     let best_score = scored.first().map(|s| s.2).unwrap_or(0.0);
     if best_score == 0.0 {
         let mut fallback: Vec<usize> = scored.into_iter().map(|s| s.0).collect();
-        if let Some((fla, flo)) = opts.focus_point {
-            fallback.sort_unstable_by(|&a, &b| {
-                let da = dist_to_bbox(fla, flo, &shards[a]);
-                let db = dist_to_bbox(fla, flo, &shards[b]);
-                da.total_cmp(&db)
-            });
+        if let Some(dists) = &shard_dist_m {
+            fallback.sort_unstable_by(|&a, &b| dists[a].total_cmp(&dists[b]));
         }
         fallback.truncate(8);
         return Ok(fallback);
@@ -2037,6 +2098,11 @@ fn route_shards(
     let mut selected = Vec::new();
     let best_cov_mask = shard_token_cov[scored[0].0];
     selected.push(scored[0].0);
+    if let Some(fl) = focus_local_shard {
+        if !selected.contains(&fl) {
+            selected.push(fl);
+        }
+    }
     if let Some(te) = top_exact_shard {
         if !selected.contains(&te) {
             selected.push(te);

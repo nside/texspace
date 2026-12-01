@@ -5,7 +5,7 @@ Leak-Free Offline GBDT Ranker & Isotonic Confidence Calibrator for texspace3.
 STRICT ANTI-LEAKAGE GUARANTEE:
   - Samples synthetic training queries ONLY from `data/index/shards/{ca,hi}/{core,parcels}.db`
     using an independent RNG seed (`seed=77777`) plus synthetic negative/unmatchable queries.
-  - NEVER reads `eval/ca_hi_blind_holdout.json` or `eval/ca_hi_benchmark.json`.
+  - NEVER reads held-out evaluation suites (`eval/third_party_global_holdout.json`, `eval/global_blind_holdout.json`).
 
 Pipeline:
   1. Generate ~1,600 diverse synthetic CA+HI queries (clean addresses, typos, suffix omissions,

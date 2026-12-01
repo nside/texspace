@@ -175,7 +175,36 @@ pub fn resolve_and_rank_with_unit(
 
         for &amr_idx in &interp.amr_indices {
             let amr = &amrs[amr_idx];
-            let eids = reader.lookup_entities_for_attr_focus(amr.attr.attr_id, &interp.focus, 80)?;
+            let mut eids = Vec::new();
+            // When a focus point (e.g. origin IP or explicit focus.point) is provided on a broad
+            // interpretation focus (state/country scale), probe a ~60 km S2 disk around the focus
+            // point first so local streets/POIs (like `"Main Street"` near SF inside all of CA)
+            // are guaranteed to enter the candidate pool before filling from the broader shard.
+            if let Some((fla, flo)) = focus_point {
+                if interp.focus.area_steradians() > 5.0e-5 {
+                    let local_cap = texspace_spatial::cover_point(fla, flo, 60_000.0, 12);
+                    let local_focus = interp.focus.galloping_intersect(&local_cap);
+                    if !local_focus.is_empty() {
+                        eids = reader.lookup_entities_for_attr_focus(
+                            amr.attr.attr_id,
+                            &local_focus,
+                            32,
+                        )?;
+                    }
+                }
+            }
+            if eids.len() < 80 {
+                let extra =
+                    reader.lookup_entities_for_attr_focus(amr.attr.attr_id, &interp.focus, 80)?;
+                for eid in extra {
+                    if !eids.contains(&eid) {
+                        eids.push(eid);
+                        if eids.len() >= 80 {
+                            break;
+                        }
+                    }
+                }
+            }
             for &eid in &eids {
                 all_entity_ids.insert(eid);
             }
@@ -604,7 +633,7 @@ pub fn resolve_and_rank_with_unit(
                                             + tie_bias;
                                         if best_cand
                                             .as_ref()
-                                            .map_or(true, |(_, prev_q, _)| q > *prev_q + 0.01)
+                                            .is_none_or(|(_, prev_q, _)| q > *prev_q + 0.01)
                                         {
                                             best_cand = Some((hit, q, cand_hn.to_string()));
                                         }
@@ -1212,17 +1241,35 @@ pub fn resolve_and_rank_with_unit(
             }
         }
 
-        // Otherwise, select the most specific primary entity consistent with `interp.focus`.
-        let primary = select_primary_entity(
-            &entities_per_amr,
-            &interp.amr_indices,
-            amrs,
-            anchor_center,
-            !unmapped_house_nums.is_empty(),
-        );
+        // Otherwise, select the most specific primary entity (or top nearby distinct entities for
+        // focused single-AMR ambiguous queries like `"Main Street"` or `"Starbucks"`).
+        let select_center = if interp.amr_indices.len() == 1 && focus_point.is_some() {
+            focus_point
+        } else {
+            anchor_center
+        };
+        let primary_candidates: Vec<&EntityRecord> =
+            if interp.amr_indices.len() == 1 && focus_point.is_some() && limit > 1 {
+                select_top_entities_single_amr(
+                    &entities_per_amr[0],
+                    &amrs[interp.amr_indices[0]].attr.norm,
+                    select_center,
+                    !unmapped_house_nums.is_empty(),
+                    limit.min(8),
+                )
+            } else {
+                vec![select_primary_entity(
+                    &entities_per_amr,
+                    &interp.amr_indices,
+                    amrs,
+                    select_center,
+                    !unmapped_house_nums.is_empty(),
+                )]
+            };
         let covered_tokens = interp.covered_mask.count_ones() as f64;
         let cov_ratio = (covered_tokens / meaningful_token_count).min(1.0);
         let avg_text = avg_text_score(&interp.amr_indices, amrs);
+        for primary in primary_candidates {
         let is_overture_poi = primary.source == Source::Overture && !is_container_layer(primary.layer);
         let overture_tiebreak = if is_overture_poi { 0.25 } else { 0.0 };
         let is_single_admin = interp.amr_indices.len() == 1 && is_container_layer(primary.layer);
@@ -1378,12 +1425,13 @@ pub fn resolve_and_rank_with_unit(
             unit: ent_unit,
             apn: None,
             parcel_geometry: None,
-            matched_attributes: matched_attrs,
+            matched_attributes: matched_attrs.clone(),
             matched_tokens,
             unmatched_tokens,
             conflicting_tokens,
             rank_features: include_features.then(|| feats.to_array().to_vec()),
         });
+        }
     }
 
     apply_intra_shard_grounding_guard(&mut raw_results);
@@ -1517,7 +1565,10 @@ pub(crate) fn compute_score(
     let focus_bias = match focus_point {
         Some((fla, flo)) => {
             let dist_km = haversine_meters(fla, flo, result_lat_lon.0, result_lat_lon.1) / 1000.0;
-            0.8 / (1.0 + dist_km / 25.0)
+            // Multi-scale proximity curve: strong metro decay (25 km half-distance) plus smooth
+            // regional/continental ordering (400 km half-distance) so ambiguous matches sort by
+            // proximity from local -> regional -> distant without overriding explicit remote hits.
+            0.85 / (1.0 + dist_km / 25.0) + 0.65 / (1.0 + dist_km / 400.0)
         }
         None => 0.0,
     };
@@ -2196,6 +2247,106 @@ fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(
     out
 }
 
+fn select_top_entities_single_amr<'a>(
+    group: &'a [EntityRecord],
+    attr_norm: &str,
+    focus_center: Option<(f64, f64)>,
+    has_house_number: bool,
+    max_take: usize,
+) -> Vec<&'a EntityRecord> {
+    if group.is_empty() || max_take == 0 {
+        return Vec::new();
+    }
+    let has_suffix = attr_has_street_suffix(attr_norm);
+    let has_admin_or_place = group.iter().any(|e| {
+        matches!(
+            e.layer,
+            Layer::Country
+                | Layer::Region
+                | Layer::County
+                | Layer::Locality
+                | Layer::Macrohood
+                | Layer::Neighbourhood
+                | Layer::PostalCode
+                | Layer::Campus
+                | Layer::Landmark
+        )
+    });
+    let has_admin_division = group.iter().any(|e| {
+        matches!(
+            e.source,
+            Source::Wof | Source::Overture | Source::Geonames
+        ) && matches!(
+            e.layer,
+            Layer::Country
+                | Layer::Region
+                | Layer::County
+                | Layer::Locality
+                | Layer::Macrohood
+                | Layer::Neighbourhood
+        )
+    });
+    let has_exact_name_admin = group.iter().any(|e| {
+        matches!(
+            e.source,
+            Source::Wof | Source::Overture | Source::Geonames
+        ) && matches!(
+            e.layer,
+            Layer::Country
+                | Layer::Region
+                | Layer::County
+                | Layer::Locality
+                | Layer::Macrohood
+                | Layer::Neighbourhood
+        ) && normalize_attribute(&e.name) == *attr_norm
+    });
+    let has_canonical_poi = group.iter().any(|e| {
+        e.source != Source::Overture
+            && matches!(e.layer, Layer::Campus | Layer::Landmark | Layer::Venue)
+    });
+
+    let mut scored: Vec<(&'a EntityRecord, f64)> = group
+        .iter()
+        .map(|e| {
+            let mut s = intra_amr_entity_score(
+                e,
+                attr_norm,
+                focus_center,
+                !has_house_number && !has_suffix && has_admin_or_place,
+                has_admin_division,
+                has_exact_name_admin,
+                has_canonical_poi,
+            );
+            if let Some((fla, flo)) = focus_center {
+                let d_km = haversine_meters(e.lat, e.lon, fla, flo) / 1000.0;
+                s += 0.85 / (1.0 + d_km / 25.0) + 0.65 / (1.0 + d_km / 400.0);
+            }
+            (e, s)
+        })
+        .collect();
+    scored.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+
+    let best_score = scored[0].1;
+    let mut picked: Vec<&'a EntityRecord> = Vec::with_capacity(max_take);
+    for (ent, sc) in scored {
+        if picked.len() >= max_take {
+            break;
+        }
+        if !picked.is_empty() && sc + 3.0 < best_score {
+            break;
+        }
+        let is_dup = picked.iter().any(|ex| {
+            ex.entity_id == ent.entity_id
+                || (ex.name.eq_ignore_ascii_case(&ent.name)
+                    && haversine_meters(ex.lat, ex.lon, ent.lat, ent.lon) < 150.0)
+        });
+        if !is_dup {
+            picked.push(ent);
+        }
+    }
+    picked
+}
+
 fn select_primary_entity<'a>(
     entities_per_amr: &'a [Vec<EntityRecord>],
     amr_indices: &[usize],
@@ -2384,7 +2535,7 @@ fn find_best_street_intersection<'a>(
                 continue;
             }
             if let Some((la, lo, d)) = closest_point_between_lines(&lines_a, &lines_b) {
-                if best.as_ref().map_or(true, |b| d < b.4) {
+                if best.as_ref().is_none_or(|b| d < b.4) {
                     best = Some((ea, eb, la, lo, d));
                 }
             }
@@ -2393,7 +2544,7 @@ fn find_best_street_intersection<'a>(
     best
 }
 
-fn extract_linestrings<'a>(geom: Option<&'a Geometry<f64>>) -> Vec<&'a LineString<f64>> {
+fn extract_linestrings(geom: Option<&Geometry<f64>>) -> Vec<&LineString<f64>> {
     match geom {
         Some(Geometry::LineString(ls)) => vec![ls],
         Some(Geometry::MultiLineString(mls)) => mls.0.iter().collect(),
@@ -2472,9 +2623,9 @@ pub(crate) fn format_entity_label(
         let mut parts = vec![primary.name.clone()];
         for &pid in &primary.parents {
             if let Some(lbl) = labels.get(&pid) {
-                let text = if lbl.layer == Layer::Region && !lbl.shortcode.is_empty() {
-                    lbl.shortcode.clone()
-                } else if lbl.layer == Layer::Country && !lbl.shortcode.is_empty() {
+                let text = if matches!(lbl.layer, Layer::Region | Layer::Country)
+                    && !lbl.shortcode.is_empty()
+                {
                     lbl.shortcode.clone()
                 } else {
                     lbl.name.clone()
@@ -2990,7 +3141,7 @@ fn snap_street_to_micro_postcode(
                         if pd < min_seg_dist {
                             min_seg_dist = pd;
                         }
-                        if best_proj.as_ref().map_or(true, |b| pd < b.2) {
+                        if best_proj.as_ref().is_none_or(|b| pd < b.2) {
                             best_proj = Some((pla, plo, pd));
                         }
                     }
@@ -2999,14 +3150,14 @@ fn snap_street_to_micro_postcode(
             if is_fine {
                 if let Some((pla, plo, pd)) = best_proj {
                     if pd <= 150.0 {
-                        if best_fine_snap.as_ref().map_or(true, |b| pd < b.2) {
+                        if best_fine_snap.as_ref().is_none_or(|b| pd < b.2) {
                             best_fine_snap = Some((pla, plo, pd));
                         }
                         continue;
                     }
                 }
                 if min_seg_dist <= 5_000.0
-                    && best_fine_snap.as_ref().map_or(true, |b| min_seg_dist < b.2)
+                    && best_fine_snap.as_ref().is_none_or(|b| min_seg_dist < b.2)
                 {
                     best_fine_snap = Some((pc.lat, pc.lon, min_seg_dist));
                 }
@@ -3016,7 +3167,7 @@ fn snap_street_to_micro_postcode(
                 // streets like Melbourne's `Little Lonsdale Street` centered cleanly on themselves!).
                 if pd <= 2_500.0
                     && haversine_meters(primary.lat, primary.lon, pla, plo) > 900.0
-                    && best_std_proj.as_ref().map_or(true, |b| pd < b.2)
+                    && best_std_proj.as_ref().is_none_or(|b| pd < b.2)
                 {
                     best_std_proj = Some((pla, plo, pd));
                 }
@@ -3048,7 +3199,7 @@ fn closest_point_on_linestring(ls: &LineString<f64>, lat: f64, lon: f64) -> Opti
         let proj_lon = a.x + t * (b.x - a.x);
         let proj_lat = a.y + t * (b.y - a.y);
         let d = haversine_meters(lat, lon, proj_lat, proj_lon);
-        if best.as_ref().map_or(true, |prev| d < prev.2) {
+        if best.as_ref().is_none_or(|prev| d < prev.2) {
             best = Some((proj_lat, proj_lon, d));
         }
     }

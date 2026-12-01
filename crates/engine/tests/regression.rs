@@ -59,6 +59,7 @@ fn street_entity(id: &str, name: &str, extra_attrs: &[&str], pts: &[(f64, f64)])
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wof_poly(
     wof_id: i64,
     layer: Layer,
@@ -2245,8 +2246,10 @@ fn geoip_engine_autodiscovery_pip_enrichment_focus_bias_and_adversarial_inputs()
     assert_eq!(g_or.org.as_deref(), Some("PACIFIC-FIBER"));
 
     // 2. IP-biased spatial focus disambiguates `Springfield` toward the caller's GeoIP location!
-    let mut opts_or = QueryOptions::default();
-    opts_or.focus_point = g_or.lat.zip(g_or.lon);
+    let opts_or = QueryOptions {
+        focus_point: g_or.lat.zip(g_or.lon),
+        ..QueryOptions::default()
+    };
     let res_or = engine.query("Springfield", &opts_or).unwrap();
     assert!(!res_or.results.is_empty());
     assert!(
@@ -2256,8 +2259,10 @@ fn geoip_engine_autodiscovery_pip_enrichment_focus_bias_and_adversarial_inputs()
     );
 
     let g_il = engine.geoip("2600:1900::1").unwrap();
-    let mut opts_il = QueryOptions::default();
-    opts_il.focus_point = g_il.lat.zip(g_il.lon);
+    let opts_il = QueryOptions {
+        focus_point: g_il.lat.zip(g_il.lon),
+        ..QueryOptions::default()
+    };
     let res_il = engine.query("Springfield", &opts_il).unwrap();
     assert!(
         haversine_meters(res_il.results[0].lat, res_il.results[0].lon, 39.7817, -89.6501) < 5_000.0,

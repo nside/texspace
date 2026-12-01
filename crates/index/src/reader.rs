@@ -344,7 +344,7 @@ impl IndexReader {
             // Gently prefer full building footprints (>= 35 m²) over small backyard sheds.
             let penalty = if area < 35.0 { 12.0 } else { 0.0 };
             let cost = d + penalty;
-            if best.map_or(true, |(bc, _, _, _)| cost < bc) {
+            if best.is_none_or(|(bc, _, _, _)| cost < bc) {
                 best = Some((cost, bla, blo, d));
             }
         }
@@ -504,6 +504,7 @@ impl IndexReader {
 
     /// Fetch address points attached to a set of nearby street entity IDs (zero-index-overhead
     /// Tier-2 reverse geocoding via `addresses` PRIMARY KEY `(street_entity_id, housenumber)`).
+    #[allow(clippy::type_complexity)]
     pub fn fetch_addresses_for_streets(
         &self,
         street_ids: &[i64],
@@ -533,6 +534,7 @@ impl IndexReader {
 
     /// Fetch address points on `street_ids` filtered to a geographic bounding box so long streets
     /// with hundreds or thousands of house numbers never truncate nearby addresses alphabetically.
+    #[allow(clippy::type_complexity)]
     pub fn fetch_addresses_for_streets_in_bbox(
         &self,
         street_ids: &[i64],
@@ -847,6 +849,7 @@ impl IndexReader {
 
     /// Fetch Street entities within a compact lat/lon bounding box for spatial-constrained
     /// local fuzzy rescue (uses `idx_entities_layer_lat_lon` when present).
+    #[allow(clippy::type_complexity)]
     pub fn fetch_streets_in_bbox(
         &self,
         min_lat: f64,
@@ -1973,7 +1976,7 @@ fn find_capped_extrapolation(
                 if let Some((s, d, _)) = project_point_on_linestring(ls, (la, lo)) {
                     if d <= 150.0 {
                         if let Some((pla, plo, _, _)) = point_at_arc_length(ls, s) {
-                            if best.map_or(true, |(bd, _)| d < bd) {
+                            if best.is_none_or(|(bd, _)| d < bd) {
                                 best = Some((d, (pla, plo)));
                             }
                         }
@@ -2111,7 +2114,7 @@ fn interpolate_along_polyline(
                 let out_lat = q_lat + (perp_t * ny) / m_per_deg_lat;
                 let out_lon = q_lon + (perp_t * nx) / m_per_deg_lon;
                 let cost = d1 + d2;
-                if best.map_or(true, |(bc, _)| cost < bc) {
+                if best.is_none_or(|(bc, _)| cost < bc) {
                     best = Some((cost, (out_lat, out_lon)));
                 }
             }

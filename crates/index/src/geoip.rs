@@ -181,6 +181,7 @@ impl GeoIpReader {
             });
         }
 
+        #[allow(clippy::type_complexity)]
         let loc_row: Option<(String, String, String, String, String, f64, f64, u32, String)> =
             match ip {
                 IpAddr::V4(v4) => {

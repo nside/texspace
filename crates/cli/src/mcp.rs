@@ -381,7 +381,7 @@ fn tool_geocode_geoip(engine: &TexspaceEngine, args: &Value) -> Result<Value, St
         let outcomes = engine.geoip_batch(&ips).map_err(|e| e.to_string())?;
         let results: Vec<Value> = ips
             .iter()
-            .zip(outcomes.into_iter())
+            .zip(outcomes)
             .map(|(ip, out)| match out {
                 Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
                 Err(e) => json!({ "ip": ip, "error": e }),
@@ -417,7 +417,7 @@ fn tool_geocode_timezone(engine: &TexspaceEngine, args: &Value) -> Result<Value,
         let outcomes = engine.timezone_batch(&coords).map_err(|e| e.to_string())?;
         let results: Vec<Value> = coords
             .iter()
-            .zip(outcomes.into_iter())
+            .zip(outcomes)
             .map(|((lat, lon, _), out)| match out {
                 Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
                 Err(e) => json!({ "lat": lat, "lon": lon, "error": e }),

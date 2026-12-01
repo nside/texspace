@@ -227,6 +227,7 @@ fn canonical_unambiguous_designator(tok: &str) -> Option<&'static str> {
 /// Detect leading sub-premise prefixes immediately preceding a street address (`<prefix> <hn> <street...>`):
 /// - `"Part Ground, 226 Swanston St"`, `"Ground Floor, 120 Collins St"`, `"Lower Ground, 80 Bourke St"`
 /// - `"Level 5, 100 George St"`, `"Shop 4, 50 Queen St"`, `"Flat 3B, 10 Downing St"`, `"Suite 400, 350 5th Ave"`
+///
 /// Strictly requires a following house number + alphabetic street token so standalone names like
 /// `"Level 42"` or `"Ground Zero"` are never stripped.
 fn detect_leading_sub_premise(tokens: &[String]) -> Option<SubPremise> {
@@ -296,7 +297,7 @@ fn detect_leading_sub_premise(tokens: &[String]) -> Option<SubPremise> {
 
     // Leading `<designator> <value> <hn> <street...>` (`"Level 5, 100 George St"`, `"Shop 4, 50 Queen St"`,
     // `"Flat 3B, 10 Downing St"`, `"Suite 400, 350 5th Ave"`, `"Unit 12, 88 Market St"`).
-    let lead_canon = canonical_unambiguous_designator(t0).or_else(|| match t0 {
+    let lead_canon = canonical_unambiguous_designator(t0).or(match t0 {
         "office" => Some("Office"),
         "tenancy" => Some("Tenancy"),
         "kiosk" => Some("Kiosk"),

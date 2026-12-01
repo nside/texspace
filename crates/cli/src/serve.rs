@@ -29,6 +29,7 @@ pub struct ServerConfig {
     pub max_batch_size: usize,
     pub max_concurrent_batches: usize,
     pub cache_seconds: u64,
+    pub ip_focus_default: bool,
 }
 
 #[derive(Clone)]
@@ -37,6 +38,7 @@ struct AppState {
     max_batch_size: usize,
     batch_sem: Arc<Semaphore>,
     cache_seconds: u64,
+    ip_focus_default: bool,
 }
 
 type ApiError = (StatusCode, Json<Value>);
@@ -63,9 +65,10 @@ struct SearchParams {
     focus_lat: Option<f64>,
     #[serde(rename = "focus.point.lon")]
     focus_lon: Option<f64>,
-    /// Optional IP address (or `"auto"` for the caller's IP) used to bias search via offline GeoIP
-    /// when `focus.point.lat`/`lon` are not provided.
-    #[serde(rename = "focus.ip")]
+    /// Optional IP proximity bias override: `"auto"` (caller IP), `"off"`/`"none"`/`"false"`
+    /// (disable default origin-IP proximity sorting), or an explicit IPv4/IPv6 address.
+    /// Ignored when `focus.point.lat`/`lon` are provided.
+    #[serde(rename = "focus.ip", alias = "focus_ip")]
     focus_ip: Option<String>,
     #[serde(rename = "boundary.rect.min_lat")]
     min_lat: Option<f64>,
@@ -103,6 +106,8 @@ struct StructuredParams {
     focus_lat: Option<f64>,
     #[serde(rename = "focus.point.lon")]
     focus_lon: Option<f64>,
+    #[serde(rename = "focus.ip", alias = "focus_ip")]
+    focus_ip: Option<String>,
     #[serde(rename = "boundary.rect.min_lat")]
     min_lat: Option<f64>,
     #[serde(rename = "boundary.rect.min_lon")]
@@ -151,6 +156,8 @@ struct NearbyParams {
     focus_lat: Option<f64>,
     #[serde(rename = "focus.point.lon")]
     focus_lon: Option<f64>,
+    #[serde(rename = "focus.ip", alias = "focus_ip")]
+    focus_ip: Option<String>,
     #[serde(default)]
     format: Option<String>,
 }
@@ -179,6 +186,8 @@ struct BatchRequest {
     profile: Option<String>,
     #[serde(default)]
     format: Option<String>,
+    #[serde(default, alias = "focus.ip")]
+    focus_ip: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +262,7 @@ pub async fn run_server(
         max_batch_size,
         batch_sem: Arc::new(Semaphore::new(max_concurrent_batches)),
         cache_seconds: cfg.cache_seconds,
+        ip_focus_default: cfg.ip_focus_default,
     };
 
     let app = Router::new()
@@ -285,6 +295,7 @@ pub async fn run_server(
         max_batch_size,
         max_concurrent_batches,
         cache_seconds = cfg.cache_seconds,
+        ip_focus_default = cfg.ip_focus_default,
         "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/timezone, /v1/timezone/batch, /v1/meta, /openapi.json, /llms.txt)"
     );
     axum::serve(
@@ -323,6 +334,10 @@ async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next:
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
+    h.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("X-Texspace-Focus"),
+    );
     if is_caller_geoip || is_live_tz {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if is_get && !is_health && state.cache_seconds > 0 && is_ok {
@@ -346,6 +361,8 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "shards": meta.shards.len(),
         "overlays": meta.overlays.len(),
         "geoip_loaded": meta.geoip.is_some(),
+        "ip_focus_default": state.ip_focus_default,
+        "ip_focus_active": state.ip_focus_default && meta.geoip.is_some(),
         "timezone_loaded": meta.timezone.is_some(),
         "osm_delta": meta.osm_delta,
         "max_batch_size": state.max_batch_size,
@@ -372,6 +389,8 @@ async fn v1_meta(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "metadata": meta,
         "max_batch_size": state.max_batch_size,
+        "ip_focus_default": state.ip_focus_default,
+        "ip_focus_active": state.ip_focus_default && meta.geoip.is_some(),
         "formats": ["pelias", "compact", "raw"],
         "match_levels": [
             "parcel_apn",
@@ -411,23 +430,152 @@ fn extract_client_ip(headers: &HeaderMap, peer: SocketAddr) -> String {
     peer.ip().to_string()
 }
 
-fn resolve_focus_ip(
-    engine: &TexspaceEngine,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusSource {
+    None,
+    ExplicitPoint,
+    ExplicitIp,
+    OriginIp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ResolvedFocus {
+    point: Option<(f64, f64)>,
+    source: FocusSource,
+}
+
+impl ResolvedFocus {
+    fn header_value(&self) -> &'static str {
+        match (self.source, self.point.is_some()) {
+            (FocusSource::ExplicitPoint, _) => "point",
+            (FocusSource::ExplicitIp, true) => "ip",
+            (FocusSource::ExplicitIp, false) => "ip-unresolved",
+            (FocusSource::OriginIp, true) => "origin-ip",
+            (FocusSource::OriginIp, false) => "origin-ip-unresolved",
+            (FocusSource::None, _) => "none",
+        }
+    }
+}
+
+fn is_ip_focus_disabled_param(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "off" | "none" | "false" | "0" | "no"
+    )
+}
+
+fn is_ip_focus_auto_param(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "auto" | "me" | "true" | "1" | "yes"
+    )
+}
+
+fn resolve_effective_focus_with_lookup<F>(
+    explicit_point: Option<(f64, f64)>,
     focus_ip_param: Option<&str>,
+    default_ip_focus: bool,
+    geoip_loaded: bool,
     headers: &HeaderMap,
     peer: SocketAddr,
-) -> Option<(f64, f64)> {
-    let raw = focus_ip_param?.trim();
-    if raw.is_empty() {
-        return None;
+    mut lookup_ip: F,
+) -> ResolvedFocus
+where
+    F: FnMut(&str) -> Option<(f64, f64)>,
+{
+    if explicit_point.is_some() {
+        return ResolvedFocus {
+            point: explicit_point,
+            source: FocusSource::ExplicitPoint,
+        };
     }
-    let ip = if raw.eq_ignore_ascii_case("auto") || raw.eq_ignore_ascii_case("me") {
-        extract_client_ip(headers, peer)
-    } else {
-        raw.to_string()
-    };
-    let res = engine.geoip(&ip).ok()?;
-    res.lat.zip(res.lon)
+
+    let trimmed = focus_ip_param.map(str::trim).filter(|s| !s.is_empty());
+    match trimmed {
+        Some(raw) if is_ip_focus_disabled_param(raw) => ResolvedFocus {
+            point: None,
+            source: FocusSource::None,
+        },
+        Some(raw) if is_ip_focus_auto_param(raw) => {
+            let pt = if geoip_loaded {
+                let ip = extract_client_ip(headers, peer);
+                lookup_ip(&ip)
+            } else {
+                None
+            };
+            ResolvedFocus {
+                point: pt,
+                source: FocusSource::OriginIp,
+            }
+        }
+        Some(explicit_ip) => {
+            let pt = if geoip_loaded {
+                lookup_ip(explicit_ip)
+            } else {
+                None
+            };
+            ResolvedFocus {
+                point: pt,
+                source: FocusSource::ExplicitIp,
+            }
+        }
+        None => {
+            if default_ip_focus && geoip_loaded {
+                let ip = extract_client_ip(headers, peer);
+                let pt = lookup_ip(&ip);
+                ResolvedFocus {
+                    point: pt,
+                    source: FocusSource::OriginIp,
+                }
+            } else {
+                ResolvedFocus {
+                    point: None,
+                    source: FocusSource::None,
+                }
+            }
+        }
+    }
+}
+
+fn resolve_effective_focus(
+    engine: &TexspaceEngine,
+    explicit_point: Option<(f64, f64)>,
+    focus_ip_param: Option<&str>,
+    default_ip_focus: bool,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+) -> ResolvedFocus {
+    let geoip_loaded = engine.geoip_metadata().is_some();
+    resolve_effective_focus_with_lookup(
+        explicit_point,
+        focus_ip_param,
+        default_ip_focus,
+        geoip_loaded,
+        headers,
+        peer,
+        |ip| engine.geoip(ip).ok().and_then(|res| res.lat.zip(res.lon)),
+    )
+}
+
+fn json_with_focus_headers(body: Value, resolved: ResolvedFocus) -> Response {
+    let mut resp = Json(body).into_response();
+    let h = resp.headers_mut();
+    h.insert(
+        header::HeaderName::from_static("x-texspace-focus"),
+        HeaderValue::from_static(resolved.header_value()),
+    );
+    if resolved.source == FocusSource::OriginIp {
+        // Prevent shared CDN/proxy caches from serving one caller's IP-localized ordering to another.
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+        h.insert(
+            header::VARY,
+            HeaderValue::from_static("CF-Connecting-IP, X-Forwarded-For, X-Real-IP"),
+        );
+    }
+    resp
 }
 
 async fn v1_search(
@@ -435,7 +583,7 @@ async fn v1_search(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(params): Query<SearchParams>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if params.text.trim().is_empty() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -447,41 +595,54 @@ async fn v1_search(
     let mut opts = search_params_to_opts(&params)?;
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
     let focus_ip = params.focus_ip.clone();
+    let default_ip_focus = state.ip_focus_default;
     let engine = state.engine.clone();
     let text = params.text;
 
-    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        if opts.focus_point.is_none() {
-            opts.focus_point = resolve_focus_ip(&engine, focus_ip.as_deref(), &headers, peer);
-        }
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let resolved = resolve_effective_focus(
+            &engine,
+            opts.focus_point,
+            focus_ip.as_deref(),
+            default_ip_focus,
+            &headers,
+            peer,
+        );
+        opts.focus_point = resolved.point;
         let resp = engine.query(&text, &opts)?;
-        Ok(format_search_output(&resp, &fmt))
+        Ok((format_search_output(&resp, &fmt), resolved))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "query_failed", e.to_string(), "Check query syntax and index health"))?;
 
-    Ok(Json(body))
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn v1_search_structured_get(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<StructuredParams>,
-) -> Result<Json<Value>, ApiError> {
-    execute_structured_http(state, params).await
+) -> Result<Response, ApiError> {
+    execute_structured_http(state, peer, headers, params).await
 }
 
 async fn v1_search_structured_post(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(params): Json<StructuredParams>,
-) -> Result<Json<Value>, ApiError> {
-    execute_structured_http(state, params).await
+) -> Result<Response, ApiError> {
+    execute_structured_http(state, peer, headers, params).await
 }
 
 async fn execute_structured_http(
     state: AppState,
+    peer: SocketAddr,
+    headers: HeaderMap,
     params: StructuredParams,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let profile = parse_profile_param(params.profile.as_deref())?;
     let boundary_rect = match (
         params.min_lat,
@@ -492,7 +653,10 @@ async fn execute_structured_http(
         (Some(a), Some(b), Some(c), Some(d)) => Some((a, b, c, d)),
         _ => None,
     };
-    let req = StructuredQuery {
+    let explicit_focus = params.focus_lat.zip(params.focus_lon);
+    let focus_ip = params.focus_ip;
+    let default_ip_focus = state.ip_focus_default;
+    let mut req = StructuredQuery {
         address: params.address,
         housenumber: params.housenumber,
         street: params.street,
@@ -506,26 +670,36 @@ async fn execute_structured_http(
         apn: params.apn,
         profile,
         limit: params.size.clamp(1, 50),
-        focus_point: params.focus_lat.zip(params.focus_lon),
+        focus_point: explicit_focus,
         boundary_rect,
         explain: params.explain,
     };
     let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
     let engine = state.engine.clone();
 
-    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let resolved = resolve_effective_focus(
+            &engine,
+            req.focus_point,
+            focus_ip.as_deref(),
+            default_ip_focus,
+            &headers,
+            peer,
+        );
+        req.focus_point = resolved.point;
         let resp = engine.structured(&req)?;
-        Ok(match fmt.to_ascii_lowercase().as_str() {
+        let out = match fmt.to_ascii_lowercase().as_str() {
             "compact" => to_compact_structured_json(&resp),
             "raw" => serde_json::to_value(&resp)?,
             _ => to_pelias_structured_geojson(&resp),
-        })
+        };
+        Ok((out, resolved))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "structured_failed", e.to_string(), "Provide at least one structured address field"))?;
 
-    Ok(Json(body))
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn v1_autocomplete(
@@ -533,7 +707,7 @@ async fn v1_autocomplete(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(params): Query<SearchParams>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if params.text.trim().is_empty() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -545,21 +719,28 @@ async fn v1_autocomplete(
     let mut opts = search_params_to_opts(&params)?;
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
     let focus_ip = params.focus_ip.clone();
+    let default_ip_focus = state.ip_focus_default;
     let engine = state.engine.clone();
     let text = params.text;
 
-    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        if opts.focus_point.is_none() {
-            opts.focus_point = resolve_focus_ip(&engine, focus_ip.as_deref(), &headers, peer);
-        }
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let resolved = resolve_effective_focus(
+            &engine,
+            opts.focus_point,
+            focus_ip.as_deref(),
+            default_ip_focus,
+            &headers,
+            peer,
+        );
+        opts.focus_point = resolved.point;
         let resp = engine.autocomplete(&text, &opts)?;
-        Ok(format_search_output(&resp, &fmt))
+        Ok((format_search_output(&resp, &fmt), resolved))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "autocomplete_failed", e.to_string(), "Check query parameters"))?;
 
-    Ok(Json(body))
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn v1_geoip(
@@ -639,7 +820,7 @@ async fn v1_geoip_batch(
         let outcomes = engine.geoip_batch(&ips)?;
         let results: Vec<Value> = ips
             .iter()
-            .zip(outcomes.into_iter())
+            .zip(outcomes)
             .map(|(ip, out)| match out {
                 Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
                 Err(e) => json!({ "ip": ip, "error": e }),
@@ -767,7 +948,7 @@ async fn v1_timezone_batch(
         let outcomes = engine.timezone_batch(&coords)?;
         let results: Vec<Value> = points
             .iter()
-            .zip(outcomes.into_iter())
+            .zip(outcomes)
             .map(|(p, out)| match out {
                 Ok(r) => {
                     let mut v = serde_json::to_value(r).unwrap_or_else(|_| json!({}));
@@ -838,19 +1019,28 @@ async fn v1_reverse(
 
 async fn v1_nearby_get(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<NearbyParams>,
-) -> Result<Json<Value>, ApiError> {
-    execute_nearby_http(state, params).await
+) -> Result<Response, ApiError> {
+    execute_nearby_http(state, peer, headers, params).await
 }
 
 async fn v1_nearby_post(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(params): Json<NearbyParams>,
-) -> Result<Json<Value>, ApiError> {
-    execute_nearby_http(state, params).await
+) -> Result<Response, ApiError> {
+    execute_nearby_http(state, peer, headers, params).await
 }
 
-async fn execute_nearby_http(state: AppState, params: NearbyParams) -> Result<Json<Value>, ApiError> {
+async fn execute_nearby_http(
+    state: AppState,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    params: NearbyParams,
+) -> Result<Response, ApiError> {
     let mut req = if let Some(raw_q) = params.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         parse_relational_query(raw_q).ok_or_else(|| {
             err_json(
@@ -900,27 +1090,53 @@ async fn execute_nearby_http(state: AppState, params: NearbyParams) -> Result<Js
     }
 
     let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
+    let focus_ip = params.focus_ip;
+    let default_ip_focus = state.ip_focus_default;
     let engine = state.engine.clone();
 
-    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let resolved = if req.anchor_point.is_some() {
+            // Explicit anchor coordinates already pinpoint the search center.
+            ResolvedFocus {
+                point: req.focus_point,
+                source: if req.focus_point.is_some() {
+                    FocusSource::ExplicitPoint
+                } else {
+                    FocusSource::None
+                },
+            }
+        } else {
+            resolve_effective_focus(
+                &engine,
+                req.focus_point,
+                focus_ip.as_deref(),
+                default_ip_focus,
+                &headers,
+                peer,
+            )
+        };
+        req.focus_point = resolved.point;
         let resp = engine.nearby(&req)?;
-        Ok(match fmt.to_ascii_lowercase().as_str() {
+        let out = match fmt.to_ascii_lowercase().as_str() {
             "compact" => to_compact_nearby_json(&resp),
             "raw" => serde_json::to_value(&resp)?,
             _ => to_pelias_nearby_geojson(&resp),
-        })
+        };
+        Ok((out, resolved))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "nearby_failed", e.to_string(), "Verify anchor location"))?;
 
-    Ok(Json(body))
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn v1_batch(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<BatchRequest>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if req.queries.is_empty() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -965,9 +1181,11 @@ async fn v1_batch(
     let profile = parse_profile_param(req.profile.as_deref())?;
     let limit = req.limit.clamp(1, 20);
     let fmt = req.format.unwrap_or_else(|| "compact".to_string());
+    let focus_ip = req.focus_ip;
+    let default_ip_focus = state.ip_focus_default;
     let engine = state.engine.clone();
 
-    let items: Vec<(Option<String>, String, Option<(f64, f64)>)> = req
+    let items: Vec<_> = req
         .queries
         .into_iter()
         .map(|it| match it {
@@ -981,14 +1199,30 @@ async fn v1_batch(
         })
         .collect();
 
-    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
         let t0 = Instant::now();
+        let any_unfocused = items.iter().any(|(_, _, f)| f.is_none());
+        let batch_focus = if any_unfocused {
+            resolve_effective_focus(
+                &engine,
+                None,
+                focus_ip.as_deref(),
+                default_ip_focus,
+                &headers,
+                peer,
+            )
+        } else {
+            ResolvedFocus {
+                point: None,
+                source: FocusSource::ExplicitPoint,
+            }
+        };
         let results: Vec<Value> = items
             .par_iter()
             .map(|(id, q, focus)| {
                 let opts = QueryOptions {
                     limit,
-                    focus_point: *focus,
+                    focus_point: focus.or(batch_focus.point),
                     profile,
                     ..QueryOptions::default()
                 };
@@ -1016,18 +1250,19 @@ async fn v1_batch(
         } else {
             0.0
         };
-        Ok(json!({
+        let out = json!({
             "count": results.len(),
             "total_ms": (elapsed_ms * 100.0).round() / 100.0,
             "qps": qps.round(),
             "results": results,
-        }))
+        });
+        Ok((out, batch_focus))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "batch_failed", e.to_string(), "Check batch payload"))?;
 
-    Ok(Json(body))
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
@@ -1042,17 +1277,18 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
          ## Agent Quick Start\n\
          - Prefer `?format=compact` on all endpoints to cut JSON token overhead by ~70%.\n\
          - Inspect `match_level`, `confidence`, `unmatched_tokens`, and `conflicting_tokens` before trusting a coordinate.\n\
+         - Origin-IP proximity sorting is enabled by default when `geoip.db` is loaded (`ip_focus_default={}`); override per request with `focus.point.lat`/`focus.point.lon`, `focus.ip=<ip>`, or `focus.ip=off` (or start server with `--no-ip-focus` / `TEXSPACE_IP_FOCUS=false`).\n\
          - Machine-readable OpenAPI 3.1 schema: `GET /openapi.json`\n\
          - Live index inventory & bounding boxes: `GET /v1/meta`\n\
          - Native stdio MCP server for Claude / Cursor / Antigravity: `texspace mcp --db <path>`\n\
          \n\
          ## Endpoints\n\
-         - `GET /v1/search?text=<query>&size=5&profile=balanced&focus.ip=auto&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities, optional offline GeoIP bias)\n\
-         - `GET|POST /v1/search/structured` — Field-level geocoding (`housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn`, `address`) with `field_conflicts`\n\
+         - `GET /v1/search?text=<query>&size=5&profile=balanced&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities; defaults to origin-IP proximity sorting, override with `focus.ip=off|auto|<ip>` or `focus.point.lat`/`lon`)\n\
+         - `GET|POST /v1/search/structured` — Field-level geocoding (`housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn`, `address`, optional `focus.ip`) with `field_conflicts`\n\
          - `GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact` — 4-tier reverse geocoding (Parcel PIP -> Address -> POI/Street -> WOF hierarchy)\n\
-         - `GET /v1/autocomplete?text=<prefix>&focus.point.lat=<lat>&focus.point.lon=<lon>&format=compact` — Sub-2ms incremental typeahead\n\
-         - `GET|POST /v1/nearby?q=hospitals+within+2km+of+SFO&format=compact` — Relational proximity & directional search (`within 2km of`, `near`, `200m north of`)\n\
-         - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request)\n\
+         - `GET /v1/autocomplete?text=<prefix>&format=compact` — Sub-2ms incremental typeahead (defaults to origin-IP proximity sorting, override with `focus.point.lat`/`lon` or `focus.ip=off|auto|<ip>`)\n\
+         - `GET|POST /v1/nearby?q=hospitals+within+2km+of+SFO&format=compact` — Relational proximity & directional search (`within 2km of`, `near`, `200m north of`, optional `focus.ip`)\n\
+         - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request; optional top-level `focus_ip`: `\"auto\"`, `\"off\"`, or explicit IP)\n\
          - `GET /v1/geoip?ip=<ipv4|ipv6>` — Sub-millisecond offline IPv4/IPv6 geolocation + ASN lookup (omit `ip` to geolocate caller)\n\
          - `POST /v1/geoip/batch` — Parallel bulk offline IPv4/IPv6 geolocation\n\
          - `GET /v1/timezone?lat=<lat>&lon=<lon>[&timestamp=<unix_sec>]` — Sub-millisecond offline IANA timezone + DST + local time lookup (also accepts `point.lat`/`point.lon` or Google-style `location=lat,lon`)\n\
@@ -1073,6 +1309,7 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
         meta.total_entities,
         meta.total_parcels,
         meta.overlays.len(),
+        state.ip_focus_default,
     );
     (
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
@@ -1101,6 +1338,7 @@ async fn openapi_spec() -> Json<Value> {
                         {"name": "explain", "in": "query", "schema": {"type": "boolean", "default": false}},
                         {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
                         {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.ip", "in": "query", "schema": {"type": "string"}, "description": "Origin-IP proximity override: 'auto' (caller IP, server default when geoip.db is loaded), 'off'/'none' (disable), or explicit IPv4/IPv6"},
                         {"name": "boundary.rect.min_lat", "in": "query", "schema": {"type": "number"}},
                         {"name": "boundary.rect.min_lon", "in": "query", "schema": {"type": "number"}},
                         {"name": "boundary.rect.max_lat", "in": "query", "schema": {"type": "number"}},
@@ -1122,6 +1360,9 @@ async fn openapi_spec() -> Json<Value> {
                         {"name": "region", "in": "query", "schema": {"type": "string"}},
                         {"name": "postalcode", "in": "query", "schema": {"type": "string"}},
                         {"name": "apn", "in": "query", "schema": {"type": "string"}},
+                        {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.ip", "in": "query", "schema": {"type": "string"}, "description": "Origin-IP proximity override: 'auto', 'off'/'none', or explicit IPv4/IPv6"},
                         {"name": "profile", "in": "query", "schema": {"type": "string", "enum": ["balanced", "delivery", "real_estate", "consumer", "emergency"]}},
                         {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}},
                         {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}}
@@ -1157,6 +1398,7 @@ async fn openapi_spec() -> Json<Value> {
                         {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}},
                         {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
                         {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.ip", "in": "query", "schema": {"type": "string"}, "description": "Origin-IP proximity override: 'auto' (caller IP, server default when geoip.db is loaded), 'off'/'none' (disable), or explicit IPv4/IPv6"},
                         {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}}
                     ],
                     "responses": {"200": {"description": "Autocomplete suggestions"}}
@@ -1174,6 +1416,9 @@ async fn openapi_spec() -> Json<Value> {
                         {"name": "point.lon", "in": "query", "schema": {"type": "number"}},
                         {"name": "radius_m", "in": "query", "schema": {"type": "number", "default": 2000}},
                         {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]}},
+                        {"name": "focus.point.lat", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.point.lon", "in": "query", "schema": {"type": "number"}},
+                        {"name": "focus.ip", "in": "query", "schema": {"type": "string"}, "description": "Origin-IP proximity override for ambiguous anchor queries: 'auto', 'off'/'none', or explicit IPv4/IPv6"},
                         {"name": "size", "in": "query", "schema": {"type": "integer", "default": 10}},
                         {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["pelias", "compact", "raw"]}}
                     ],
@@ -1285,4 +1530,143 @@ fn search_params_to_opts(params: &SearchParams) -> Result<QueryOptions, ApiError
         profile,
         ..QueryOptions::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    fn fake_lookup(ip: &str) -> Option<(f64, f64)> {
+        match ip {
+            "203.0.113.10" => Some((37.7749, -122.4194)), // San Francisco
+            "198.51.100.20" => Some((40.7128, -74.0060)), // New York
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn origin_ip_focus_defaults_on_and_respects_all_overrides() {
+        let peer = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 12345);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::HeaderName::from_static("cf-connecting-ip"),
+            HeaderValue::from_static("203.0.113.10"),
+        );
+
+        // 1. Default enabled + no params -> uses origin IP from CF-Connecting-IP
+        let r = resolve_effective_focus_with_lookup(
+            None,
+            None,
+            true,
+            true,
+            &headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r.point, Some((37.7749, -122.4194)));
+        assert_eq!(r.source, FocusSource::OriginIp);
+        assert_eq!(r.header_value(), "origin-ip");
+        let resp = json_with_focus_headers(json!({}), r);
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
+        );
+        assert_eq!(resp.headers().get("x-texspace-focus").unwrap(), "origin-ip");
+
+        // 2. Per-request opt-out (`focus.ip=off` / `none` / `false`) -> disables origin IP & stays cacheable
+        for off in ["off", "none", "false", "0"] {
+            let r = resolve_effective_focus_with_lookup(
+                None,
+                Some(off),
+                true,
+                true,
+                &headers,
+                peer,
+                fake_lookup,
+            );
+            assert_eq!(r.point, None);
+            assert_eq!(r.source, FocusSource::None);
+            let resp = json_with_focus_headers(json!({}), r);
+            assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+            assert_eq!(resp.headers().get("x-texspace-focus").unwrap(), "none");
+        }
+
+        // 3. Explicit focus.point ALWAYS overrides origin IP and stays cacheable
+        let r = resolve_effective_focus_with_lookup(
+            Some((48.8566, 2.3522)),
+            None,
+            true,
+            true,
+            &headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r.point, Some((48.8566, 2.3522)));
+        assert_eq!(r.source, FocusSource::ExplicitPoint);
+        let resp = json_with_focus_headers(json!({}), r);
+        assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+        assert_eq!(resp.headers().get("x-texspace-focus").unwrap(), "point");
+
+        // 4. Explicit focus.ip=<ip> overrides origin IP and stays cacheable
+        let r = resolve_effective_focus_with_lookup(
+            None,
+            Some("198.51.100.20"),
+            true,
+            true,
+            &headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r.point, Some((40.7128, -74.0060)));
+        assert_eq!(r.source, FocusSource::ExplicitIp);
+        let resp = json_with_focus_headers(json!({}), r);
+        assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+        assert_eq!(resp.headers().get("x-texspace-focus").unwrap(), "ip");
+
+        // 5. Server-wide opt-out (`ip_focus_default = false`) disables default, allows per-request `focus.ip=auto`
+        let r_off = resolve_effective_focus_with_lookup(
+            None,
+            None,
+            false,
+            true,
+            &headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r_off.point, None);
+        assert_eq!(r_off.source, FocusSource::None);
+
+        let r_auto = resolve_effective_focus_with_lookup(
+            None,
+            Some("auto"),
+            false,
+            true,
+            &headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r_auto.point, Some((37.7749, -122.4194)));
+        assert_eq!(r_auto.source, FocusSource::OriginIp);
+
+        // 6. Unmapped/loopback origin IP still sets private, no-store so cache is never poisoned
+        let empty_headers = HeaderMap::new();
+        let r_loopback = resolve_effective_focus_with_lookup(
+            None,
+            None,
+            true,
+            true,
+            &empty_headers,
+            peer,
+            fake_lookup,
+        );
+        assert_eq!(r_loopback.point, None);
+        assert_eq!(r_loopback.source, FocusSource::OriginIp);
+        assert_eq!(r_loopback.header_value(), "origin-ip-unresolved");
+        let resp = json_with_focus_headers(json!({}), r_loopback);
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-store"
+        );
+    }
 }

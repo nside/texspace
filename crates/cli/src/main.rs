@@ -141,7 +141,7 @@ enum Commands {
         #[arg(long)]
         geonames: Option<PathBuf>,
 
-        /// Overture Maps Places TSV file(s) (exported via `scripts/fetch_overture_ca_hi.py` or `scripts/build_global.py`)
+        /// Overture Maps Places TSV file(s) (exported via `scripts/build_global.py`)
         #[arg(long)]
         overture_places: Vec<PathBuf>,
 
@@ -191,7 +191,7 @@ enum Commands {
 
     /// Build a vertically partitioned S2-clustered `buildings.db` sidecar for Tier-2.5 rooftop snapping.
     BuildBuildings {
-        /// Building rooftop TSV file(s) (`lat\tlon\tarea_m2`, e.g. from `scripts/fetch_overture_buildings.py`)
+        /// Building rooftop TSV file(s) (`lat\tlon\tarea_m2`, e.g. from `scripts/build_global_buildings.py`)
         #[arg(long)]
         buildings: Vec<PathBuf>,
 
@@ -789,7 +789,7 @@ enum Commands {
         #[arg(long)]
         db: PathBuf,
 
-        /// Path to ground-truth JSON fixture (e.g. eval/ca_hi_benchmark.json)
+        /// Path to ground-truth JSON fixture (e.g. eval/third_party_global_holdout.json)
         #[arg(long)]
         queries: PathBuf,
 
@@ -849,6 +849,14 @@ enum Commands {
         /// Cache-Control max-age seconds for idempotent GET endpoints & CDN edge caching (0 = disabled; falls back to TEXSPACE_CACHE_SECONDS, default 300)
         #[arg(long)]
         cache_seconds: Option<u64>,
+
+        /// Bias/sort API search results by proximity to the caller's origin IP via offline `geoip.db` when no explicit `focus.point`/`focus.ip` is given (falls back to TEXSPACE_IP_FOCUS, default true)
+        #[arg(long, action = clap::ArgAction::Set, value_name = "BOOL")]
+        ip_focus: Option<bool>,
+
+        /// Disable default origin-IP proximity biasing (equivalent to `--ip-focus false`; callers can still opt in per request via `focus.ip=auto`)
+        #[arg(long, conflicts_with = "ip_focus")]
+        no_ip_focus: bool,
 
         /// Optional background live OSM diff replication stream (`minute`, `hour`, `day`, or custom URL)
         #[arg(long)]
@@ -1971,6 +1979,8 @@ async fn main() -> Result<()> {
             max_batch_size,
             max_concurrent_batches,
             cache_seconds,
+            ip_focus,
+            no_ip_focus,
             osm_sync,
             osm_sync_interval,
             osm_sync_bbox,
@@ -1989,6 +1999,16 @@ async fn main() -> Result<()> {
             let cache_seconds = cache_seconds
                 .or_else(|| std::env::var("TEXSPACE_CACHE_SECONDS").ok()?.parse().ok())
                 .unwrap_or(300);
+            let ip_focus_default = if no_ip_focus {
+                false
+            } else if let Some(v) = ip_focus {
+                v
+            } else {
+                std::env::var("TEXSPACE_IP_FOCUS")
+                    .ok()
+                    .and_then(|raw| parse_env_bool(&raw))
+                    .unwrap_or(true)
+            };
             let osm_sync_src = osm_sync.or_else(|| {
                 std::env::var("TEXSPACE_OSM_SYNC")
                     .ok()
@@ -2013,6 +2033,7 @@ async fn main() -> Result<()> {
                     max_batch_size,
                     max_concurrent_batches,
                     cache_seconds,
+                    ip_focus_default,
                 },
             )
             .await?;
@@ -2272,6 +2293,14 @@ fn check_audit_invariants(r: &texspace_index::AuditReport, label: &str) -> Resul
     }
     println!("[audit-check PASS] {label} hygiene invariants OK");
     Ok(())
+}
+
+fn parse_env_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
 }
 
 fn parse_bbox(s: Option<&str>) -> Result<Option<(f64, f64, f64, f64)>> {
@@ -2727,6 +2756,7 @@ fn collect_desired_artifacts<'a>(
     (full_planet, out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn plan_incremental_updates<'a>(
     dir: &std::path::Path,
     state: &LocalPullState,
@@ -3337,8 +3367,10 @@ fn select_smart_mobile_packs<'a>(
     if let Some(m) = matched_metro {
         selected.push(m);
     }
-    if (include_world_base || matched_metro.is_none()) && world_base.is_some() {
-        selected.push(world_base.unwrap());
+    if let Some(wb) = world_base {
+        if include_world_base || matched_metro.is_none() {
+            selected.push(wb);
+        }
     }
 
     SmartMobileSelection {
@@ -3384,8 +3416,8 @@ fn cmd_pull_mobile(
             base_url
         );
         println!(
-            "{:<14} {:>9} {:>9} {:>10} {:>10}  {}",
-            "Pack ID", "zstd MB", "Raw MB", "Entities", "Rooftops", "Region"
+            "{:<14} {:>9} {:>9} {:>10} {:>10}  Region",
+            "Pack ID", "zstd MB", "Raw MB", "Entities", "Rooftops"
         );
         println!("{}", "-".repeat(86));
         for p in &manifest.packs {

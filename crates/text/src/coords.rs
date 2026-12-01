@@ -97,14 +97,12 @@ pub fn decode_full_plus_code(raw: &str) -> Option<(f64, f64)> {
             continue;
         }
         if b == b'0' {
-            if idx < 2 || idx > 7 {
+            if !(2..=7).contains(&idx) {
                 return None;
             }
             continue;
         }
-        if olc_digit(b).is_none() {
-            return None;
-        }
+        olc_digit(b)?;
         clean.push(b);
     }
     if clean.len() < 2 {

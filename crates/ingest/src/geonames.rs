@@ -164,7 +164,7 @@ pub fn read_geonames_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                 continue;
             }
             let char_len = alt.chars().count();
-            if char_len < 2 || char_len > 42 || alt.split_whitespace().count() > 5 {
+            if !(2..=42).contains(&char_len) || alt.split_whitespace().count() > 5 {
                 continue;
             }
             let valid_script = alt.chars().all(|c| {

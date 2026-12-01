@@ -30,9 +30,9 @@ use crate::RankingProfile;
 /// Evaluates relaxed local entity candidates ONLY inside a compact focus (< ~1000 km²)
 /// without bloating global exact/trigram indexes:
 ///   - Path A: Local Streets (fuzzy typos, suffix-omitted bases, split unit letters, pooled sibling
-///             segments, directional concordance) when an unmapped house number is present.
+///     segments, directional concordance) when an unmapped house number is present.
 ///   - Path B: Local POIs/Campuses/Landmarks/Venues when only admin containers matched and
-///             uncovered descriptive place tokens remain.
+///     uncovered descriptive place tokens remain.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_focus_scoped_lazy_amr_rescue(
     reader: &IndexReader,
@@ -515,7 +515,7 @@ fn try_focus_scoped_street_rescue(
 
             // Focus-scoped Double Metaphone phonetic rescue (`"filmore st"` -> `"fillmore st"`,
             // `"shwarz ave"` -> `"schwartz ave"`, `"la joya blvd"` -> `"la jolla blvd"`).
-            if sim < 0.78 && sim >= 0.56 {
+            if (0.56..0.78).contains(&sim) {
                 let q_core = span_nosuf.as_deref().unwrap_or(span_clean.as_str());
                 let s_nosuf_opt = strip_street_suffix(&s_clean);
                 let s_core = s_nosuf_opt.as_deref().unwrap_or(s_clean.as_str());
@@ -585,7 +585,7 @@ fn try_focus_scoped_street_rescue(
                     + outside_loc_pen;
                 let better = best
                     .as_ref()
-                    .map_or(true, |prev| rank_quality > prev.rank_quality + 0.02);
+                    .is_none_or(|prev| rank_quality > prev.rank_quality + 0.02);
                 if better {
                     best = Some(BestStreetRescue {
                         entity_id: rep.entity_id,
@@ -619,7 +619,7 @@ fn try_focus_scoped_street_rescue(
                         let q = sim * 4.0 + dir_adj - d_km * 0.05;
                         if best_street_only
                             .as_ref()
-                            .map_or(true, |prev| q > prev.rank_quality + 0.02)
+                            .is_none_or(|prev| q > prev.rank_quality + 0.02)
                         {
                             if let Some(full) =
                                 full_ents.iter().find(|e| e.entity_id == rep.entity_id)

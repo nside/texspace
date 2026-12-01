@@ -533,6 +533,7 @@ pub(crate) fn resolve_admin_hierarchy(
     // Query each admin layer in concentric rings (ultra-tight -> tight -> wide) so dense metros
     // (Tokyo postcodes, Taipei urban villages, Sydney suburbs, London/NYC boroughs) never suffer
     // southern-row LIMIT truncation before reaching the query point.
+    #[allow(clippy::type_complexity)]
     let layer_specs: &[(Layer, &[(f64, usize)], f64, f64)] = &[
         // (layer, &[(dlat, limit)], early_stop_point_dist_m, max_centroid_fallback_m)
         (Layer::Neighbourhood, &[(0.015, 250), (0.06, 500), (0.20, 1000)], 0.0, 1_200.0),
@@ -805,14 +806,15 @@ fn format_reverse_label(base: &str, h: &ReverseHierarchy) -> String {
     let mut parts = vec![base.to_string()];
     let base_lower = base.to_lowercase();
     let sub_local = h.macrohood.as_ref().or(h.neighbourhood.as_ref());
-    for opt in [sub_local, h.locality.as_ref(), h.region.as_ref(), h.postalcode.as_ref()] {
-        if let Some(val) = opt {
-            if !val.is_empty()
-                && !base_lower.ends_with(&val.to_lowercase())
-                && !parts.iter().any(|p| p.eq_ignore_ascii_case(val))
-            {
-                parts.push(val.clone());
-            }
+    for val in [sub_local, h.locality.as_ref(), h.region.as_ref(), h.postalcode.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if !val.is_empty()
+            && !base_lower.ends_with(&val.to_lowercase())
+            && !parts.iter().any(|p| p.eq_ignore_ascii_case(val))
+        {
+            parts.push(val.clone());
         }
     }
     parts.join(", ")

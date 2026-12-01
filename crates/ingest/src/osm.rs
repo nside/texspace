@@ -721,10 +721,8 @@ fn classify_way(way: osmpbf::Way<'_>) -> Option<KeptWay> {
         return None;
     };
 
-    if kind != WayKind::AddressOnly && attrs.is_empty() {
-        if !has_addr {
-            return None;
-        }
+    if kind != WayKind::AddressOnly && attrs.is_empty() && !has_addr {
+        return None;
     }
 
     let node_refs: Vec<i64> = way.refs().collect();
@@ -745,7 +743,7 @@ fn classify_way(way: osmpbf::Way<'_>) -> Option<KeptWay> {
         addr_housenumber: addr_hn,
         addr_street: addr_st,
         addr_postcode: addr_pc,
-        addr_city: addr_city,
+        addr_city,
     })
 }
 

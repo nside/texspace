@@ -113,8 +113,8 @@ impl IndexBuilder {
         }
 
         // Index existing street entities by (street_norm, S2 level-10 tile) AND by street_norm alone.
-        let mut street_by_tile: HashMap<(String, u64), Vec<(i64, f64, f64)>> = HashMap::new();
-        let mut street_by_name: HashMap<String, Vec<(i64, f64, f64)>> = HashMap::new();
+        let mut street_by_tile: StreetTileIndex = HashMap::new();
+        let mut street_by_name: StreetNameIndex = HashMap::new();
         for (idx, ent) in entities.iter().enumerate() {
             if ent.layer == Layer::Street {
                 let eid = (idx + 1) as i64;
@@ -665,8 +665,8 @@ impl IndexBuilder {
         )
         .with_context(|| format!("opening core.db {}", core_path.display()))?;
 
-        let mut street_by_tile: HashMap<(String, u64), Vec<(i64, f64, f64)>> = HashMap::new();
-        let mut street_by_name: HashMap<String, Vec<(i64, f64, f64)>> = HashMap::new();
+        let mut street_by_tile: StreetTileIndex = HashMap::new();
+        let mut street_by_name: StreetNameIndex = HashMap::new();
         {
             let mut stmt = core.prepare(
                 "SELECT entity_id, name, lat, lon FROM entities WHERE layer = ?1",
@@ -897,19 +897,22 @@ impl IndexBuilder {
     }
 }
 
+type StreetTileIndex = HashMap<(String, u64), Vec<(i64, f64, f64)>>;
+type StreetNameIndex = HashMap<String, Vec<(i64, f64, f64)>>;
+
 fn find_nearest_street(
     street_norm: &str,
     tile: u64,
     lat: f64,
     lon: f64,
-    by_tile: &HashMap<(String, u64), Vec<(i64, f64, f64)>>,
-    by_name: &HashMap<String, Vec<(i64, f64, f64)>>,
+    by_tile: &StreetTileIndex,
+    by_name: &StreetNameIndex,
 ) -> Option<i64> {
     if let Some(cands) = by_tile.get(&(street_norm.to_string(), tile)) {
         let mut best: Option<(i64, f64)> = None;
         for &(eid, slat, slon) in cands {
             let d = haversine_meters(lat, lon, slat, slon);
-            if best.map_or(true, |(_, bd)| d < bd) {
+            if best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((eid, d));
             }
         }
@@ -923,7 +926,7 @@ fn find_nearest_street(
         let mut best: Option<(i64, f64)> = None;
         for &(eid, slat, slon) in cands {
             let d = haversine_meters(lat, lon, slat, slon);
-            if d <= 2_500.0 && best.map_or(true, |(_, bd)| d < bd) {
+            if d <= 2_500.0 && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((eid, d));
             }
         }

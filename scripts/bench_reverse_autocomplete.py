@@ -185,13 +185,13 @@ def bench_autocomplete(engine: TexspaceEngine, cases: list[dict]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--db", default="data/index")
+    parser.add_argument("--db", default="data/global")
     parser.add_argument("--out", default="eval/reverse_autocomplete_report.md")
     args = parser.parse_args()
 
     cases = load_eval_cases([
-        ROOT / "eval" / "ca_hi_blind_holdout.json",
-        ROOT / "eval" / "ca_hi_benchmark.json",
+        ROOT / "eval" / "third_party_global_holdout.json",
+        ROOT / "eval" / "global_blind_holdout.json",
     ])
     # Limit reverse eval to 250 diverse points (all blind non-negative + slice of benchmark)
     rev_cases = [c for c in cases if c.get("category", "").startswith("blind_")][:200]

@@ -692,19 +692,17 @@ pub extern "C" fn texspace_cached_geocode_batch(
 
     // Pre-open all distinct non-null db paths up front so any open error fails fast.
     let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
-    for db_opt in &dbs {
-        if let Some(p) = db_opt {
-            if !engines.contains_key(p) {
-                match cached_engine(p) {
-                    Ok(eng) => {
-                        engines.insert(p.clone(), eng);
+    for p in dbs.iter().flatten() {
+        if !engines.contains_key(p) {
+            match cached_engine(p) {
+                Ok(eng) => {
+                    engines.insert(p.clone(), eng);
+                }
+                Err(msg) => {
+                    if !out_err.is_null() {
+                        unsafe { *out_err = to_c_string(msg) };
                     }
-                    Err(msg) => {
-                        if !out_err.is_null() {
-                            unsafe { *out_err = to_c_string(msg) };
-                        }
-                        return 1;
-                    }
+                    return 1;
                 }
             }
         }
@@ -768,7 +766,7 @@ pub extern "C" fn texspace_cached_geocode_batch(
         .collect();
 
     let out_slice = unsafe { std::slice::from_raw_parts_mut(out_rows, count) };
-    for (dst, src) in out_slice.iter_mut().zip(rows.into_iter()) {
+    for (dst, src) in out_slice.iter_mut().zip(rows) {
         *dst = TexspaceGeocodeRow {
             found: src.found,
             lat: src.lat,
@@ -822,19 +820,17 @@ pub extern "C" fn texspace_cached_geocode_json_batch(
     let dbs = read_str_slice(db_ptrs, db_lens, count);
     let queries = read_str_slice(q_ptrs, q_lens, count);
     let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
-    for db_opt in &dbs {
-        if let Some(p) = db_opt {
-            if !engines.contains_key(p) {
-                match cached_engine(p) {
-                    Ok(eng) => {
-                        engines.insert(p.clone(), eng);
+    for p in dbs.iter().flatten() {
+        if !engines.contains_key(p) {
+            match cached_engine(p) {
+                Ok(eng) => {
+                    engines.insert(p.clone(), eng);
+                }
+                Err(msg) => {
+                    if !out_err.is_null() {
+                        unsafe { *out_err = to_c_string(msg) };
                     }
-                    Err(msg) => {
-                        if !out_err.is_null() {
-                            unsafe { *out_err = to_c_string(msg) };
-                        }
-                        return 1;
-                    }
+                    return 1;
                 }
             }
         }
@@ -857,7 +853,7 @@ pub extern "C" fn texspace_cached_geocode_json_batch(
         })
         .collect();
     let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
-    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+    for (slot, s) in dst.iter_mut().zip(outs) {
         *slot = opt_str_to_c(s);
     }
     0
@@ -883,19 +879,17 @@ pub extern "C" fn texspace_cached_reverse_batch(
     let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
     let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
     let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
-    for db_opt in &dbs {
-        if let Some(p) = db_opt {
-            if !engines.contains_key(p) {
-                match cached_engine(p) {
-                    Ok(eng) => {
-                        engines.insert(p.clone(), eng);
+    for p in dbs.iter().flatten() {
+        if !engines.contains_key(p) {
+            match cached_engine(p) {
+                Ok(eng) => {
+                    engines.insert(p.clone(), eng);
+                }
+                Err(msg) => {
+                    if !out_err.is_null() {
+                        unsafe { *out_err = to_c_string(msg) };
                     }
-                    Err(msg) => {
-                        if !out_err.is_null() {
-                            unsafe { *out_err = to_c_string(msg) };
-                        }
-                        return 1;
-                    }
+                    return 1;
                 }
             }
         }
@@ -919,7 +913,7 @@ pub extern "C" fn texspace_cached_reverse_batch(
         })
         .collect();
     let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
-    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+    for (slot, s) in dst.iter_mut().zip(outs) {
         *slot = opt_str_to_c(s);
     }
     0
@@ -942,19 +936,17 @@ pub extern "C" fn texspace_cached_geoip_batch(
     let dbs = read_str_slice(db_ptrs, db_lens, count);
     let ips = read_str_slice(ip_ptrs, ip_lens, count);
     let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
-    for db_opt in &dbs {
-        if let Some(p) = db_opt {
-            if !engines.contains_key(p) {
-                match cached_engine(p) {
-                    Ok(eng) => {
-                        engines.insert(p.clone(), eng);
+    for p in dbs.iter().flatten() {
+        if !engines.contains_key(p) {
+            match cached_engine(p) {
+                Ok(eng) => {
+                    engines.insert(p.clone(), eng);
+                }
+                Err(msg) => {
+                    if !out_err.is_null() {
+                        unsafe { *out_err = to_c_string(msg) };
                     }
-                    Err(msg) => {
-                        if !out_err.is_null() {
-                            unsafe { *out_err = to_c_string(msg) };
-                        }
-                        return 1;
-                    }
+                    return 1;
                 }
             }
         }
@@ -973,7 +965,7 @@ pub extern "C" fn texspace_cached_geoip_batch(
         })
         .collect();
     let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
-    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+    for (slot, s) in dst.iter_mut().zip(outs) {
         *slot = opt_str_to_c(s);
     }
     0
@@ -999,19 +991,17 @@ pub extern "C" fn texspace_cached_timezone_batch(
     let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
     let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
     let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
-    for db_opt in &dbs {
-        if let Some(p) = db_opt {
-            if !engines.contains_key(p) {
-                match cached_engine(p) {
-                    Ok(eng) => {
-                        engines.insert(p.clone(), eng);
+    for p in dbs.iter().flatten() {
+        if !engines.contains_key(p) {
+            match cached_engine(p) {
+                Ok(eng) => {
+                    engines.insert(p.clone(), eng);
+                }
+                Err(msg) => {
+                    if !out_err.is_null() {
+                        unsafe { *out_err = to_c_string(msg) };
                     }
-                    Err(msg) => {
-                        if !out_err.is_null() {
-                            unsafe { *out_err = to_c_string(msg) };
-                        }
-                        return 1;
-                    }
+                    return 1;
                 }
             }
         }
@@ -1031,7 +1021,7 @@ pub extern "C" fn texspace_cached_timezone_batch(
         })
         .collect();
     let dst = unsafe { std::slice::from_raw_parts_mut(out_jsons, count) };
-    for (slot, s) in dst.iter_mut().zip(outs.into_iter()) {
+    for (slot, s) in dst.iter_mut().zip(outs) {
         *slot = opt_str_to_c(s);
     }
     0

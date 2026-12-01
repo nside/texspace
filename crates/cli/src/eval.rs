@@ -160,7 +160,7 @@ pub fn run_eval(
         let type_ok_top1 = q
             .expected_match_type
             .as_deref()
-            .map_or(true, |mt| resp.results[0].match_type == mt);
+            .is_none_or(|mt| resp.results[0].match_type == mt);
         let passed_top1 = top1_err <= q.max_error_m && type_ok_top1;
         if passed_top1 {
             top1_within_target += 1;
@@ -172,7 +172,7 @@ pub fn run_eval(
             haversine_meters(q.expected_lat, q.expected_lon, r.lat, r.lon) <= q.max_error_m
                 && q.expected_match_type
                     .as_deref()
-                    .map_or(true, |mt| r.match_type == mt)
+                    .is_none_or(|mt| r.match_type == mt)
         }) {
             mrr_sum += 1.0 / ((rank_idx + 1) as f64);
         }
@@ -193,7 +193,7 @@ pub fn run_eval(
         let type_ok_topk = q
             .expected_match_type
             .as_deref()
-            .map_or(true, |mt| best_res.match_type == mt);
+            .is_none_or(|mt| best_res.match_type == mt);
         let passed_topk = best_err <= q.max_error_m && type_ok_topk;
         if passed_topk {
             within_target += 1;

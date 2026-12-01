@@ -1027,7 +1027,7 @@ def main() -> None:
     load_dotenv()
 
     parser = argparse.ArgumentParser(description="Benchmark texspace against competing geocoders")
-    parser.add_argument("--queries", type=Path, default=Path("eval/ca_hi_benchmark.json"))
+    parser.add_argument("--queries", type=Path, default=Path("eval/third_party_global_holdout.json"))
     parser.add_argument(
         "--providers",
         type=str,
@@ -1035,12 +1035,12 @@ def main() -> None:
         help="Comma-separated list: texspace,arcgis,nominatim,census,photon,google,mapbox,here,pelias",
     )
     parser.add_argument("--texspace-bin", type=Path, default=Path("./target/release/texspace"))
-    parser.add_argument("--texspace-db", type=Path, default=Path("data/index"))
-    parser.add_argument("--cache", type=Path, default=Path("eval/cache/competitors.sqlite"))
+    parser.add_argument("--texspace-db", type=Path, default=Path("data/global"))
+    parser.add_argument("--cache", type=Path, default=Path("eval/cache/competitors_global.sqlite"))
     parser.add_argument("--per-category", type=int, default=None, help="Cap queries per slice (for fast API runs)")
     parser.add_argument("--exclude", type=str, default="", help="Comma-separated slices to exclude")
     parser.add_argument("--top-k", type=int, default=3)
-    parser.add_argument("--report", type=Path, default=Path("eval/competitor_report.md"))
+    parser.add_argument("--report", type=Path, default=Path("eval/third_party_global_holdout_report.md"))
     parser.add_argument("--no-cache", action="store_true", help="Ignore cached responses for external providers")
     parser.add_argument(
         "--global-mode",
