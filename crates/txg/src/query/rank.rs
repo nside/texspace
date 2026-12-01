@@ -1,0 +1,253 @@
+//! Unified, transparent candidate scoring, postcode concordance, house-hit unpacking, and deduplication.
+
+use texspace_spatial::haversine_meters;
+use texspace_text::normalize_attribute;
+use texspace_text::query_parse::*;
+
+use crate::format::*;
+use super::house::{HouseHit, snap_street_to_anchor};
+use super::types::*;
+
+/// Unpacked result of resolving a house number on a street segment pool.
+pub(super) struct ResolvedHouse {
+    pub lat: f64,
+    pub lon: f64,
+    pub match_level: &'static str,
+    pub layer: &'static str,
+    pub apn: Option<String>,
+    pub postcode: Option<String>,
+    pub precision_boost: f64,
+}
+
+/// Unpack a `HouseHit` (or bare street fallback) into uniform coordinates, metadata, and precision boost.
+pub(super) fn unpack_house_hit(
+    resolved: Option<HouseHit<'_>>,
+    segs: &[&TxgEntity],
+    anchor_center: Option<(f64, f64)>,
+    fine_unit_center: Option<(f64, f64)>,
+    is_rescued: bool,
+) -> ResolvedHouse {
+    match resolved {
+        Some(HouseHit::Parcel(a)) => ResolvedHouse {
+            lat: a.lat,
+            lon: a.lon,
+            match_level: "parcel",
+            layer: "parcel",
+            apn: (!a.apn.is_empty()).then(|| a.apn.clone()),
+            postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
+            precision_boost: 3.8,
+        },
+        Some(HouseHit::Rooftop(a)) => ResolvedHouse {
+            lat: a.lat,
+            lon: a.lon,
+            match_level: "rooftop",
+            layer: "address",
+            apn: None,
+            postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
+            precision_boost: 3.4,
+        },
+        Some(HouseHit::Interpolated { lat, lon, postcode }) => ResolvedHouse {
+            lat,
+            lon,
+            match_level: "interpolated",
+            layer: "address",
+            apn: None,
+            postcode,
+            precision_boost: if is_rescued { 1.9 } else { 2.1 },
+        },
+        None => {
+            let (lat, lon) = if is_rescued {
+                (segs[0].lat, segs[0].lon)
+            } else {
+                snap_street_to_anchor(segs, anchor_center, fine_unit_center)
+            };
+            ResolvedHouse {
+                lat,
+                lon,
+                match_level: "street",
+                layer: "street",
+                apn: None,
+                postcode: None,
+                precision_boost: if is_rescued { 0.4 } else { 0.6 },
+            }
+        }
+    }
+}
+
+pub(super) fn postcode_score_adjust(
+    addr_pc: Option<&str>,
+    comp_pc: Option<&str>,
+    query_postcodes: &[String],
+) -> f64 {
+    match addr_pc
+        .or(comp_pc)
+        .map(|pc| postcode_concordance(pc, query_postcodes))
+        .unwrap_or(PostcodeConcordance::Unknown)
+    {
+        PostcodeConcordance::Exact => 1.6,
+        PostcodeConcordance::SamePrefix => -0.2,
+        PostcodeConcordance::Conflict => -2.6,
+        PostcodeConcordance::Unknown => 0.0,
+    }
+}
+
+pub(super) fn fine_unit_proximity_adjust(
+    fine_unit_center: Option<(f64, f64)>,
+    lat: f64,
+    lon: f64,
+) -> f64 {
+    fine_unit_center
+        .map(|(fla, flo)| {
+            let dm = haversine_meters(fla, flo, lat, lon);
+            if dm > 1_500.0 {
+                -4.2
+            } else if dm <= 250.0 {
+                1.2
+            } else {
+                0.0
+            }
+        })
+        .unwrap_or(0.0)
+}
+
+pub(super) fn admin_agreement_bonus(matched: &[&TxgEntity], comps: &TxgComponents) -> f64 {
+    matched
+        .iter()
+        .filter(|e| matches!(e.layer, LAYER_COUNTRY..=LAYER_LOCALITY | LAYER_POSTALCODE))
+        .map(|e| {
+            let en = normalize_attribute(&e.name);
+            let agrees = [
+                comps.locality.as_deref(),
+                comps.county.as_deref(),
+                comps.region.as_deref(),
+                comps.postcode.as_deref(),
+                comps.country.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| normalize_attribute(v) == en);
+            if agrees { 1.3 } else { 0.0 }
+        })
+        .sum::<f64>()
+        .min(2.6)
+}
+
+pub(super) fn anchor_proximity_bonus(
+    anchor_center: Option<(f64, f64)>,
+    lat: f64,
+    lon: f64,
+    max_bonus: f64,
+    half_km: f64,
+) -> f64 {
+    anchor_center
+        .map(|(ala, alo)| {
+            let d_km = haversine_meters(ala, alo, lat, lon) / 1000.0;
+            max_bonus / (1.0 + d_km / half_km)
+        })
+        .unwrap_or(0.0)
+}
+
+pub(super) fn collect_conflicting_tokens(
+    tokens: &[String],
+    covered_mask: u64,
+    unit_mask: u64,
+) -> Vec<String> {
+    tokens
+        .iter()
+        .enumerate()
+        .filter(|&(i, t)| {
+            i < 64
+                && ((covered_mask | unit_mask) & (1u64 << i)) == 0
+                && !is_zip_plus4_extension(tokens, i)
+                && !is_house_number_prefix(tokens, i)
+                && !texspace_text::is_stopword(t)
+        })
+        .map(|(_, t)| t.clone())
+        .collect()
+}
+
+/// Transparent feature inputs for address/entity ranking (all weights in one place).
+pub(super) struct ScoreInputs {
+    pub coverage: f64,
+    pub idf_sum: f64,
+    pub compactness: f64,
+    pub entity_prior: f64,
+    pub precision_boost: f64,
+    pub admin_agree: f64,
+    pub anchor_bonus: f64,
+    pub postcode_adj: f64,
+    pub fine_unit_adj: f64,
+    pub dir_adj: f64,
+    pub avg_text_score: f64,
+    pub focus_bias: f64,
+    pub dropped_zip_penalty: f64,
+    pub conflicting_count: usize,
+    pub conf_divisor: f64,
+    pub conf_min: f64,
+    pub conf_max: f64,
+}
+
+pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
+    let raw = s.coverage * 5.2
+        + (s.idf_sum / 14.0).min(2.5)
+        + s.compactness * 0.55
+        + s.entity_prior
+        + s.precision_boost
+        + s.admin_agree
+        + s.anchor_bonus
+        + s.postcode_adj
+        + s.fine_unit_adj
+        + s.dir_adj
+        + (s.avg_text_score - 1.0) * 1.5
+        + s.focus_bias
+        - s.dropped_zip_penalty
+        - (s.conflicting_count as f64) * 0.40;
+    let conf = (raw / s.conf_divisor).clamp(s.conf_min, s.conf_max);
+    ((raw * 1000.0).round() / 1000.0, (conf * 1000.0).round() / 1000.0)
+}
+
+pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
+    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let mut results: Vec<TxgHit> = Vec::with_capacity(limit);
+    for c in candidates {
+        let dup = results.iter().any(|e| {
+            e.name.eq_ignore_ascii_case(&c.name)
+                && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
+        });
+        if !dup {
+            results.push(c);
+            if results.len() >= limit {
+                break;
+            }
+        }
+    }
+    results
+}
+
+pub(super) fn layer_specificity_rank(layer: u8) -> u8 {
+    match layer {
+        LAYER_PARCEL => 12,
+        LAYER_ADDRESS => 11,
+        LAYER_STREET => 10,
+        LAYER_VENUE => 9,
+        LAYER_LANDMARK | LAYER_CAMPUS => 8,
+        LAYER_POSTALCODE => 7,
+        LAYER_MICROHOOD | LAYER_NEIGHBOURHOOD | LAYER_MACROHOOD => 6,
+        LAYER_LOCALITY => 5,
+        LAYER_COUNTY => 4,
+        LAYER_REGION => 3,
+        LAYER_COUNTRY => 2,
+        _ => 1,
+    }
+}
+
+pub(super) fn focus_proximity_bias(focus_pt: Option<(f64, f64)>, lat: f64, lon: f64) -> f64 {
+    match focus_pt {
+        Some((fla, flo)) => {
+            let d_km = haversine_meters(fla, flo, lat, lon) / 1000.0;
+            0.85 / (1.0 + d_km / 25.0) + 0.65 / (1.0 + d_km / 400.0)
+        }
+        None => 0.0,
+    }
+}
+

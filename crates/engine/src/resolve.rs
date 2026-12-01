@@ -7,7 +7,16 @@ use texspace_index::{EntityRecord, HouseMatchKind, HouseNumberResolution, IndexR
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::{cover_point, haversine_meters, Footprint};
 use texspace_text::{
-    is_numeric_like, is_stopword, normalize_attribute, normalize_housenumber, SubPremise,
+    count_meaningful_tokens, extract_query_directional as extract_query_directional_span,
+    extract_unmapped_house_numbers, is_house_number_adjacent as is_house_number_adjacent_span,
+    is_house_number_prefix, is_likely_zip_token, is_stopword, is_zip_plus4_extension,
+    normalize_attribute, parse_adjacent_house_range as parse_adjacent_house_range_span,
+    SubPremise,
+};
+pub(crate) use texspace_text::{
+    canonical_dir_str, directional_concordance_adjust, extract_query_postcodes,
+    extract_street_directional, is_directional, is_fine_unit_postcode, is_housenumber_modifier,
+    is_single_unit_letter, is_unit_designator, try_hyphenated_zone_prefix,
 };
 
 use crate::ranker::{score_and_calibrate, RankFeatures};
@@ -1674,27 +1683,6 @@ pub(crate) fn build_rank_features(
     }
 }
 
-pub(crate) fn is_unit_designator(tok: &str) -> bool {
-    matches!(
-        tok,
-        "suite"
-            | "ste"
-            | "apt"
-            | "apartment"
-            | "unit"
-            | "fl"
-            | "floor"
-            | "level"
-            | "lvl"
-            | "shop"
-            | "flat"
-            | "room"
-            | "rm"
-            | "bldg"
-            | "building"
-    )
-}
-
 fn is_lga_council_name(raw: &str) -> bool {
     let low = raw.trim().to_ascii_lowercase();
     low.starts_with("city of ")
@@ -1727,19 +1715,6 @@ fn strip_lga_wrapper(norm: &str) -> &str {
     norm
 }
 
-fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
-    if matches!(tokens[idx].as_str(), "號" | "号")
-        && idx > 0
-        && is_numeric_like(&tokens[idx - 1])
-    {
-        return true;
-    }
-    matches!(tokens[idx].as_str(), "no" | "nr" | "d")
-        && tokens
-            .get(idx + 1)
-            .is_some_and(|t| is_numeric_like(t))
-}
-
 fn is_trailing_admin_qualifier(tokens: &[String], idx: usize, covered_mask: u64) -> bool {
     if idx == 0 || (idx - 1) >= 64 || (covered_mask & (1u64 << (idx - 1))) == 0 {
         return false;
@@ -1750,142 +1725,20 @@ fn is_trailing_admin_qualifier(tokens: &[String], idx: usize, covered_mask: u64)
     )
 }
 
-fn is_zip_plus4_extension(tokens: &[String], idx: usize) -> bool {
-    if idx < 2 {
-        return false;
-    }
-    let tok = &tokens[idx];
-    tok.len() == 4
-        && tok.bytes().all(|b| b.is_ascii_digit())
-        && is_likely_zip_token(tokens, idx - 1, &tokens[idx - 1])
-}
-
-fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
-    let mut count = 0usize;
-    let mut skip_next = false;
-    for (idx, tok) in tokens.iter().enumerate() {
-        if idx < 64 && (unit_mask & (1u64 << idx)) != 0 {
-            skip_next = false;
-            continue;
-        }
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if is_unit_designator(tok) {
-            skip_next = true;
-            continue;
-        }
-        if is_house_number_prefix(tokens, idx) || is_zip_plus4_extension(tokens, idx) {
-            continue;
-        }
-        if !is_stopword(tok) {
-            count += 1;
-        }
-    }
-    count
-}
-
-pub(crate) fn is_directional(tok: &str) -> bool {
-    matches!(tok, "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw")
-}
-
-/// Heuristic to recognize a 5-digit US ZIP code even inside a shard that does not contain that
-/// ZIP (e.g. Hawaii ZIP `96782` when scoring California shard candidates). Avoids treating a
-/// leading 5-digit house number like `"12032 W Tiara St"` as a ZIP code.
-fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> bool {
-    if tok.len() != 5 || !tok.chars().all(|c| c.is_ascii_digit()) {
-        return false;
-    }
-    if idx > 0
-        && (is_unit_designator(&tokens[idx - 1])
-            || matches!(
-                tokens[idx - 1].as_str(),
-                "rd" | "hwy" | "rt" | "sr" | "cr" | "us" | "county" | "state" | "fm" | "rm"
-            ))
-    {
-        return false;
-    }
-    // Trailing token (`"... CA 94112"`, `"... HI 96782"`) or preceded by a 2-letter state code
-    if idx + 1 == tokens.len() && idx >= 2 {
-        return true;
-    }
-    if idx > 0 && tokens[idx - 1].len() == 2 && tokens[idx - 1].chars().all(|c| c.is_ascii_alphabetic()) {
-        return true;
-    }
-    // Any 5-digit numeric token at `idx >= 2` (trailing ZIP or European/LatAm postcode before city)
-    // is a postal code rather than a leading house number.
-    if idx >= 2 {
-        return true;
-    }
-    false
-}
-
-/// Detect a leading building house-number range right before a street (`"12–16 Via Neri di Bicci"`,
-/// `"100-104 Main St"`), returning `(range_str, end_num_str, end_tok_idx)`.
 fn parse_adjacent_house_range(
     tokens: &[String],
     tok_idx: usize,
     street_sub: &texspace_text::Subsequence,
 ) -> Option<(String, String, usize)> {
-    if tok_idx + 2 != street_sub.start {
-        return None;
-    }
-    let a = tokens.get(tok_idx)?;
-    let b = tokens.get(tok_idx + 1)?;
-    if !is_numeric_like(a) || !is_numeric_like(b) {
-        return None;
-    }
-    let n1: u32 = a.parse().ok()?;
-    let n2: u32 = b.parse().ok()?;
-    if n1 > 0 && n2 > n1 && (n2 - n1) <= 40 {
-        Some((format!("{n1}-{n2}"), b.clone(), tok_idx + 1))
-    } else {
-        None
-    }
+    parse_adjacent_house_range_span(tokens, tok_idx, street_sub.start, 40)
 }
 
-/// A house number at `tok_idx` may attach to a street AMR only if it sits adjacent to the
-/// street's token span (allowing one leading directional such as `"100 N Main Ave"`, one
-/// split unit letter such as `"12 B Oak Dr"`, a leading range such as `"12–16 Via ..."`,
-/// or a `"No."`/`"Nr."` prefix after the street such as `"Yanping Rd No. 397"`).
 pub(crate) fn is_house_number_adjacent(
     tokens: &[String],
     tok_idx: usize,
     street_sub: &texspace_text::Subsequence,
 ) -> bool {
-    let end = street_sub.start + street_sub.len;
-    if tok_idx + 1 == street_sub.start || tok_idx == end {
-        return true;
-    }
-    if tok_idx == end + 1
-        && tokens
-            .get(end)
-            .is_some_and(|t| matches!(t.as_str(), "no" | "nr" | "d"))
-    {
-        return true;
-    }
-    if tok_idx + 2 == street_sub.start
-        && tokens.get(tok_idx + 1).is_some_and(|t| {
-            is_directional(t.as_str())
-                || is_single_unit_letter(t.as_str())
-                || is_housenumber_modifier(t.as_str())
-        })
-    {
-        return true;
-    }
-    if parse_adjacent_house_range(tokens, tok_idx, street_sub).is_some() {
-        return true;
-    }
-    false
-}
-
-pub(crate) fn is_housenumber_modifier(tok: &str) -> bool {
-    matches!(tok, "bis" | "ter" | "quater")
-}
-
-pub(crate) fn is_single_unit_letter(tok: &str) -> bool {
-    tok.len() == 1 && tok.as_bytes()[0].is_ascii_alphabetic() && !is_directional(tok)
+    is_house_number_adjacent_span(tokens, tok_idx, street_sub.start, street_sub.len)
 }
 
 pub(crate) fn effective_housenumber_for_street(
@@ -1894,92 +1747,14 @@ pub(crate) fn effective_housenumber_for_street(
     hn: &str,
     street_sub: &texspace_text::Subsequence,
 ) -> (String, usize) {
-    if tok_idx + 2 == street_sub.start {
-        if let Some(mid) = tokens.get(tok_idx + 1) {
-            let hn_pure_digits = !hn.is_empty() && hn.bytes().all(|b| b.is_ascii_digit());
-            if (hn_pure_digits && is_single_unit_letter(mid.as_str()))
-                || is_housenumber_modifier(mid.as_str())
-            {
-                return (format!("{hn}{mid}"), 1);
-            }
-        }
-    }
-    (hn.to_string(), 0)
+    texspace_text::effective_housenumber_for_street(tokens, tok_idx, hn, street_sub.start)
 }
 
-pub(crate) fn canonical_dir_str(tok: &str) -> Option<&'static str> {
-    match tok {
-        "n" => Some("n"),
-        "s" => Some("s"),
-        "e" => Some("e"),
-        "w" => Some("w"),
-        "ne" => Some("ne"),
-        "nw" => Some("nw"),
-        "se" => Some("se"),
-        "sw" => Some("sw"),
-        _ => None,
-    }
-}
-
-pub(crate) fn extract_street_directional(norm: &str) -> Option<&'static str> {
-    let mut it = norm.split_whitespace();
-    let first = it.next()?;
-    let last = it.last()?; // requires >= 2 tokens
-    canonical_dir_str(first).or_else(|| canonical_dir_str(last))
-}
-
-/// Extract an explicit directional from the street subsequence or 1 token immediately before/after it.
-/// Returns `(directional, true_if_outside_subseq)`.
 fn extract_query_directional(
     tokens: &[String],
     street_sub: &texspace_text::Subsequence,
 ) -> (Option<&'static str>, bool) {
-    let end = (street_sub.start + street_sub.len).min(tokens.len());
-    let slice = &tokens[street_sub.start..end];
-    if slice.len() >= 2 {
-        if let Some(d) = canonical_dir_str(&slice[0]) {
-            return (Some(d), false);
-        }
-        if let Some(d) = canonical_dir_str(&slice[slice.len() - 1]) {
-            return (Some(d), false);
-        }
-    }
-    if street_sub.start > 0 {
-        if let Some(d) = canonical_dir_str(&tokens[street_sub.start - 1]) {
-            return (Some(d), true);
-        }
-    }
-    if let Some(after) = tokens.get(end) {
-        if let Some(d) = canonical_dir_str(after) {
-            return (Some(d), true);
-        }
-    }
-    (None, false)
-}
-
-fn are_opposite_directionals(a: &str, b: &str) -> bool {
-    matches!(
-        (a, b),
-        ("n", "s")
-            | ("s", "n")
-            | ("e", "w")
-            | ("w", "e")
-            | ("ne", "sw")
-            | ("sw", "ne")
-            | ("nw", "se")
-            | ("se", "nw")
-    )
-}
-
-/// Post-TEXSPACE directional concordance score adjustment (`W` vs `E`, `N` vs `S`).
-pub(crate) fn directional_concordance_adjust(q_dir: Option<&str>, street_dir: Option<&str>) -> f64 {
-    match (q_dir, street_dir) {
-        (Some(q), Some(s)) if q == s => 0.9,
-        (Some(q), Some(s)) if are_opposite_directionals(q, s) => -3.2,
-        (Some(_), Some(_)) => -2.0,
-        (Some(_), None) => -0.3,
-        (None, _) => 0.0,
-    }
+    extract_query_directional_span(tokens, street_sub.start, street_sub.len)
 }
 
 pub(crate) fn is_container_layer(layer: Layer) -> bool {
@@ -1992,45 +1767,6 @@ pub(crate) fn is_container_layer(layer: Layer) -> bool {
             | Layer::Macrohood
             | Layer::PostalCode
     )
-}
-
-
-/// Detect hyphenated block/zone-number house prefixes (Queens NYC `"31-13"` -> `"3113"`,
-/// `"126-08"` -> `"12608"`, Hawaii `"98-1234"` -> `"981234"`) covering both tokens.
-pub(crate) fn try_hyphenated_zone_prefix(
-    tokens: &[String],
-    tok_idx: usize,
-    effective_hn: &str,
-    covered_mask: u64,
-) -> Option<(String, usize)> {
-    if tok_idx == 0 {
-        return None;
-    }
-    let prev_idx = tok_idx - 1;
-    if prev_idx < 64 && (covered_mask & (1u64 << prev_idx)) != 0 {
-        return None;
-    }
-    if prev_idx > 0 && is_unit_designator(&tokens[prev_idx - 1]) {
-        return None;
-    }
-    let prev = &tokens[prev_idx];
-    let prev_is_zone = (1..=3).contains(&prev.len()) && prev.chars().all(|c| c.is_ascii_digit());
-    let hn_digits = effective_hn
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .count();
-    if !prev_is_zone || !(2..=4).contains(&hn_digits) {
-        return None;
-    }
-    // Never concatenate a 1-digit + 2-digit ascending same-parity building range (`2-40` -> `"240"`).
-    if prev.len() == 1 && hn_digits <= 2 && !effective_hn.starts_with('0') {
-        if let (Ok(n1), Ok(n2)) = (prev.parse::<u32>(), effective_hn[..hn_digits].parse::<u32>()) {
-            if n2 > n1 && (n1 % 2 == n2 % 2) {
-                return None;
-            }
-        }
-    }
-    Some((format!("{prev}{effective_hn}"), prev_idx))
 }
 
 /// Classify explicit granularity and fallback status for agents & downstream consumers.
@@ -2199,52 +1935,6 @@ pub(crate) fn profile_score_adjustment(
             }
         }
     }
-}
-
-fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(usize, String)> {
-    let mut out = Vec::new();
-    for (idx, tok) in tokens.iter().enumerate() {
-        if idx >= 64 || (covered_mask & (1u64 << idx)) != 0 {
-            continue;
-        }
-        // Skip unit/suite numbers preceded by "suite", "apt", "unit", "ste", "floor", "room", "bldg",
-        // and skip US ZIP+4 trailing 4-digit extensions (`78704-7188`).
-        if (idx > 0 && is_unit_designator(&tokens[idx - 1])) || is_zip_plus4_extension(tokens, idx) {
-            continue;
-        }
-        let norm = normalize_housenumber(tok);
-        let b = norm.as_bytes();
-        // Midwest US grid house numbers (`W5826`, `N1234`, `S450` at leading token `idx == 0`).
-        let is_midwest_grid_hn = idx == 0
-            && (3..=6).contains(&b.len())
-            && matches!(b[0], b'n' | b's' | b'e' | b'w')
-            && b[1..].iter().all(|c| c.is_ascii_digit());
-        if is_midwest_grid_hn {
-            out.push((idx, norm));
-            continue;
-        }
-        let leading_val: i64 = norm
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse()
-            .unwrap_or(0);
-        if leading_val <= 0 {
-            continue;
-        }
-        let alpha_cnt = norm.chars().filter(|c| c.is_ascii_alphabetic()).count();
-        let mostly_digits = is_numeric_like(&norm)
-            || (norm.len() <= 6 && alpha_cnt <= 1)
-            // Russian/Slavic corpus/building house numbers (`88k4s3`, `15k1s2`) ending in a digit.
-            || (norm.len() <= 8
-                && alpha_cnt <= 2
-                && b.last().is_some_and(|c| c.is_ascii_digit())
-                && !texspace_text::is_international_postal_token(&norm));
-        if mostly_digits {
-            out.push((idx, norm));
-        }
-    }
-    out
 }
 
 fn select_top_entities_single_amr<'a>(
@@ -2719,121 +2409,6 @@ pub(crate) fn append_context_label_with_postcode(
     Ok(parts.join(", "))
 }
 
-/// Extract compact lowercase alphanumeric postal code candidates from normalized query tokens:
-/// - US/EU 5-digit & 6-digit postcodes (`94112`, `10117`, `110001`)
-/// - 4-digit postcodes (`8001`, `2160`, `1010`, `3000`) when not a lone house number
-/// - Split numeric postcodes (`47-330` -> `47330`, `111 22` -> `11122`, `33933-644` -> `33933644`,
-///   `100-0001` -> `1000001`, `1100-148` -> `1100148`)
-/// - Alphanumeric postcodes (`SW1A 2AA` -> `sw1a2aa`, `M5V 3L9` -> `m5v3l9`, `1012 LG` -> `1012lg`)
-pub(crate) fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut push_unique = |s: String| {
-        if s.len() >= 4 && !out.contains(&s) {
-            out.push(s);
-        }
-    };
-
-    let numeric_tok_count = tokens
-        .iter()
-        .enumerate()
-        .filter(|&(i, t)| {
-            (i >= 64 || (unit_mask & (1u64 << i)) == 0)
-                && !t.is_empty()
-                && t.chars().all(|c| c.is_ascii_digit())
-        })
-        .count();
-
-    for (idx, tok) in tokens.iter().enumerate() {
-        if idx < 64 && (unit_mask & (1u64 << idx)) != 0 {
-            continue;
-        }
-        let len = tok.len();
-        let all_digits = len > 0 && tok.bytes().all(|b| b.is_ascii_digit());
-        let has_alpha = tok.bytes().any(|b| b.is_ascii_alphabetic());
-        let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-
-        // Single-token numeric postal codes (5–6 digits; 4 digits when disambiguated from a lone HN).
-        if all_digits {
-            if (5..=6).contains(&len) && (idx > 0 || tokens.len() <= 2) {
-                push_unique(tok.clone());
-            } else if len == 4 {
-                let is_trailing = idx + 1 == tokens.len();
-                let next_is_nl_letters = tokens
-                    .get(idx + 1)
-                    .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_alphabetic()));
-                if tokens.len() <= 2
-                    || (idx > 0 && (is_trailing || numeric_tok_count >= 2 || next_is_nl_letters))
-                {
-                    push_unique(tok.clone());
-                }
-            }
-        } else if (5..=8).contains(&len)
-            && has_alpha
-            && has_digit
-            && tok.bytes().all(|b| b.is_ascii_alphanumeric())
-            && (idx > 0 || tokens.len() <= 2)
-        {
-            // Compact alphanumeric postal codes (`sw1a2aa`, `m5v3l9`, `1012lg`, `lv1050`).
-            push_unique(tok.to_ascii_lowercase());
-        }
-
-        // Adjacent 2-token international postal patterns.
-        if let Some(next) = tokens.get(idx + 1) {
-            let nlen = next.len();
-            let next_all_digits = nlen > 0 && next.bytes().all(|b| b.is_ascii_digit());
-            let next_all_alpha = nlen > 0 && next.bytes().all(|b| b.is_ascii_alphabetic());
-            let next_alnum = nlen > 0 && next.bytes().all(|b| b.is_ascii_alphanumeric());
-
-            // Dutch `1012 LG` -> `1012lg` (avoid 2-letter US state abbreviations? No, US never has
-            // 4-digit ZIPs before a state — wait: "1012 CA" could be 4-digit house number? Only allow
-            // if next is NOT a standalone street suffix/dir or if idx > 0 || tokens.len() <= 3).
-            if all_digits
-                && len == 4
-                && next_all_alpha
-                && nlen == 2
-                && !matches!(
-                    next.as_str(),
-                    "st" | "rd" | "dr" | "ln" | "ct" | "pl" | "av" | "ne" | "nw" | "se" | "sw"
-                )
-            {
-                push_unique(format!("{}{}", tok, next.to_ascii_lowercase()));
-            }
-
-            // Split numeric postcodes: PL `47 330`, SE/CZ/SK `111 22`, JP `100 0001`, PT `1100 148`,
-            // BR `33933 644`, US ZIP+4 `94112 1234`.
-            if all_digits && next_all_digits && (idx > 0 || tokens.len() <= 3) {
-                let is_split_pc = matches!(
-                    (len, nlen),
-                    (2, 3) | (3, 2) | (3, 4) | (4, 3) | (5, 3) | (5, 4)
-                );
-                if is_split_pc {
-                    push_unique(format!("{tok}{next}"));
-                }
-            }
-
-            // UK (`SW1A 2AA`, `W1A 1AA`, `M1 1AE`), Canada (`M5V 3L9`), Ireland (`D02 X285`).
-            if (2..=4).contains(&len)
-                && has_alpha
-                && has_digit
-                && tok.as_bytes()[0].is_ascii_alphabetic()
-                && tok.bytes().all(|b| b.is_ascii_alphanumeric())
-                && (3..=4).contains(&nlen)
-                && next_alnum
-                && next.bytes().any(|b| b.is_ascii_digit())
-                && next.bytes().any(|b| b.is_ascii_alphabetic())
-            {
-                push_unique(format!(
-                    "{}{}",
-                    tok.to_ascii_lowercase(),
-                    next.to_ascii_lowercase()
-                ));
-            }
-        }
-    }
-
-    out
-}
-
 /// Score adjustment for rooftop/address postcode concordance against query postcodes.
 pub(crate) fn postcode_concordance_adjust(stored_pc: &str, query_postcodes: &[String]) -> f64 {
     if query_postcodes.is_empty() || stored_pc.is_empty() {
@@ -3067,38 +2642,6 @@ pub(crate) fn is_outside_matched_locality_polygon(
         }
     }
     has_compact_poly
-}
-
-/// Returns `true` strictly for fine unit-level postcode patterns (~50-200 m precision):
-/// UK full unit postcodes (`S1 2JL`, `GL54 3EZ`, `CB24 5NQ`, `AB11 6DB`, `SW1A 1AA`),
-/// Canadian 6-char postcodes (`T6B2K4`, `L9S 3T2`, `V6H 3J9`), and Dutch 6-char postcodes
-/// (`2012ST`, `1012 JS`). Never matches arbitrary street/place names!
-pub(crate) fn is_fine_unit_postcode(attr_norm: &str) -> bool {
-    let compact: String = attr_norm.chars().filter(|c| !c.is_whitespace()).collect();
-    let b = compact.as_bytes();
-    let n = b.len();
-    if !(5..=7).contains(&n) || !b.iter().all(|c| c.is_ascii_alphanumeric()) {
-        return false;
-    }
-    // UK full unit postcode: outward (`A9`, `A99`, `A9A`, `AA9`, `AA99`, `AA9A`) + inward (`9AA`).
-    let uk_outward_ok = b[0].is_ascii_alphabetic()
-        && (b[1].is_ascii_digit() || (b[1].is_ascii_alphabetic() && b[2].is_ascii_digit()));
-    let is_uk_full = uk_outward_ok
-        && b[n - 3].is_ascii_digit()
-        && b[n - 2].is_ascii_alphabetic()
-        && b[n - 1].is_ascii_alphabetic();
-    let is_ca_full = n == 6
-        && b[0].is_ascii_alphabetic()
-        && b[1].is_ascii_digit()
-        && b[2].is_ascii_alphabetic()
-        && b[3].is_ascii_digit()
-        && b[4].is_ascii_alphabetic()
-        && b[5].is_ascii_digit();
-    let is_nl_full = n == 6
-        && b[0..4].iter().all(|c| c.is_ascii_digit())
-        && b[4].is_ascii_alphabetic()
-        && b[5].is_ascii_alphabetic();
-    is_uk_full || is_ca_full || is_nl_full
 }
 
 /// Snap a bare `Layer::Street` fallback (no resolved house number) to a matched `Layer::PostalCode`:

@@ -1837,23 +1837,8 @@ fn route_shards(
 
     let mut prominent_admin_shards: Vec<usize> = Vec::new();
     let mut shard_has_postal = vec![false; n];
-    let has_following_street_affix = tokens
-        .iter()
-        .skip(1)
-        .take(4)
-        .any(|t| texspace_text::is_bare_street_affix(t));
     for (sub, cands) in subseqs.iter().zip(compounds.iter()) {
-        // Ignore bare 1–3 digit house numbers (e.g. `"400"`, `"43"`, `"1"`, `"99"`) AND leading
-        // 4-digit street house numbers right before a street phrase (`"2750 middlefield rd"` — so `"4101"`
-        // isn't hijacked by South Brisbane's Australian postcode!), while PRESERVING real 4-digit
-        // postcodes (AU/CH/BE/AT/DK/NO: `"2750 penrith"`, `"8001 zurich"`, `"2160 merrylands"`).
-        if sub.len == 1
-            && sub.text.bytes().all(|b| b.is_ascii_digit())
-            && (sub.text.len() <= 3
-                || (sub.text.len() == 4
-                    && sub.start == 0
-                    && (has_following_street_affix || (street_phrase_mask & 0b110) != 0)))
-        {
+        if texspace_text::should_skip_attr_span(tokens, sub.start, sub.len, &sub.text) {
             continue;
         }
         let is_postal_sub = (sub.len == 1
@@ -2030,17 +2015,19 @@ fn route_shards(
         None
     };
 
-    // Closest shard matching the full maximum exact token coverage (for ambiguous queries like
-    // `"Main Street"` or `"Springfield"` with a focus point / origin IP). Never triggers on a
-    // shard with strictly lower token coverage (e.g. `"1600 Pennsylvania Ave, Washington DC"` from SF).
+    // Closest shard matching at least `max_exact_cov - 1` tokens (and >= 1 token) when a focus
+    // point / origin IP is provided. Prevents a single remote numeric/homonym coincidence from
+    // locking out the visitor's own shard while still skipping local shards on explicit multi-token
+    // foreign queries (e.g. `"1600 Pennsylvania Ave, Washington DC"` from SF).
     let focus_local_shard: Option<usize> = if max_exact_cov > 0 {
+        let min_local_cov = max_exact_cov.saturating_sub(1).max(1);
         shard_dist_m.as_ref().and_then(|dists| {
             allowed
                 .iter()
                 .filter_map(|sid| {
                     let i = sid as usize;
                     if i < n
-                        && shard_token_cov[i].count_ones() == max_exact_cov
+                        && shard_token_cov[i].count_ones() >= min_local_cov
                         && dists[i] <= 250_000.0
                     {
                         Some((i, dists[i]))

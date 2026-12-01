@@ -1,17 +1,17 @@
-//! Pure-Rust query parsing, international street/highway/transit aliasing,
-//! house-number extraction, and postcode detection shared by the Sans-I/O TXG engine.
+//! Shared pure-Rust query parsing, structural span filtering, international street/highway/transit
+//! aliasing, house-number extraction, and postcode concordance.
 //!
-//! Zero SQLite / C dependencies (`wasm32-unknown-unknown` & native).
+//! Single source of truth used by both `texspace-engine` (SQLite) and `texspace-txg` (HTTP-Range / WASM).
 
-use texspace_text::{
-    Subsequence, decompound_street_variants, enumerate_subsequences, is_international_postal_token,
-    is_numeric_like, is_stopword, normalize_housenumber, tokenize,
+use crate::{
+    Subsequence, decompound_street_variants, enumerate_subsequences, is_bare_street_affix,
+    is_international_postal_token, is_numeric_like, is_stopword, normalize_housenumber, tokenize,
 };
 
 /// Identify token indices enclosed in a mid-query parenthetical note such as
 /// `"Hammersmith (H&C Line) Underground Station, London"` or `"Edgware Road (Bakerloo) Underground Station"`.
 /// Trailing parentheticals (e.g. `"Paris (TX)"`, `"Portland (OR)"`) are NEVER masked.
-pub(crate) fn compute_mid_paren_mask(raw_query: &str, tokens: &[String]) -> u64 {
+pub fn compute_mid_paren_mask(raw_query: &str, tokens: &[String]) -> u64 {
     if !raw_query.contains('(') || !raw_query.contains(')') {
         return 0;
     }
@@ -51,7 +51,7 @@ pub(crate) fn compute_mid_paren_mask(raw_query: &str, tokens: &[String]) -> u64 
 
 /// Enumerate subsequences from `tokens`, excluding `skip_mask`, plus bridged spans skipping
 /// mid-query parentheticals (`paren_mask`).
-pub(crate) fn enumerate_subsequences_with_paren(
+pub fn enumerate_subsequences_with_paren(
     tokens: &[String],
     max_span: usize,
     skip_mask: u64,
@@ -100,7 +100,9 @@ pub(crate) fn enumerate_subsequences_with_paren(
     subseqs
 }
 
-pub(crate) fn is_generic_facility_phrase(norm: &str) -> bool {
+/// Generic facility words/phrases that should not stand alone after a proper name
+/// (e.g. `"Chalk Farm Underground Station"` should not match `"Underground Station"` globally).
+pub fn is_generic_facility_phrase(norm: &str) -> bool {
     matches!(
         norm,
         "underground station"
@@ -125,11 +127,11 @@ pub(crate) fn is_generic_facility_phrase(norm: &str) -> bool {
     )
 }
 
-pub(crate) fn is_directional(tok: &str) -> bool {
+pub fn is_directional(tok: &str) -> bool {
     matches!(tok, "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw")
 }
 
-pub(crate) fn canonical_dir_str(tok: &str) -> Option<&'static str> {
+pub fn canonical_dir_str(tok: &str) -> Option<&'static str> {
     match tok {
         "n" => Some("n"),
         "s" => Some("s"),
@@ -143,16 +145,16 @@ pub(crate) fn canonical_dir_str(tok: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn extract_street_directional(norm: &str) -> Option<&'static str> {
+pub fn extract_street_directional(norm: &str) -> Option<&'static str> {
     let mut it = norm.split_whitespace();
     let first = it.next()?;
-    let last = it.last()?;
+    let last = it.last()?; // requires >= 2 tokens
     canonical_dir_str(first).or_else(|| canonical_dir_str(last))
 }
 
-/// Extract an explicit directional from the street subsequence or 1 token immediately before/after it.
-/// Returns `(directional, true_if_outside_subseq)`.
-pub(crate) fn extract_query_directional(
+/// Extract an explicit directional from the street span or 1 token immediately before/after it.
+/// Returns `(directional, true_if_outside_span)`.
+pub fn extract_query_directional(
     tokens: &[String],
     street_start: usize,
     street_len: usize,
@@ -180,7 +182,7 @@ pub(crate) fn extract_query_directional(
     (None, false)
 }
 
-fn are_opposite_directionals(a: &str, b: &str) -> bool {
+pub fn are_opposite_directionals(a: &str, b: &str) -> bool {
     matches!(
         (a, b),
         ("n", "s")
@@ -194,7 +196,8 @@ fn are_opposite_directionals(a: &str, b: &str) -> bool {
     )
 }
 
-pub(crate) fn directional_concordance_adjust(q_dir: Option<&str>, street_dir: Option<&str>) -> f64 {
+/// Directional concordance adjustment (`W` vs `E`, `N` vs `S`).
+pub fn directional_concordance_adjust(q_dir: Option<&str>, street_dir: Option<&str>) -> f64 {
     match (q_dir, street_dir) {
         (Some(q), Some(s)) if q == s => 0.9,
         (Some(q), Some(s)) if are_opposite_directionals(q, s) => -3.2,
@@ -204,7 +207,7 @@ pub(crate) fn directional_concordance_adjust(q_dir: Option<&str>, street_dir: Op
     }
 }
 
-pub(crate) fn attr_has_street_suffix(norm: &str) -> bool {
+pub fn attr_has_street_suffix(norm: &str) -> bool {
     let toks: Vec<&str> = norm.split_whitespace().collect();
     if toks.len() < 2 {
         return false;
@@ -223,6 +226,7 @@ pub(crate) fn attr_has_street_suffix(norm: &str) -> bool {
     )
 }
 
+/// Swap leading <-> trailing directional (`"w broadway"` <-> `"broadway w"`).
 fn directional_swap_variant(norm: &str) -> Option<String> {
     let toks: Vec<&str> = norm.split_whitespace().collect();
     if toks.len() < 2 {
@@ -245,6 +249,7 @@ fn directional_swap_variant(norm: &str) -> Option<String> {
     None
 }
 
+/// Strip leading Romance street articles (`"calle de la paz"` -> `"calle paz"`).
 fn romance_article_strip_variant(norm: &str) -> Option<String> {
     let toks: Vec<&str> = norm.split_whitespace().collect();
     if toks.len() < 3 {
@@ -252,20 +257,8 @@ fn romance_article_strip_variant(norm: &str) -> Option<String> {
     }
     let is_romance_prefix = matches!(
         toks[0],
-        "calle"
-            | "ave"
-            | "paseo"
-            | "plz"
-            | "rue"
-            | "blvd"
-            | "impasse"
-            | "via"
-            | "viale"
-            | "corso"
-            | "rua"
-            | "travessa"
-            | "allee"
-            | "pl"
+        "calle" | "ave" | "paseo" | "plz" | "rue" | "blvd" | "impasse" | "via" | "viale"
+            | "corso" | "rua" | "travessa" | "allee" | "pl"
     );
     if !is_romance_prefix {
         return None;
@@ -273,24 +266,8 @@ fn romance_article_strip_variant(norm: &str) -> Option<String> {
     let is_article = |t: &str| {
         matches!(
             t,
-            "de" | "del"
-                | "la"
-                | "el"
-                | "los"
-                | "las"
-                | "du"
-                | "des"
-                | "le"
-                | "l"
-                | "d"
-                | "da"
-                | "do"
-                | "das"
-                | "dos"
-                | "della"
-                | "delle"
-                | "degli"
-                | "di"
+            "de" | "del" | "la" | "el" | "los" | "las" | "du" | "des" | "le" | "l" | "d"
+                | "da" | "do" | "das" | "dos" | "della" | "delle" | "degli" | "di"
         )
     };
     let mut skip = 1usize;
@@ -342,31 +319,25 @@ fn expand_slavic_street_variants(norm: &str, out: &mut Vec<String>) {
             out.push(v);
         }
     };
-    const PREFIX_MAP: &[(&str, &[&str])] = &[
-        ("ul ", &[" ulitsa", " ul"]),
-        ("ulitsa ", &[" ulitsa"]),
-        ("sh ", &[" shosse"]),
-        ("shosse ", &[" shosse"]),
-        ("pr ", &[" prospekt"]),
-        ("prospekt ", &[" prospekt"]),
-        ("per ", &[" pereulok"]),
-        ("pereulok ", &[" pereulok"]),
-        ("nab ", &[" naberezhnaia"]),
+    const PREFIX_MAP: &[(&str, &[&str], Option<&str>)] = &[
+        ("ul ", &[" ulitsa", " ul"], Some("ulitsa ")),
+        ("ulitsa ", &[" ulitsa"], None),
+        ("sh ", &[" shosse"], Some("shosse ")),
+        ("shosse ", &[" shosse"], None),
+        ("pr ", &[" prospekt"], Some("prospekt ")),
+        ("prospekt ", &[" prospekt"], None),
+        ("per ", &[" pereulok"], Some("pereulok ")),
+        ("pereulok ", &[" pereulok"], None),
+        ("nab ", &[" naberezhnaia"], None),
     ];
-    for &(pfx, sufs) in PREFIX_MAP {
+    for &(pfx, sufs, full_pfx) in PREFIX_MAP {
         if let Some(rest) = norm.strip_prefix(pfx) {
             if rest.len() >= 4 {
                 for &suf in sufs {
                     push_u(format!("{rest}{suf}"));
                 }
-                if pfx == "ul " {
-                    push_u(format!("ulitsa {rest}"));
-                } else if pfx == "sh " {
-                    push_u(format!("shosse {rest}"));
-                } else if pfx == "pr " {
-                    push_u(format!("prospekt {rest}"));
-                } else if pfx == "per " {
-                    push_u(format!("pereulok {rest}"));
+                if let Some(fp) = full_pfx {
+                    push_u(format!("{fp}{rest}"));
                 }
             }
         }
@@ -388,7 +359,9 @@ fn expand_slavic_street_variants(norm: &str, out: &mut Vec<String>) {
     }
 }
 
-fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
+/// Expand North American highway prefixes (`FM`, `RM`, `SH`, `SR`, `CR`, `US`, `IH`) and
+/// divided-roadway travel-direction / frontage-road qualifiers (`NB`, `SB`, `EB`, `WB`, `SVRD`).
+pub fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
     let toks: Vec<&str> = norm.split_whitespace().collect();
     if toks.len() < 2 {
         return;
@@ -470,11 +443,11 @@ fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
                     "us" => {
                         buf.extend_from_slice(&["united", "states", "hwy", src[i + 1]]);
                         changed = true;
-                        if src.get(i + 2).copied() == Some("hwy") {
-                            i += 3;
+                        i += if src.get(i + 2).copied() == Some("hwy") {
+                            3
                         } else {
-                            i += 2;
-                        }
+                            2
+                        };
                         continue;
                     }
                     _ => {}
@@ -523,8 +496,7 @@ fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
             push_u(format!("{base} service rd"));
             push_u(base.clone());
         } else {
-            // Base highway name FIRST (`n farm to market 620`) so bound variants never evict it,
-            // followed by divided-highway bound aliases (`e united states hwy 290 westbound`).
+            // Emit base highway FIRST so synthetic divided-highway bounds never evict it.
             push_u(base.clone());
             if let Some(first_tok) = cleaned.first().copied() {
                 match first_tok {
@@ -546,26 +518,20 @@ fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
 /// Singular/plural stem alias for multi-token street names (`"bee caves rd"` -> `"bee cave rd"`).
 fn plural_street_stem_variant(norm: &str) -> Option<String> {
     let toks: Vec<&str> = norm.split_whitespace().collect();
-    if toks.len() < 2 {
-        return None;
-    }
-    let last = toks[toks.len() - 1];
-    if !attr_has_street_suffix(norm) {
+    if toks.len() < 2 || !attr_has_street_suffix(norm) {
         return None;
     }
     let prev = toks[toks.len() - 2];
     if prev.len() >= 4 && prev.ends_with('s') && !prev.ends_with("ss") {
         let mut alt = toks.clone();
-        let trimmed = &prev[..prev.len() - 1];
-        alt[toks.len() - 2] = trimmed;
-        if alt[toks.len() - 1] == last {
-            return Some(alt.join(" "));
-        }
+        alt[toks.len() - 2] = &prev[..prev.len() - 1];
+        return Some(alt.join(" "));
     }
     None
 }
 
-pub(crate) fn street_coemit_aliases(norm: &str) -> Vec<String> {
+/// Structural street aliases co-emitted alongside exact verbatim matches.
+pub fn street_coemit_aliases(norm: &str) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(swapped) = directional_swap_variant(norm) {
         out.push(swapped);
@@ -586,7 +552,12 @@ pub(crate) fn street_coemit_aliases(norm: &str) -> Vec<String> {
     out
 }
 
-pub(crate) fn generate_compound_variants(sub: &Subsequence) -> Vec<String> {
+/// Generate batched exact lookup variants for compound geographic names, transit stations,
+/// international street suffixes, and merged/split words.
+///
+/// When `exhaustive_word_splits` is `false` (HTTP Range mode), 1-token word splitting is
+/// restricted to known geographic prefixes (`san`, `los`, `el`, ...) to keep Range fetches tight.
+pub fn generate_compound_variants(sub: &Subsequence, exhaustive_word_splits: bool) -> Vec<String> {
     let mut out = decompound_street_variants(&sub.text);
     if sub.len >= 2 {
         for alias in street_coemit_aliases(&sub.text) {
@@ -669,33 +640,40 @@ pub(crate) fn generate_compound_variants(sub: &Subsequence) -> Vec<String> {
         && sub.text.len() <= 24
         && sub.text.bytes().all(|b| b.is_ascii_alphabetic())
     {
-        // Targeted geographic prefix splits (`sanfrancisco` -> `san francisco`, `losangeles` -> `los angeles`,
-        // `elcamino` -> `el camino`, `lajolla` -> `la jolla`) instead of 15 blind cuts per word
-        // (cuts HTTP Range ATTR fetches by ~3x!).
-        const GEO_PREFIXES: &[&str] = &[
-            "san", "santa", "saint", "los", "las", "la", "el", "de", "del", "st", "new", "old",
-            "fort", "mount", "port", "north", "south", "east", "west", "van", "von", "mc", "mac",
-        ];
-        for &pfx in GEO_PREFIXES {
-            if let Some(rest) = sub.text.strip_prefix(pfx) {
-                if rest.len() >= 3 {
-                    let v = format!("{pfx} {rest}");
-                    if !out.contains(&v) {
-                        out.push(v);
+        if exhaustive_word_splits {
+            for cut in 2..=(sub.text.len() - 3) {
+                let v = format!("{} {}", &sub.text[..cut], &sub.text[cut..]);
+                if !out.contains(&v) {
+                    out.push(v);
+                }
+            }
+        } else {
+            const GEO_PREFIXES: &[&str] = &[
+                "san", "santa", "saint", "los", "las", "la", "el", "de", "del", "st", "new",
+                "old", "fort", "mount", "port", "north", "south", "east", "west", "van", "von",
+                "mc", "mac",
+            ];
+            for &pfx in GEO_PREFIXES {
+                if let Some(rest) = sub.text.strip_prefix(pfx) {
+                    if rest.len() >= 3 {
+                        let v = format!("{pfx} {rest}");
+                        if !out.contains(&v) {
+                            out.push(v);
+                        }
                     }
                 }
             }
         }
     } else if (sub.len == 2 || sub.len == 3)
         && sub.text.bytes().all(|b| b.is_ascii_alphabetic() || b == b' ')
-        && !attr_has_street_suffix(&sub.text)
+        && (exhaustive_word_splits || !attr_has_street_suffix(&sub.text))
     {
         let merged: String = sub.text.chars().filter(|&c| c != ' ').collect();
         if merged.len() >= 6 && merged.len() <= 24 && !out.contains(&merged) {
             out.push(merged);
         }
     }
-    // Dutch glued 6-char postcode (`2012st` -> `2012 st`) and split UK/CA/NL postcode compact form!
+    // Dutch glued 6-char postcode (`2012st` -> `2012 st`).
     if sub.len == 1 && is_fine_unit_postcode(&sub.text) && sub.text.len() == 6 {
         let b = sub.text.as_bytes();
         if b[0..4].iter().all(|c| c.is_ascii_digit())
@@ -711,28 +689,15 @@ pub(crate) fn generate_compound_variants(sub: &Subsequence) -> Vec<String> {
     out
 }
 
-pub(crate) fn is_unit_designator(tok: &str) -> bool {
+pub fn is_unit_designator(tok: &str) -> bool {
     matches!(
         tok,
-        "suite"
-            | "ste"
-            | "apt"
-            | "apartment"
-            | "unit"
-            | "fl"
-            | "floor"
-            | "level"
-            | "lvl"
-            | "shop"
-            | "flat"
-            | "room"
-            | "rm"
-            | "bldg"
-            | "building"
+        "suite" | "ste" | "apt" | "apartment" | "unit" | "fl" | "floor" | "level" | "lvl"
+            | "shop" | "flat" | "room" | "rm" | "bldg" | "building"
     )
 }
 
-pub(crate) fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
+pub fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
     if matches!(tokens[idx].as_str(), "號" | "号")
         && idx > 0
         && is_numeric_like(&tokens[idx - 1])
@@ -740,12 +705,10 @@ pub(crate) fn is_house_number_prefix(tokens: &[String], idx: usize) -> bool {
         return true;
     }
     matches!(tokens[idx].as_str(), "no" | "nr" | "d")
-        && tokens
-            .get(idx + 1)
-            .is_some_and(|t| is_numeric_like(t))
+        && tokens.get(idx + 1).is_some_and(|t| is_numeric_like(t))
 }
 
-pub(crate) fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> bool {
+pub fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> bool {
     if tok.len() != 5 || !tok.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
@@ -770,7 +733,7 @@ pub(crate) fn is_likely_zip_token(tokens: &[String], idx: usize, tok: &str) -> b
     idx >= 2
 }
 
-pub(crate) fn is_zip_plus4_extension(tokens: &[String], idx: usize) -> bool {
+pub fn is_zip_plus4_extension(tokens: &[String], idx: usize) -> bool {
     if idx < 2 {
         return false;
     }
@@ -780,7 +743,7 @@ pub(crate) fn is_zip_plus4_extension(tokens: &[String], idx: usize) -> bool {
         && is_likely_zip_token(tokens, idx - 1, &tokens[idx - 1])
 }
 
-pub(crate) fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
+pub fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usize {
     let mut count = 0usize;
     let mut skip_next = false;
     for (idx, tok) in tokens.iter().enumerate() {
@@ -806,7 +769,7 @@ pub(crate) fn count_meaningful_tokens(tokens: &[String], unit_mask: u64) -> usiz
     count
 }
 
-pub(crate) fn is_fine_unit_postcode(attr_norm: &str) -> bool {
+pub fn is_fine_unit_postcode(attr_norm: &str) -> bool {
     let compact: String = attr_norm.chars().filter(|c| !c.is_whitespace()).collect();
     let b = compact.as_bytes();
     let n = b.len();
@@ -833,10 +796,7 @@ pub(crate) fn is_fine_unit_postcode(attr_norm: &str) -> bool {
     is_uk_full || is_ca_full || is_nl_full
 }
 
-pub(crate) fn extract_unmapped_house_numbers(
-    tokens: &[String],
-    covered_mask: u64,
-) -> Vec<(usize, String)> {
+pub fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (idx, tok) in tokens.iter().enumerate() {
         if idx >= 64 || (covered_mask & (1u64 << idx)) != 0 {
@@ -879,10 +839,11 @@ pub(crate) fn extract_unmapped_house_numbers(
     out
 }
 
-pub(crate) fn parse_adjacent_house_range(
+pub fn parse_adjacent_house_range(
     tokens: &[String],
     tok_idx: usize,
     street_start: usize,
+    max_span: u32,
 ) -> Option<(String, String, usize)> {
     if tok_idx + 2 != street_start {
         return None;
@@ -894,22 +855,22 @@ pub(crate) fn parse_adjacent_house_range(
     }
     let n1: u32 = a.parse().ok()?;
     let n2: u32 = b.parse().ok()?;
-    if n1 > 0 && n2 > n1 && (n2 - n1) <= 200 {
+    if n1 > 0 && n2 > n1 && (n2 - n1) <= max_span {
         Some((format!("{n1}-{n2}"), b.clone(), tok_idx + 1))
     } else {
         None
     }
 }
 
-pub(crate) fn is_housenumber_modifier(tok: &str) -> bool {
+pub fn is_housenumber_modifier(tok: &str) -> bool {
     matches!(tok, "bis" | "ter" | "quater")
 }
 
-pub(crate) fn is_single_unit_letter(tok: &str) -> bool {
+pub fn is_single_unit_letter(tok: &str) -> bool {
     tok.len() == 1 && tok.as_bytes()[0].is_ascii_alphabetic() && !is_directional(tok)
 }
 
-pub(crate) fn is_house_number_adjacent(
+pub fn is_house_number_adjacent(
     tokens: &[String],
     tok_idx: usize,
     street_start: usize,
@@ -935,13 +896,10 @@ pub(crate) fn is_house_number_adjacent(
     {
         return true;
     }
-    if parse_adjacent_house_range(tokens, tok_idx, street_start).is_some() {
-        return true;
-    }
-    false
+    parse_adjacent_house_range(tokens, tok_idx, street_start, 200).is_some()
 }
 
-pub(crate) fn effective_housenumber_for_street(
+pub fn effective_housenumber_for_street(
     tokens: &[String],
     tok_idx: usize,
     hn: &str,
@@ -960,7 +918,7 @@ pub(crate) fn effective_housenumber_for_street(
     (hn.to_string(), 0)
 }
 
-pub(crate) fn try_hyphenated_zone_prefix(
+pub fn try_hyphenated_zone_prefix(
     tokens: &[String],
     tok_idx: usize,
     effective_hn: &str,
@@ -995,7 +953,7 @@ pub(crate) fn try_hyphenated_zone_prefix(
     Some((format!("{prev}{effective_hn}"), prev_idx))
 }
 
-pub(crate) fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<String> {
+pub fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push_unique = |s: String| {
         if s.len() >= 4 && !out.contains(&s) {
@@ -1063,14 +1021,15 @@ pub(crate) fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<
                 push_unique(format!("{}{}", tok, next.to_ascii_lowercase()));
             }
 
-            if all_digits && next_all_digits && (idx > 0 || tokens.len() <= 3) {
-                let is_split_pc = matches!(
+            if all_digits
+                && next_all_digits
+                && (idx > 0 || tokens.len() <= 3)
+                && matches!(
                     (len, nlen),
                     (2, 3) | (3, 2) | (3, 4) | (4, 3) | (5, 3) | (5, 4)
-                );
-                if is_split_pc {
-                    push_unique(format!("{tok}{next}"));
-                }
+                )
+            {
+                push_unique(format!("{tok}{next}"));
             }
 
             if (2..=4).contains(&len)
@@ -1082,30 +1041,49 @@ pub(crate) fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<
                 && next_alnum
                 && next.bytes().any(|b| b.is_ascii_digit())
             {
-                push_unique(format!("{}{}", tok.to_ascii_lowercase(), next.to_ascii_lowercase()));
+                push_unique(format!(
+                    "{}{}",
+                    tok.to_ascii_lowercase(),
+                    next.to_ascii_lowercase()
+                ));
             }
         }
     }
     out
 }
 
-/// Compact lowercase alphanumeric form of a postcode for concordance comparison (`"2012 ST"` == `"2012st"`, `"05641-000"` == `"05641000"`).
-pub(crate) fn compact_postcode(raw: &str) -> String {
-    raw.chars()
+/// Compact lowercase alphanumeric form of a postcode (`"2012 ST"` == `"2012st"`, `"05641-000"` == `"05641000"`).
+pub fn compact_postcode(raw: &str) -> String {
+    let stripped = raw
+        .split_once('-')
+        .and_then(|(pfx, rest)| {
+            if (1..=2).contains(&pfx.len())
+                && pfx.bytes().all(|b| b.is_ascii_alphabetic())
+                && rest.len() >= 4
+                && rest.bytes().all(|b| b.is_ascii_digit())
+            {
+                Some(rest)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(raw);
+    stripped
+        .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PostcodeConcordance {
+pub enum PostcodeConcordance {
     Exact,
     SamePrefix,
     Conflict,
     Unknown,
 }
 
-pub(crate) fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> PostcodeConcordance {
+pub fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> PostcodeConcordance {
     if query_pcs.is_empty() {
         return PostcodeConcordance::Unknown;
     }
@@ -1117,20 +1095,23 @@ pub(crate) fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> Postc
         if qp == &ac {
             return PostcodeConcordance::Exact;
         }
-        if qp.len() >= 5 && ac.len() >= 5 && qp.starts_with(&ac[..5]) {
-            return PostcodeConcordance::Exact;
-        }
-        if ac.len() >= 5 && qp.len() >= 5 && ac.starts_with(&qp[..5]) {
+        if qp.len() >= 5 && ac.len() >= 5 && (qp.starts_with(&ac[..5]) || ac.starts_with(&qp[..5]))
+        {
             return PostcodeConcordance::Exact;
         }
         if ac.len() == 3 && qp.len() >= 6 && qp.starts_with(&ac) {
             return PostcodeConcordance::Exact;
         }
     }
-    // Check shared postal-sector / SCF prefix (`76-113` vs `76-107`, `78745` vs `78704`, `60162` vs `60130`).
     for qp in query_pcs {
-        let pfx_len = if ac.bytes().all(|b| b.is_ascii_digit()) && qp.bytes().all(|b| b.is_ascii_digit()) {
-            if ac.len() == 5 && qp.len() == 5 { 2 } else { 3 }
+        let pfx_len = if ac.bytes().all(|b| b.is_ascii_digit())
+            && qp.bytes().all(|b| b.is_ascii_digit())
+        {
+            if ac.len() == 5 && qp.len() == 5 {
+                2
+            } else {
+                3
+            }
         } else {
             3
         };
@@ -1141,10 +1122,8 @@ pub(crate) fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> Postc
     PostcodeConcordance::Conflict
 }
 
-/// Token-aware fuzzy + initial-expansion + subset-containment scorer for local Hilbert street
-/// rescue (`"elliot ave w"` -> `"elliott ave w"`, `"blvd e baudoin"` -> `"blvd edouard baudoin"`,
-/// `"via balicco"` -> `"via lorenzo balicco"`). Rejects opposite directionals (`w` vs `e`).
-pub(crate) fn score_local_street_rescue(
+/// Token-aware fuzzy + initial-expansion + subset-containment scorer for local street rescue.
+pub fn score_local_street_rescue(
     query_toks: &[String],
     cand_norm: &str,
     q_dir: Option<&str>,
@@ -1166,14 +1145,9 @@ pub(crate) fn score_local_street_rescue(
     let jw_full = strsim::jaro_winkler(&q_joined, cand_norm);
 
     let is_type = |t: &str| {
-        matches!(
-            t,
-            "st" | "ave" | "blvd" | "dr" | "rd" | "ln" | "ct" | "pl" | "cir" | "ter" | "pkwy"
-                | "hwy" | "fwy" | "expy" | "trl" | "sq" | "way" | "rue" | "via" | "rua" | "calle"
-                | "corso" | "viale" | "paseo" | "impasse" | "allee" | "chemin" | "n" | "s" | "e"
-                | "w" | "ne" | "nw" | "se" | "sw" | "de" | "la" | "el" | "del" | "du" | "des"
-                | "da" | "do" | "di"
-        )
+        is_bare_street_affix(t)
+            || is_directional(t)
+            || matches!(t, "de" | "la" | "el" | "del" | "du" | "des" | "da" | "do" | "di")
     };
 
     let mut content_matched = 0usize;
@@ -1203,7 +1177,6 @@ pub(crate) fn score_local_street_rescue(
                 best_t = 1.0;
                 break;
             }
-            // Single-letter middle/first-name initial expansion (`"e"` -> `"edouard"`, `"j"` -> `"jose"`).
             if qt.len() == 1 && !is_t && ct.len() >= 3 && ct.starts_with(qt.as_str()) {
                 best_t = best_t.max(0.90);
                 continue;
@@ -1222,11 +1195,7 @@ pub(crate) fn score_local_street_rescue(
     }
 
     if content_total == 0 || content_matched < content_total {
-        // Must match ALL distinctive non-type content tokens (or hit very high full Jaro-Winkler).
-        if jw_full >= 0.89 {
-            return jw_full;
-        }
-        return 0.0;
+        return if jw_full >= 0.89 { jw_full } else { 0.0 };
     }
     let tok_avg = if weight_sum > 0.0 {
         tok_score_sum / weight_sum
@@ -1241,12 +1210,9 @@ pub(crate) fn score_local_street_rescue(
     (tok_avg.max(jw_full) + dir_bonus).min(0.99)
 }
 
-/// Returns true if a 2-token `<3-digit> pl` span is actually a Polish `XX-YYY PL` postcode + country tail.
-pub(crate) fn is_polish_postcode_pl_tail(tokens: &[String], start: usize, len: usize) -> bool {
-    if len != 2 {
-        return false;
-    }
-    if tokens.get(start + 1).map(|s| s.as_str()) != Some("pl") {
+/// True if a 2-token `<3-digit> pl` span is actually a Polish `XX-YYY PL` postcode + country tail.
+pub fn is_polish_postcode_pl_tail(tokens: &[String], start: usize, len: usize) -> bool {
+    if len != 2 || tokens.get(start + 1).map(|s| s.as_str()) != Some("pl") {
         return false;
     }
     let num = tokens.get(start).map(|s| s.as_str()).unwrap_or("");
@@ -1256,4 +1222,50 @@ pub(crate) fn is_polish_postcode_pl_tail(tokens: &[String], start: usize, len: u
         && tokens
             .get(start - 1)
             .is_some_and(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Unified structural filter for non-attribute query spans (house numbers, ZIP+4 extensions,
+/// `"No. 123"` prefixes, Polish `XX-YYY PL` tails, trailing generic facility phrases).
+/// Shared across shard routing and intra-shard lookup so both engines never diverge.
+pub fn should_skip_attr_span(
+    tokens: &[String],
+    start: usize,
+    len: usize,
+    raw_norm: &str,
+) -> bool {
+    if is_polish_postcode_pl_tail(tokens, start, len) {
+        return true;
+    }
+    if start > 0 && is_generic_facility_phrase(raw_norm) {
+        return true;
+    }
+    if len == 1 {
+        if matches!(raw_norm, "no" | "nr" | "us")
+            && tokens.get(start + 1).is_some_and(|t| {
+                !t.is_empty() && t.len() <= 3 && t.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            return true;
+        }
+        if raw_norm.bytes().all(|b| b.is_ascii_digit()) {
+            if raw_norm.len() <= 3 {
+                return true;
+            }
+            if raw_norm.len() == 4 {
+                if is_zip_plus4_extension(tokens, start) {
+                    return true;
+                }
+                if start == 0
+                    && tokens
+                        .iter()
+                        .skip(1)
+                        .take(4)
+                        .any(|t| is_bare_street_affix(t))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
