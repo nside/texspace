@@ -6,6 +6,7 @@
 pub mod codec;
 pub mod format;
 pub mod query;
+mod text_helpers;
 pub mod writer;
 
 use std::collections::HashMap;

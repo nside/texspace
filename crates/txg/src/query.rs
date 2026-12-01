@@ -16,13 +16,15 @@ use serde::{Deserialize, Serialize};
 use strsim::jaro_winkler;
 use texspace_spatial::{Footprint, S2Footprint, cover_point, haversine_meters};
 use texspace_text::{
-    decode_full_plus_code, double_metaphone, extract_sub_premise, is_bare_street_affix,
-    normalize_attribute, normalize_housenumber, parse_direct_coordinate, romanize_to_latin_variants,
-    strip_directional_affix, tokenize,
+    decode_full_plus_code, decompound_street_variants, double_metaphone, extract_sub_premise,
+    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, is_international_postal_token,
+    normalize_attribute, normalize_housenumber, parse_direct_coordinate,
+    romanize_to_latin_variants, strip_directional_affix, tokenize,
 };
 
 use crate::codec::*;
 use crate::format::*;
+use crate::text_helpers::*;
 
 /// Layer constants matching `texspace_ingest::Layer` discriminants.
 pub const LAYER_COUNTRY: u8 = 0;
@@ -679,18 +681,9 @@ pub fn step_search(
         }));
     }
 
-    // Extract unit/sub-premise & build candidate spans.
-    let raw_tokens = tokenize(trimmed);
-    let sub_premise = extract_sub_premise(trimmed, &raw_tokens);
-    let unit_display = sub_premise.as_ref().map(|u| u.display.clone());
-    let unit_mask = sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0);
-    let tokens: Vec<String> = raw_tokens
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| (*i >= 64) || (unit_mask & (1u64 << i)) == 0)
-        .map(|(_, t)| t.clone())
-        .collect();
-    let tokens = if tokens.is_empty() { raw_tokens } else { tokens };
+    // Tokenize intact (preserves token positions for paren bridging, sub-premise masking, and
+    // deferred house-number adjacency matching!).
+    let tokens = tokenize(trimmed);
     if tokens.is_empty() {
         return Ok(Step::Done(TxgSearchResponse {
             query: query.to_string(),
@@ -699,10 +692,38 @@ pub fn step_search(
             range_stats: cache.take_query_stats(),
         }));
     }
-
-    // Detect house number (leading token, or trailing after a street token).
-    let (housenumber, hn_idx) = detect_housenumber(&tokens);
-    let spans = enumerate_query_spans(&tokens, hn_idx);
+    let sub_premise = extract_sub_premise(trimmed, &tokens);
+    let unit_display = sub_premise.as_ref().map(|u| u.display.clone());
+    let mut unit_mask = sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0);
+    // Also mask additional multi-unit designator pairs (`Unit 7, Level 6`, `Unit 750 Bldg 7`).
+    for i in 0..tokens.len().min(63) {
+        if (unit_mask & (1u64 << i)) == 0
+            && is_unit_designator(&tokens[i])
+            && tokens.get(i + 1).is_some_and(|n| {
+                !n.is_empty()
+                    && n.len() <= 6
+                    && n.bytes().any(|b| b.is_ascii_digit())
+                    && n.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        {
+            // Keep leading `unit`/`level`/`bldg` masked when another numeric token exists.
+            let has_other_num = tokens.iter().enumerate().any(|(j, t)| {
+                j != i + 1
+                    && (j >= 64 || (unit_mask & (1u64 << j)) == 0)
+                    && !t.is_empty()
+                    && t.bytes().any(|b| b.is_ascii_digit())
+            });
+            if has_other_num {
+                unit_mask |= 1u64 << i;
+                if i + 1 < 64 {
+                    unit_mask |= 1u64 << (i + 1);
+                }
+            }
+        }
+    }
+    let paren_mask = compute_mid_paren_mask(trimmed, &tokens);
+    let spans = build_query_spans(&tokens, unit_mask, paren_mask);
+    let query_postcodes = extract_query_postcodes(&tokens, unit_mask);
 
     // Stage 1: Resolve target shard(s).
     let mut missing: Vec<RangeReq> = Vec::new();
@@ -716,6 +737,7 @@ pub fn step_search(
                 router_path,
                 &router,
                 cache,
+                &tokens,
                 &spans,
                 opts.focus_lat.zip(opts.focus_lon),
                 &mut missing,
@@ -739,20 +761,33 @@ pub fn step_search(
     }
 
     // Stage 3: Load all candidate `ATTR` leaf blocks + `ADMIN_MACRO` across selected shards in parallel!
-    let mut shard_attr_hits: Vec<Vec<(SpanCandidate, AttrRow)>> = Vec::with_capacity(roots.len());
+    let mut shard_attr_hits: Vec<Vec<MatchedAmr>> = Vec::with_capacity(roots.len());
     let mut shard_macros: Vec<Vec<TxgAdmin>> = Vec::with_capacity(roots.len());
+    let has_multi_numeric = tokens
+        .iter()
+        .enumerate()
+        .filter(|&(i, t)| {
+            (i >= 64 || (unit_mask & (1u64 << i)) == 0)
+                && !t.is_empty()
+                && t.bytes().all(|b| b.is_ascii_digit())
+        })
+        .count()
+        >= 2;
     for (sp, root) in &roots {
         let mut needed_fences: Vec<BlockRef> = Vec::new();
         for sc in &spans {
-            if let Some(f) = find_str_fence(&root.attr_fences, &sc.norm) {
-                if !needed_fences.contains(&f.block) {
-                    needed_fences.push(f.block);
+            for (lk, _, _, _) in &sc.lookups {
+                if let Some(f) = find_str_fence(&root.attr_fences, lk) {
+                    if !needed_fences.contains(&f.block) {
+                        needed_fences.push(f.block);
+                    }
                 }
             }
         }
         let mut block_map: HashMap<u64, Vec<AttrRow>> = HashMap::new();
         for bref in needed_fences {
-            if let Some(rows) = cache.get_shard_attr_block(sp, root.compression, bref, &mut missing)?
+            if let Some(rows) =
+                cache.get_shard_attr_block(sp, root.compression, bref, &mut missing)?
             {
                 block_map.insert(bref.offset, rows);
             }
@@ -762,13 +797,78 @@ pub fn step_search(
             .unwrap_or_default();
         shard_macros.push(macros);
 
-        let mut matched_amrs: Vec<(SpanCandidate, AttrRow)> = Vec::new();
+        let mut matched_amrs: Vec<MatchedAmr> = Vec::new();
         if missing.is_empty() {
+            let lookup_row = |key: &str| -> Option<AttrRow> {
+                let f = find_str_fence(&root.attr_fences, key)?;
+                let rows = block_map.get(&f.block.offset)?;
+                let idx = rows.binary_search_by(|r| r.norm.as_str().cmp(key)).ok()?;
+                Some(rows[idx].clone())
+            };
             for sc in &spans {
-                if let Some(f) = find_str_fence(&root.attr_fences, &sc.norm) {
-                    if let Some(rows) = block_map.get(&f.block.offset) {
-                        if let Ok(idx) = rows.binary_search_by(|r| r.norm.as_str().cmp(&sc.norm)) {
-                            matched_amrs.push((sc.clone(), rows[idx].clone()));
+                // Skip Polish `XX-YYY PL` postcode + country tail (`"107 pl"` is Poland, NEVER 107th Place!).
+                if is_polish_postcode_pl_tail(&tokens, sc.start, sc.len) {
+                    continue;
+                }
+                // Skip generic facility phrases when preceded by a name (`"Chalk Farm Underground Station"`).
+                if sc.start > 0 && is_generic_facility_phrase(&sc.raw_norm) {
+                    continue;
+                }
+                // Skip `"no"`/`"nr"`/`"us"` right before a route/house number (`"E US 290 Hwy"`, `"No. 397"`).
+                if sc.len == 1
+                    && matches!(sc.raw_norm.as_str(), "no" | "nr" | "us")
+                    && tokens.get(sc.start + 1).is_some_and(|t| {
+                        !t.is_empty() && t.len() <= 3 && t.bytes().all(|b| b.is_ascii_digit())
+                    })
+                {
+                    continue;
+                }
+                // Skip standalone 1–3 digit pure numbers (house numbers, never standalone attrs);
+                // keep 4-digit numbers only when plausible postcodes (not a lone leading US HN).
+                if sc.len == 1 && sc.raw_norm.bytes().all(|b| b.is_ascii_digit()) {
+                    if sc.raw_norm.len() <= 3 {
+                        continue;
+                    }
+                    if sc.raw_norm.len() == 4
+                        && (is_zip_plus4_extension(&tokens, sc.start)
+                            || (sc.start == 0 && tokens.len() > 2 && !has_multi_numeric))
+                    {
+                        continue;
+                    }
+                }
+
+                let mut matched_primary = false;
+                let mut matched_fallback = false;
+                let mut seen_norms: Vec<String> = Vec::new();
+                for (lk, text_score, is_exact, is_coemit) in &sc.lookups {
+                    if !*is_coemit && (matched_primary || matched_fallback) {
+                        continue;
+                    }
+                    if let Some(row) = lookup_row(lk) {
+                        if seen_norms.contains(&row.norm) {
+                            continue;
+                        }
+                        seen_norms.push(row.norm.clone());
+                        if *is_exact && !*is_coemit {
+                            matched_primary = true;
+                        } else if !*is_coemit {
+                            matched_fallback = true;
+                        }
+                        matched_amrs.push(MatchedAmr {
+                            start: sc.start,
+                            len: sc.len,
+                            mask: sc.mask,
+                            text_score: *text_score,
+                            exact: *is_exact,
+                            row,
+                        });
+                        // Also allow a second divided-roadway / service-road alias when matched.
+                        if matched_fallback
+                            && !seen_norms
+                                .last()
+                                .is_some_and(|n| n.contains("bound") || n.contains("service rd"))
+                        {
+                            // Keep co-emitted aliases running, stop other fallbacks.
                         }
                     }
                 }
@@ -780,27 +880,39 @@ pub fn step_search(
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Stage 4: Run TEXSPACE S2 CellUnion DFS per shard + load spilled `POST` chunks overlapping focus!
+    // Stage 4: Run TEXSPACE S2 CellUnion DFS per shard + materialize entities per AMR (skipping
+    // massive macro-admin spilled postings when narrower AMRs already pin the focus!).
     let mut shard_plans: Vec<ShardInterpPlan> = Vec::with_capacity(roots.len());
     for (si, ((sp, root), amrs)) in roots.iter().zip(shard_attr_hits.iter()).enumerate() {
         let mut interps = run_texspace_dfs(amrs, 24);
-        // Prune low-coverage tail interpretations so we never fetch dozens of irrelevant blocks!
         if let Some(best_cov) = interps.first().map(|i| i.mask.count_ones()) {
-            let min_cov = if best_cov >= 2 { best_cov } else { 1 };
+            let min_cov = if best_cov >= 4 {
+                best_cov.saturating_sub(2)
+            } else if best_cov >= 2 {
+                best_cov.saturating_sub(1)
+            } else {
+                1
+            };
             interps.retain(|i| i.mask.count_ones() >= min_cov);
-            interps.truncate(6);
+            interps.truncate(10);
         }
+
         let mut entity_ids: BTreeSet<u32> = BTreeSet::new();
-        let mut interp_entities: Vec<(Interp, Vec<u32>)> = Vec::new();
+        let mut interp_entities: Vec<(Interp, Vec<Vec<u32>>)> = Vec::new();
         let mut rescue_s2_cells: Vec<u64> = Vec::new();
 
         for interp in &interps {
             let focus_ranges = footprint_to_ranges(&interp.focus);
-            let mut per_amr_sets: Vec<BTreeSet<u32>> = Vec::new();
+            let mut per_amr_vecs: Vec<Vec<u32>> = Vec::with_capacity(interp.amr_indices.len());
             let mut all_loaded = true;
+            let has_narrow_amr = interp.amr_indices.len() >= 2
+                && interp.amr_indices.iter().any(|&ai| {
+                    let row = &amrs[ai].row;
+                    row.entity_count <= 4_000 || row.footprint.area_steradians() < 1.0e-3
+                });
 
             for &ai in &interp.amr_indices {
-                let (_, row) = &amrs[ai];
+                let row = &amrs[ai].row;
                 let mut hids: BTreeSet<u32> = BTreeSet::new();
                 match &row.postings {
                     AttrPostings::Inline(pairs) => {
@@ -814,63 +926,78 @@ pub fn step_search(
                         first_block,
                         block_count,
                     } => {
-                        let start = *first_block as usize;
-                        let end = (start + *block_count as usize).min(root.post_blocks.len());
-                        let mut fetched_chunks = 0usize;
-                        for pb in &root.post_blocks[start..end] {
-                            if !block_overlaps_ranges(pb.first_s2_cell, pb.last_s2_cell, &focus_ranges)
-                            {
-                                continue;
-                            }
-                            fetched_chunks += 1;
-                            if fetched_chunks > 4 {
-                                break;
-                            }
-                            if let Some(pairs) =
-                                cache.get_shard_post_block(sp, root.compression, pb.block, &mut missing)?
-                            {
-                                for (c, hid) in pairs {
-                                    if cell_overlaps_ranges(c, &focus_ranges) {
-                                        hids.insert(hid);
-                                        if hids.len() >= 32 {
-                                            break;
+                        // Skip pulling spilled postings for ultra-broad country/state AMRs when a
+                        // narrower street/city/postcode AMR is already in the interpretation (the
+                        // S2 footprint intersection already applied its geometric constraint!).
+                        let is_ultra_broad =
+                            row.entity_count > 4_000 && row.footprint.area_steradians() > 1.0e-3;
+                        if !(has_narrow_amr && is_ultra_broad) {
+                            let start = *first_block as usize;
+                            let end = (start + *block_count as usize).min(root.post_blocks.len());
+                            let max_chunks = if row.entity_count <= 4_000 { 8 } else { 3 };
+                            let mut fetched_chunks = 0usize;
+                            for pb in &root.post_blocks[start..end] {
+                                if !block_overlaps_ranges(
+                                    pb.first_s2_cell,
+                                    pb.last_s2_cell,
+                                    &focus_ranges,
+                                ) {
+                                    continue;
+                                }
+                                fetched_chunks += 1;
+                                if fetched_chunks > max_chunks {
+                                    break;
+                                }
+                                if let Some(pairs) = cache.get_shard_post_block(
+                                    sp,
+                                    root.compression,
+                                    pb.block,
+                                    &mut missing,
+                                )? {
+                                    for (c, hid) in pairs {
+                                        if cell_overlaps_ranges(c, &focus_ranges) {
+                                            hids.insert(hid);
+                                            if hids.len() >= 64 {
+                                                break;
+                                            }
                                         }
                                     }
+                                } else {
+                                    all_loaded = false;
                                 }
-                            } else {
-                                all_loaded = false;
                             }
                         }
                     }
                 }
-                per_amr_sets.push(hids);
+                let vec_hids: Vec<u32> = hids.into_iter().take(48).collect();
+                for &hid in &vec_hids {
+                    entity_ids.insert(hid);
+                }
+                per_amr_vecs.push(vec_hids);
             }
 
             if all_loaded {
-                // Collect union of entities across matched spans in this spatial focus (deterministic!).
-                let mut combined: Vec<u32> = Vec::new();
-                for set in &per_amr_sets {
-                    for &hid in set {
-                        if combined.len() < 48 {
-                            entity_ids.insert(hid);
-                            combined.push(hid);
-                        }
-                    }
-                }
-                combined.sort_unstable();
-                combined.dedup();
-                interp_entities.push((interp.clone(), combined));
+                interp_entities.push((interp.clone(), per_amr_vecs));
             }
         }
 
-        // If house number is present and we have an admin focus with unmatched street tokens,
-        // plan a local Hilbert `ENTS` scan inside the top focus (0 global trigrams!).
-        if housenumber.is_some() {
-            if let Some(top) = interps.first() {
-                let unmatched_count = count_unmatched_tokens(&tokens, hn_idx, top.mask);
-                if unmatched_count > 0 && top.focus.cells().len() <= 24 {
-                    rescue_s2_cells = top.focus.cells().to_vec();
-                }
+        // If an unmapped house number + unmatched street words exist inside a compact admin focus,
+        // plan a local Hilbert `ENTS` scan for typo/partial street rescue (0 global trigrams!).
+        if let Some(top) = interps.first() {
+            let unmapped_hns = extract_unmapped_house_numbers(&tokens, top.mask | unit_mask);
+            let unmatched_words = tokens
+                .iter()
+                .enumerate()
+                .filter(|&(i, t)| {
+                    i < 64
+                        && ((top.mask | unit_mask) & (1u64 << i)) == 0
+                        && !unmapped_hns.iter().any(|(hi, _)| *hi == i)
+                        && !is_zip_plus4_extension(&tokens, i)
+                        && t.chars().any(|c| c.is_alphabetic())
+                })
+                .count();
+            if !unmapped_hns.is_empty() && unmatched_words > 0 && top.focus.cells().len() <= 32 {
+                rescue_s2_cells = top.focus.cells().to_vec();
             }
         }
 
@@ -892,27 +1019,34 @@ pub fn step_search(
         let mut needed_ent_fences: Vec<EntFence> = Vec::new();
         for &hid in &plan.entity_ids {
             if let Some(ef) = root.find_ent_block_by_id(hid) {
-                if !needed_ent_fences.iter().any(|x| x.block.offset == ef.block.offset) {
+                if !needed_ent_fences
+                    .iter()
+                    .any(|x| x.block.offset == ef.block.offset)
+                {
                     needed_ent_fences.push(ef);
                 }
             }
         }
-        // Also collect local rescue `ENTS` blocks if a street typo needs local Hilbert rescue.
         let mut rescue_fences: Vec<EntFence> = Vec::new();
-        for &cell in plan.rescue_s2_cells.iter().take(6) {
+        for &cell in plan.rescue_s2_cells.iter().take(12) {
             let cid = CellId(cell);
             let rmin = cid.range_min().0;
             let rmax = cid.range_max().0;
-            for ef in root.find_ent_blocks_for_s2_range(rmin, rmax, 3) {
-                if rescue_fences.len() < 4
-                    && !rescue_fences.iter().any(|x| x.block.offset == ef.block.offset)
+            for ef in root.find_ent_blocks_for_s2_range(rmin, rmax, 4) {
+                if rescue_fences.len() < 10
+                    && !rescue_fences
+                        .iter()
+                        .any(|x| x.block.offset == ef.block.offset)
                 {
                     rescue_fences.push(ef);
                 }
             }
         }
         for ef in &rescue_fences {
-            if !needed_ent_fences.iter().any(|x| x.block.offset == ef.block.offset) {
+            if !needed_ent_fences
+                .iter()
+                .any(|x| x.block.offset == ef.block.offset)
+            {
                 needed_ent_fences.push(*ef);
             }
         }
@@ -920,15 +1054,17 @@ pub fn step_search(
         let mut ent_map: HashMap<u32, TxgEntity> = HashMap::new();
         let mut rescue_streets: Vec<TxgEntity> = Vec::new();
         for ef in needed_ent_fences {
-            let is_rescue = rescue_fences.iter().any(|x| x.block.offset == ef.block.offset);
-            if let Some(ents) = cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)? {
+            let is_rescue = rescue_fences
+                .iter()
+                .any(|x| x.block.offset == ef.block.offset);
+            if let Some(ents) =
+                cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)?
+            {
                 for e in ents {
                     if is_rescue && e.layer == LAYER_STREET {
                         rescue_streets.push(e.clone());
                     }
-                    if plan.entity_ids.binary_search(&e.hilbert_id).is_ok()
-                        || plan.entity_ids.contains(&e.hilbert_id)
-                    {
+                    if plan.entity_ids.binary_search(&e.hilbert_id).is_ok() {
                         ent_map.insert(e.hilbert_id, e);
                     }
                 }
@@ -941,102 +1077,262 @@ pub fn step_search(
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Stage 6: Determine candidate street entities needing `ADDR` blocks + coordinates needing local `ADMIN` blocks!
-    let mut addr_lookups: Vec<(usize, u32)> = Vec::new();
-    let mut rescued_streets_by_shard: Vec<Vec<(TxgEntity, f64)>> = vec![Vec::new(); roots.len()];
-    let hn_key_opt = housenumber.as_deref().map(hn_sort_key);
+    // Compute global valid postal-code bitmask across ALL routed shards + likely ZIP tokens so
+    // an out-of-country shard cannot evade `dropped_zip_penalty` and trailing 5-digit postcodes
+    // (`93400`, `60220`) are never mistaken for house numbers!
+    let mut global_query_zip_mask: u64 = 0;
+    for amrs in &shard_attr_hits {
+        for amr in amrs {
+            if amr.exact {
+                let is_num_zip = amr.len == 1
+                    && (4..=5).contains(&amr.row.norm.len())
+                    && amr.row.norm.bytes().all(|b| b.is_ascii_digit());
+                let is_fine_zip =
+                    (1..=2).contains(&amr.len) && is_fine_unit_postcode(&amr.row.norm);
+                if is_num_zip || is_fine_zip {
+                    global_query_zip_mask |= amr.mask;
+                }
+            }
+        }
+    }
+    for (idx, tok) in tokens.iter().enumerate() {
+        if idx < 64 && (unit_mask & (1u64 << idx)) == 0 && is_likely_zip_token(&tokens, idx, tok) {
+            global_query_zip_mask |= 1u64 << idx;
+        }
+        // Split Polish/SE/JP/BR postcodes (`76 107`, `05641 000`).
+        if idx + 1 < tokens.len()
+            && idx < 63
+            && ((unit_mask & (1u64 << idx)) == 0)
+            && ((unit_mask & (1u64 << (idx + 1))) == 0)
+            && idx > 0
+            && tok.bytes().all(|b| b.is_ascii_digit())
+            && tokens[idx + 1].bytes().all(|b| b.is_ascii_digit())
+            && matches!(
+                (tok.len(), tokens[idx + 1].len()),
+                (2, 3) | (3, 2) | (3, 4) | (4, 3) | (5, 3)
+            )
+        {
+            global_query_zip_mask |= (1u64 << idx) | (1u64 << (idx + 1));
+        }
+    }
+
+    // Stage 6: Plan ALL `(street_hid, hn_key)` ADDR lookups + local ADMIN blocks across shards in 1 RTT!
+    type RescuedStreet = (TxgEntity, String, f64, Option<(f64, f64)>);
+    let mut addr_lookups: BTreeSet<(usize, u32, u64)> = BTreeSet::new();
+    let mut rescued_streets_by_shard: Vec<Vec<RescuedStreet>> = vec![Vec::new(); roots.len()];
 
     for (si, plan) in shard_plans.iter().enumerate() {
         let ent_map = &shard_entities[si];
-        let mut street_count = 0usize;
-        for (_, hids) in &plan.interp_entities {
-            for &hid in hids {
-                if let Some(e) = ent_map.get(&hid) {
-                    if e.layer == LAYER_STREET
-                        && (e.flags & ENT_FLAG_HAS_ADDRS != 0)
-                        && housenumber.is_some()
-                        && !addr_lookups.contains(&(si, hid))
-                        && street_count < 24
+        let amrs = &shard_attr_hits[si];
+        let mut shard_street_budget = 0usize;
+
+        for (interp, per_amr_hids) in &plan.interp_entities {
+            let unmapped_hns = extract_unmapped_house_numbers(&tokens, interp.mask | unit_mask);
+            if unmapped_hns.is_empty() {
+                continue;
+            }
+            let (anchor, _) = compute_interp_anchor(interp, per_amr_hids, amrs, ent_map);
+            for (&amr_idx, hids) in interp.amr_indices.iter().zip(per_amr_hids.iter()) {
+                let amr = &amrs[amr_idx];
+                let has_leading_hn = unmapped_hns.iter().any(|(idx, lh)| {
+                    *idx < amr.start
+                        && is_house_number_adjacent(&tokens, *idx, amr.start, amr.len)
+                        && lh.len() <= 5
+                        && (*idx >= 64 || (global_query_zip_mask & (1u64 << *idx)) == 0)
+                });
+                let mut adj_hn_keys: Vec<u64> = Vec::new();
+                for (tok_idx, hn) in &unmapped_hns {
+                    if !is_house_number_adjacent(&tokens, *tok_idx, amr.start, amr.len) {
+                        continue;
+                    }
+                    // Never hijack a trailing postal code (`93400`, `60220`) as a house number!
+                    if *tok_idx >= amr.start + amr.len
+                        && *tok_idx < 64
+                        && (global_query_zip_mask & (1u64 << *tok_idx)) != 0
+                        && (has_leading_hn || hn.len() >= 5)
                     {
-                        addr_lookups.push((si, hid));
-                        street_count += 1;
+                        continue;
+                    }
+                    for cand in collect_street_hn_candidates(
+                        &tokens,
+                        *tok_idx,
+                        hn,
+                        amr.start,
+                        interp.mask | unit_mask,
+                    ) {
+                        let k = hn_sort_key(&cand);
+                        if !adj_hn_keys.contains(&k) {
+                            adj_hn_keys.push(k);
+                        }
+                    }
+                }
+                if adj_hn_keys.is_empty() {
+                    continue;
+                }
+                let mut street_segs: Vec<&TxgEntity> = hids
+                    .iter()
+                    .filter_map(|hid| ent_map.get(hid))
+                    .filter(|e| e.layer == LAYER_STREET && (e.flags & ENT_FLAG_HAS_ADDRS != 0))
+                    .collect();
+                if let Some((ala, alo)) = anchor {
+                    street_segs.sort_by(|a, b| {
+                        haversine_meters(a.lat, a.lon, ala, alo)
+                            .total_cmp(&haversine_meters(b.lat, b.lon, ala, alo))
+                    });
+                }
+                for st in street_segs.into_iter().take(16) {
+                    if shard_street_budget >= 64 {
+                        break;
+                    }
+                    shard_street_budget += 1;
+                    for &k in adj_hn_keys.iter().take(3) {
+                        addr_lookups.insert((si, st.hilbert_id, k));
                     }
                 }
             }
         }
 
-        // Local Hilbert fuzzy street rescue when exact street wasn't matched.
-        if housenumber.is_some() && !shard_rescue_streets[si].is_empty() {
-            let top_mask = plan
-                .interp_entities
-                .first()
-                .map(|(i, _)| i.mask)
-                .unwrap_or(0);
-            let unmatched: Vec<String> = tokens
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| Some(*i) != hn_idx && (top_mask & (1u64 << (*i).min(63))) == 0)
-                .map(|(_, t)| t.clone())
-                .collect();
-            if !unmatched.is_empty() {
-                let target_street = normalize_attribute(&unmatched.join(" "));
-                let target_phon = double_metaphone(&target_street);
-                let mut scored: Vec<(TxgEntity, f64)> = Vec::new();
-                for st in &shard_rescue_streets[si] {
-                    let sn = normalize_attribute(&st.name);
-                    let sim = jaro_winkler(&target_street, &sn);
-                    let phon_ok = !target_phon.0.is_empty() && double_metaphone(&sn).0 == target_phon.0;
-                    let eff = if phon_ok { sim.max(0.86) } else { sim };
-                    if eff >= 0.80 {
-                        scored.push((st.clone(), eff));
+        // Local Hilbert token-aware fuzzy street rescue inside compact postcode/locality focus
+        // (`945 Elliot Ave W` -> `Elliott Ave W`, `33 Blvd E Baudoin` -> `Blvd Edouard Baudoin`,
+        // `Via Balicco 109` -> `Via Lorenzo Balicco`).
+        if !shard_rescue_streets[si].is_empty() {
+            if let Some((top_interp, top_per_amr)) = plan.interp_entities.first() {
+                let top_mask = top_interp.mask;
+                let (top_anchor, _) =
+                    compute_interp_anchor(top_interp, top_per_amr, amrs, ent_map);
+                let unmapped_hns = extract_unmapped_house_numbers(&tokens, top_mask | unit_mask);
+                if let Some((hn_i, hn_str)) = unmapped_hns
+                    .iter()
+                    .find(|(idx, _)| *idx >= 64 || (global_query_zip_mask & (1u64 << *idx)) == 0)
+                {
+                    // Collect ONLY contiguous unmatched tokens immediately after or before `hn_i`
+                    // (avoids gluing distant business/city noise words into the street string!).
+                    let mut street_toks: Vec<String> = Vec::new();
+                    // Prefer tokens right after `hn_i` (`945 Elliot Ave W`, `33 Blvd E Baudoin`),
+                    // else tokens right before `hn_i` (`Via Balicco 109`).
+                    let mut after: Vec<String> = Vec::new();
+                    for j in (*hn_i + 1)..tokens.len().min(*hn_i + 6) {
+                        if j < 64 && ((top_mask | unit_mask | global_query_zip_mask) & (1u64 << j)) != 0 {
+                            break;
+                        }
+                        if is_zip_plus4_extension(&tokens, j) || is_house_number_prefix(&tokens, j) {
+                            break;
+                        }
+                        after.push(tokens[j].clone());
+                    }
+                    let mut before: Vec<String> = Vec::new();
+                    if *hn_i > 0 {
+                        let mut j = *hn_i - 1;
+                        loop {
+                            if j < 64 && ((top_mask | unit_mask | global_query_zip_mask) & (1u64 << j)) != 0 {
+                                break;
+                            }
+                            if is_zip_plus4_extension(&tokens, j) {
+                                break;
+                            }
+                            before.push(tokens[j].clone());
+                            if j == 0 || before.len() >= 5 {
+                                break;
+                            }
+                            j -= 1;
+                        }
+                        before.reverse();
+                    }
+                    if after.iter().any(|t| t.len() >= 3 && t.chars().any(|c| c.is_alphabetic())) {
+                        street_toks = after;
+                    } else if before.iter().any(|t| t.len() >= 3 && t.chars().any(|c| c.is_alphabetic())) {
+                        street_toks = before;
+                    }
+                    if !street_toks.is_empty() {
+                        let q_dir = street_toks
+                            .first()
+                            .and_then(|t| canonical_dir_str(t))
+                            .or_else(|| street_toks.last().and_then(|t| canonical_dir_str(t)));
+                        let target_street = normalize_attribute(&street_toks.join(" "));
+                        let target_phon = double_metaphone(&target_street);
+                        let mut scored: Vec<RescuedStreet> = Vec::new();
+                        for st in &shard_rescue_streets[si] {
+                            let sn = normalize_attribute(&st.name);
+                            let mut eff = score_local_street_rescue(&street_toks, &sn, q_dir);
+                            if eff < 0.80 && street_toks.len() >= 2 {
+                                let phon_ok = !target_phon.0.is_empty()
+                                    && double_metaphone(&sn).0 == target_phon.0;
+                                if phon_ok {
+                                    let jw = jaro_winkler(&target_street, &sn);
+                                    if jw >= 0.78 {
+                                        eff = eff.max(0.84);
+                                    }
+                                }
+                            }
+                            if eff >= 0.80 {
+                                let dist_pen = top_anchor
+                                    .map(|(ala, alo)| {
+                                        let d_km = haversine_meters(ala, alo, st.lat, st.lon) / 1000.0;
+                                        if d_km > 8.0 { -0.15 } else { 0.03 / (1.0 + d_km / 2.0) }
+                                    })
+                                    .unwrap_or(0.0);
+                                scored.push((st.clone(), hn_str.clone(), eff + dist_pen, top_anchor));
+                            }
+                        }
+                        scored.sort_by(|a, b| b.2.total_cmp(&a.2));
+                        scored.truncate(6);
+                        let k = hn_sort_key(hn_str);
+                        for (st, _, _, _) in &scored {
+                            if st.flags & ENT_FLAG_HAS_ADDRS != 0 {
+                                addr_lookups.insert((si, st.hilbert_id, k));
+                            }
+                        }
+                        rescued_streets_by_shard[si] = scored;
                     }
                 }
-                scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-                scored.truncate(4);
-                for (st, _) in &scored {
-                    if st.flags & ENT_FLAG_HAS_ADDRS != 0 && !addr_lookups.contains(&(si, st.hilbert_id)) {
-                        addr_lookups.push((si, st.hilbert_id));
-                    }
-                }
-                rescued_streets_by_shard[si] = scored;
             }
         }
     }
 
-    // Fetch `ADDR` blocks + local `ADMIN` blocks for top candidate coordinates in parallel!
+    // Fetch `ADDR` blocks + local `ADMIN` blocks in parallel!
     let mut addr_by_street: HashMap<(usize, u32), Vec<TxgAddr>> = HashMap::new();
-    for &(si, street_hid) in &addr_lookups {
+    let mut seen_addr_blocks: HashSet<(usize, u64)> = HashSet::new();
+    for &(si, street_hid, hn_key) in &addr_lookups {
         let (sp, root) = &roots[si];
-        let fences = root.find_addr_blocks(street_hid, hn_key_opt, 2);
-        let mut street_addrs: Vec<TxgAddr> = Vec::new();
+        let fences = root.find_addr_blocks(street_hid, Some(hn_key), 2);
         for af in fences {
-            if let Some(rows) = cache.get_shard_addr_block(sp, root.compression, af.block, &mut missing)? {
+            if !seen_addr_blocks.insert((si, af.block.offset)) {
+                continue;
+            }
+            if let Some(rows) =
+                cache.get_shard_addr_block(sp, root.compression, af.block, &mut missing)?
+            {
                 for a in rows {
-                    if a.street_hilbert_id == street_hid {
-                        street_addrs.push(a);
-                    }
+                    addr_by_street
+                        .entry((si, a.street_hilbert_id))
+                        .or_default()
+                        .push(a);
                 }
             }
         }
-        addr_by_street.insert((si, street_hid), street_addrs);
     }
 
     // Collect local ADMIN blocks deterministically around the top interpretation entities!
     let mut admin_locals_by_shard: Vec<Vec<TxgAdmin>> = vec![Vec::new(); roots.len()];
     for (si, (sp, root)) in roots.iter().enumerate() {
         let mut probe_points: Vec<(f64, f64)> = Vec::new();
-        for (_, hids) in &shard_plans[si].interp_entities {
-            for &hid in hids {
-                if let Some(e) = shard_entities[si].get(&hid) {
-                    if !probe_points
-                        .iter()
-                        .any(|&(la, lo)| haversine_meters(la, lo, e.lat, e.lon) < 3_000.0)
-                    {
-                        probe_points.push((e.lat, e.lon));
+        for (_, per_amr_hids) in &shard_plans[si].interp_entities {
+            for hids in per_amr_hids {
+                for &hid in hids.iter().take(4) {
+                    if let Some(e) = shard_entities[si].get(&hid) {
+                        if !probe_points
+                            .iter()
+                            .any(|&(la, lo)| haversine_meters(la, lo, e.lat, e.lon) < 3_000.0)
+                        {
+                            probe_points.push((e.lat, e.lon));
+                        }
+                        if probe_points.len() >= 3 {
+                            break;
+                        }
                     }
-                    if probe_points.len() >= 3 {
-                        break;
-                    }
+                }
+                if probe_points.len() >= 3 {
+                    break;
                 }
             }
             if probe_points.len() >= 3 {
@@ -1048,9 +1344,13 @@ pub fn step_search(
             let fp = cover_point(la, lo, 2_000.0, 4);
             for &c in fp.cells() {
                 let cid = CellId(c);
-                for af in root.find_admin_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 1) {
+                for af in
+                    root.find_admin_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 1)
+                {
                     if admin_fences.len() < 3
-                        && !admin_fences.iter().any(|x| x.block.offset == af.block.offset)
+                        && !admin_fences
+                            .iter()
+                            .any(|x| x.block.offset == af.block.offset)
                     {
                         admin_fences.push(af);
                     }
@@ -1058,7 +1358,9 @@ pub fn step_search(
             }
         }
         for af in admin_fences {
-            if let Some(rows) = cache.get_shard_admin_block(sp, root.compression, af.block, &mut missing)? {
+            if let Some(rows) =
+                cache.get_shard_admin_block(sp, root.compression, af.block, &mut missing)?
+            {
                 admin_locals_by_shard[si].extend(rows);
             }
         }
@@ -1067,13 +1369,8 @@ pub fn step_search(
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Stage 7: Score, resolve rooftops/parcels/interpolations, enrich labels, and rank!
-    let meaningful_count = tokens
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| Some(*i) != hn_idx)
-        .count()
-        .max(1) as f64;
+    // Stage 7: Score, resolve pooled rooftops/parcels/interpolations, enrich labels, and rank!
+    let meaningful_count = count_meaningful_tokens(&tokens, unit_mask).max(1) as f64;
     let focus_pt = opts.focus_lat.zip(opts.focus_lon);
     let mut candidates: Vec<TxgHit> = Vec::new();
 
@@ -1084,251 +1381,559 @@ pub fn step_search(
         let macros = &shard_macros[si];
         let locals = &admin_locals_by_shard[si];
 
-        for (interp, hids) in &plan.interp_entities {
-            let mut matched_ents: Vec<&TxgEntity> = hids
+        let query_zip_mask = global_query_zip_mask;
+
+        for (interp, per_amr_hids) in &plan.interp_entities {
+            let entities_per_amr: Vec<Vec<&TxgEntity>> = per_amr_hids
                 .iter()
-                .filter_map(|hid| ent_map.get(hid))
+                .map(|hids| hids.iter().filter_map(|hid| ent_map.get(hid)).collect())
                 .collect();
-            if matched_ents.is_empty() {
+            let all_matched_ents: Vec<&TxgEntity> = entities_per_amr
+                .iter()
+                .flat_map(|g| g.iter().copied())
+                .collect();
+            if all_matched_ents.is_empty() {
                 continue;
             }
-            matched_ents.sort_by(|a, b| {
-                layer_specificity_rank(b.layer)
-                    .cmp(&layer_specificity_rank(a.layer))
-                    .then_with(|| b.pop_q8.cmp(&a.pop_q8))
-            });
+
+            let (anchor_center, fine_unit_center) =
+                compute_interp_anchor(interp, per_amr_hids, amrs, ent_map);
+            let unmapped_hns = extract_unmapped_house_numbers(&tokens, interp.mask | unit_mask);
 
             let matched_toks: Vec<String> = interp
                 .amr_indices
                 .iter()
-                .map(|&ai| amrs[ai].1.norm.clone())
+                .map(|&ai| amrs[ai].row.norm.clone())
                 .collect();
-            let conflicting_toks: Vec<String> = tokens
+            let avg_text_score: f64 = interp
+                .amr_indices
                 .iter()
-                .enumerate()
-                .filter(|(i, _)| Some(*i) != hn_idx && (interp.mask & (1u64 << (*i).min(63))) == 0)
-                .map(|(_, t)| t.clone())
-                .collect();
-            let covered = (interp.mask.count_ones() as f64).min(meaningful_count);
-            let coverage = covered / meaningful_count;
-            let compactness = (1.0 / interp.focus_area_sr.max(1e-11).sqrt()).ln().clamp(0.0, 12.0) / 12.0;
+                .map(|&ai| amrs[ai].text_score)
+                .sum::<f64>()
+                / (interp.amr_indices.len().max(1) as f64);
 
-            // Prefer street entities when house number is present, otherwise highest-specificity entity.
-            let streets: Vec<&TxgEntity> = matched_ents
+            let non_broad_amrs = entities_per_amr
                 .iter()
-                .copied()
-                .filter(|e| e.layer == LAYER_STREET)
-                .collect();
+                .filter(|g| {
+                    g.iter().any(|e| {
+                        !matches!(e.layer, LAYER_COUNTRY | LAYER_REGION | LAYER_COUNTY)
+                    })
+                })
+                .count();
+            let base_cov_ratio = (interp.mask.count_ones() as f64) / meaningful_count;
+            let dropped_zip_penalty = if query_zip_mask != 0
+                && (interp.mask & query_zip_mask) == 0
+                && (non_broad_amrs <= 1 || base_cov_ratio < 0.65)
+            {
+                2.8
+            } else {
+                0.0
+            };
+            let compactness = (1.0 / interp.focus_area_sr.max(1e-11).sqrt())
+                .ln()
+                .clamp(0.0, 12.0)
+                / 12.0;
 
-            if let (Some(hn), false) = (housenumber.as_deref(), streets.is_empty()) {
-                for st in streets.iter().take(6) {
-                    let addrs = addr_by_street
-                        .get(&(si, st.hilbert_id))
-                        .map(|v| v.as_slice())
-                        .unwrap_or(&[]);
-                    let resolved = resolve_house_on_street(st, hn, addrs);
-                    let (lat, lon, match_level, layer_str, apn, addr_pc, addr_boost) = match resolved {
-                        Some(HouseHit::Parcel(a)) => (
-                            a.lat,
-                            a.lon,
-                            "parcel",
-                            "parcel",
-                            if a.apn.is_empty() { None } else { Some(a.apn.clone()) },
-                            if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                            3.6,
-                        ),
-                        Some(HouseHit::Rooftop(a)) => (
-                            a.lat,
-                            a.lon,
-                            "rooftop",
-                            "address",
-                            None,
-                            if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                            3.2,
-                        ),
-                        Some(HouseHit::Interpolated { lat, lon, postcode }) => (
-                            lat,
-                            lon,
-                            "interpolated",
-                            "address",
-                            None,
-                            postcode,
-                            2.1,
-                        ),
-                        None => (st.lat, st.lon, "street", "street", None, None, 0.5),
-                    };
+            let mut emitted_address = false;
 
-                    let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
-                    if comps.postcode.is_none() {
-                        comps.postcode = addr_pc.clone();
+            // 1. Address resolution across street AMR groups when adjacent house number(s) exist!
+            if !unmapped_hns.is_empty() {
+                for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+                    let amr = &amrs[amr_idx];
+                    let (q_dir, dir_outside) =
+                        extract_query_directional(&tokens, amr.start, amr.len);
+
+                    // Group sibling street segments by normalized street name (retaining E/W/N/S!).
+                    let mut buckets: BTreeMap<String, Vec<&TxgEntity>> = BTreeMap::new();
+                    for &e in group {
+                        if e.layer == LAYER_STREET {
+                            buckets
+                                .entry(normalize_attribute(&e.name))
+                                .or_default()
+                                .push(e);
+                        }
                     }
-                    // Reward rooftops whose resolved polygon hierarchy agrees with query admin tokens
-                    // (e.g. `Friedrichstraße 43, Berlin` inside Berlin's Region polygon vs Brandenburg).
-                    let admin_agree_bonus: f64 = matched_ents
-                        .iter()
-                        .filter(|e| matches!(e.layer, LAYER_COUNTRY..=LAYER_LOCALITY | LAYER_POSTALCODE))
-                        .map(|e| {
-                            let en = normalize_attribute(&e.name);
-                            let agrees = [
-                                comps.locality.as_deref(),
-                                comps.county.as_deref(),
-                                comps.region.as_deref(),
-                                comps.postcode.as_deref(),
-                                comps.country.as_deref(),
-                            ]
-                            .into_iter()
-                            .flatten()
-                            .any(|v| normalize_attribute(v) == en);
-                            if agrees { 1.2 } else { 0.0 }
-                        })
-                        .sum::<f64>()
-                        .min(2.4);
-                    // Also use matched admin entities from the query itself if local admin blocks didn't cover it.
-                    enrich_components_from_matched(&mut comps, &matched_ents);
-                    comps.housenumber = Some(hn.to_string());
-                    comps.street = Some(st.name.clone());
-                    comps.unit = unit_display.clone();
+                    if buckets.is_empty() {
+                        continue;
+                    }
 
-                    let name = format!("{hn} {}", st.name);
-                    let label = format_address_label(&name, &comps);
+                    let has_leading_hn = unmapped_hns.iter().any(|(idx, lh)| {
+                        *idx < amr.start
+                            && is_house_number_adjacent(&tokens, *idx, amr.start, amr.len)
+                            && lh.len() <= 5
+                            && (*idx >= 64 || (query_zip_mask & (1u64 << *idx)) == 0)
+                    });
+
+                    for (tok_idx, hn) in &unmapped_hns {
+                        if !is_house_number_adjacent(&tokens, *tok_idx, amr.start, amr.len) {
+                            continue;
+                        }
+                        if *tok_idx >= amr.start + amr.len
+                            && *tok_idx < 64
+                            && (query_zip_mask & (1u64 << *tok_idx)) != 0
+                            && (has_leading_hn || hn.len() >= 5)
+                        {
+                            continue;
+                        }
+                        let (eff_hn, unit_extra) =
+                            effective_housenumber_for_street(&tokens, *tok_idx, hn, amr.start);
+                        let range_opt = parse_adjacent_house_range(&tokens, *tok_idx, amr.start);
+                        let hn_cands = collect_street_hn_candidates(
+                            &tokens,
+                            *tok_idx,
+                            hn,
+                            amr.start,
+                            interp.mask | unit_mask,
+                        );
+                        let mut extra_mask = if *tok_idx < 64 { 1u64 << *tok_idx } else { 0 };
+                        if unit_extra > 0 && (*tok_idx + 1) < 64 {
+                            extra_mask |= 1u64 << (*tok_idx + 1);
+                        }
+                        if let Some((_, _, end_idx)) = &range_opt {
+                            if *end_idx < 64 {
+                                extra_mask |= 1u64 << *end_idx;
+                            }
+                        }
+                        if let Some((_, prev_idx)) = try_hyphenated_zone_prefix(
+                            &tokens,
+                            *tok_idx,
+                            &eff_hn,
+                            interp.mask | unit_mask,
+                        ) {
+                            if prev_idx < 64 {
+                                extra_mask |= 1u64 << prev_idx;
+                            }
+                        }
+
+                        for (street_norm, mut segs) in buckets.iter().map(|(k, v)| (k, v.clone())) {
+                            if let Some((ala, alo)) = anchor_center {
+                                segs.sort_by(|a, b| {
+                                    haversine_meters(a.lat, a.lon, ala, alo)
+                                        .total_cmp(&haversine_meters(b.lat, b.lon, ala, alo))
+                                });
+                            }
+                            segs.truncate(16);
+
+                            let street_dir = extract_street_directional(street_norm);
+                            let dir_adj = directional_concordance_adjust(q_dir, street_dir);
+                            let mut full_mask = interp.mask | extra_mask;
+                            if dir_outside && q_dir.is_some() && q_dir == street_dir {
+                                if amr.start > 0 && (amr.start - 1) < 64 {
+                                    full_mask |= 1u64 << (amr.start - 1);
+                                }
+                                let end = amr.start + amr.len;
+                                if end < tokens.len()
+                                    && end < 64
+                                    && canonical_dir_str(&tokens[end]) == street_dir
+                                {
+                                    full_mask |= 1u64 << end;
+                                }
+                            }
+
+                            // Pool loaded ADDR rows across all sibling segments of this street!
+                            let mut pooled_addrs: Vec<&TxgAddr> = Vec::new();
+                            for st in &segs {
+                                if let Some(list) = addr_by_street.get(&(si, st.hilbert_id)) {
+                                    pooled_addrs.extend(list.iter());
+                                }
+                            }
+
+                            let display_hn = range_opt
+                                .as_ref()
+                                .map(|(r, _, _)| r.as_str())
+                                .unwrap_or(eff_hn.as_str());
+                            let primary_st = segs[0];
+                            let resolved = resolve_house_pooled(
+                                &segs,
+                                &hn_cands,
+                                &pooled_addrs,
+                                &query_postcodes,
+                                anchor_center,
+                                fine_unit_center,
+                            );
+
+                            let (lat, lon, match_level, layer_str, apn, addr_pc, addr_boost) =
+                                match resolved {
+                                    Some(HouseHit::Parcel(a)) => (
+                                        a.lat,
+                                        a.lon,
+                                        "parcel",
+                                        "parcel",
+                                        if a.apn.is_empty() {
+                                            None
+                                        } else {
+                                            Some(a.apn.clone())
+                                        },
+                                        if a.postcode.is_empty() {
+                                            None
+                                        } else {
+                                            Some(a.postcode.clone())
+                                        },
+                                        3.8,
+                                    ),
+                                    Some(HouseHit::Rooftop(a)) => (
+                                        a.lat,
+                                        a.lon,
+                                        "rooftop",
+                                        "address",
+                                        None,
+                                        if a.postcode.is_empty() {
+                                            None
+                                        } else {
+                                            Some(a.postcode.clone())
+                                        },
+                                        3.4,
+                                    ),
+                                    Some(HouseHit::Interpolated { lat, lon, postcode }) => (
+                                        lat,
+                                        lon,
+                                        "interpolated",
+                                        "address",
+                                        None,
+                                        postcode,
+                                        2.1,
+                                    ),
+                                    None => {
+                                        let (slat, slon) = snap_street_to_anchor(
+                                            &segs,
+                                            anchor_center,
+                                            fine_unit_center,
+                                        );
+                                        (slat, slon, "street", "street", None, None, 0.6)
+                                    }
+                                };
+
+                            let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
+                            if addr_pc.is_some() {
+                                comps.postcode = addr_pc.clone();
+                            }
+                            let pc_check = addr_pc
+                                .as_deref()
+                                .or(comps.postcode.as_deref())
+                                .map(|pc| postcode_concordance(pc, &query_postcodes))
+                                .unwrap_or(PostcodeConcordance::Unknown);
+                            let pc_adj = match pc_check {
+                                PostcodeConcordance::Exact => 1.6,
+                                PostcodeConcordance::SamePrefix => -0.2,
+                                PostcodeConcordance::Conflict => -2.6,
+                                PostcodeConcordance::Unknown => 0.0,
+                            };
+                            // Fine unit postcode (~50-150 m accuracy, UK/CA/NL) guard: a distant
+                            // rooftop/interpolation > 1.5 km away from the matched unit postcode
+                            // belongs to another town (e.g. Santpoort-Zuid vs 2012ST Haarlem).
+                            let fine_unit_pen = fine_unit_center
+                                .map(|(fla, flo)| {
+                                    let dm = haversine_meters(fla, flo, lat, lon);
+                                    if dm > 1_500.0 {
+                                        -4.2
+                                    } else if dm <= 250.0 {
+                                        1.2
+                                    } else {
+                                        0.0
+                                    }
+                                })
+                                .unwrap_or(0.0);
+
+                            let admin_agree_bonus: f64 = all_matched_ents
+                                .iter()
+                                .filter(|e| {
+                                    matches!(
+                                        e.layer,
+                                        LAYER_COUNTRY..=LAYER_LOCALITY | LAYER_POSTALCODE
+                                    )
+                                })
+                                .map(|e| {
+                                    let en = normalize_attribute(&e.name);
+                                    let agrees = [
+                                        comps.locality.as_deref(),
+                                        comps.county.as_deref(),
+                                        comps.region.as_deref(),
+                                        comps.postcode.as_deref(),
+                                        comps.country.as_deref(),
+                                    ]
+                                    .into_iter()
+                                    .flatten()
+                                    .any(|v| normalize_attribute(v) == en);
+                                    if agrees { 1.3 } else { 0.0 }
+                                })
+                                .sum::<f64>()
+                                .min(2.6);
+
+                            let anchor_bonus = anchor_center
+                                .map(|(ala, alo)| {
+                                    let d_km = haversine_meters(ala, alo, lat, lon) / 1000.0;
+                                    1.8 / (1.0 + d_km / 2.5)
+                                })
+                                .unwrap_or(0.0);
+
+                            enrich_components_from_matched(&mut comps, &all_matched_ents);
+                            comps.housenumber = Some(display_hn.to_string());
+                            comps.street = Some(primary_st.name.clone());
+                            comps.unit = unit_display.clone();
+
+                            let covered = (full_mask.count_ones() as f64).min(meaningful_count);
+                            let coverage = covered / meaningful_count;
+                            let conflicting_toks: Vec<String> = tokens
+                                .iter()
+                                .enumerate()
+                                .filter(|&(i, t)| {
+                                    i < 64
+                                        && ((full_mask | unit_mask) & (1u64 << i)) == 0
+                                        && !is_zip_plus4_extension(&tokens, i)
+                                        && !is_house_number_prefix(&tokens, i)
+                                        && !texspace_text::is_stopword(t)
+                                })
+                                .map(|(_, t)| t.clone())
+                                .collect();
+
+                            let name = format!("{display_hn} {}", primary_st.name);
+                            let label = format_address_label(&name, &comps);
+                            let focus_bias = focus_proximity_bias(focus_pt, lat, lon);
+                            let score = coverage * 5.2
+                                + (interp.idf_sum / 14.0).min(2.5)
+                                + compactness * 0.55
+                                + primary_st.popularity() * 0.45
+                                + addr_boost
+                                + admin_agree_bonus
+                                + anchor_bonus
+                                + pc_adj
+                                + fine_unit_pen
+                                + dir_adj
+                                + (avg_text_score - 1.0) * 1.5
+                                + focus_bias
+                                - dropped_zip_penalty
+                                - (conflicting_toks.len() as f64) * 0.40;
+                            let conf = (score / 12.8).clamp(0.15, 0.99);
+
+                            candidates.push(TxgHit {
+                                label,
+                                name,
+                                lat,
+                                lon,
+                                layer: layer_str.to_string(),
+                                match_level: match_level.to_string(),
+                                confidence: (conf * 1000.0).round() / 1000.0,
+                                score: (score * 1000.0).round() / 1000.0,
+                                shard_id: root.shard_id.clone(),
+                                housenumber: Some(display_hn.to_string()),
+                                unit: unit_display.clone(),
+                                apn,
+                                postcode: comps.postcode.clone(),
+                                highlights: Vec::new(),
+                                matched_tokens: matched_toks.clone(),
+                                conflicting_tokens: conflicting_toks,
+                                components: Some(comps),
+                            });
+                            emitted_address = true;
+                        }
+                    }
+                }
+            }
+
+            // 2. Non-address / POI / station / street / admin candidate emission.
+            if !emitted_address {
+                // Pick the most specific AMR group (highest specificity / rarest entity_count),
+                // never letting a broad city/country AMR drown out a matched station/POI/street!
+                let mut scored_ents: Vec<(&TxgEntity, f64)> = Vec::new();
+                for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+                    let amr = &amrs[amr_idx];
+                    let amr_norm = &amr.row.norm;
+                    let amr_rarity = amr.row.idf();
+                    for &e in group {
+                        let en = normalize_attribute(&e.name);
+                        let exact_name = if en == *amr_norm {
+                            1.8
+                        } else if en.starts_with(amr_norm.as_str()) {
+                            0.8
+                        } else {
+                            0.0
+                        };
+                        let spec = (layer_specificity_rank(e.layer) as f64) * 0.35;
+                        let fine_pc_boost =
+                            if e.layer == LAYER_POSTALCODE && is_fine_unit_postcode(amr_norm) {
+                                2.2
+                            } else if e.layer == LAYER_POSTALCODE {
+                                0.8
+                            } else {
+                                0.0
+                            };
+                        let anchor_b = anchor_center
+                            .map(|(ala, alo)| {
+                                let d_km = haversine_meters(ala, alo, e.lat, e.lon) / 1000.0;
+                                1.4 / (1.0 + d_km / 3.0)
+                            })
+                            .unwrap_or(0.0);
+                        let s = spec
+                            + fine_pc_boost
+                            + exact_name
+                            + (amr_rarity / 8.0).min(1.6)
+                            + (amr.len as f64).min(4.0) * 0.35
+                            + e.popularity() * 1.1
+                            + anchor_b;
+                        scored_ents.push((e, s));
+                    }
+                }
+                scored_ents.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for (primary, ent_bonus) in scored_ents.into_iter().take(3) {
+                    let (lat, lon) = if primary.layer == LAYER_STREET {
+                        snap_street_to_anchor(&[primary], anchor_center, fine_unit_center)
+                    } else {
+                        (primary.lat, primary.lon)
+                    };
+                    let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
+                    enrich_components_from_matched(&mut comps, &all_matched_ents);
+                    if primary.layer == LAYER_STREET {
+                        comps.street = Some(primary.name.clone());
+                    } else if primary.layer == LAYER_LOCALITY && comps.locality.is_none() {
+                        comps.locality = Some(primary.name.clone());
+                    } else if primary.layer == LAYER_POSTALCODE && comps.postcode.is_none() {
+                        comps.postcode = Some(primary.name.clone());
+                    }
+                    let conflicting_toks: Vec<String> = tokens
+                        .iter()
+                        .enumerate()
+                        .filter(|&(i, t)| {
+                            i < 64
+                                && ((interp.mask | unit_mask) & (1u64 << i)) == 0
+                                && !is_zip_plus4_extension(&tokens, i)
+                                && !is_house_number_prefix(&tokens, i)
+                                && !texspace_text::is_stopword(t)
+                        })
+                        .map(|(_, t)| t.clone())
+                        .collect();
+                    let covered = (interp.mask.count_ones() as f64).min(meaningful_count);
+                    let coverage = covered / meaningful_count;
+                    let label = format_address_label(&primary.name, &comps);
                     let focus_bias = focus_proximity_bias(focus_pt, lat, lon);
                     let score = coverage * 5.2
                         + (interp.idf_sum / 14.0).min(2.5)
-                        + compactness * 0.6
-                        + st.popularity() * 0.6
-                        + addr_boost
-                        + admin_agree_bonus
+                        + compactness * 0.5
+                        + (ent_bonus * 0.45)
+                        + (avg_text_score - 1.0) * 1.5
                         + focus_bias
-                        - (conflicting_toks.len() as f64) * 0.45;
-                    let conf = (score / 11.2).clamp(0.15, 0.99);
-
+                        - dropped_zip_penalty
+                        - (conflicting_toks.len() as f64) * 0.40;
+                    let conf = (score / 11.0).clamp(0.12, 0.96);
                     candidates.push(TxgHit {
                         label,
-                        name,
+                        name: primary.name.clone(),
                         lat,
                         lon,
-                        layer: layer_str.to_string(),
-                        match_level: match_level.to_string(),
+                        layer: layer_name(primary.layer).to_string(),
+                        match_level: layer_name(primary.layer).to_string(),
                         confidence: (conf * 1000.0).round() / 1000.0,
                         score: (score * 1000.0).round() / 1000.0,
                         shard_id: root.shard_id.clone(),
-                        housenumber: Some(hn.to_string()),
+                        housenumber: None,
                         unit: unit_display.clone(),
-                        apn,
+                        apn: None,
                         postcode: comps.postcode.clone(),
                         highlights: Vec::new(),
                         matched_tokens: matched_toks.clone(),
-                        conflicting_tokens: conflicting_toks.clone(),
+                        conflicting_tokens: conflicting_toks,
                         components: Some(comps),
                     });
                 }
-            } else {
-                let primary = matched_ents[0];
-                let mut comps = resolve_txg_admin_hierarchy(macros, locals, primary.lat, primary.lon);
-                enrich_components_from_matched(&mut comps, &matched_ents);
-                if primary.layer == LAYER_STREET {
-                    comps.street = Some(primary.name.clone());
-                } else if primary.layer == LAYER_LOCALITY && comps.locality.is_none() {
-                    comps.locality = Some(primary.name.clone());
-                } else if primary.layer == LAYER_POSTALCODE && comps.postcode.is_none() {
-                    comps.postcode = Some(primary.name.clone());
-                }
-                let label = format_address_label(&primary.name, &comps);
-                let focus_bias = focus_proximity_bias(focus_pt, primary.lat, primary.lon);
-                let spec_bonus = (layer_specificity_rank(primary.layer) as f64) * 0.12;
-                let score = coverage * 5.2
-                    + (interp.idf_sum / 14.0).min(2.5)
-                    + compactness * 0.5
-                    + primary.popularity() * 1.1
-                    + spec_bonus
-                    + focus_bias
-                    - (conflicting_toks.len() as f64) * 0.45;
-                let conf = (score / 10.5).clamp(0.12, 0.96);
-                candidates.push(TxgHit {
-                    label,
-                    name: primary.name.clone(),
-                    lat: primary.lat,
-                    lon: primary.lon,
-                    layer: layer_name(primary.layer).to_string(),
-                    match_level: layer_name(primary.layer).to_string(),
-                    confidence: (conf * 1000.0).round() / 1000.0,
-                    score: (score * 1000.0).round() / 1000.0,
-                    shard_id: root.shard_id.clone(),
-                    housenumber: None,
-                    unit: unit_display.clone(),
-                    apn: None,
-                    postcode: comps.postcode.clone(),
-                    highlights: Vec::new(),
-                    matched_tokens: matched_toks,
-                    conflicting_tokens: conflicting_toks,
-                    components: Some(comps),
-                });
             }
         }
 
         // Also add any locally rescued fuzzy street hits!
-        if let Some(hn) = housenumber.as_deref() {
-            for (st, sim) in &rescued_streets_by_shard[si] {
-                let addrs = addr_by_street
-                    .get(&(si, st.hilbert_id))
-                    .map(|v| v.as_slice())
-                    .unwrap_or(&[]);
-                let resolved = resolve_house_on_street(st, hn, addrs);
-                let (lat, lon, match_level, layer_str, apn, addr_pc, addr_boost) = match resolved {
-                    Some(HouseHit::Parcel(a)) => (
-                        a.lat,
-                        a.lon,
-                        "parcel",
-                        "parcel",
-                        if a.apn.is_empty() { None } else { Some(a.apn.clone()) },
-                        if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                        3.0,
-                    ),
-                    Some(HouseHit::Rooftop(a)) => (
-                        a.lat,
-                        a.lon,
-                        "rooftop",
-                        "address",
-                        None,
-                        if a.postcode.is_empty() { None } else { Some(a.postcode.clone()) },
-                        2.6,
-                    ),
-                    Some(HouseHit::Interpolated { lat, lon, postcode }) => {
-                        (lat, lon, "interpolated", "address", None, postcode, 1.8)
-                    }
-                    None => (st.lat, st.lon, "street", "street", None, None, 0.4),
-                };
-                let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
-                if comps.postcode.is_none() {
-                    comps.postcode = addr_pc;
+        for (st, hn, sim, rescue_anchor) in &rescued_streets_by_shard[si] {
+            let addrs: Vec<&TxgAddr> = addr_by_street
+                .get(&(si, st.hilbert_id))
+                .map(|v| v.iter().collect())
+                .unwrap_or_default();
+            let hn_cands = vec![hn.clone()];
+            let resolved =
+                resolve_house_pooled(&[st], &hn_cands, &addrs, &query_postcodes, *rescue_anchor, None);
+            let (lat, lon, match_level, layer_str, apn, addr_pc, addr_boost) = match resolved {
+                Some(HouseHit::Parcel(a)) => (
+                    a.lat,
+                    a.lon,
+                    "parcel",
+                    "parcel",
+                    if a.apn.is_empty() {
+                        None
+                    } else {
+                        Some(a.apn.clone())
+                    },
+                    if a.postcode.is_empty() {
+                        None
+                    } else {
+                        Some(a.postcode.clone())
+                    },
+                    3.8,
+                ),
+                Some(HouseHit::Rooftop(a)) => (
+                    a.lat,
+                    a.lon,
+                    "rooftop",
+                    "address",
+                    None,
+                    if a.postcode.is_empty() {
+                        None
+                    } else {
+                        Some(a.postcode.clone())
+                    },
+                    3.4,
+                ),
+                Some(HouseHit::Interpolated { lat, lon, postcode }) => {
+                    (lat, lon, "interpolated", "address", None, postcode, 1.9)
                 }
-                comps.housenumber = Some(hn.to_string());
-                comps.street = Some(st.name.clone());
-                comps.unit = unit_display.clone();
-                let name = format!("{hn} {}", st.name);
-                let label = format_address_label(&name, &comps);
-                let score = 4.6 + sim * 2.5 + addr_boost + focus_proximity_bias(focus_pt, lat, lon);
-                let conf = (score / 11.2).clamp(0.35, 0.95);
-                candidates.push(TxgHit {
-                    label,
-                    name,
-                    lat,
-                    lon,
-                    layer: layer_str.to_string(),
-                    match_level: match_level.to_string(),
-                    confidence: (conf * 1000.0).round() / 1000.0,
-                    score: (score * 1000.0).round() / 1000.0,
-                    shard_id: root.shard_id.clone(),
-                    housenumber: Some(hn.to_string()),
-                    unit: unit_display.clone(),
-                    apn,
-                    postcode: comps.postcode.clone(),
-                    highlights: Vec::new(),
-                    matched_tokens: vec![normalize_attribute(&st.name)],
-                    conflicting_tokens: Vec::new(),
-                    components: Some(comps),
-                });
+                None => (st.lat, st.lon, "street", "street", None, None, 0.4),
+            };
+            let mut comps = resolve_txg_admin_hierarchy(macros, locals, lat, lon);
+            if addr_pc.is_some() {
+                comps.postcode = addr_pc.clone();
             }
+            let pc_adj = match addr_pc
+                .as_deref()
+                .or(comps.postcode.as_deref())
+                .map(|pc| postcode_concordance(pc, &query_postcodes))
+                .unwrap_or(PostcodeConcordance::Unknown)
+            {
+                PostcodeConcordance::Exact => 1.6,
+                PostcodeConcordance::SamePrefix => -0.2,
+                PostcodeConcordance::Conflict => -2.4,
+                PostcodeConcordance::Unknown => 0.0,
+            };
+            comps.housenumber = Some(hn.clone());
+            comps.street = Some(st.name.clone());
+            comps.unit = unit_display.clone();
+            let name = format!("{hn} {}", st.name);
+            let label = format_address_label(&name, &comps);
+            let anchor_b = rescue_anchor
+                .map(|(ala, alo)| {
+                    let d_km = haversine_meters(ala, alo, lat, lon) / 1000.0;
+                    1.6 / (1.0 + d_km / 2.5)
+                })
+                .unwrap_or(0.0);
+            let score = 5.2
+                + sim * 3.0
+                + addr_boost
+                + pc_adj
+                + anchor_b
+                + focus_proximity_bias(focus_pt, lat, lon);
+            let conf = (score / 11.2).clamp(0.35, 0.95);
+            candidates.push(TxgHit {
+                label,
+                name,
+                lat,
+                lon,
+                layer: layer_str.to_string(),
+                match_level: match_level.to_string(),
+                confidence: (conf * 1000.0).round() / 1000.0,
+                score: (score * 1000.0).round() / 1000.0,
+                shard_id: root.shard_id.clone(),
+                housenumber: Some(hn.clone()),
+                unit: unit_display.clone(),
+                apn,
+                postcode: comps.postcode.clone(),
+                highlights: Vec::new(),
+                matched_tokens: vec![normalize_attribute(&st.name)],
+                conflicting_tokens: Vec::new(),
+                components: Some(comps),
+            });
         }
     }
 
@@ -1803,6 +2408,7 @@ pub fn step_autocomplete(
         }));
     }
 
+    let mut derived_focus_pt = focus_pt;
     let (shard_path, root_hint) = match target {
         TxgTarget::SingleShard { shard_path } => (shard_path.clone(), None),
         TxgTarget::Routed { router_path } => {
@@ -1821,12 +2427,18 @@ pub fn step_autocomplete(
                     }));
                 }
             } else {
-                // Route via prefix lookup in `router.txg`.
+                // Route via prefix lookup in `router.txg` — when trailing city/region prefix
+                // (`ctx_prefix`, e.g. `"san f"` or `"san fran"`) is present, intersect with
+                // `router.txg` admin prefix blocks ranked by population so unfocused checkout
+                // autocomplete (`"4865 Mission St San F"`) jumps directly to the right metro shard!
                 let mut bm = 0u128;
                 for f in find_str_prefix_fences(&router.attr_fences, &street_prefix, 2) {
-                    if let Some(rows) =
-                        cache.get_router_attr_block(router_path, router.compression, f.block, &mut missing)?
-                    {
+                    if let Some(rows) = cache.get_router_attr_block(
+                        router_path,
+                        router.compression,
+                        f.block,
+                        &mut missing,
+                    )? {
                         for r in rows {
                             if r.attr_norm.starts_with(&street_prefix) {
                                 bm |= r.shard_mask;
@@ -1834,11 +2446,45 @@ pub fn step_autocomplete(
                         }
                     }
                 }
+                let mut admin_matches: Vec<RouterAdminRow> = Vec::new();
+                if let Some(ref ctx) = ctx_prefix {
+                    if ctx.len() >= 2 {
+                        for f in router.find_admin_prefix_blocks(ctx, 2) {
+                            if let Some(rows) = cache.get_router_admin_block(
+                                router_path,
+                                router.compression,
+                                f.block,
+                                &mut missing,
+                            )? {
+                                for r in rows {
+                                    if r.name_norm.starts_with(ctx.as_str()) {
+                                        admin_matches.push(r);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if !missing.is_empty() {
                     return Ok(Step::NeedRanges(missing));
                 }
-                let bit = if bm != 0 { bm.trailing_zeros() as usize } else { 0 };
-                let Some(sd) = router.shards.get(bit) else {
+                let chosen_idx = if !admin_matches.is_empty() {
+                    admin_matches.sort_by(|a, b| {
+                        let a_in = bm == 0 || ((bm >> (a.shard_idx as u32).min(127)) & 1) != 0;
+                        let b_in = bm == 0 || ((bm >> (b.shard_idx as u32).min(127)) & 1) != 0;
+                        b_in.cmp(&a_in)
+                            .then_with(|| b.pop_q8.cmp(&a.pop_q8))
+                            .then_with(|| a.name_norm.len().cmp(&b.name_norm.len()))
+                    });
+                    let best = &admin_matches[0];
+                    derived_focus_pt = Some((best.lat, best.lon));
+                    best.shard_idx as usize
+                } else if bm != 0 {
+                    bm.trailing_zeros() as usize
+                } else {
+                    0
+                };
+                let Some(sd) = router.shards.get(chosen_idx) else {
                     return Ok(Step::Done(TxgSearchResponse {
                         query: prefix.to_string(),
                         count: 0,
@@ -1850,6 +2496,7 @@ pub fn step_autocomplete(
             }
         }
     };
+    let focus_pt = derived_focus_pt;
 
     let Some(root) = cache.ensure_shard(&shard_path, root_hint, &mut missing)? else {
         return Ok(Step::NeedRanges(missing));
@@ -2119,9 +2766,22 @@ pub fn step_autocomplete(
 
 #[derive(Clone, Debug)]
 struct SpanCandidate {
-    norm: String,
+    start: usize,
+    len: usize,
     mask: u64,
-    token_len: usize,
+    raw_norm: String,
+    /// `(lookup_norm, text_score, is_exact, is_coemit)`
+    lookups: Vec<(String, f64, bool, bool)>,
+}
+
+#[derive(Clone, Debug)]
+struct MatchedAmr {
+    start: usize,
+    len: usize,
+    mask: u64,
+    text_score: f64,
+    exact: bool,
+    row: AttrRow,
 }
 
 #[derive(Clone, Debug)]
@@ -2136,100 +2796,97 @@ struct Interp {
 struct ShardInterpPlan {
     #[allow(dead_code)]
     shard_idx: usize,
-    interp_entities: Vec<(Interp, Vec<u32>)>,
+    interp_entities: Vec<(Interp, Vec<Vec<u32>>)>,
     entity_ids: Vec<u32>,
     rescue_s2_cells: Vec<u64>,
 }
 
-fn detect_housenumber(tokens: &[String]) -> (Option<String>, Option<usize>) {
-    if tokens.len() < 2 {
-        return (None, None);
-    }
-    let first = &tokens[0];
-    if looks_like_housenumber(first) {
-        return (Some(normalize_housenumber(first)), Some(0));
-    }
-    // European pattern: `<street> <housenumber> ...` (e.g. `Friedrichstraße 43, Berlin`)
-    for (i, tok) in tokens.iter().enumerate().take(tokens.len().min(5)).skip(1) {
-        if looks_like_housenumber(tok) && tok.len() <= 4 && !looks_like_postcode(tok) {
-            return (Some(normalize_housenumber(tok)), Some(i));
-        }
-    }
-    (None, None)
-}
-
-fn looks_like_housenumber(tok: &str) -> bool {
-    let norm = normalize_housenumber(tok);
-    if norm.is_empty() || norm.len() > 6 {
-        return false;
-    }
-    let digits: String = norm.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() || digits.len() > 5 {
-        return false;
-    }
-    let Ok(v) = digits.parse::<u64>() else {
-        return false;
-    };
-    (1..=99_999).contains(&v) && norm.chars().filter(|c| c.is_ascii_alphabetic()).count() <= 1
-}
-
-fn looks_like_postcode(tok: &str) -> bool {
-    tok.len() == 5 && tok.chars().all(|c| c.is_ascii_digit())
-}
-
-fn enumerate_query_spans(tokens: &[String], hn_idx: Option<usize>) -> Vec<SpanCandidate> {
-    let mut out = Vec::new();
-    let mut seen: HashSet<(String, u64)> = HashSet::new();
-    let n = tokens.len().min(60);
-
-    for i in 0..n {
-        if Some(i) == hn_idx {
+fn build_query_spans(tokens: &[String], unit_mask: u64, paren_mask: u64) -> Vec<SpanCandidate> {
+    let subseqs = enumerate_subsequences_with_paren(tokens, 8, unit_mask, paren_mask);
+    let mut out = Vec::with_capacity(subseqs.len());
+    for sub in subseqs {
+        if sub.text.len() < 2 {
             continue;
         }
-        let mut mask = 0u64;
-        let mut parts: Vec<&str> = Vec::new();
-        for (j, tok) in tokens.iter().enumerate().take((i + 4).min(n)).skip(i) {
-            if Some(j) == hn_idx {
-                break;
+        let mut lookups: Vec<(String, f64, bool, bool)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut push_lk = |norm: String, score: f64, exact: bool, coemit: bool| {
+            if norm.len() >= 2 && seen.insert(norm.clone()) {
+                lookups.push((norm, score, exact, coemit));
             }
-            mask |= 1u64 << j;
-            parts.push(tok);
-            let raw = parts.join(" ");
-            let norm = normalize_attribute(&raw);
-            if norm.len() < 2 {
-                continue;
-            }
-            if seen.insert((norm.clone(), mask)) {
-                out.push(SpanCandidate {
-                    norm: norm.clone(),
-                    mask,
-                    token_len: parts.len(),
-                });
-            }
-            // Strip directional prefix variant (`n mission st` -> `mission st`).
-            if let Some(stripped) = strip_directional_affix(&norm) {
-                if stripped.len() >= 2 && seen.insert((stripped.clone(), mask)) {
-                    out.push(SpanCandidate {
-                        norm: stripped,
-                        mask,
-                        token_len: parts.len(),
-                    });
+        };
+
+        // 1. Verbatim exact subsequence.
+        push_lk(sub.text.clone(), 1.0, true, false);
+
+        // 2. Co-emitted structural street aliases (directional swaps, Romance article drops,
+        //    North American highways + NB/SB/EB/WB/SVRD frontage roads, Germanic decompounding).
+        //    Keep synthetic divided-highway `eastbound`/`westbound`/`northbound`/`southbound`
+        //    aliases below the base highway score when the query did NOT specify `nb`/`sb`/`eb`/`wb`,
+        //    so `5145 N FM 620` prefers `North Farm to Market 620` while still resolving
+        //    `11300 E US 290 Hwy` -> `East United States Highway 290 Westbound`!
+        let query_has_bound = sub.text.split_whitespace().any(|t| {
+            matches!(
+                t,
+                "nb" | "sb" | "eb" | "wb" | "northbound" | "southbound" | "eastbound" | "westbound"
+            )
+        });
+        if sub.len >= 2 {
+            for alias in street_coemit_aliases(&sub.text)
+                .into_iter()
+                .chain(decompound_street_variants(&sub.text))
+            {
+                let is_synthetic_bound = !query_has_bound
+                    && (alias.ends_with(" eastbound")
+                        || alias.ends_with(" westbound")
+                        || alias.ends_with(" northbound")
+                        || alias.ends_with(" southbound"));
+                if is_synthetic_bound {
+                    push_lk(alias, 0.94, false, true);
+                } else {
+                    push_lk(alias, 0.99, true, true);
                 }
             }
-            // Non-Latin romanization variants.
-            if !raw.is_ascii() {
-                for rom in romanize_to_latin_variants(&raw) {
-                    let rn = normalize_attribute(&rom);
-                    if rn.len() >= 2 && seen.insert((rn.clone(), mask)) {
-                        out.push(SpanCandidate {
-                            norm: rn,
-                            mask,
-                            token_len: parts.len(),
-                        });
-                    }
-                }
+        } else {
+            for alias in decompound_street_variants(&sub.text) {
+                push_lk(alias, 0.99, true, true);
             }
         }
+
+        // 3. Compound variants (transit station aliases, Lithuanian/intl suffixes, merged/split
+        //    compound names, Dutch `2012st` <-> `2012 st`).
+        for cand in generate_compound_variants(&sub) {
+            let coemit = cand.contains("bound")
+                || cand.contains("service rd")
+                || cand.contains("station");
+            push_lk(cand, 0.96, false, coemit);
+        }
+
+        // 4. Fuzzy street-suffix canonicalization (`"fell streat"` -> `"fell st"`).
+        if let Some(fixed) = fuzzy_canonicalize_suffix_subseq(&sub.text) {
+            push_lk(fixed, 0.94, false, false);
+        }
+
+        // 5. Stripped directional prefix fallback (`"n mission st"` -> `"mission st"`).
+        if let Some(stripped) = strip_directional_affix(&sub.text) {
+            push_lk(stripped, 0.92, false, false);
+        }
+
+        // 6. Non-Latin romanization variants.
+        if !sub.text.is_ascii() {
+            for rom in romanize_to_latin_variants(&sub.text) {
+                let rn = normalize_attribute(&rom);
+                push_lk(rn, 0.95, false, true);
+            }
+        }
+
+        out.push(SpanCandidate {
+            start: sub.start,
+            len: sub.len,
+            mask: sub.mask,
+            raw_norm: sub.text,
+            lookups,
+        });
     }
     out
 }
@@ -2240,21 +2897,43 @@ fn route_query_shards(
     router_path: &str,
     router: &RouterRoot,
     cache: &mut TxgCache,
+    tokens: &[String],
     spans: &[SpanCandidate],
     focus_pt: Option<(f64, f64)>,
     missing: &mut Vec<RangeReq>,
 ) -> Result<Option<RoutedShardList>> {
     let mut needed: Vec<BlockRef> = Vec::new();
     for sc in spans {
-        if let Some(f) = router.find_attr_block(&sc.norm) {
-            if !needed.contains(&f.block) {
-                needed.push(f.block);
+        if sc.len == 1
+            && sc.raw_norm.len() <= 3
+            && sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        if is_polish_postcode_pl_tail(tokens, sc.start, sc.len) {
+            continue;
+        }
+        if sc.start > 0 && is_generic_facility_phrase(&sc.raw_norm) {
+            continue;
+        }
+        // In router.txg, only look up primary verbatim + structural exact/co-emit aliases
+        // (avoids fetching noisy stripped-directional / fuzzy-suffix blocks from the global router).
+        for (lk, score, is_exact, is_coemit) in &sc.lookups {
+            if !*is_exact && !*is_coemit && *score < 0.95 {
+                continue;
+            }
+            if let Some(f) = router.find_attr_block(lk) {
+                if !needed.contains(&f.block) {
+                    needed.push(f.block);
+                }
             }
         }
     }
     let mut block_map: HashMap<u64, Vec<AttrShardRow>> = HashMap::new();
     for bref in needed {
-        if let Some(rows) = cache.get_router_attr_block(router_path, router.compression, bref, missing)? {
+        if let Some(rows) =
+            cache.get_router_attr_block(router_path, router.compression, bref, missing)?
+        {
             block_map.insert(bref.offset, rows);
         }
     }
@@ -2262,33 +2941,115 @@ fn route_query_shards(
         return Ok(None);
     }
 
-    // Score each shard by total distinct token bitmask covered across matched routing attributes.
-    let mut shard_masks: Vec<u64> = vec![0u64; router.shards.len()];
-    let mut shard_weight: Vec<f64> = vec![0.0; router.shards.len()];
+    let lookup_mask = |key: &str| -> Option<u128> {
+        let f = router.find_attr_block(key)?;
+        let rows = block_map.get(&f.block.offset)?;
+        let idx = rows.binary_search_by(|r| r.attr_norm.as_str().cmp(key)).ok()?;
+        Some(rows[idx].shard_mask)
+    };
+
+    // Identify tokens covered by a matched 2-token street phrase (`"baker st"`) so incidental
+    // 1-token town collisions (`"baker"`) are down-weighted.
+    let mut street_phrase_mask = 0u64;
     for sc in spans {
-        let Some(f) = router.find_attr_block(&sc.norm) else {
+        if sc.len != 2 {
             continue;
-        };
-        let Some(rows) = block_map.get(&f.block.offset) else {
+        }
+        let ends_street = sc
+            .raw_norm
+            .split_whitespace()
+            .last()
+            .is_some_and(is_bare_street_affix);
+        if !ends_street {
             continue;
-        };
-        if let Ok(idx) = rows.binary_search_by(|r| r.attr_norm.as_str().cmp(&sc.norm)) {
-            let sm = rows[idx].shard_mask;
-            let pop = sm.count_ones().max(1) as f64;
-            let idf = (128.0 / pop).ln() + 1.0;
-            let mut m = sm;
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                if bit < router.shards.len() {
-                    shard_masks[bit] |= sc.mask;
-                    shard_weight[bit] += idf * (sc.token_len as f64);
-                }
-                m &= m - 1;
-            }
+        }
+        if sc.lookups.iter().any(|(lk, _, _, _)| lookup_mask(lk).is_some()) {
+            street_phrase_mask |= sc.mask;
         }
     }
 
-    let mut ranked: Vec<(usize, u32, f64)> = (0..router.shards.len())
+    let n = router.shards.len();
+    let mut shard_masks: Vec<u64> = vec![0u64; n];
+    let mut shard_weight: Vec<f64> = vec![0.0; n];
+    let mut shard_has_postal: Vec<bool> = vec![false; n];
+
+    for sc in spans {
+        if sc.len == 1
+            && sc.raw_norm.len() <= 3
+            && sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        if is_polish_postcode_pl_tail(tokens, sc.start, sc.len) {
+            continue;
+        }
+        if sc.start > 0 && is_generic_facility_phrase(&sc.raw_norm) {
+            continue;
+        }
+        if sc.len == 1
+            && matches!(sc.raw_norm.as_str(), "no" | "nr" | "us")
+            && tokens.get(sc.start + 1).is_some_and(|t| {
+                !t.is_empty() && t.len() <= 3 && t.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            continue;
+        }
+        if sc.len == 1 && is_zip_plus4_extension(tokens, sc.start) {
+            continue;
+        }
+
+        let is_postal_sub = (sc.len == 1
+            && (is_international_postal_token(&sc.raw_norm)
+                || (sc.raw_norm.len() == 4
+                    && sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
+                    && sc.start > 0)))
+            || (sc.len == 2
+                && sc.raw_norm.len() >= 6
+                && sc
+                    .raw_norm
+                    .split_whitespace()
+                    .all(|p| p.bytes().all(|b| b.is_ascii_alphanumeric()))
+                && sc.raw_norm.bytes().any(|b| b.is_ascii_digit())
+                && is_international_postal_token(&sc.raw_norm.replace(' ', "")));
+
+        let Some(sm) = sc.lookups.iter().find_map(|(lk, _, _, _)| lookup_mask(lk)) else {
+            continue;
+        };
+        let shard_cnt = sm.count_ones().max(1) as f64;
+        let subspan_factor = if sc.len == 1 && (sc.mask & street_phrase_mask) == sc.mask {
+            0.15
+        } else {
+            1.0
+        };
+        let base_w = (sc.len as f64).min(2.0) / shard_cnt;
+        let weight = if is_postal_sub {
+            base_w.max(0.55) * subspan_factor
+        } else {
+            base_w * subspan_factor
+        };
+
+        let mut m = sm;
+        while m != 0 {
+            let bit = m.trailing_zeros() as usize;
+            if bit < n {
+                shard_masks[bit] |= sc.mask;
+                shard_weight[bit] += weight;
+                if is_postal_sub {
+                    shard_has_postal[bit] = true;
+                }
+            }
+            m &= m - 1;
+        }
+    }
+
+    // Co-occurrence boost: a shard matching BOTH a postal code AND >= 1 other token gets +1.25.
+    for i in 0..n {
+        if shard_has_postal[i] && shard_masks[i].count_ones() >= 2 {
+            shard_weight[i] += 1.25;
+        }
+    }
+
+    let mut ranked: Vec<(usize, u32, f64)> = (0..n)
         .filter(|&i| shard_masks[i] != 0)
         .map(|i| {
             let cov = shard_masks[i].count_ones();
@@ -2301,10 +3062,18 @@ fn route_query_shards(
             (i, cov, shard_weight[i] + prox)
         })
         .collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.total_cmp(&a.2)));
+    // Rank by weighted score + coverage together so a single lucky noisy POI on another continent
+    // cannot beat a shard with matching postcode + city + country!
+    ranked.sort_by(|a, b| {
+        let sa = (a.1 as f64) * 1.15 + a.2;
+        let sb = (b.1 as f64) * 1.15 + b.2;
+        sb.total_cmp(&sa).then_with(|| b.1.cmp(&a.1))
+    });
 
-    // Keep top 2 shards (or 1 when #1 strictly covers more query tokens than #2!).
-    let take_n = if ranked.len() >= 2 && ranked[0].1 > ranked[1].1 {
+    let take_n = if ranked.len() >= 2
+        && ranked[0].1 > ranked[1].1
+        && ranked[0].2 >= ranked[1].2
+    {
         1
     } else {
         ranked.len().min(2)
@@ -2328,30 +3097,46 @@ fn route_query_shards(
     Ok(Some(out))
 }
 
-fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Vec<Interp> {
+fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<Interp> {
     if amrs.is_empty() {
         return Vec::new();
     }
-    // Sort highest-IDF, longest-span attributes first to prune DFS aggressively.
-    let mut order: Vec<usize> = (0..amrs.len()).collect();
+    // Keep up to top 3 AMRs per distinct token mask so single-token postcodes/cities are NEVER
+    // crowded out by 20 overlapping multi-token street aliases!
+    let mut by_mask: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+    for (idx, amr) in amrs.iter().enumerate() {
+        by_mask.entry(amr.mask).or_default().push(idx);
+    }
+    let mut order: Vec<usize> = Vec::new();
+    for mut group in by_mask.into_values() {
+        group.sort_by(|&a, &b| {
+            amrs[b]
+                .exact
+                .cmp(&amrs[a].exact)
+                .then_with(|| amrs[b].text_score.total_cmp(&amrs[a].text_score))
+                .then_with(|| amrs[b].row.idf_q8.cmp(&amrs[a].row.idf_q8))
+        });
+        group.truncate(4);
+        order.extend(group);
+    }
     order.sort_by(|&a, &b| {
         amrs[b]
-            .0
-            .token_len
-            .cmp(&amrs[a].0.token_len)
-            .then_with(|| amrs[b].1.idf_q8.cmp(&amrs[a].1.idf_q8))
+            .len
+            .cmp(&amrs[a].len)
+            .then_with(|| amrs[b].exact.cmp(&amrs[a].exact))
+            .then_with(|| amrs[b].row.idf_q8.cmp(&amrs[a].row.idf_q8))
     });
-    order.truncate(24);
+    order.truncate(48);
 
     let mut out: Vec<Interp> = Vec::new();
     let mut states = 0usize;
-    let max_states = 400usize;
+    let max_states = 1_500usize;
 
     #[allow(clippy::too_many_arguments)]
     fn dfs(
         pos: usize,
         order: &[usize],
-        amrs: &[(SpanCandidate, AttrRow)],
+        amrs: &[MatchedAmr],
         cur_indices: &mut Vec<usize>,
         cur_mask: u64,
         cur_idf: f64,
@@ -2372,7 +3157,7 @@ fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Ve
                 focus_area_sr: fp.area_steradians(),
             });
         }
-        if cur_indices.len() >= 5 {
+        if cur_indices.len() >= 6 {
             return;
         }
         for k in pos..order.len() {
@@ -2380,15 +3165,15 @@ fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Ve
                 break;
             }
             let ai = order[k];
-            let (sc, row) = &amrs[ai];
-            if (cur_mask & sc.mask) != 0 {
+            let amr = &amrs[ai];
+            if (cur_mask & amr.mask) != 0 {
                 continue;
             }
             *states += 1;
             let next_fp = match cur_focus {
-                None => row.footprint.clone(),
+                None => amr.row.footprint.clone(),
                 Some(fp) => {
-                    let inter = fp.intersect(&row.footprint);
+                    let inter = fp.intersect(&amr.row.footprint);
                     if inter.is_empty() {
                         continue;
                     }
@@ -2401,8 +3186,8 @@ fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Ve
                 order,
                 amrs,
                 cur_indices,
-                cur_mask | sc.mask,
-                cur_idf + row.idf(),
+                cur_mask | amr.mask,
+                cur_idf + amr.row.idf() * amr.text_score,
                 Some(&next_fp),
                 states,
                 max_states,
@@ -2413,7 +3198,18 @@ fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Ve
     }
 
     let mut cur = Vec::new();
-    dfs(0, &order, amrs, &mut cur, 0, 0.0, None, &mut states, max_states, &mut out);
+    dfs(
+        0,
+        &order,
+        amrs,
+        &mut cur,
+        0,
+        0.0,
+        None,
+        &mut states,
+        max_states,
+        &mut out,
+    );
 
     out.sort_by(|a, b| {
         b.mask
@@ -2422,9 +3218,21 @@ fn run_texspace_dfs(amrs: &[(SpanCandidate, AttrRow)], max_results: usize) -> Ve
             .then_with(|| b.idf_sum.total_cmp(&a.idf_sum))
             .then_with(|| a.focus_area_sr.total_cmp(&b.focus_area_sr))
     });
-    // Deduplicate identical `(mask, amr_indices)` plans.
-    out.truncate(max_results);
-    out
+    // Keep at most 2 distinct interpretations per identical token bitmask so diverse street aliases
+    // and postcode/commune combinations all survive into Stage 4!
+    let mut mask_counts: HashMap<u64, usize> = HashMap::new();
+    let mut deduped: Vec<Interp> = Vec::with_capacity(max_results);
+    for interp in out {
+        let cnt = mask_counts.entry(interp.mask).or_insert(0);
+        if *cnt < 2 {
+            *cnt += 1;
+            deduped.push(interp);
+            if deduped.len() >= max_results {
+                break;
+            }
+        }
+    }
+    deduped
 }
 
 fn footprint_to_ranges(fp: &S2Footprint) -> Vec<(u64, u64)> {
@@ -2442,22 +3250,125 @@ fn cell_overlaps_ranges(cell: u64, ranges: &[(u64, u64)]) -> bool {
     let cid = CellId(cell);
     let cmin = cid.range_min().0;
     let cmax = cid.range_max().0;
-    ranges.iter().any(|&(rmin, rmax)| cmin <= rmax && cmax >= rmin)
+    ranges
+        .iter()
+        .any(|&(rmin, rmax)| cmin <= rmax && cmax >= rmin)
 }
 
 #[inline]
 fn block_overlaps_ranges(first: u64, last: u64, ranges: &[(u64, u64)]) -> bool {
     let fmin = CellId(first).range_min().0;
     let lmax = CellId(last).range_max().0;
-    ranges.iter().any(|&(rmin, rmax)| fmin <= rmax && lmax >= rmin)
+    ranges
+        .iter()
+        .any(|&(rmin, rmax)| fmin <= rmax && lmax >= rmin)
 }
 
-fn count_unmatched_tokens(tokens: &[String], hn_idx: Option<usize>, mask: u64) -> usize {
-    tokens
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| Some(*i) != hn_idx && (mask & (1u64 << (*i).min(63))) == 0)
-        .count()
+type InterpAnchors = (Option<(f64, f64)>, Option<(f64, f64)>);
+
+/// Narrowest administrative container anchor for spatial tiebreaking inside an interpretation.
+/// Returns `(anchor_center, fine_unit_postcode_center)`.
+/// Fine unit postcodes (UK/CA/NL ~50-150 m) outrank all broader admin layers!
+fn compute_interp_anchor(
+    interp: &Interp,
+    per_amr_hids: &[Vec<u32>],
+    amrs: &[MatchedAmr],
+    ent_map: &HashMap<u32, TxgEntity>,
+) -> InterpAnchors {
+    let mut best: Option<(u8, f64, (f64, f64))> = None;
+    let mut fine_unit_pt: Option<(f64, f64)> = None;
+    for (&amr_idx, hids) in interp.amr_indices.iter().zip(per_amr_hids.iter()) {
+        let amr = &amrs[amr_idx];
+        if attr_has_street_suffix(&amr.row.norm) {
+            continue;
+        }
+        let area_sr = amr.row.footprint.area_steradians().max(1e-11);
+        let is_fine_pc = is_fine_unit_postcode(&amr.row.norm) || (area_sr > 0.0 && area_sr < 4.0e-9);
+        let group_has_loc = hids.iter().filter_map(|id| ent_map.get(id)).any(|e| {
+            matches!(e.layer, LAYER_LOCALITY | LAYER_MACROHOOD)
+        });
+        for e in hids.iter().filter_map(|id| ent_map.get(id)) {
+            if e.layer == LAYER_POSTALCODE && is_fine_pc && fine_unit_pt.is_none() {
+                fine_unit_pt = Some((e.lat, e.lon));
+            }
+            let rank = match e.layer {
+                LAYER_POSTALCODE if is_fine_pc => 6,
+                LAYER_LOCALITY if e.popularity() < 0.72 && area_sr < 5.0e-6 => 5,
+                LAYER_POSTALCODE => 4,
+                LAYER_NEIGHBOURHOOD if !group_has_loc => 3,
+                LAYER_MACROHOOD => 2,
+                LAYER_LOCALITY => 1,
+                _ => 0,
+            };
+            if rank == 0 {
+                continue;
+            }
+            let pop = e.popularity();
+            let better = match best {
+                None => true,
+                Some((br, bp, _)) => rank > br || (rank == br && pop > bp),
+            };
+            if better {
+                best = Some((rank, pop, (e.lat, e.lon)));
+            }
+        }
+    }
+    let anchor = best
+        .map(|(_, _, pt)| pt)
+        .or_else(|| interp.focus.approx_center());
+    (anchor, fine_unit_pt)
+}
+
+fn collect_street_hn_candidates(
+    tokens: &[String],
+    tok_idx: usize,
+    hn: &str,
+    street_start: usize,
+    covered_mask: u64,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push_u = |s: String| {
+        if !s.is_empty() && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    let (eff_hn, _) = effective_housenumber_for_street(tokens, tok_idx, hn, street_start);
+    if let Some((range_hn, end_hn, end_idx)) =
+        parse_adjacent_house_range(tokens, tok_idx, street_start)
+    {
+        let a_str = tokens[tok_idx].as_str();
+        let b_str = tokens[end_idx].as_str();
+        let n1: u32 = a_str.parse().unwrap_or(0);
+        let n2: u32 = b_str.parse().unwrap_or(0);
+        let is_short_same_parity =
+            a_str.len() == 1 && b_str.len() <= 2 && n2 > n1 && (n1 % 2 == n2 % 2);
+        let prefers_block_lot = (a_str.len() >= 2 || b_str.len() >= 3)
+            && (b_str.starts_with('0') || n2 <= n1 || (n1 % 2 != n2 % 2));
+        push_u(range_hn);
+        if !is_short_same_parity && a_str.len() <= 3 && (2..=4).contains(&b_str.len()) {
+            let joined = format!("{a_str}{b_str}");
+            if prefers_block_lot {
+                push_u(joined);
+                push_u(eff_hn.clone());
+                push_u(end_hn);
+            } else {
+                push_u(eff_hn.clone());
+                push_u(end_hn);
+                push_u(joined);
+            }
+        } else {
+            push_u(eff_hn.clone());
+            push_u(end_hn);
+        }
+    } else if let Some((zone_hn, _)) =
+        try_hyphenated_zone_prefix(tokens, tok_idx, &eff_hn, covered_mask)
+    {
+        push_u(zone_hn);
+        push_u(eff_hn);
+    } else {
+        push_u(eff_hn);
+    }
+    out
 }
 
 enum HouseHit<'a> {
@@ -2470,35 +3381,91 @@ enum HouseHit<'a> {
     },
 }
 
-fn resolve_house_on_street<'a>(
-    street: &TxgEntity,
-    hn: &str,
-    addrs: &'a [TxgAddr],
+/// Pool exact/interpolated address resolution across all sibling segments of a street name,
+/// preferring postcode-concordant rooftops closest to `anchor_center`!
+fn resolve_house_pooled<'a>(
+    segs: &[&TxgEntity],
+    hn_cands: &[String],
+    addrs: &[&'a TxgAddr],
+    query_postcodes: &[String],
+    anchor_center: Option<(f64, f64)>,
+    fine_unit_center: Option<(f64, f64)>,
 ) -> Option<HouseHit<'a>> {
-    let hn_norm = normalize_housenumber(hn);
-    // 1. Exact parcel or rooftop hit.
-    if let Some(exact) = addrs
-        .iter()
-        .find(|a| normalize_housenumber(&a.housenumber) == hn_norm)
-    {
-        return Some(if exact.is_parcel {
-            HouseHit::Parcel(exact)
+    let dist_to_anchor = |lat: f64, lon: f64| -> f64 {
+        anchor_center
+            .map(|(ala, alo)| haversine_meters(ala, alo, lat, lon))
+            .unwrap_or(0.0)
+    };
+
+    // 1. Exact parcel / rooftop match across candidate house numbers (range, block-lot, primary).
+    // IMPORTANT: Hyphenated building ranges (`"2-40"`, `"7-9"`) MUST match verbatim (NEVER strip
+    // `-` via `normalize_housenumber`, which would turn `"2-40"` into `"240"` or `"7-9"` into `"79"`!).
+    // Candidate priority `ci` (exact `"2-40"` > start `"2"` > end `"40"`) takes precedence over
+    // distance within the same postcode tier.
+    let mut best_exact: Option<(u8, usize, f64, &'a TxgAddr)> = None;
+    for (ci, cand) in hn_cands.iter().enumerate() {
+        let is_hyphen_range = cand.contains('-');
+        let hn_norm = if is_hyphen_range {
+            cand.trim().to_ascii_lowercase()
         } else {
-            HouseHit::Rooftop(exact)
-        });
+            normalize_housenumber(cand)
+        };
+        for &a in addrs {
+            let matched = if is_hyphen_range {
+                a.housenumber.trim().eq_ignore_ascii_case(&hn_norm)
+            } else {
+                normalize_housenumber(&a.housenumber) == hn_norm
+            };
+            if !matched {
+                continue;
+            }
+            let pc_conc = postcode_concordance(&a.postcode, query_postcodes);
+            let pc_tier = match pc_conc {
+                PostcodeConcordance::Exact => 0u8,
+                PostcodeConcordance::Unknown => 1u8,
+                PostcodeConcordance::SamePrefix => 2u8,
+                PostcodeConcordance::Conflict => 3u8,
+            };
+            // Fine unit postcode (~50-150 m): demote rooftops > 1.5 km away from unit postcode.
+            let unit_pen = fine_unit_center
+                .filter(|&(fla, flo)| haversine_meters(fla, flo, a.lat, a.lon) > 1_500.0)
+                .map(|_| 4u8)
+                .unwrap_or(0u8);
+            let kind_tier = if a.is_parcel { 0u8 } else { 1u8 };
+            let tier = (pc_tier + unit_pen) * 2 + kind_tier;
+            let d = dist_to_anchor(a.lat, a.lon);
+            let better = match best_exact {
+                None => true,
+                Some((bt, bci, bd, _)) => {
+                    tier < bt || (tier == bt && (ci < bci || (ci == bci && d < bd)))
+                }
+            };
+            if better {
+                best_exact = Some((tier, ci, d, a));
+            }
+        }
     }
-    // 2. Numeric bracket interpolation between two rooftop anchors on the same street!
-    let target_num: i64 = hn_norm
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect::<String>()
-        .parse()
-        .ok()?;
-    let mut below: Option<(i64, &TxgAddr)> = None;
-    let mut above: Option<(i64, &TxgAddr)> = None;
-    for a in addrs {
-        let Ok(n) = a
-            .housenumber
+    // Accept non-conflicting exact rooftops immediately (`pc_tier <= 2` and within fine unit postcode).
+    // If the ONLY exact rooftop actively conflicts with the query postcode (e.g. Paris 75001 vs
+    // Saint-Ouen 93400, Brooklyn 11215 vs Manhattan 10014), try postcode-concordant interpolation
+    // inside the requested postcode FIRST!
+    if let Some((tier, _, _, exact)) = best_exact {
+        if tier < 6 {
+            return Some(if exact.is_parcel {
+                HouseHit::Parcel(exact)
+            } else {
+                HouseHit::Rooftop(exact)
+            });
+        }
+    }
+
+    // 2. Numeric bracket interpolation between rooftop anchors on the pooled street!
+    for cand in hn_cands {
+        if cand.contains('-') {
+            continue;
+        }
+        let hn_norm = normalize_housenumber(cand);
+        let Ok(target_num) = hn_norm
             .chars()
             .take_while(|c| c.is_ascii_digit())
             .collect::<String>()
@@ -2506,59 +3473,200 @@ fn resolve_house_on_street<'a>(
         else {
             continue;
         };
-        if n < target_num && below.is_none_or(|(bn, _)| n > bn) {
-            below = Some((n, a));
-        } else if n > target_num && above.is_none_or(|(an, _)| n < an) {
-            above = Some((n, a));
+
+        for only_matching_pc in [true, false] {
+            if only_matching_pc && query_postcodes.is_empty() {
+                continue;
+            }
+            let mut below: Option<(i64, f64, &TxgAddr)> = None;
+            let mut above: Option<(i64, f64, &TxgAddr)> = None;
+            for &a in addrs {
+                let pc_conc = postcode_concordance(&a.postcode, query_postcodes);
+                if only_matching_pc && pc_conc != PostcodeConcordance::Exact {
+                    continue;
+                }
+                if !only_matching_pc && pc_conc == PostcodeConcordance::Conflict {
+                    continue;
+                }
+                if let Some((fla, flo)) = fine_unit_center {
+                    if haversine_meters(fla, flo, a.lat, a.lon) > 1_500.0 {
+                        continue;
+                    }
+                }
+                let Ok(n) = a
+                    .housenumber
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse::<i64>()
+                else {
+                    continue;
+                };
+                let da = dist_to_anchor(a.lat, a.lon);
+                if n < target_num {
+                    let better = below.is_none_or(|(bn, bd, _)| n > bn || (n == bn && da < bd));
+                    if better {
+                        below = Some((n, da, a));
+                    }
+                } else if n > target_num {
+                    let better = above.is_none_or(|(an, ad, _)| n < an || (n == an && da < ad));
+                    if better {
+                        above = Some((n, da, a));
+                    }
+                }
+            }
+            if let (Some((bn, _, ba)), Some((an, _, aa))) = (below, above) {
+                if an > bn
+                    && (an - bn) <= 1_000
+                    && haversine_meters(ba.lat, ba.lon, aa.lat, aa.lon) <= 2_500.0
+                {
+                    let t = ((target_num - bn) as f64 / (an - bn) as f64).clamp(0.0, 1.0);
+                    let lat = ba.lat + t * (aa.lat - ba.lat);
+                    let lon = ba.lon + t * (aa.lon - ba.lon);
+                    let pc = if !ba.postcode.is_empty() {
+                        Some(ba.postcode.clone())
+                    } else if !aa.postcode.is_empty() {
+                        Some(aa.postcode.clone())
+                    } else {
+                        None
+                    };
+                    return Some(HouseHit::Interpolated {
+                        lat,
+                        lon,
+                        postcode: pc,
+                    });
+                }
+            }
+            let nearest = [below, above]
+                .into_iter()
+                .flatten()
+                .min_by(|a, b| {
+                    (a.0 - target_num)
+                        .abs()
+                        .cmp(&(b.0 - target_num).abs())
+                        .then_with(|| a.1.total_cmp(&b.1))
+                });
+            if let Some((n, _, a)) = nearest {
+                if (n - target_num).abs() <= 40 {
+                    return Some(HouseHit::Interpolated {
+                        lat: a.lat,
+                        lon: a.lon,
+                        postcode: if a.postcode.is_empty() {
+                            None
+                        } else {
+                            Some(a.postcode.clone())
+                        },
+                    });
+                }
+            }
         }
     }
-    if let (Some((bn, ba)), Some((an, aa))) = (below, above) {
-        if an > bn && (an - bn) <= 400 && haversine_meters(ba.lat, ba.lon, aa.lat, aa.lon) <= 1_200.0 {
-            let t = ((target_num - bn) as f64 / (an - bn) as f64).clamp(0.0, 1.0);
-            let lat = ba.lat + t * (aa.lat - ba.lat);
-            let lon = ba.lon + t * (aa.lon - ba.lon);
-            let pc = if !ba.postcode.is_empty() {
-                Some(ba.postcode.clone())
-            } else if !aa.postcode.is_empty() {
-                Some(aa.postcode.clone())
-            } else {
-                None
-            };
+
+    // 3. Snap bare street polyline onto `fine_unit_center` / `anchor_center` when close (e.g.
+    //    Manhattan `6th Ave` inside `10014`, Saint-Ouen `Rue Jean-Jacques Rousseau` inside `93400`),
+    //    before falling back to a postcode-conflicting exact rooftop in another city!
+    if !segs.is_empty() {
+        let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
+        if anchor_center.is_none_or(|(ala, alo)| haversine_meters(ala, alo, lat, lon) <= 2_500.0) {
             return Some(HouseHit::Interpolated {
                 lat,
                 lon,
-                postcode: pc,
+                postcode: None,
             });
         }
     }
-    // 3. Nearest anchor extrapolation within +/- 20 numbers.
-    let nearest = [below, above]
-        .into_iter()
-        .flatten()
-        .min_by_key(|(n, _)| (n - target_num).abs());
-    if let Some((n, a)) = nearest {
-        if (n - target_num).abs() <= 20 {
-            return Some(HouseHit::Interpolated {
-                lat: a.lat,
-                lon: a.lon,
-                postcode: if a.postcode.is_empty() {
-                    None
-                } else {
-                    Some(a.postcode.clone())
-                },
-            });
-        }
+    if let Some((_, _, _, exact)) = best_exact {
+        return Some(if exact.is_parcel {
+            HouseHit::Parcel(exact)
+        } else {
+            HouseHit::Rooftop(exact)
+        });
     }
-    // 4. Midpoint of street polyline if available.
-    if !street.polyline.is_empty() {
-        let mid = street.polyline[street.polyline.len() / 2];
+    if !segs.is_empty() {
+        let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
         return Some(HouseHit::Interpolated {
-            lat: mid.0,
-            lon: mid.1,
+            lat,
+            lon,
             postcode: None,
         });
     }
     None
+}
+
+fn snap_street_to_anchor(
+    segs: &[&TxgEntity],
+    anchor_center: Option<(f64, f64)>,
+    fine_unit_center: Option<(f64, f64)>,
+) -> (f64, f64) {
+    let project_onto_segs = |ala: f64, alo: f64| -> Option<(f64, (f64, f64))> {
+        let mut best: Option<(f64, (f64, f64))> = None;
+        for st in segs {
+            if st.polyline.len() >= 2 {
+                let cos_lat = ala.to_radians().cos().abs().max(0.2);
+                for w in st.polyline.windows(2) {
+                    let (a_la, a_lo) = w[0];
+                    let (b_la, b_lo) = w[1];
+                    let dx = (b_lo - a_lo) * cos_lat;
+                    let dy = b_la - a_la;
+                    let denom = dx * dx + dy * dy;
+                    let t = if denom > 1e-18 {
+                        (((alo - a_lo) * cos_lat * dx + (ala - a_la) * dy) / denom).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let pla = a_la + t * (b_la - a_la);
+                    let plo = a_lo + t * (b_lo - a_lo);
+                    let d = haversine_meters(ala, alo, pla, plo);
+                    if best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, (pla, plo)));
+                    }
+                }
+            } else {
+                let d = haversine_meters(ala, alo, st.lat, st.lon);
+                if best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, (st.lat, st.lon)));
+                }
+            }
+        }
+        best
+    };
+
+    // For fine unit postcodes (UK/CA/NL ~50-150 m): project onto street if within 150 m,
+    // otherwise snap straight to the unit postcode centroid (within 5 km)!
+    if let Some((fla, flo)) = fine_unit_center {
+        if let Some((d, pt)) = project_onto_segs(fla, flo) {
+            if d <= 150.0 {
+                return pt;
+            }
+            if d <= 5_000.0 {
+                return (fla, flo);
+            }
+        }
+    }
+
+    if let Some((ala, alo)) = anchor_center {
+        if let Some((d, pt)) = project_onto_segs(ala, alo) {
+            if d <= 5_000.0 {
+                return pt;
+            }
+        }
+    }
+    let st = segs[0];
+    if !st.polyline.is_empty() {
+        st.polyline[st.polyline.len() / 2]
+    } else {
+        (st.lat, st.lon)
+    }
+}
+
+fn resolve_house_on_street<'a>(
+    street: &TxgEntity,
+    hn: &str,
+    addrs: &'a [TxgAddr],
+) -> Option<HouseHit<'a>> {
+    let refs: Vec<&'a TxgAddr> = addrs.iter().collect();
+    let cands = vec![hn.to_string()];
+    resolve_house_pooled(&[street], &cands, &refs, &[], None, None)
 }
 
 /// Boundary-respecting admin hierarchy resolver (exact PIP + 120m polygon exclusion +
@@ -2756,7 +3864,7 @@ fn enrich_components_from_matched(comps: &mut TxgComponents, matched: &[&TxgEnti
     for e in matched {
         match e.layer {
             LAYER_LOCALITY if comps.locality.is_none() => comps.locality = Some(e.name.clone()),
-            LAYER_POSTALCODE => comps.postcode = Some(e.name.clone()),
+            LAYER_POSTALCODE if comps.postcode.is_none() => comps.postcode = Some(e.name.clone()),
             LAYER_REGION if comps.region.is_none() => comps.region = Some(e.name.clone()),
             LAYER_COUNTRY if comps.country.is_none() => comps.country = Some(e.name.clone()),
             _ => {}

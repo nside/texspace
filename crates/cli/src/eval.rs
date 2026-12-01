@@ -1,10 +1,37 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use texspace_engine::{QueryOptions, TexspaceEngine};
 use texspace_spatial::haversine_meters;
+use texspace_txg::{
+    run_sync, step_search, FileRangeSource, TxgCache, TxgQueryOptions, TxgTarget,
+};
+
+pub fn is_txg_path(p: &Path) -> bool {
+    p.join("router.txg").is_file()
+        || p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
+}
+
+struct EvalHit {
+    lat: f64,
+    lon: f64,
+    label: String,
+    match_type: String,
+}
+
+struct EvalRunResult {
+    results: Vec<EvalHit>,
+    total_ms: f64,
+    dfs_ms: f64,
+    rtt_rounds: Option<u32>,
+    bytes_fetched: Option<u64>,
+}
 
 #[derive(Deserialize)]
 struct EvalFixture {
@@ -74,20 +101,113 @@ pub fn run_eval(
     max_drop_pct: f64,
     verbose: bool,
 ) -> Result<()> {
-    let engine = TexspaceEngine::open(db_path)?;
     let raw = std::fs::read_to_string(fixture_path)
         .with_context(|| format!("reading fixture {}", fixture_path.display()))?;
     let fixture: EvalFixture = serde_json::from_str(&raw)?;
 
+    let txg_mode = is_txg_path(db_path);
     if let Some(desc) = &fixture.description {
         println!("Eval: {desc}");
     }
     println!(
-        "Running {} queries (top_k={}, db={})\n",
+        "Running {} queries (top_k={}, {}={})\n",
         fixture.queries.len(),
         top_k,
+        if txg_mode { "txg" } else { "db" },
         db_path.display()
     );
+
+    let run_results: Vec<EvalRunResult> = if txg_mode {
+        let (base_dir, target) =
+            if db_path.file_name().and_then(|s| s.to_str()) == Some("router.txg") {
+                (
+                    db_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
+                    TxgTarget::Routed {
+                        router_path: "router.txg".to_string(),
+                    },
+                )
+            } else if db_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
+            {
+                let name = db_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("shard.txg")
+                    .to_string();
+                (
+                    db_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
+                    TxgTarget::SingleShard { shard_path: name },
+                )
+            } else {
+                (
+                    db_path.to_path_buf(),
+                    TxgTarget::Routed {
+                        router_path: "router.txg".to_string(),
+                    },
+                )
+            };
+        let txg_opts = TxgQueryOptions {
+            limit: top_k.max(5),
+            ..TxgQueryOptions::default()
+        };
+        let src = FileRangeSource::new(&base_dir);
+        fixture
+            .queries
+            .par_iter()
+            .map_init(TxgCache::new, |cache, q| -> Result<EvalRunResult> {
+                let t0 = Instant::now();
+                let resp = run_sync(cache, &src, |c| step_search(&target, c, &q.query, &txg_opts))?;
+                let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                let hits = resp
+                    .results
+                    .into_iter()
+                    .map(|r| EvalHit {
+                        lat: r.lat,
+                        lon: r.lon,
+                        label: r.label,
+                        match_type: r.match_level,
+                    })
+                    .collect();
+                Ok(EvalRunResult {
+                    results: hits,
+                    total_ms: ms,
+                    dfs_ms: ms,
+                    rtt_rounds: Some(resp.range_stats.rtt_rounds),
+                    bytes_fetched: Some(resp.range_stats.bytes_fetched),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        let engine = TexspaceEngine::open(db_path)?;
+        let opts = QueryOptions {
+            limit: top_k.max(5),
+            ..QueryOptions::default()
+        };
+        let mut out = Vec::with_capacity(fixture.queries.len());
+        for q in &fixture.queries {
+            let resp = engine.query(&q.query, &opts)?;
+            let hits = resp
+                .results
+                .into_iter()
+                .map(|r| EvalHit {
+                    lat: r.lat,
+                    lon: r.lon,
+                    label: r.label,
+                    match_type: r.match_type,
+                })
+                .collect();
+            out.push(EvalRunResult {
+                results: hits,
+                total_ms: resp.timings.total_ms,
+                dfs_ms: resp.timings.texspace_dfs_ms,
+                rtt_rounds: None,
+                bytes_fetched: None,
+            });
+        }
+        out
+    };
 
     let mut lt_50m = 0usize;
     let mut lt_250m = 0usize;
@@ -101,18 +221,21 @@ pub fn run_eval(
 
     let mut latencies_ms: Vec<f64> = Vec::with_capacity(fixture.queries.len());
     let mut dfs_ms: Vec<f64> = Vec::with_capacity(fixture.queries.len());
+    let mut top1_errs_m: Vec<f64> = Vec::with_capacity(fixture.queries.len());
+    let mut rtts_all: Vec<f64> = Vec::new();
+    let mut bytes_all: Vec<f64> = Vec::new();
     let mut by_category: BTreeMap<String, CategoryStats> = BTreeMap::new();
     let mut outcomes: BTreeMap<String, QueryOutcome> = BTreeMap::new();
 
-    let opts = QueryOptions {
-        limit: top_k.max(5),
-        ..QueryOptions::default()
-    };
-
-    for q in &fixture.queries {
-        let resp = engine.query(&q.query, &opts)?;
-        latencies_ms.push(resp.timings.total_ms);
-        dfs_ms.push(resp.timings.texspace_dfs_ms);
+    for (q, resp) in fixture.queries.iter().zip(run_results.iter()) {
+        latencies_ms.push(resp.total_ms);
+        dfs_ms.push(resp.dfs_ms);
+        if let Some(r) = resp.rtt_rounds {
+            rtts_all.push(r as f64);
+        }
+        if let Some(b) = resp.bytes_fetched {
+            bytes_all.push(b as f64);
+        }
 
         let cat = by_category.entry(q.category.clone()).or_insert(CategoryStats {
             total: 0,
@@ -139,13 +262,13 @@ pub fn run_eval(
                     best_error_m: None,
                     top1_match_type: None,
                     top1_label: None,
-                    latency_ms: resp.timings.total_ms,
+                    latency_ms: resp.total_ms,
                 },
             );
             if verbose {
                 println!(
                     "  [MISS] {:<28} ({:<18}) \"{}\" -> NO RESULT ({:.1}ms)",
-                    q.id, q.category, q.query, resp.timings.total_ms
+                    q.id, q.category, q.query, resp.total_ms
                 );
             }
             continue;
@@ -157,6 +280,7 @@ pub fn run_eval(
             resp.results[0].lat,
             resp.results[0].lon,
         );
+        top1_errs_m.push(top1_err);
         let type_ok_top1 = q
             .expected_match_type
             .as_deref()
@@ -229,7 +353,7 @@ pub fn run_eval(
                 best_error_m: Some(best_err),
                 top1_match_type: Some(resp.results[0].match_type.clone()),
                 top1_label: Some(resp.results[0].label.clone()),
-                latency_ms: resp.timings.total_ms,
+                latency_ms: resp.total_ms,
             },
         );
 
@@ -245,7 +369,7 @@ pub fn run_eval(
                 best_res.match_type,
                 best_err,
                 top1_err,
-                resp.timings.total_ms
+                resp.total_ms
             );
         }
     }
@@ -277,6 +401,25 @@ pub fn run_eval(
         lt_250m + lt_2500m,
         lt_250m + lt_2500m + lt_10km,
     );
+    top1_errs_m.sort_unstable_by(|a, b| a.total_cmp(b));
+    let err_p50 = percentile(&top1_errs_m, 0.50);
+    let err_p75 = percentile(&top1_errs_m, 0.75);
+    let err_p90 = percentile(&top1_errs_m, 0.90);
+    let err_p95 = percentile(&top1_errs_m, 0.95);
+    println!(
+        "  Top-1 Error Quantiles: p50={err_p50:.1}m  p75={err_p75:.1}m  p90={err_p90:.1}m  p95={err_p95:.1}m"
+    );
+    if !rtts_all.is_empty() {
+        rtts_all.sort_unstable_by(|a, b| a.total_cmp(b));
+        bytes_all.sort_unstable_by(|a, b| a.total_cmp(b));
+        println!(
+            "  TXG I/O (per-thread warm cache): RTTs p50={:.0} p95={:.0} | bytes p50={:.1} KB p95={:.1} KB",
+            percentile(&rtts_all, 0.50),
+            percentile(&rtts_all, 0.95),
+            percentile(&bytes_all, 0.50) / 1024.0,
+            percentile(&bytes_all, 0.95) / 1024.0,
+        );
+    }
     println!(
         "  Latency: p50={p50:.2}ms  p95={p95:.2}ms  p99={p99:.2}ms | TEXSPACE DFS p50={dfs_p50:.2}ms"
     );

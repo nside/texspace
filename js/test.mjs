@@ -72,6 +72,22 @@ try {
   assert.ok(ac.results[0].highlights?.length > 0);
   console.log("  [OK] US autocmp :", ac.results[0].label, `(${ac.elapsed_ms} ms, ${ac.range_stats.rtt_rounds} RTTs)`);
 
+  const acUnf = await geo.autocomplete("4865 Mission St San Fran", { limit: 3 });
+  assert.ok(acUnf.results[0].label.includes("San Francisco"));
+  console.log("  [OK] Unfocused  :", acUnf.results[0].label, `(${acUnf.elapsed_ms} ms, ${acUnf.range_stats.rtt_rounds} RTTs)`);
+
+  const tw = await geo.search("114臺北市內湖區瑞光路192號10樓", { limit: 1 });
+  assert.equal(tw.results[0].housenumber, "192");
+  console.log("  [OK] TW CJK     :", tw.results[0].label, `(${tw.elapsed_ms} ms, ${tw.range_stats.rtt_rounds} RTTs)`);
+
+  const tube = await geo.search("Hammersmith (H&C Line) Underground Station, London, UK", { limit: 1 });
+  assert.ok(tube.results[0].label.toLowerCase().includes("hammersmith"));
+  console.log("  [OK] UK Tube    :", tube.results[0].label, `(${tube.elapsed_ms} ms, ${tube.range_stats.rtt_rounds} RTTs)`);
+
+  const hwy = await geo.search("11300 E US 290 HWY STE 250 MANOR, TX 78653", { limit: 1 });
+  assert.ok(hwy.results[0].label.includes("Manor"));
+  console.log("  [OK] TX Highway :", hwy.results[0].label, `(${hwy.elapsed_ms} ms, ${hwy.range_stats.rtt_rounds} RTTs)`);
+
   const revSf = await geo.reverse(37.7485, -122.5020, { limit: 2 });
   assert.equal(revSf.results[0].components.locality, "San Francisco");
   console.log("  [OK] SF border  :", revSf.results[0].label, `(${revSf.elapsed_ms} ms, ${revSf.range_stats.rtt_rounds} RTTs)`);
