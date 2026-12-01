@@ -48,8 +48,11 @@ def _locate_library(lib_path: str | Path | None = None) -> Path:
     if env_path and Path(env_path).exists():
         return Path(env_path)
 
+    pkg_dir = Path(__file__).resolve().parent
     pkg_root = Path(__file__).resolve().parents[2]
     search_dirs = [
+        pkg_dir / "_libs",
+        pkg_dir,
         pkg_root / "target" / "release",
         pkg_root / "target" / "debug",
         Path.cwd() / "target" / "release",

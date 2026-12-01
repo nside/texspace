@@ -1,8 +1,9 @@
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use axum::extract::{ConnectInfo, Query, Request, State};
@@ -15,14 +16,15 @@ use rayon::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use texspace_engine::{
-    parse_relational_query, to_compact_nearby_json, to_compact_reverse_json,
-    to_compact_search_json, to_compact_structured_json, to_pelias_geojson,
-    to_pelias_nearby_geojson, to_pelias_reverse_geojson, to_pelias_structured_geojson,
-    CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
+    parse_relational_query, to_compact_autocomplete_json, to_compact_nearby_json,
+    to_compact_reverse_json, to_compact_search_json, to_compact_structured_json,
+    to_pelias_autocomplete_geojson, to_pelias_geojson, to_pelias_nearby_geojson,
+    to_pelias_reverse_geojson, to_pelias_structured_geojson, to_verify_json, CardinalDirection,
+    NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, SearchResponse, StructuredQuery,
     TexspaceEngine,
 };
 use tokio::sync::Semaphore;
-use tracing::info;
+use tracing::{info, warn};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ServerConfig {
@@ -32,13 +34,160 @@ pub struct ServerConfig {
     pub ip_focus_default: bool,
 }
 
+/// Thread-safe hot-swappable engine handle supporting zero-downtime `SIGHUP` and file-change reloads.
+struct EngineSlot {
+    db_path: PathBuf,
+    overlays: Vec<PathBuf>,
+    geoip_path: Option<PathBuf>,
+    tz_path: Option<PathBuf>,
+    current: RwLock<Arc<TexspaceEngine>>,
+    reload_count: AtomicU64,
+    loaded_at_unix: AtomicU64,
+}
+
+impl EngineSlot {
+    fn open(
+        db_path: PathBuf,
+        overlays: Vec<PathBuf>,
+        geoip_path: Option<PathBuf>,
+        tz_path: Option<PathBuf>,
+    ) -> Result<Self> {
+        let engine = open_configured_engine(
+            &db_path,
+            &overlays,
+            geoip_path.as_deref(),
+            tz_path.as_deref(),
+        )?;
+        Ok(Self {
+            db_path,
+            overlays,
+            geoip_path,
+            tz_path,
+            current: RwLock::new(Arc::new(engine)),
+            reload_count: AtomicU64::new(0),
+            loaded_at_unix: AtomicU64::new(now_unix_secs()),
+        })
+    }
+
+    #[inline]
+    fn engine(&self) -> Arc<TexspaceEngine> {
+        self.current
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn reloads(&self) -> u64 {
+        self.reload_count.load(Ordering::Relaxed)
+    }
+
+    fn loaded_at_unix(&self) -> u64 {
+        self.loaded_at_unix.load(Ordering::Relaxed)
+    }
+
+    fn reload(&self, reason: &str) -> Result<u64> {
+        let fresh = open_configured_engine(
+            &self.db_path,
+            &self.overlays,
+            self.geoip_path.as_deref(),
+            self.tz_path.as_deref(),
+        )?;
+        let shards = fresh.metadata().shards.len();
+        {
+            let mut guard = self.current.write().unwrap_or_else(|e| e.into_inner());
+            *guard = Arc::new(fresh);
+        }
+        let n = self.reload_count.fetch_add(1, Ordering::Relaxed) + 1;
+        self.loaded_at_unix
+            .store(now_unix_secs(), Ordering::Relaxed);
+        info!(
+            reason,
+            reloads = n,
+            shards,
+            "hot-reloaded texspace engine with zero downtime"
+        );
+        Ok(n)
+    }
+
+    fn watch_fingerprint(&self) -> Vec<(PathBuf, Option<(u64, u64)>)> {
+        let mut paths = Vec::new();
+        if self.db_path.is_dir() {
+            paths.push(self.db_path.join("router.db"));
+            paths.push(self.db_path.join(".texspace-manifest.json"));
+            paths.push(self.db_path.join("geoip.db"));
+            paths.push(self.db_path.join("tz.db"));
+        } else {
+            paths.push(self.db_path.clone());
+            if let Some(parent) = self.db_path.parent() {
+                paths.push(parent.join(".texspace-manifest.json"));
+                paths.push(parent.join("geoip.db"));
+                paths.push(parent.join("tz.db"));
+            }
+        }
+        if let Some(gp) = &self.geoip_path {
+            paths.push(gp.clone());
+        }
+        if let Some(tp) = &self.tz_path {
+            paths.push(tp.clone());
+        }
+        for ov in &self.overlays {
+            paths.push(ov.clone());
+        }
+        paths
+            .into_iter()
+            .map(|p| {
+                let fp = std::fs::metadata(&p).ok().map(|m| {
+                    let mtime = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    (m.len(), mtime)
+                });
+                (p, fp)
+            })
+            .collect()
+    }
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn open_configured_engine(
+    db_path: &Path,
+    overlays: &[PathBuf],
+    geoip_path: Option<&Path>,
+    tz_path: Option<&Path>,
+) -> Result<TexspaceEngine> {
+    let mut engine = TexspaceEngine::open_with_overlays(db_path, overlays)?;
+    if let Some(gp) = geoip_path {
+        engine.attach_geoip(gp)?;
+    }
+    if let Some(tp) = tz_path {
+        engine.attach_timezone(tp)?;
+    }
+    Ok(engine)
+}
+
 #[derive(Clone)]
 struct AppState {
-    engine: Arc<TexspaceEngine>,
+    engine_slot: Arc<EngineSlot>,
     max_batch_size: usize,
     batch_sem: Arc<Semaphore>,
     cache_seconds: u64,
     ip_focus_default: bool,
+}
+
+impl AppState {
+    #[inline]
+    fn engine(&self) -> Arc<TexspaceEngine> {
+        self.engine_slot.engine()
+    }
 }
 
 type ApiError = (StatusCode, Json<Value>);
@@ -122,6 +271,31 @@ struct StructuredParams {
     format: Option<String>,
     #[serde(default)]
     explain: bool,
+}
+
+#[derive(Deserialize)]
+struct VerifyParams {
+    /// Freeform address string to verify & standardize (alternative to structured fields).
+    text: Option<String>,
+    address: Option<String>,
+    housenumber: Option<String>,
+    street: Option<String>,
+    unit: Option<String>,
+    neighbourhood: Option<String>,
+    locality: Option<String>,
+    county: Option<String>,
+    region: Option<String>,
+    postalcode: Option<String>,
+    country: Option<String>,
+    apn: Option<String>,
+    #[serde(rename = "focus.point.lat")]
+    focus_lat: Option<f64>,
+    #[serde(rename = "focus.point.lon")]
+    focus_lon: Option<f64>,
+    #[serde(rename = "focus.ip", alias = "focus_ip")]
+    focus_ip: Option<String>,
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -248,22 +422,67 @@ pub async fn run_server(
     port: u16,
     cfg: ServerConfig,
 ) -> Result<()> {
-    let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
-    if let Some(gp) = geoip_path {
-        engine.attach_geoip(&gp)?;
-    }
-    if let Some(tp) = tz_path {
-        engine.attach_timezone(&tp)?;
-    }
+    let engine_slot = Arc::new(EngineSlot::open(db_path, overlays, geoip_path, tz_path)?);
     let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
     let max_concurrent_batches = cfg.max_concurrent_batches.clamp(1, 64);
     let state = AppState {
-        engine: Arc::new(engine),
+        engine_slot: engine_slot.clone(),
         max_batch_size,
         batch_sem: Arc::new(Semaphore::new(max_concurrent_batches)),
         cache_seconds: cfg.cache_seconds,
         ip_focus_default: cfg.ip_focus_default,
     };
+
+    // Spawn zero-downtime hot-reload triggers:
+    // 1. Unix SIGHUP (`kill -HUP <pid>` / `systemctl reload texspace`)
+    #[cfg(unix)]
+    {
+        let slot = engine_slot.clone();
+        tokio::spawn(async move {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+                Ok(mut sig) => {
+                    while sig.recv().await.is_some() {
+                        let s = slot.clone();
+                        match tokio::task::spawn_blocking(move || s.reload("sighup")).await {
+                            Ok(Ok(_)) => {}
+                            Ok(Err(e)) => warn!(error = %e, "SIGHUP engine hot-reload failed; keeping active engine"),
+                            Err(e) => warn!(error = %e, "SIGHUP reload task join failed"),
+                        }
+                    }
+                }
+                Err(e) => warn!(error = %e, "could not install SIGHUP hot-reload handler"),
+            }
+        });
+    }
+
+    // 2. Background manifest/router/sidecar mtime watcher (auto-reloads right after `texspace update`)
+    {
+        let slot = engine_slot.clone();
+        tokio::spawn(async move {
+            let mut last_fp = slot.watch_fingerprint();
+            let mut tick = tokio::time::interval(Duration::from_secs(5));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            tick.tick().await;
+            loop {
+                tick.tick().await;
+                let cur_fp = slot.watch_fingerprint();
+                if cur_fp != last_fp {
+                    // Brief settle delay so multi-file `texspace update` atomic renames complete cleanly.
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    let settled_fp = slot.watch_fingerprint();
+                    let s = slot.clone();
+                    match tokio::task::spawn_blocking(move || s.reload("file_watch")).await {
+                        Ok(Ok(_)) => last_fp = settled_fp,
+                        Ok(Err(e)) => {
+                            warn!(error = %e, "file-watch engine hot-reload failed; will retry on next change");
+                            last_fp = settled_fp;
+                        }
+                        Err(e) => warn!(error = %e, "file-watch reload task join failed"),
+                    }
+                }
+            }
+        });
+    }
 
     let app = Router::new()
         .route("/", get(demo_ui))
@@ -277,6 +496,7 @@ pub async fn run_server(
             "/v1/search/structured",
             get(v1_search_structured_get).post(v1_search_structured_post),
         )
+        .route("/v1/verify", get(v1_verify_get).post(v1_verify_post))
         .route("/v1/autocomplete", get(v1_autocomplete))
         .route("/v1/reverse", get(v1_reverse))
         .route("/v1/nearby", get(v1_nearby_get).post(v1_nearby_post))
@@ -296,7 +516,7 @@ pub async fn run_server(
         max_concurrent_batches,
         cache_seconds = cfg.cache_seconds,
         ip_focus_default = cfg.ip_focus_default,
-        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/timezone, /v1/timezone/batch, /v1/meta, /openapi.json, /llms.txt)"
+        "listening for demo UI (/) + Pelias & agent-friendly HTTP requests (/v1/search, /v1/search/structured, /v1/verify, /v1/reverse, /v1/autocomplete, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/timezone, /v1/timezone/batch, /v1/meta, /openapi.json, /llms.txt; SIGHUP + auto file-watch hot-reload enabled)"
     );
     axum::serve(
         listener,
@@ -352,7 +572,7 @@ async fn cors_and_cache_layer(State(state): State<AppState>, req: Request, next:
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
-    let meta = state.engine.metadata();
+    let meta = state.engine().metadata();
     Json(json!({
         "status": "ok",
         "engine": meta.engine,
@@ -365,10 +585,13 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "ip_focus_active": state.ip_focus_default && meta.geoip.is_some(),
         "timezone_loaded": meta.timezone.is_some(),
         "osm_delta": meta.osm_delta,
+        "reloads": state.engine_slot.reloads(),
+        "loaded_at_unix": state.engine_slot.loaded_at_unix(),
         "max_batch_size": state.max_batch_size,
         "endpoints": [
             "/v1/search",
             "/v1/search/structured",
+            "/v1/verify",
             "/v1/autocomplete",
             "/v1/reverse",
             "/v1/nearby",
@@ -385,12 +608,14 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
 }
 
 async fn v1_meta(State(state): State<AppState>) -> Json<Value> {
-    let meta = state.engine.metadata();
+    let meta = state.engine().metadata();
     Json(json!({
         "metadata": meta,
         "max_batch_size": state.max_batch_size,
         "ip_focus_default": state.ip_focus_default,
         "ip_focus_active": state.ip_focus_default && meta.geoip.is_some(),
+        "reloads": state.engine_slot.reloads(),
+        "loaded_at_unix": state.engine_slot.loaded_at_unix(),
         "formats": ["pelias", "compact", "raw"],
         "match_levels": [
             "parcel_apn",
@@ -596,7 +821,7 @@ async fn v1_search(
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
     let focus_ip = params.focus_ip.clone();
     let default_ip_focus = state.ip_focus_default;
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let text = params.text;
 
     let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
@@ -675,7 +900,7 @@ async fn execute_structured_http(
         explain: params.explain,
     };
     let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
-    let engine = state.engine.clone();
+    let engine = state.engine();
 
     let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
         let resolved = resolve_effective_focus(
@@ -702,6 +927,115 @@ async fn execute_structured_http(
     Ok(json_with_focus_headers(body, resolved_focus))
 }
 
+async fn v1_verify_get(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(params): Query<VerifyParams>,
+) -> Result<Response, ApiError> {
+    execute_verify_http(state, peer, headers, params).await
+}
+
+async fn v1_verify_post(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(params): Json<VerifyParams>,
+) -> Result<Response, ApiError> {
+    execute_verify_http(state, peer, headers, params).await
+}
+
+async fn execute_verify_http(
+    state: AppState,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    params: VerifyParams,
+) -> Result<Response, ApiError> {
+    let profile = match params.profile.as_deref() {
+        None => RankingProfile::Delivery,
+        Some(s) => parse_profile_param(Some(s))?,
+    };
+    let explicit_focus = params.focus_lat.zip(params.focus_lon);
+    let focus_ip = params.focus_ip;
+    let default_ip_focus = state.ip_focus_default;
+    let engine = state.engine();
+
+    let has_structured = params.address.is_some()
+        || params.housenumber.is_some()
+        || params.street.is_some()
+        || params.locality.is_some()
+        || params.postalcode.is_some()
+        || params.apn.is_some();
+    let freeform_text = params
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    if freeform_text.is_none() && !has_structured {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_verify_request",
+            "pass 'text' or at least one structured address field (street, housenumber, locality, postalcode, apn)",
+            "Example: GET /v1/verify?text=1735+Market+St+Floor+52+Philadelphia+PA+19103",
+        ));
+    }
+
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let resolved = resolve_effective_focus(
+            &engine,
+            explicit_focus,
+            focus_ip.as_deref(),
+            default_ip_focus,
+            &headers,
+            peer,
+        );
+        if let Some(text) = freeform_text {
+            let opts = QueryOptions {
+                limit: 5,
+                focus_point: resolved.point,
+                profile,
+                ..QueryOptions::default()
+            };
+            let resp = engine.query(&text, &opts)?;
+            Ok((to_verify_json(&resp, &[]), resolved))
+        } else {
+            let req = StructuredQuery {
+                address: params.address,
+                housenumber: params.housenumber,
+                street: params.street,
+                unit: params.unit,
+                neighbourhood: params.neighbourhood,
+                locality: params.locality,
+                county: params.county,
+                region: params.region,
+                postalcode: params.postalcode,
+                country: params.country,
+                apn: params.apn,
+                profile,
+                limit: 5,
+                focus_point: resolved.point,
+                boundary_rect: None,
+                explain: false,
+            };
+            let resp = engine.structured(&req)?;
+            let sr = SearchResponse {
+                query: resp.canonical_query,
+                results: resp.results,
+                timings: resp.timings,
+                explain: resp.explain,
+            };
+            Ok((to_verify_json(&sr, &resp.field_conflicts), resolved))
+        }
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "verify_failed", e.to_string(), "Check address parameters"))?;
+
+    Ok(json_with_focus_headers(body, resolved_focus))
+}
+
 async fn v1_autocomplete(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -720,7 +1054,7 @@ async fn v1_autocomplete(
     let fmt = params.format.clone().unwrap_or_else(|| "pelias".to_string());
     let focus_ip = params.focus_ip.clone();
     let default_ip_focus = state.ip_focus_default;
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let text = params.text;
 
     let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
@@ -734,7 +1068,7 @@ async fn v1_autocomplete(
         );
         opts.focus_point = resolved.point;
         let resp = engine.autocomplete(&text, &opts)?;
-        Ok((format_search_output(&resp, &fmt), resolved))
+        Ok((format_autocomplete_output(&resp, &fmt), resolved))
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
@@ -749,7 +1083,7 @@ async fn v1_geoip(
     headers: HeaderMap,
     Query(params): Query<GeoIpParams>,
 ) -> Result<Json<Value>, ApiError> {
-    if state.engine.geoip_metadata().is_none() {
+    if state.engine().geoip_metadata().is_none() {
         return Err(err_json(
             StatusCode::SERVICE_UNAVAILABLE,
             "geoip_not_loaded",
@@ -764,7 +1098,7 @@ async fn v1_geoip(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| extract_client_ip(&headers, peer));
-    let engine = state.engine.clone();
+    let engine = state.engine();
 
     let res = tokio::task::spawn_blocking(move || engine.geoip(&ip))
         .await
@@ -785,7 +1119,7 @@ async fn v1_geoip_batch(
     State(state): State<AppState>,
     Json(req): Json<GeoIpBatchRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if state.engine.geoip_metadata().is_none() {
+    if state.engine().geoip_metadata().is_none() {
         return Err(err_json(
             StatusCode::SERVICE_UNAVAILABLE,
             "geoip_not_loaded",
@@ -813,7 +1147,7 @@ async fn v1_geoip_batch(
             "Split into smaller chunks",
         ));
     }
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let ips = req.ips;
     let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
         let t0 = Instant::now();
@@ -860,7 +1194,7 @@ async fn v1_timezone(
     State(state): State<AppState>,
     Query(params): Query<TimezoneParams>,
 ) -> Result<Json<Value>, ApiError> {
-    if state.engine.timezone_metadata().is_none() {
+    if state.engine().timezone_metadata().is_none() {
         return Err(err_json(
             StatusCode::SERVICE_UNAVAILABLE,
             "timezone_not_loaded",
@@ -896,7 +1230,7 @@ async fn v1_timezone(
         ));
     }
     let ts = params.timestamp;
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let res = tokio::task::spawn_blocking(move || engine.timezone(lat, lon, ts))
         .await
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "join_error", e.to_string(), "Retry request"))?
@@ -908,7 +1242,7 @@ async fn v1_timezone_batch(
     State(state): State<AppState>,
     Json(req): Json<TimezoneBatchRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if state.engine.timezone_metadata().is_none() {
+    if state.engine().timezone_metadata().is_none() {
         return Err(err_json(
             StatusCode::SERVICE_UNAVAILABLE,
             "timezone_not_loaded",
@@ -938,7 +1272,7 @@ async fn v1_timezone_batch(
     }
     let default_ts = req.timestamp;
     let points = req.points;
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
         let t0 = Instant::now();
         let coords: Vec<(f64, f64, Option<i64>)> = points
@@ -998,7 +1332,7 @@ async fn v1_reverse(
         max_radius_m: params.radius_km.unwrap_or(2.5).clamp(0.05, 50.0) * 1000.0,
     };
     let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
-    let engine = state.engine.clone();
+    let engine = state.engine();
     let lat = params.lat;
     let lon = params.lon;
 
@@ -1092,7 +1426,7 @@ async fn execute_nearby_http(
     let fmt = params.format.unwrap_or_else(|| "pelias".to_string());
     let focus_ip = params.focus_ip;
     let default_ip_focus = state.ip_focus_default;
-    let engine = state.engine.clone();
+    let engine = state.engine();
 
     let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
         let resolved = if req.anchor_point.is_some() {
@@ -1183,7 +1517,7 @@ async fn v1_batch(
     let fmt = req.format.unwrap_or_else(|| "compact".to_string());
     let focus_ip = req.focus_ip;
     let default_ip_focus = state.ip_focus_default;
-    let engine = state.engine.clone();
+    let engine = state.engine();
 
     let items: Vec<_> = req
         .queries
@@ -1266,7 +1600,7 @@ async fn v1_batch(
 }
 
 async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
-    let meta = state.engine.metadata();
+    let meta = state.engine().metadata();
     let shard_names: Vec<&str> = meta.shards.iter().map(|s| s.name.as_str()).collect();
     let body = format!(
         "# texspace — Local Sub-2ms Spatial Geocoding & Search Engine\n\
@@ -1285,8 +1619,9 @@ async fn llms_txt(State(state): State<AppState>) -> impl IntoResponse {
          ## Endpoints\n\
          - `GET /v1/search?text=<query>&size=5&profile=balanced&format=compact` — Freeform geocoding (addresses, APNs/TMKs, intersections, POIs, typos, conflicting cities; defaults to origin-IP proximity sorting, override with `focus.ip=off|auto|<ip>` or `focus.point.lat`/`lon`)\n\
          - `GET|POST /v1/search/structured` — Field-level geocoding (`housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn`, `address`, optional `focus.ip`) with `field_conflicts`\n\
+         - `GET|POST /v1/verify` — Address verification, deliverability grading (`verified_parcel`, `verified_rooftop`, `verified_building`, `interpolated`, `po_box`, `street_only`, `unverified`), standardized postal `formatted_lines`, structured `components`, and machine-readable `corrections`\n\
          - `GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact` — 4-tier reverse geocoding (Parcel PIP -> Address -> POI/Street -> WOF hierarchy)\n\
-         - `GET /v1/autocomplete?text=<prefix>&format=compact` — Sub-2ms incremental typeahead (defaults to origin-IP proximity sorting, override with `focus.point.lat`/`lon` or `focus.ip=off|auto|<ip>`)\n\
+         - `GET /v1/autocomplete?text=<prefix>&format=compact` — Sub-2ms checkout-ready typeahead with UTF-8 `highlights` spans and structured `components` (defaults to origin-IP proximity sorting, override with `focus.point.lat`/`lon` or `focus.ip=off|auto|<ip>`)\n\
          - `GET|POST /v1/nearby?q=hospitals+within+2km+of+SFO&format=compact` — Relational proximity & directional search (`within 2km of`, `near`, `200m north of`, optional `focus.ip`)\n\
          - `POST /v1/batch` — Multi-threaded parallel bulk geocoding (up to 10,000 queries/request; optional top-level `focus_ip`: `\"auto\"`, `\"off\"`, or explicit IP)\n\
          - `GET /v1/geoip?ip=<ipv4|ipv6>` — Sub-millisecond offline IPv4/IPv6 geolocation + ASN lookup (omit `ip` to geolocate caller)\n\
@@ -1373,6 +1708,29 @@ async fn openapi_spec() -> Json<Value> {
                     "operationId": "geocodeStructuredPost",
                     "summary": "Structured field-level geocoding via JSON body",
                     "responses": {"200": {"description": "Structured geocoding results"}}
+                }
+            },
+            "/v1/verify": {
+                "get": {
+                    "operationId": "verifyAddressGet",
+                    "summary": "Verify, standardize, and grade address deliverability with structured components, postal lines, and correction flags",
+                    "parameters": [
+                        {"name": "text", "in": "query", "schema": {"type": "string"}},
+                        {"name": "housenumber", "in": "query", "schema": {"type": "string"}},
+                        {"name": "street", "in": "query", "schema": {"type": "string"}},
+                        {"name": "unit", "in": "query", "schema": {"type": "string"}},
+                        {"name": "locality", "in": "query", "schema": {"type": "string"}},
+                        {"name": "region", "in": "query", "schema": {"type": "string"}},
+                        {"name": "postalcode", "in": "query", "schema": {"type": "string"}},
+                        {"name": "country", "in": "query", "schema": {"type": "string"}},
+                        {"name": "focus.ip", "in": "query", "schema": {"type": "string"}}
+                    ],
+                    "responses": {"200": {"description": "Verification & standardization result"}}
+                },
+                "post": {
+                    "operationId": "verifyAddressPost",
+                    "summary": "Verify and standardize an address via JSON body",
+                    "responses": {"200": {"description": "Verification & standardization result"}}
                 }
             },
             "/v1/reverse": {
@@ -1494,6 +1852,14 @@ fn format_search_output(resp: &texspace_engine::SearchResponse, fmt: &str) -> Va
         "compact" => to_compact_search_json(resp),
         "raw" => serde_json::to_value(resp).unwrap_or_else(|_| to_compact_search_json(resp)),
         _ => to_pelias_geojson(resp),
+    }
+}
+
+fn format_autocomplete_output(resp: &texspace_engine::SearchResponse, fmt: &str) -> Value {
+    match fmt.to_ascii_lowercase().as_str() {
+        "compact" => to_compact_autocomplete_json(resp),
+        "raw" => serde_json::to_value(resp).unwrap_or_else(|_| to_compact_autocomplete_json(resp)),
+        _ => to_pelias_autocomplete_geojson(resp),
     }
 }
 
@@ -1668,5 +2034,83 @@ mod tests {
             resp.headers().get(header::CACHE_CONTROL).unwrap(),
             "private, no-store"
         );
+    }
+
+    #[test]
+    fn engine_slot_hot_reloads_atomically_without_dropping_active_handles() {
+        let dir = std::env::temp_dir().join(format!(
+            "texspace_hot_reload_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("test.db");
+
+        // Build minimal v1 index with one city
+        let b1 = texspace_index::IndexBuilder::new(texspace_index::BuildConfig::default());
+        b1.build(
+            &db,
+            vec![texspace_ingest::RawEntity {
+                source: texspace_ingest::Source::Wof,
+                layer: texspace_ingest::Layer::Locality,
+                source_id: "city:1".into(),
+                name: "AlphaCity".into(),
+                shortcode: String::new(),
+                attributes: vec!["alphacity".into()],
+                lat: 37.77,
+                lon: -122.42,
+                popularity: 0.8,
+                parents: vec![],
+                geometry: geo::Geometry::Point(geo::Point::new(-122.42, 37.77)),
+                point_radius_m: 2000.0,
+            }],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+        let slot = EngineSlot::open(db.clone(), vec![], None, None).unwrap();
+        assert_eq!(slot.reloads(), 0);
+        let old_handle = slot.engine();
+        let r1 = old_handle
+            .query("AlphaCity", &QueryOptions::default())
+            .unwrap();
+        assert_eq!(r1.results.len(), 1);
+
+        // Atomically replace DB on disk with v2 index containing BetaCity
+        let tmp_db = dir.join("test.db.new");
+        let b2 = texspace_index::IndexBuilder::new(texspace_index::BuildConfig::default());
+        b2.build(
+            &tmp_db,
+            vec![texspace_ingest::RawEntity {
+                source: texspace_ingest::Source::Wof,
+                layer: texspace_ingest::Layer::Locality,
+                source_id: "city:2".into(),
+                name: "BetaCity".into(),
+                shortcode: String::new(),
+                attributes: vec!["betacity".into()],
+                lat: 40.71,
+                lon: -74.00,
+                popularity: 0.8,
+                parents: vec![],
+                geometry: geo::Geometry::Point(geo::Point::new(-74.00, 40.71)),
+                point_radius_m: 2000.0,
+            }],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        std::fs::rename(&tmp_db, &db).unwrap();
+
+        let reloads = slot.reload("test").unwrap();
+        assert_eq!(reloads, 1);
+        let new_handle = slot.engine();
+        let r2 = new_handle
+            .query("BetaCity", &QueryOptions::default())
+            .unwrap();
+        assert_eq!(r2.results.len(), 1);
+        assert_eq!(r2.results[0].name, "BetaCity");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

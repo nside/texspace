@@ -1,0 +1,37 @@
+extension:
+  name: texspace
+  description: Offline sub-2ms global geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookup directly in SQL
+  version: 0.4.0
+  language: Rust + C
+  build: custom
+  license: MIT
+  maintainers:
+    - nside
+  excluded_platforms: "wasm_mvp;wasm_eh;wasm_threads"
+
+repo:
+  github: nside/texspace
+  ref: v0.4.0
+
+docs:
+  hello_world: |
+    -- Download a regional or global index once: `texspace pull us_ca --with-all --out data/us_ca`
+    SELECT texspace_geocode('data/us_ca', '4865 Mission St, San Francisco, CA 94112');
+    SELECT texspace_reverse('data/us_ca', 37.72047, -122.43765);
+    SELECT texspace_geoip('data/us_ca', '8.8.8.8');
+    SELECT texspace_timezone('data/us_ca', 37.7749, -122.4194);
+  extended_description: |
+    `texspace` brings vectorized, zero-network spatial geocoding directly into DuckDB SQL
+    via the official DuckDB C Extension API (`v1.2.0` ABI). Backed by a pure-Rust TEXSPACE
+    S2 + memory-mapped SQLite engine with a thread-safe cached-engine pool and Rayon batch
+    parallelism, it exposes six scalar functions:
+
+    - `texspace_geocode(db_path, query)` -> native `STRUCT(found, lat, lon, confidence, label, match_level, housenumber, unit, apn)`
+    - `texspace_geocode_json(db_path, query)` -> compact JSON string with verification & components
+    - `texspace_reverse(db_path, lat, lon)` -> 4-tier reverse geocoding JSON (Parcel PIP -> Rooftop -> Street/POI -> Admin)
+    - `texspace_geoip(db_path, ip)` -> sub-millisecond offline IPv4/IPv6 geolocation + ASN + timezone JSON
+    - `texspace_timezone(db_path, lat, lon)` -> offline IANA timezone + UTC/DST offset + local RFC 3339 time JSON
+    - `texspace_version()` -> extension and engine version string
+
+    Build command (CI / DuckDB Community Extensions):
+    `python3 duckdb/build.py --platform <platform> --version v0.4.0`

@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
   id-token: write
 
 env:
@@ -49,7 +50,7 @@ jobs:
         run: cargo test --workspace --quiet
 
   publish-crates:
-    name: Publish All 7 Crates to crates.io
+    name: Publish All 8 Crates to crates.io
     needs: [verify]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_crates == true
     runs-on: ubuntu-latest
@@ -119,7 +120,7 @@ jobs:
             exit 1
           }
 
-          for pkg in texspace-spatial texspace-text texspace-ingest texspace-index texspace-engine texspace-ffi texspace; do
+          for pkg in texspace-spatial texspace-text texspace-ingest texspace-index texspace-engine texspace-wasm texspace-ffi texspace; do
             publish_one "$pkg"
           done
 
@@ -278,10 +279,104 @@ jobs:
             texspace-android-jni-*.zip
             texspace-android-jni-*.zip.sha256
 
+  build-wasm:
+    name: Browser WASM (texspace-wasm)
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Build Browser WASM web bundle
+        run: |
+          wasm-pack build crates/wasm --target web --release --no-opt --out-dir "../../texspace-wasm-${{ github.ref_name }}"
+          rm -f "texspace-wasm-${{ github.ref_name }}/.gitignore"
+          cp README.md LICENSE ATTRIBUTION.md "texspace-wasm-${{ github.ref_name }}/"
+          tar -czf "texspace-wasm-${{ github.ref_name }}.tar.gz" "texspace-wasm-${{ github.ref_name }}"
+          sha256sum "texspace-wasm-${{ github.ref_name }}.tar.gz" > "texspace-wasm-${{ github.ref_name }}.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-wasm
+          path: |
+            texspace-wasm-*.tar.gz
+            texspace-wasm-*.tar.gz.sha256
+
+  build-python-wheels:
+    name: Python Wheel (${{ matrix.os }} / ${{ matrix.target }})
+    needs: [verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            lib: libtexspace_ffi.so
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            lib: libtexspace_ffi.so
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            lib: libtexspace_ffi.dylib
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            lib: texspace_ffi.dll
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build libtexspace_ffi and bundle platform Python wheel
+        shell: bash
+        run: |
+          cargo build --release -p texspace-ffi --target ${{ matrix.target }}
+          python -m pip install --upgrade pip build wheel setuptools
+          export TEXSPACE_BUNDLE_LIB="$PWD/target/${{ matrix.target }}/release/${{ matrix.lib }}"
+          python -m build --wheel --no-isolation python --outdir wheelhouse
+          ls -lh wheelhouse/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-python-${{ matrix.target }}
+          path: wheelhouse/*.whl
+
+  publish-docker:
+    name: Publish Multi-Arch Docker Image to GHCR
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ghcr.io/nside/texspace
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/nside/texspace:${{ github.ref_name }}
+            ghcr.io/nside/texspace:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   github-release:
     name: Create GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-unix, build-windows, build-ios-xcframework, build-android-jni]
+    needs: [build-unix, build-windows, build-ios-xcframework, build-android-jni, build-wasm, build-python-wheels]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -291,8 +386,19 @@ jobs:
       - name: Generate unified SHA256SUMS.txt
         run: |
           cd dist
-          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip *.whl > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Publish Python wheels to PyPI (when PYPI_API_TOKEN is configured)
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [[ -n "${TWINE_PASSWORD:-}" ]]; then
+            python3 -m pip install --quiet twine
+            python3 -m twine upload --skip-existing dist/*.whl
+          else
+            echo "PYPI_API_TOKEN secret not set; wheels attached to GitHub Release only."
+          fi
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

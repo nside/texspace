@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "texspace"
+version = "0.4.0"
+description = "Sub-2ms offline spatial geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone engine backed by Rust + S2 + mmap SQLite"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Denis Laprise", email = "git@2ni.net" }]
+keywords = ["geocoding", "geospatial", "sqlite", "s2", "geoip", "timezone", "offline", "address-verification"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://texspace.dev"
+Repository = "https://github.com/nside/texspace"
+Documentation = "https://texspace.dev"
+Issues = "https://github.com/nside/texspace/issues"
+
+[tool.setuptools]
+packages = ["texspace"]
+
+[tool.setuptools.package-data]
+texspace = ["_libs/*.so", "_libs/*.dylib", "_libs/*.dll"]

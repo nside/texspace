@@ -4,6 +4,34 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-01
+
+### Added
+- **Address verification, standardization & checkout autocomplete (`crates/engine/src/verification.rs`, `/v1/verify`):**
+  - Added dedicated `GET|POST /v1/verify` endpoint (defaulting to `delivery` profile) plus structured `components`, deliverability grade (`verified_parcel`, `verified_rooftop`, `verified_building`, `interpolated`, `po_box`, `intersection`, `poi`, `street_only`, `postcode_only`, `locality_only`, `unverified`), standardized multi-line postal `formatted_lines`, and machine-readable `corrections` (`extracted_unit`, `corrected_postcode`, `corrected_city`, `corrected_street_typo`, `ignored_conflicting_tokens`, `interpolated_housenumber`, `romanized_script`) across `/v1/search` and `/v1/search/structured`.
+  - Added UTF-8 character offset `highlights` spans and structured `components` to every `/v1/autocomplete` suggestion for drop-in checkout forms.
+- **Default configurable origin-IP proximity sorting (`crates/cli/src/serve.rs`, `crates/engine/src/{router.rs,resolve.rs}`):**
+  - HTTP search endpoints (`/v1/search`, `/v1/autocomplete`, `/v1/search/structured`, `/v1/nearby`, `/v1/batch`) now default to sorting ambiguous results by proximity to the caller's origin IP via offline `geoip.db`, with `Cache-Control: private, no-store` + `Vary` isolation and `X-Texspace-Focus` observability headers.
+  - Configurable server-wide via `--no-ip-focus` / `--ip-focus <bool>` / `TEXSPACE_IP_FOCUS`, and per request via `focus.ip=off|auto|<ip>` or explicit `focus.point.lat`/`lon`.
+  - Added focus-aware 128-shard routing, a 60 km S2 local candidate probe on broad focuses, multi-result single-AMR expansion, and a multi-scale proximity curve so ambiguous queries (`Main Street`, `Springfield`, `100 Main St`) rank locally without hijacking explicit distant addresses.
+- **Zero-downtime `SIGHUP` + file-watch hot-reload (`crates/cli/src/serve.rs`):**
+  - `texspace serve` now swaps `router.db`, `core.db`, `geoip.db`, `tz.db`, and overlays atomically on Unix `SIGHUP` (`systemctl reload texspace`) or automatic `.texspace-manifest.json` / `router.db` mtime changes after `texspace update`, without dropping in-flight connections.
+- **Pure-Rust Browser WASM engine & `.txw.zst` city packs (`crates/wasm`, `texspace pack-wasm`):**
+  - Zero-SQLite pure-Rust `texspace-wasm` crate (`~380 KB` gzipped `.wasm` with built-in `ruzstd` decompression) supporting offline browser forward search, autocomplete with highlights, reverse geocoding, and address verification.
+  - Added `texspace pack-wasm` exporting chord-thinned city packs (`sf_city.txw.zst` = `951 KB` for `244,989` SF rooftops, `manhattan.txw.zst` = `1.1 MB`, `central_london.txw.zst` = `1.6 MB`), plus an interactive **WASM Offline** tab directly on `texspace.dev`.
+- **Expanded OSM rooftop enrichment (+11.20M net new rooftops -> `427.4M` global rooftops) & refreshed mobile packs:**
+  - Enriched 15 sparse US state shards (`+2.71M` rooftops: `us_pa`, `us_ga`, `us_sc`, `us_wi`, `us_nv`, `us_la`, `us_mi`, `us_nh`, `us_mo`, `us_mn`, `us_ok`, `us_ks`, `us_id`, `us_sd`, `us_pr`) and 5 sparse EU/CA shards (`+8.49M` rooftops: `cz_sk_hu`, `de_by`, `ca_on`, `se_no`, `at_at`) via `scripts/enrich_osm_addresses.py` (`us_sparse` & `eu_ca_sparse` presets), and refreshed the 7 affected mobile packs on Cloudflare R2 (`philadelphia`, `atlanta`, `minneapolis`, `toronto`, `munich`, `stockholm`, `vienna`).
+- **Distribution & packaging:**
+  - Added `python/pyproject.toml` + `python/setup.py` for prebuilt platform PyPI wheels bundling `libtexspace_ffi`, multi-arch `ghcr.io/nside/texspace` Docker publishing + WASM/wheel release jobs in `.github/workflows/release.yml`, and official DuckDB Community Extension descriptor (`duckdb/description.yml`).
+- **MESSY STREETS benchmark & accuracy gains (`eval/messy_streets_report.md`):**
+  - Untouched 440-query third-party civic holdout climbed to **`95.2%` Top-1 / `96.6%` Top-3 / `12.7 m` median** (`#1` overall, ahead of ArcGIS `95.0%` and Google Maps `93.6%`).
+  - Verbatim web address MESSY STREETS Gold climbed `+4.4 pp` to **`76.0%` Table 4 GH6** and **`76.39%` full 10k Gold GH6** (`95.21%` GH4, `38.4 m` median; `+11.1 pp` over Pelias on Gold high-divergence).
+
+### Fixed
+- Appended `?v=<sha[:12]>` content-hash query tags in `texspace pull` / `texspace update` so immutable Cloudflare CDN edge caches never serve stale blobs after in-place shard refreshes.
+- Protected `FL <5-digit ZIP> US` from Floor parsing, Polish `XX-YYY PL` from ordinal expansion, glued web CamelCase/digit tokens (`9Cours`, `RoadGulfport`), leading `"the"` street phrases, German `*str.` co-emission, Slavic street aliases & Russian `д.`/`этаж`/`88к4с3` forms, Italian surname-first transpositions, European Arabic↔Roman date numerals, ZIP-boundary interpolation fallback, and bare-street postcode projection.
+- Removed 18 legacy CA/HI prototype scripts/snapshots and resolved all 56 Clippy warnings across all workspace crates (`cargo clippy --workspace --all-targets -- -D warnings` passes cleanly).
+
 ## [v0.3.0] - 2026-11-30
 
 ### Added

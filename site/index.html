@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Offline Spatial-First Geocoding Engine in Rust</title>
-  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 18.5M parcels across 128 global shards with live OSM diffs and zero per-request fees." />
+  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops and 18.5M parcels across 128 global shards with live OSM diffs, address verification, and zero per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
   <meta property="og:title" content="texspace — Offline Spatial-First Geocoding Engine in Rust" />
-  <meta property="og:description" content="Sub-25 ms self-hosted and embedded Rust geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops across 128 global shards with zero per-request fees." />
+  <meta property="og:description" content="Sub-25 ms self-hosted, Browser WASM, and embedded Rust geocoding over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops across 128 global shards with zero per-request fees." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -31,7 +31,7 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.3.0 &middot; 128 shards</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.4.0 &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -57,7 +57,7 @@
           <div class="hero-intro">
             <h1>Spatial-first geocoding in one Rust binary.</h1>
             <p class="lead">
-              Sub-25 ms forward, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 416M rooftops and 18.5M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS, run inside DuckDB, or embed on iOS and Android with zero Elasticsearch, PostgreSQL, or per-request fees.
+              Sub-25 ms forward, address verification, reverse, and batch geocoding over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops and 18.5M cadastral parcels across 128 global shards &mdash; self-host on one NVMe VPS, run inside DuckDB, embed on iOS/Android, or run 100% offline in the browser via WebAssembly with zero per-request fees.
             </p>
 
             <div class="cmd-bar mono">
@@ -70,9 +70,11 @@
           <div class="workbench" aria-label="Live API workbench">
             <div class="wb-tabs" role="tablist">
               <button class="wb-tab active" data-ep="search" role="tab" aria-selected="true">Search</button>
+              <button class="wb-tab" data-ep="verify" role="tab" aria-selected="false">Verify</button>
               <button class="wb-tab" data-ep="reverse" role="tab" aria-selected="false">Reverse</button>
               <button class="wb-tab" data-ep="geoip" role="tab" aria-selected="false">GeoIP</button>
               <button class="wb-tab" data-ep="timezone" role="tab" aria-selected="false">Timezone</button>
+              <button class="wb-tab" data-ep="wasm" role="tab" aria-selected="false">WASM Offline</button>
             </div>
 
             <div class="wb-input-row">
@@ -138,23 +140,23 @@
           </div>
           <div class="spec-cell">
             <div class="spec-num mono">01.2</div>
-            <h3>Mmap SQLite + live OSM diffs</h3>
+            <h3>Mmap SQLite + zero-downtime reload</h3>
             <p>
-              Shards are immutable read-only <code>mmap</code> files (<code>core.db</code>, optional <code>buildings.db</code> and <code>parcels.db</code>). <code>--osm-sync minute</code> streams official OSM <code>.osc.gz</code> diffs into a hot-reloading <code>osm_delta.db</code> with tombstone suppression.
+              Shards are immutable read-only <code>mmap</code> files (<code>core.db</code>, optional <code>buildings.db</code> and <code>parcels.db</code>). <code>--osm-sync minute</code> streams official OSM diffs into <code>osm_delta.db</code>, and <code>SIGHUP</code> / file-watch hot-reloads updated shards after <code>texspace update</code> with zero downtime.
             </p>
           </div>
           <div class="spec-cell">
             <div class="spec-num mono">01.3</div>
-            <h3>Deterministic romanization</h3>
+            <h3>Deterministic romanization &amp; verification</h3>
             <p>
-              Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai are transliterated at build time and focus-scoped query rescue &mdash; resolving native-only streets on Latin queries with zero ML models.
+              Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliterate offline, while <code>/v1/verify</code> and checkout <code>/v1/autocomplete</code> return deliverability grades, postal lines, structured components, correction flags, and highlight spans.
             </p>
           </div>
           <div class="spec-cell">
             <div class="spec-num mono">01.4</div>
-            <h3>Bundled GeoIP &amp; Timezone</h3>
+            <h3>Origin-IP proximity, GeoIP &amp; Timezone</h3>
             <p>
-              Sibling <code>geoip.db</code> (DB-IP City Lite + IPtoASN) and 16 MB <code>tz.db</code> (444 IANA zones with embedded RFC 8536 TZif v2/v3 rules) provide offline IPv4/IPv6 geolocation, DST/local-time evaluation, and <code>focus.ip=auto</code> search biasing.
+              Sibling <code>geoip.db</code> (DB-IP City Lite + IPtoASN) and 16 MB <code>tz.db</code> (444 IANA zones + RFC 8536 TZif v2/v3 rules) sort ambiguous queries by caller IP proximity by default (configurable via <code>--no-ip-focus</code> or <code>focus.ip=off|&lt;ip&gt;</code>) and evaluate DST/local times offline.
             </p>
           </div>
         </div>
@@ -196,16 +198,16 @@
                 <tr class="row-hi">
                   <td><strong>texspace</strong> <span class="muted">($0, offline)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>94.8%</strong><span class="bar"><i style="width:94.8%"></i></span></div>
+                    <div class="bar-cell"><strong>95.2%</strong><span class="bar"><i style="width:95.2%"></i></span></div>
                   </td>
-                  <td class="num"><strong>96.1%</strong></td>
+                  <td class="num"><strong>96.6%</strong></td>
                   <td class="num"><strong>12.7 m</strong></td>
                   <td class="num">
                     <div class="bar-cell"><strong>46.8%</strong><span class="bar"><i style="width:93.6%"></i></span></div>
                   </td>
-                  <td class="num"><strong>0.030</strong></td>
-                  <td class="num"><strong>28.1 ms</strong></td>
-                  <td class="num muted">baseline</td>
+                  <td class="num"><strong>0.033</strong></td>
+                  <td class="num"><strong>24.2 ms</strong></td>
+                  <td class="num muted">baseline (#1)</td>
                 </tr>
                 <tr>
                   <td>ArcGIS <span class="muted">($40&ndash;$500/1M)</span></td>
@@ -219,7 +221,7 @@
                   </td>
                   <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num muted">p = 1.00 (tie)</td>
+                  <td class="num muted">+0.2 pp (tie)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -233,7 +235,7 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+1.2 pp (p = 0.40)</td>
+                  <td class="num hi-text">+1.6 pp (15 vs 8)</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -247,7 +249,7 @@
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+7.3 pp (p = 9.4e-7)</td>
+                  <td class="num hi-text">+7.7 pp (p &lt; 1e-6)</td>
                 </tr>
                 <tr>
                   <td>Geocode Earth <span class="muted">($500/1M)</span></td>
@@ -261,7 +263,7 @@
                   </td>
                   <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+18.2 pp (p = 3.7e-18)</td>
+                  <td class="num hi-text">+18.6 pp (p &lt; 1e-18)</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM)</span></td>
@@ -275,12 +277,13 @@
                   </td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">813.5 ms</td>
-                  <td class="num hi-text">+31.6 pp (p = 6.2e-35)</td>
+                  <td class="num hi-text">+32.0 pp (p &lt; 1e-35)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
+            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> <code>texspace</code> scores <strong>76.0% GH6</strong> on Paper Table 4 (<code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4, <code>38.4 m</code> median), outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) &mdash; and beating Pelias by <strong>+11.1 pp</strong> on Gold high-divergence (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">full report</a>).<br />
             <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs, and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
           </div>
         </div>
@@ -420,7 +423,7 @@
           <div>
             <h2>Interfaces</h2>
             <p>
-              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python ctypes / C ABI, native DuckDB SQL extension, Swift, Kotlin, and stdio MCP.
+              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python wheel / C ABI, native DuckDB SQL extension, Browser WASM, Swift, Kotlin, and stdio MCP.
             </p>
           </div>
         </div>
@@ -429,6 +432,7 @@
           <div class="code-tabs" role="tablist">
             <button class="code-tab active" data-tab="cli">CLI</button>
             <button class="code-tab" data-tab="http">HTTP</button>
+            <button class="code-tab" data-tab="wasm">WASM</button>
             <button class="code-tab" data-tab="duckdb">DuckDB</button>
             <button class="code-tab" data-tab="rust">Rust</button>
             <button class="code-tab" data-tab="python">Python</button>
@@ -455,17 +459,31 @@ texspace serve  --db data/global --port 4000 --osm-sync minute</pre>
 
           <div id="pane-http" class="code-pane">
             <button class="copy-btn" data-copy="#code-http">Copy</button>
-<pre id="code-http" class="mono"><span class="tok-c"># Forward search (Pelias GeoJSON by default, ?format=compact, optional focus.ip=auto)</span>
-curl <span class="tok-s">"https://api.texspace.dev/v1/search?text=10+Downing+Street,+London&amp;format=compact"</span>
+<pre id="code-http" class="mono"><span class="tok-c"># Forward search (origin-IP proximity sorted by default; override via focus.ip=off|&lt;ip&gt;)</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/search?text=Main+Street&amp;format=compact&amp;size=3"</span>
+
+<span class="tok-c"># Address verification, deliverability grading, formatted lines &amp; checkout autocomplete</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/verify?text=1735+Market+St+Floor+52+Philadelphia+PA+19103"</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/autocomplete?text=4865+Miss&amp;focus.point.lat=37.72&amp;focus.point.lon=-122.44&amp;format=compact"</span>
 
 <span class="tok-c"># Reverse geocode, GeoIP (+ auto-enriched IANA timezone), and IANA timezone</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/reverse?point.lat=51.5034&amp;point.lon=-0.1276&amp;format=compact"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/geoip?ip=8.8.8.8"</span>
-curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,-122.4194"</span>
+curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,-122.4194"</span></pre>
+          </div>
 
-<span class="tok-c"># Parallel batch POST</span>
-curl -X POST <span class="tok-s">"https://api.texspace.dev/v1/batch"</span> -H <span class="tok-s">"Content-Type: application/json"</span> \
-  -d <span class="tok-s">'{"queries":["221B Baker St, London","350 5th Ave, NY","Ermou 10, Athens"]}'</span></pre>
+          <div id="pane-wasm" class="code-pane">
+            <button class="copy-btn" data-copy="#code-wasm">Copy</button>
+<pre id="code-wasm" class="mono"><span class="tok-c">// 100% client-side offline geocoding in browsers (~380 KB gzipped WASM + 951 KB SF city pack)</span>
+<span class="tok-k">import</span> init, { TexspaceWasm } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
+
+<span class="tok-k">await</span> <span class="tok-f">init</span>();
+<span class="tok-k">const</span> bytes = <span class="tok-k">new</span> Uint8Array(<span class="tok-k">await</span> (<span class="tok-k">await</span> <span class="tok-f">fetch</span>(<span class="tok-s">'./wasm/sf_city.txw.zst'</span>)).arrayBuffer());
+<span class="tok-k">const</span> geo = TexspaceWasm.<span class="tok-f">fromZstdBytes</span>(bytes); <span class="tok-c">// pure-Rust ruzstd unpack in memory</span>
+
+console.log(JSON.parse(geo.<span class="tok-f">searchJson</span>(<span class="tok-s">'4865 Mission St Apt 4B, SF 94112'</span>, 3)));
+console.log(JSON.parse(geo.<span class="tok-f">autocompleteJson</span>(<span class="tok-s">'4865 Miss'</span>, 5)));
+console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122.43765, 1)));</pre>
           </div>
 
           <div id="pane-duckdb" class="code-pane">
@@ -570,6 +588,6 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=5"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=8"></script>
+  <script src="./assets/app.js?v=9"></script>
 </body>
 </html>

@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.3.0'} · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.4.0'} · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -129,7 +129,7 @@
       samples: [
         { label: '10 Downing St', val: '10 Downing Street, London' },
         { label: 'Mission St SF', val: '4865 Mission St Apt 4B, San Francisco, CA 94112' },
-        { label: 'Ermou 10, Athens', val: 'Ermou 10, Athens' },
+        { label: 'Main Street (local)', val: 'Main Street' },
         { label: 'Plus Code', val: '849VCWC8+R9' },
       ],
       buildUrl: (v) => `/v1/search?text=${encodeURIComponent(v)}&format=compact&size=2`,
@@ -137,6 +137,37 @@
       extractCoords: (d) => {
         const hit = d?.results?.[0];
         return hit && typeof hit.lat === 'number' ? { lat: hit.lat, lon: hit.lon, zoom: 16.0 } : null;
+      },
+    },
+    verify: {
+      placeholder: 'Address to verify, standardize & grade deliverability...',
+      samples: [
+        { label: 'Philly Tower', val: '1735 Market Street, 52nd Floor Philadelphia PA 19103' },
+        { label: 'Conflicting City', val: '4865 Mission St 94112 Oakland' },
+        { label: 'Munich DE', val: 'Marienplatz 8, 80331 München' },
+      ],
+      buildUrl: (v) => `/v1/verify?text=${encodeURIComponent(v)}`,
+      demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
+      extractCoords: (d) =>
+        typeof d?.coordinates?.lat === 'number'
+          ? { lat: d.coordinates.lat, lon: d.coordinates.lon, zoom: 16.2 }
+          : null,
+    },
+    wasm: {
+      placeholder: 'San Francisco address, street, or landmark (100% offline in browser)...',
+      samples: [
+        { label: '4865 Mission St', val: '4865 Mission St Apt 4B, San Francisco 94112' },
+        { label: 'Golden Gate', val: 'Golden Gate Bridge' },
+        { label: '1 Market St', val: '1 Market St, San Francisco' },
+        { label: 'Typeahead: 4865 Miss', val: '4865 Miss' },
+      ],
+      buildUrl: (v) => `WASM (0 network) · sf_city.txw.zst · search("${v}")`,
+      demoUrl: () => '/demo',
+      extractCoords: (d) => {
+        const hit = d?.results?.[0];
+        return hit && typeof hit.lat === 'number'
+          ? { lat: hit.lat, lon: hit.lon, zoom: 15.8, tz: 'America/Los_Angeles (offline WASM)' }
+          : null;
       },
     },
     reverse: {
@@ -247,6 +278,23 @@
 
     let currentEp = 'search';
     let controller = null;
+    let wasmEnginePromise = null;
+
+    async function ensureWasmEngine() {
+      if (!wasmEnginePromise) {
+        wasmEnginePromise = (async () => {
+          const modUrl = new URL('./wasm/texspace_wasm.js', window.location.href).href;
+          const packUrl = new URL('./wasm/sf_city.txw.zst', window.location.href).href;
+          const mod = await import(modUrl);
+          await mod.default();
+          const packResp = await fetch(packUrl);
+          if (!packResp.ok) throw new Error(`pack fetch ${packResp.status}`);
+          const bytes = new Uint8Array(await packResp.arrayBuffer());
+          return mod.TexspaceWasm.fromZstdBytes(bytes);
+        })();
+      }
+      return wasmEnginePromise;
+    }
 
     function setTab(epName) {
       currentEp = epName;
@@ -294,8 +342,31 @@
       const ep = ENDPOINTS[currentEp];
       const val = input.value;
       const path = ep.buildUrl(val);
-      urlEl.textContent = `GET ${path}`;
+      urlEl.textContent = currentEp === 'wasm' ? path : `GET ${path}`;
       if (openDemo) openDemo.href = ep.demoUrl(val);
+
+      if (currentEp === 'wasm') {
+        statusEl.textContent = wasmEnginePromise ? 'running offline...' : 'loading 951 KB SF WASM pack...';
+        try {
+          const eng = await ensureWasmEngine();
+          const t0 = performance.now();
+          const isPrefix = val.trim().split(/\s+/).length <= 2 && val.trim().length <= 12 && /^\d+\s+[A-Za-z]+$/.test(val.trim());
+          const raw = isPrefix ? eng.autocompleteJson(val, 4) : eng.searchJson(val, 3);
+          const dt = (performance.now() - t0).toFixed(2);
+          const data = JSON.parse(raw);
+          data.mode = isPrefix ? 'wasm_autocomplete_offline' : 'wasm_search_offline';
+          data.ms = Number(dt);
+          statusEl.textContent = `WASM offline · ${dt} ms · 0 API calls`;
+          outEl.innerHTML = highlightJson(data);
+          const pt = ep.extractCoords(data);
+          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+        } catch (err) {
+          statusEl.textContent = 'wasm error';
+          outEl.textContent = String(err);
+        }
+        return;
+      }
+
       statusEl.textContent = 'fetching...';
 
       if (controller) controller.abort();

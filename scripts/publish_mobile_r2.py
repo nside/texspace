@@ -63,6 +63,8 @@ def main() -> None:
     ap.add_argument("--bin", type=Path, default=ROOT / "target" / "release" / "texspace")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "mobile_packs")
     ap.add_argument("--zstd-level", type=int, default=12)
+    ap.add_argument("--only", type=str, default="", help="Optional comma-separated subset of pack IDs to rebuild & upload (merges into --base-manifest)")
+    ap.add_argument("--base-manifest", type=str, default="", help="Existing manifest.json path or URL to preserve untouched packs when --only is set")
     ap.add_argument("--force-build", action="store_true")
     ap.add_argument("--no-upload", action="store_true")
     ap.add_argument("--jobs", type=int, default=4)
@@ -75,47 +77,69 @@ def main() -> None:
     zst_dir = args.out_dir / "zst"
     zst_dir.mkdir(parents=True, exist_ok=True)
 
+    only_set = {x.strip() for x in args.only.split(",") if x.strip()}
+    existing_by_id: dict[str, dict] = {}
+    if only_set:
+        if not args.base_manifest:
+            raise SystemExit("--only requires --base-manifest <path-or-url> to preserve untouched packs in manifest.json")
+        if args.base_manifest.startswith(("http://", "https://")):
+            raw_mf = subprocess.check_output(["curl", "-fsSL", args.base_manifest], text=True)
+        else:
+            raw_mf = Path(args.base_manifest).read_text()
+        for p in json.loads(raw_mf).get("packs", []):
+            existing_by_id[p["id"]] = p
+
     packs_meta: list[dict] = []
+    updated_paths: list[str] = []
 
     # 1. Build world_base
     wb = cfg["world_base"]
-    wb_db = args.out_dir / "world_base.db"
-    wb_rep_file = args.out_dir / "world_base.report.json"
-    if args.force_build or not wb_db.exists() or not wb_rep_file.exists():
-        cmd = [
-            str(args.bin), "pack-mobile", "world-base",
-            "--from", str(args.db),
-            "--min-locality-pop", str(wb["min_locality_pop"]),
-            "--min-landmark-pop", str(wb["min_landmark_pop"]),
-            "--out", str(wb_db),
-        ]
-        if wb.get("include_postcodes"):
-            cmd.append("--include-postcodes")
-        print(f"[mobile] building world_base...", flush=True)
-        out = subprocess.check_output(cmd, text=True)
-        wb_rep_file.write_text(out)
-    wb_rep = json.loads(wb_rep_file.read_text())
-    wb_zst = zst_dir / "world_base.db.zst"
-    wb_comp = compress_zst(wb_db, wb_zst, args.zstd_level, args.force_build)
-    packs_meta.append({
-        "id": "world_base",
-        "name": wb["name"],
-        "kind": "mobile_world_base",
-        "path": "world_base.db.zst",
-        "entities": wb_rep["entities"],
-        "addresses": wb_rep["addresses_kept"],
-        "bbox": [round(x, 4) for x in wb_rep["bbox"]],
-        **wb_comp,
-    })
-    print(
-        f"  world_base: {wb_comp['raw_bytes']/1e6:.1f} MB raw -> {wb_comp['compressed_bytes']/1e6:.1f} MB zst "
-        f"({wb_rep['entities']:,} entities)",
-        flush=True,
-    )
+    if only_set and "world_base" not in only_set:
+        if "world_base" in existing_by_id:
+            packs_meta.append(existing_by_id["world_base"])
+    else:
+        wb_db = args.out_dir / "world_base.db"
+        wb_rep_file = args.out_dir / "world_base.report.json"
+        if args.force_build or not wb_db.exists() or not wb_rep_file.exists():
+            cmd = [
+                str(args.bin), "pack-mobile", "world-base",
+                "--from", str(args.db),
+                "--min-locality-pop", str(wb["min_locality_pop"]),
+                "--min-landmark-pop", str(wb["min_landmark_pop"]),
+                "--out", str(wb_db),
+            ]
+            if wb.get("include_postcodes"):
+                cmd.append("--include-postcodes")
+            print("[mobile] building world_base...", flush=True)
+            out = subprocess.check_output(cmd, text=True)
+            wb_rep_file.write_text(out)
+        wb_rep = json.loads(wb_rep_file.read_text())
+        wb_zst = zst_dir / "world_base.db.zst"
+        wb_comp = compress_zst(wb_db, wb_zst, args.zstd_level, args.force_build)
+        packs_meta.append({
+            "id": "world_base",
+            "name": wb["name"],
+            "kind": "mobile_world_base",
+            "path": "world_base.db.zst",
+            "entities": wb_rep["entities"],
+            "addresses": wb_rep["addresses_kept"],
+            "bbox": [round(x, 4) for x in wb_rep["bbox"]],
+            **wb_comp,
+        })
+        updated_paths.append("world_base.db.zst")
+        print(
+            f"  world_base: {wb_comp['raw_bytes']/1e6:.1f} MB raw -> {wb_comp['compressed_bytes']/1e6:.1f} MB zst "
+            f"({wb_rep['entities']:,} entities)",
+            flush=True,
+        )
 
-    # 2. Build all metro packs
+    # 2. Build selected (or all) metro packs
     for m in cfg["metros"]:
         pid = m["id"]
+        if only_set and pid not in only_set:
+            if pid in existing_by_id:
+                packs_meta.append(existing_by_id[pid])
+            continue
         db_path = args.out_dir / f"{pid}.db"
         rep_path = args.out_dir / f"{pid}.report.json"
         if args.force_build or not db_path.exists() or not rep_path.exists():
@@ -143,6 +167,7 @@ def main() -> None:
             "bbox": m["bbox"],
             **comp,
         })
+        updated_paths.append(f"{pid}.db.zst")
         print(
             f"  {pid:12s}: {comp['raw_bytes']/1e6:5.1f} MB raw -> {comp['compressed_bytes']/1e6:4.1f} MB zst "
             f"({rep['addresses_kept']:,}/{rep['addresses_input']:,} rooftops)",
@@ -186,8 +211,8 @@ def main() -> None:
         return key
 
     jobs = [
-        (zst_dir / p["path"], f"mobile/{release}/{p['path']}", "application/zstd", "public, max-age=31536000, immutable")
-        for p in packs_meta
+        (zst_dir / rel, f"mobile/{release}/{rel}", "application/zstd", "public, max-age=31536000, immutable")
+        for rel in updated_paths
     ]
     print(f"[mobile] uploading {len(jobs)} compressed packs to s3://{bucket}/mobile/{release}/ ...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as ex:

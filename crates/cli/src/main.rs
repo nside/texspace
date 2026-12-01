@@ -21,9 +21,9 @@ use texspace_engine::{
 };
 use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
 use texspace_index::{
-    build_metro_pack, build_world_base_pack, BuildConfig, GeoIpBuilder, GeoIpReader, IndexBuilder,
-    IndexReader, MetroPackConfig, MobileAddressMode, RouterReader, ShardInput, TimezoneBuilder,
-    TimezoneReader, WorldBaseConfig,
+    build_metro_pack, build_world_base_pack, export_wasm_pack_data, BuildConfig, GeoIpBuilder,
+    GeoIpReader, IndexBuilder, IndexReader, MetroPackConfig, MobileAddressMode, RouterReader,
+    ShardInput, TimezoneBuilder, TimezoneReader, WorldBaseConfig,
 };
 use texspace_ingest::{
     buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
@@ -524,6 +524,37 @@ enum Commands {
     PackMobile {
         #[command(subcommand)]
         mode: PackMobileMode,
+    },
+
+    /// Build a zero-SQLite binary `.txw` / `.txw.zst` city pack for the pure-Rust Browser WASM engine (`texspace-wasm`).
+    PackWasm {
+        /// Source shard (`core.db`) or multi-shard directory (`data/global`)
+        #[arg(long)]
+        from: PathBuf,
+
+        /// Pack identifier (e.g. `sf_city`, `nyc_metro`)
+        #[arg(long)]
+        id: String,
+
+        /// Human-readable pack display name (e.g. `"San Francisco, CA"`)
+        #[arg(long)]
+        name: String,
+
+        /// Geographic bounding box: `min_lat,min_lon,max_lat,max_lon`
+        #[arg(long, allow_hyphen_values = true)]
+        bbox: String,
+
+        /// Default fallback locality/region context (e.g. `"San Francisco, CA"`)
+        #[arg(long, default_value = "")]
+        context: String,
+
+        /// Address storage mode: `compact` (default, parity-aware chord thinning), `full`, or `none`
+        #[arg(long, default_value = "compact")]
+        address_mode: String,
+
+        /// Output `.txw` or `.txw.zst` path
+        #[arg(long, short = 'o')]
+        out: PathBuf,
     },
 
     /// Inspect index size, source/layer breakdown, and highest-cardinality attributes.
@@ -1371,6 +1402,100 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&rep)?);
             }
         },
+
+        Commands::PackWasm {
+            from,
+            id,
+            name,
+            bbox,
+            context,
+            address_mode,
+            out,
+        } => {
+            let t0 = Instant::now();
+            let parsed_bbox = parse_bbox_arg(&bbox)?;
+            let addr_mode = MobileAddressMode::from_str(&address_mode)?;
+            let fallback_ctx = if context.trim().is_empty() {
+                name.as_str()
+            } else {
+                context.trim()
+            };
+            let (raw_ents, raw_addrs, addrs_in) =
+                export_wasm_pack_data(&from, parsed_bbox, fallback_ctx, addr_mode)?;
+            let header = texspace_wasm::PackHeader {
+                id: id.clone(),
+                name: name.clone(),
+                bbox: [parsed_bbox.0, parsed_bbox.1, parsed_bbox.2, parsed_bbox.3],
+                entities: raw_ents.len() as u32,
+                addresses: raw_addrs.len() as u32,
+            };
+            let wasm_ents: Vec<texspace_wasm::WasmEntity> = raw_ents
+                .into_iter()
+                .map(|e| texspace_wasm::WasmEntity {
+                    layer: e.layer,
+                    lat: e.lat,
+                    lon: e.lon,
+                    pop_u8: e.pop_u8,
+                    name: e.name,
+                    context: e.context,
+                    norm: e.norm,
+                })
+                .collect();
+            let wasm_addrs: Vec<texspace_wasm::WasmAddress> = raw_addrs
+                .into_iter()
+                .map(|a| texspace_wasm::WasmAddress {
+                    street_idx: a.street_idx,
+                    lat: a.lat,
+                    lon: a.lon,
+                    hn: a.hn,
+                    hn_norm: String::new(),
+                    hn_num: None,
+                    postcode: a.postcode,
+                })
+                .collect();
+            let encoded = texspace_wasm::encode_txw(&header, &wasm_ents, &wasm_addrs);
+            let raw_bytes = encoded.len();
+            if let Some(parent) = out.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
+            }
+            let out_bytes = if out
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zst"))
+            {
+                let tmp_raw = out.with_extension("txw.tmp");
+                std::fs::write(&tmp_raw, &encoded)?;
+                let st = std::process::Command::new("zstd")
+                    .args(["-12", "-T0", "--force", "-q"])
+                    .arg(&tmp_raw)
+                    .arg("-o")
+                    .arg(&out)
+                    .status()
+                    .context("running `zstd` to compress .txw.zst pack")?;
+                let _ = std::fs::remove_file(&tmp_raw);
+                anyhow::ensure!(st.success(), "zstd compression failed for {}", out.display());
+                std::fs::metadata(&out)?.len() as usize
+            } else {
+                std::fs::write(&out, &encoded)?;
+                raw_bytes
+            };
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "bbox": [parsed_bbox.0, parsed_bbox.1, parsed_bbox.2, parsed_bbox.3],
+                    "entities": header.entities,
+                    "addresses_input": addrs_in,
+                    "addresses_kept": header.addresses,
+                    "raw_bytes": raw_bytes,
+                    "out_bytes": out_bytes,
+                    "elapsed_secs": (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+                }))?
+            );
+        }
 
         Commands::Audit { db, top, check } => {
             if let Some(router_path) = RouterReader::resolve_router_path(&db) {

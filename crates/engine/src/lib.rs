@@ -9,6 +9,7 @@ pub mod router;
 pub mod search;
 pub mod structured;
 pub mod subsequence;
+pub mod verification;
 
 use std::str::FromStr;
 use std::time::Instant;
@@ -43,6 +44,10 @@ pub use search::{Amr, SearchConfig};
 pub use structured::{
     execute_structured, to_compact_structured_json, to_pelias_structured_geojson, StructuredQuery,
     StructuredResponse,
+};
+pub use verification::{
+    build_verification, compute_autocomplete_highlights, extract_components, format_postal_lines,
+    to_verify_json, AddressComponents, VerificationSummary,
 };
 
 /// Domain-specific ranking profile controlling tie-breaking and fallback trade-offs.
@@ -331,10 +336,20 @@ pub fn execute_query(
 
 /// Convert a `SearchResponse` into a Pelias-compatible GeoJSON FeatureCollection.
 pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
+    to_pelias_geojson_inner(resp, false)
+}
+
+/// Convert an autocomplete `SearchResponse` into Pelias GeoJSON with checkout highlight spans & components.
+pub fn to_pelias_autocomplete_geojson(resp: &SearchResponse) -> serde_json::Value {
+    to_pelias_geojson_inner(resp, true)
+}
+
+fn to_pelias_geojson_inner(resp: &SearchResponse, is_autocomplete: bool) -> serde_json::Value {
     let features: Vec<serde_json::Value> = resp
         .results
         .iter()
         .map(|r| {
+            let ver = build_verification(&resp.query, r, &[]);
             let mut props = serde_json::json!({
                 "id": r.source_id,
                 "gid": format!("{}:{}:{}", r.source.as_str(), r.layer.as_str(), r.source_id),
@@ -349,11 +364,24 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
                 "housenumber": r.housenumber,
                 "unit": r.unit,
                 "apn": r.apn,
+                "components": ver.components,
                 "matched_attributes": r.matched_attributes,
                 "matched_tokens": r.matched_tokens,
                 "unmatched_tokens": r.unmatched_tokens,
                 "conflicting_tokens": r.conflicting_tokens,
             });
+            if is_autocomplete {
+                props["highlights"] =
+                    serde_json::json!(compute_autocomplete_highlights(&resp.query, &r.label));
+            } else {
+                props["verification"] = serde_json::json!({
+                    "status": ver.status,
+                    "deliverable": ver.deliverable,
+                    "precision": ver.precision,
+                    "formatted_lines": ver.formatted_lines,
+                    "corrections": ver.corrections,
+                });
+            }
             if let Some(pg) = &r.parcel_geometry {
                 props["parcel_geometry"] = pg.clone();
             }
@@ -373,7 +401,7 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
             "version": "0.2",
             "engine": {
                 "name": "texspace",
-                "version": "0.1.0"
+                "version": env!("CARGO_PKG_VERSION")
             },
             "query": {
                 "text": resp.query
@@ -388,10 +416,20 @@ pub fn to_pelias_geojson(resp: &SearchResponse) -> serde_json::Value {
 /// Convert a `SearchResponse` into a minimal, token-efficient JSON envelope tailored for AI agents
 /// and LLM tool calls (omits verbose GeoJSON boilerplate and empty/null optional fields).
 pub fn to_compact_search_json(resp: &SearchResponse) -> serde_json::Value {
+    to_compact_search_json_inner(resp, false)
+}
+
+/// Convert an autocomplete `SearchResponse` into compact checkout-ready JSON with highlight spans & components.
+pub fn to_compact_autocomplete_json(resp: &SearchResponse) -> serde_json::Value {
+    to_compact_search_json_inner(resp, true)
+}
+
+fn to_compact_search_json_inner(resp: &SearchResponse, is_autocomplete: bool) -> serde_json::Value {
     let results: Vec<serde_json::Value> = resp
         .results
         .iter()
         .map(|r| {
+            let ver = build_verification(&resp.query, r, &[]);
             let mut obj = serde_json::Map::new();
             obj.insert("label".into(), serde_json::json!(r.label));
             obj.insert("lat".into(), serde_json::json!((r.lat * 1e6).round() / 1e6));
@@ -410,6 +448,22 @@ pub fn to_compact_search_json(resp: &SearchResponse) -> serde_json::Value {
             }
             if let Some(apn) = &r.apn {
                 obj.insert("apn".into(), serde_json::json!(apn));
+            }
+            obj.insert("components".into(), serde_json::json!(ver.components));
+            if is_autocomplete {
+                obj.insert(
+                    "highlights".into(),
+                    serde_json::json!(compute_autocomplete_highlights(&resp.query, &r.label)),
+                );
+            } else {
+                obj.insert("verification_status".into(), serde_json::json!(ver.status));
+                obj.insert("deliverable".into(), serde_json::json!(ver.deliverable));
+                if !ver.formatted_lines.is_empty() {
+                    obj.insert("formatted_lines".into(), serde_json::json!(ver.formatted_lines));
+                }
+                if !ver.corrections.is_empty() {
+                    obj.insert("corrections".into(), serde_json::json!(ver.corrections));
+                }
             }
             if !r.matched_tokens.is_empty() {
                 obj.insert("matched_tokens".into(), serde_json::json!(r.matched_tokens));

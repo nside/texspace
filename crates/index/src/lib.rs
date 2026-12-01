@@ -18,8 +18,9 @@ pub use timezone::{
     TimezonePolygonInput, TimezoneReader, TimezoneResult,
 };
 pub use mobile::{
-    build_metro_pack, build_world_base_pack, compact_street_addresses, MetroPackConfig,
-    MobileAddressMode, MobilePackReport, WorldBaseConfig,
+    build_metro_pack, build_world_base_pack, compact_street_addresses, export_wasm_pack_data,
+    MetroPackConfig, MobileAddressMode, MobilePackReport, WasmExportAddress, WasmExportEntity,
+    WorldBaseConfig,
 };
 pub use reader::{
     AddressMatch, AttributeRow, AuditReport, EntityRecord, HouseMatchKind, HouseNumberResolution,

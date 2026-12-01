@@ -1111,6 +1111,233 @@ fn write_mobile_pack(
     })
 }
 
+#[derive(Clone, Debug)]
+pub struct WasmExportEntity {
+    pub layer: u8,
+    pub lat: f32,
+    pub lon: f32,
+    pub pop_u8: u8,
+    pub name: String,
+    pub context: String,
+    pub norm: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct WasmExportAddress {
+    pub street_idx: u32,
+    pub lat: f32,
+    pub lon: f32,
+    pub hn: String,
+    pub postcode: String,
+}
+
+/// Extract compact, deduplicated entities and chord-thinned addresses for a browser `.txw` WASM pack.
+pub fn export_wasm_pack_data(
+    src_path: &Path,
+    bbox: (f64, f64, f64, f64),
+    default_context: &str,
+    address_mode: MobileAddressMode,
+) -> Result<(Vec<WasmExportEntity>, Vec<WasmExportAddress>, usize)> {
+    let (min_lat, min_lon, max_lat, max_lon) = bbox;
+    if min_lat >= max_lat || min_lon >= max_lon {
+        bail!("invalid wasm bbox: {bbox:?}");
+    }
+    let shard_paths = resolve_source_shards(src_path, Some(bbox))?;
+
+    let mut out_entities: Vec<WasmExportEntity> = Vec::new();
+    let mut dedup_map: HashMap<(u8, String, i32, i32), u32> = HashMap::new();
+    let mut addrs_by_street: HashMap<u32, Vec<(String, f64, f64, String)>> = HashMap::new();
+    let mut addresses_input = 0usize;
+
+    let map_wasm_layer = |lyr: u8| -> Option<u8> {
+        match lyr {
+            9 => Some(1),      // Street
+            11 => Some(2),     // Venue
+            10 => Some(3),     // Landmark
+            8 => Some(4),      // Campus
+            4..=6 => Some(5),  // Macrohood / Neighbourhood / Microhood
+            7 => Some(6),      // PostalCode
+            3 => Some(7),      // Locality
+            1 => Some(8),      // Region
+            _ => None,
+        }
+    };
+
+    for sp in &shard_paths {
+        let conn = Connection::open_with_flags(
+            sp,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("opening shard {}", sp.display()))?;
+        conn.execute_batch("PRAGMA query_only = ON;")?;
+
+        // Load WOF parent labels for crisp context strings (`"San Francisco, CA"`).
+        let mut wof_labels: HashMap<i64, (String, String, i64)> = HashMap::new();
+        {
+            let mut stmt =
+                conn.prepare("SELECT wof_id, name, shortcode, layer FROM wof_labels")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (wid, name, sc, lyr) = row?;
+                wof_labels.insert(wid, (name, sc, lyr));
+            }
+        }
+
+        let mut old_to_new: HashMap<i64, u32> = HashMap::new();
+        let mut street_old_to_new: HashMap<i64, u32> = HashMap::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT entity_id, layer, name, lat, lon, popularity, parents
+                 FROM entities
+                 WHERE lat BETWEEN ?1 AND ?2
+                   AND lon BETWEEN ?3 AND ?4
+                   AND layer IN (1, 3, 4, 5, 6, 7, 8, 9, 10, 11)",
+            )?;
+            let rows = stmt.query_map(params![min_lat, max_lat, min_lon, max_lon], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)? as u8,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, f64>(4)?,
+                    r.get::<_, f64>(5)?,
+                    r.get::<_, Vec<u8>>(6)?,
+                ))
+            })?;
+            for row in rows {
+                let (old_id, lyr, name, lat, lon, pop, parents_blob) = row?;
+                let Some(w_lyr) = map_wasm_layer(lyr) else {
+                    continue;
+                };
+                // Skip low-signal Overture/micro venues so browser packs stay compact and fast
+                if w_lyr == 2 && pop < 0.30 {
+                    continue;
+                }
+                let norm = normalize_attribute(&name);
+                if norm.is_empty() {
+                    continue;
+                }
+                // Build compact context from WOF parents (locality + region shortcode)
+                let mut ctx_parts: Vec<String> = Vec::new();
+                for chunk in parents_blob.chunks_exact(8) {
+                    let pid = i64::from_le_bytes(chunk.try_into().unwrap());
+                    if let Some((pname, sc, plyr)) = wof_labels.get(&pid) {
+                        if *plyr == 3 || *plyr == 4 {
+                            if !pname.eq_ignore_ascii_case(&name)
+                                && !ctx_parts.iter().any(|p| p.eq_ignore_ascii_case(pname))
+                            {
+                                ctx_parts.push(pname.clone());
+                            }
+                        } else if *plyr == 1 {
+                            let label = if !sc.is_empty() { sc } else { pname };
+                            if !label.eq_ignore_ascii_case(&name)
+                                && !ctx_parts.iter().any(|p| p.eq_ignore_ascii_case(label))
+                            {
+                                ctx_parts.push(label.clone());
+                            }
+                        }
+                    }
+                }
+                let context = if ctx_parts.is_empty() {
+                    default_context.to_string()
+                } else {
+                    ctx_parts.join(", ")
+                };
+
+                // Deduplicate street segments of the same normalized road within ~200m so address
+                // pooling and autocomplete stay compact and clean.
+                let cell_scale = if w_lyr == 1 { 500.0 } else { 200.0 };
+                let key = (
+                    w_lyr,
+                    norm.clone(),
+                    (lat * cell_scale).round() as i32,
+                    (lon * cell_scale).round() as i32,
+                );
+                let new_idx = if let Some(&existing) = dedup_map.get(&key) {
+                    existing
+                } else {
+                    let idx = out_entities.len() as u32;
+                    dedup_map.insert(key, idx);
+                    out_entities.push(WasmExportEntity {
+                        layer: w_lyr,
+                        lat: lat as f32,
+                        lon: lon as f32,
+                        pop_u8: (pop.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        name,
+                        context,
+                        norm,
+                    });
+                    idx
+                };
+                old_to_new.insert(old_id, new_idx);
+                if w_lyr == 1 {
+                    street_old_to_new.insert(old_id, new_idx);
+                }
+            }
+        }
+
+        if address_mode != MobileAddressMode::None && !street_old_to_new.is_empty() {
+            let mut stmt = conn.prepare(
+                "SELECT street_entity_id, housenumber, lat, lon, postcode
+                 FROM addresses
+                 WHERE lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4",
+            )?;
+            let rows = stmt.query_map(params![min_lat, max_lat, min_lon, max_lon], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, f64>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?;
+            for row in rows {
+                let (old_sid, hn, lat, lon, pc) = row?;
+                if let Some(&new_sid) = street_old_to_new.get(&old_sid) {
+                    addresses_input += 1;
+                    addrs_by_street
+                        .entry(new_sid)
+                        .or_default()
+                        .push((hn, lat, lon, pc));
+                }
+            }
+        }
+        let _ = old_to_new;
+    }
+
+    let mut street_keys: Vec<u32> = addrs_by_street.keys().copied().collect();
+    street_keys.sort_unstable();
+    let mut out_addresses: Vec<WasmExportAddress> = Vec::new();
+    for sid in street_keys {
+        let mut rows = addrs_by_street.remove(&sid).unwrap_or_default();
+        rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        rows.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
+        let kept = match address_mode {
+            MobileAddressMode::Full => rows,
+            MobileAddressMode::Compact => compact_street_addresses(&rows, 15.0, 4),
+            MobileAddressMode::None => Vec::new(),
+        };
+        for (hn, lat, lon, postcode) in kept {
+            out_addresses.push(WasmExportAddress {
+                street_idx: sid,
+                lat: lat as f32,
+                lon: lon as f32,
+                hn,
+                postcode,
+            });
+        }
+    }
+
+    Ok((out_entities, out_addresses, addresses_input))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,32 @@
+{
+  "name": "texspace-wasm",
+  "type": "module",
+  "collaborators": [
+    "Denis Laprise <git@2ni.net>"
+  ],
+  "description": "Pure-Rust WebAssembly offline geocoding, autocomplete, reverse, and verification engine for browsers",
+  "version": "0.4.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nside/texspace"
+  },
+  "files": [
+    "texspace_wasm_bg.wasm",
+    "texspace_wasm.js",
+    "texspace_wasm.d.ts"
+  ],
+  "main": "texspace_wasm.js",
+  "homepage": "https://texspace.dev",
+  "types": "texspace_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ],
+  "keywords": [
+    "geocoding",
+    "wasm",
+    "webassembly",
+    "offline",
+    "geospatial"
+  ]
+}
