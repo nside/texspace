@@ -2279,15 +2279,29 @@ fn execute_partitioned_autocomplete(
         }
     }
 
-    let probe_prefix = if tokens.len() >= 2 && tokens[0].chars().all(|c| c.is_ascii_digit()) {
-        tokens[1..].join(" ")
+    let is_leading_hn = tokens.len() >= 2 && tokens[0].chars().all(|c| c.is_ascii_digit());
+    let (probe_prefix, ctx_prefix) = if is_leading_hn {
+        crate::autocomplete::split_street_and_context_prefix(&tokens[1..])
     } else {
-        tokens.join(" ")
+        (tokens.join(" "), None)
     };
 
     let matched = with_cached_router(router_path, |router| {
         let mut bm = router.lookup_prefix_shards(&probe_prefix, 64)? & &allowed;
-        if bm.is_empty() && tokens.len() >= 2 {
+        if let Some(ref ctx) = ctx_prefix
+            && !ctx.is_empty()
+        {
+            let ctx_bm = router.lookup_prefix_shards(ctx, 64)? & &allowed;
+            if !ctx_bm.is_empty() {
+                let inter = &bm & &ctx_bm;
+                if !inter.is_empty() {
+                    bm = inter;
+                } else if bm.is_empty() {
+                    bm = ctx_bm;
+                }
+            }
+        }
+        if bm.is_empty() && tokens.len() >= 2 && !is_leading_hn {
             bm = router.lookup_prefix_shards(&tokens[0], 32)? & &allowed;
         }
         if bm.is_empty() {

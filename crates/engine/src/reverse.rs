@@ -8,6 +8,7 @@ use texspace_index::{EntityRecord, IndexReader};
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::cover::is_valid_lat_lon;
 use texspace_spatial::haversine_meters;
+use texspace_text::normalize_attribute;
 
 #[derive(Clone, Debug)]
 pub struct ReverseOptions {
@@ -477,7 +478,7 @@ pub fn to_pelias_reverse_geojson(resp: &ReverseResponse) -> serde_json::Value {
             "version": "0.2",
             "engine": {
                 "name": "texspace",
-                "version": "0.1.0"
+                "version": env!("CARGO_PKG_VERSION")
             },
             "query": {
                 "point.lat": resp.lat,
@@ -522,6 +523,309 @@ pub fn to_compact_reverse_json(resp: &ReverseResponse) -> serde_json::Value {
     })
 }
 
+/// Maximum distance outside an admin polygon's exterior ring still tolerated as a coastal /
+/// simplified-boundary sliver fallback (prevents polygons provably excluding the query point,
+/// like `Daly City` 1.5 km south of SF or `Chinatown` 800 m north of Downing Street, from winning
+/// centroid-distance fallback).
+const POLYGON_BORDER_TOLERANCE_M: f64 = 120.0;
+
+#[derive(Clone, Debug)]
+struct AdminCandidate {
+    exact_pip: bool,
+    border_sliver: bool,
+    area_deg2: f64,
+    dist_m: f64,
+    ent: EntityRecord,
+}
+
+fn admin_candidate_better(cand: &AdminCandidate, prev: &AdminCandidate) -> bool {
+    if cand.exact_pip != prev.exact_pip {
+        return cand.exact_pip;
+    }
+    if cand.exact_pip {
+        return (cand.area_deg2 < prev.area_deg2 * 0.999)
+            || ((cand.area_deg2 - prev.area_deg2).abs() <= prev.area_deg2 * 0.001
+                && cand.dist_m < prev.dist_m);
+    }
+    if cand.border_sliver != prev.border_sliver {
+        return cand.border_sliver;
+    }
+    cand.dist_m < prev.dist_m
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lookup_containing_polygon(
+    reader: &IndexReader,
+    layer: Layer,
+    min_lat: f64,
+    min_lon: f64,
+    max_lat: f64,
+    max_lon: f64,
+    limit: usize,
+    lat: f64,
+    lon: f64,
+) -> Result<Option<(f64, EntityRecord)>> {
+    let ents =
+        reader.fetch_entities_by_layers_in_bbox(&[layer], min_lat, min_lon, max_lat, max_lon, limit)?;
+    let mut best_exact: Option<(f64, EntityRecord)> = None;
+    let mut best_sliver: Option<(f64, f64, EntityRecord)> = None;
+    for ent in ents {
+        let Some(geom) = ent.geometry.as_ref() else {
+            continue;
+        };
+        if !geom_is_polygon(Some(geom)) {
+            continue;
+        }
+        if geom_contains_point(Some(geom), lat, lon) {
+            let area = geom_bbox_area_deg2(Some(geom));
+            if best_exact.as_ref().is_none_or(|(pa, _)| area < *pa) {
+                best_exact = Some((area, ent));
+            }
+        } else if best_exact.is_none() {
+            let edge_m = point_to_polygon_boundary_m(lat, lon, geom);
+            if edge_m <= POLYGON_BORDER_TOLERANCE_M {
+                let area = geom_bbox_area_deg2(Some(geom));
+                if best_sliver
+                    .as_ref()
+                    .is_none_or(|(pd, pa, _)| edge_m < *pd - 1.0 || ((edge_m - *pd).abs() <= 1.0 && area < *pa))
+                {
+                    best_sliver = Some((edge_m, area, ent));
+                }
+            }
+        }
+    }
+    if best_exact.is_some() {
+        Ok(best_exact)
+    } else {
+        Ok(best_sliver.map(|(_, area, ent)| (area, ent)))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_admin_layer(
+    reader: &IndexReader,
+    layer: Layer,
+    rings: &[(f64, usize)],
+    early_stop_pt_m: f64,
+    max_fallback_dist: f64,
+    strict_polygon_exclusion: bool,
+    lat: f64,
+    lon: f64,
+    cos_lat: f64,
+    collect_fallbacks: bool,
+) -> Result<(Option<AdminCandidate>, Vec<AdminCandidate>)> {
+    let mut best: Option<AdminCandidate> = None;
+    let mut fallbacks: Vec<AdminCandidate> = Vec::new();
+
+    for &(dlat, lim) in rings {
+        let dlon = dlat / cos_lat;
+        let ents = reader.fetch_entities_by_layers_in_bbox(
+            &[layer],
+            lat - dlat,
+            lon - dlon,
+            lat + dlat,
+            lon + dlon,
+            lim,
+        )?;
+        for ent in ents {
+            let has_poly = geom_is_polygon(ent.geometry.as_ref());
+            let contains = has_poly && geom_contains_point(ent.geometry.as_ref(), lat, lon);
+            let centroid_dist = haversine_meters(lat, lon, ent.lat, ent.lon);
+            let (border_sliver, effective_dist) = if contains {
+                (false, centroid_dist)
+            } else if strict_polygon_exclusion && has_poly {
+                // Reject polygon entities whose boundary provably excludes `(lat, lon)` beyond
+                // the tiny coastal/simplification tolerance.
+                let edge_m = ent
+                    .geometry
+                    .as_ref()
+                    .map(|g| point_to_polygon_boundary_m(lat, lon, g))
+                    .unwrap_or(f64::INFINITY);
+                if edge_m > POLYGON_BORDER_TOLERANCE_M {
+                    continue;
+                }
+                (true, edge_m)
+            } else {
+                if centroid_dist > max_fallback_dist {
+                    continue;
+                }
+                (false, centroid_dist)
+            };
+
+            let area_deg2 = if contains {
+                geom_bbox_area_deg2(ent.geometry.as_ref())
+            } else {
+                f64::INFINITY
+            };
+            let cand = AdminCandidate {
+                exact_pip: contains,
+                border_sliver,
+                area_deg2,
+                dist_m: effective_dist,
+                ent,
+            };
+            if collect_fallbacks
+                && !cand.exact_pip
+                && !fallbacks.iter().any(|f| f.ent.entity_id == cand.ent.entity_id)
+            {
+                fallbacks.push(cand.clone());
+            }
+            if best.as_ref().is_none_or(|prev| admin_candidate_better(&cand, prev)) {
+                best = Some(cand);
+            }
+        }
+        // Stop widening as soon as an exact polygon PIP match is found, or a very close
+        // point-only postal code matched in the tight ring.
+        if let Some(ref b) = best {
+            if b.exact_pip || (early_stop_pt_m > 0.0 && b.dist_m <= early_stop_pt_m) {
+                break;
+            }
+        }
+    }
+
+    Ok((best, fallbacks))
+}
+
+/// Promotes a point-only `Layer::Locality` to exact PIP when a compact enclosing `County` or
+/// `Region` polygon has the exact same normalized name and contains that locality point (e.g.
+/// consolidated city-counties / city-states like San Francisco, Toronto, Berlin, Hamburg, Dubai),
+/// and filters cross-county point-only leakage (e.g. San Mateo County's `Broadmoor` leaking into
+/// San Francisco) when `county_pip` is known.
+fn refine_locality_with_enclosing_admin(
+    best_loc: Option<AdminCandidate>,
+    fallbacks: &[AdminCandidate],
+    county_pip: Option<&(f64, EntityRecord)>,
+    region_pip: Option<&(f64, EntityRecord)>,
+) -> Option<AdminCandidate> {
+    if best_loc.as_ref().is_some_and(|b| b.exact_pip) {
+        return best_loc;
+    }
+
+    // 1. Consolidated city-county (`County` polygon, area < 0.50 deg²) or city-state (`Region`
+    //    polygon, area < 1.50 deg²) whose name exactly matches a point-only `Locality` inside it.
+    let enclosing_candidates = [
+        county_pip.filter(|(area, _)| *area < 0.50),
+        region_pip.filter(|(area, _)| *area < 1.50),
+    ];
+    for (area, enc) in enclosing_candidates.into_iter().flatten() {
+        let enc_norm = normalize_attribute(&enc.name);
+        if enc_norm.is_empty() {
+            continue;
+        }
+        if let Some(matched) = fallbacks.iter().find(|cand| {
+            !cand.border_sliver
+                && normalize_attribute(&cand.ent.name) == enc_norm
+                && (geom_contains_point(enc.geometry.as_ref(), cand.ent.lat, cand.ent.lon)
+                    || enc
+                        .geometry
+                        .as_ref()
+                        .is_some_and(|g| point_to_polygon_boundary_m(cand.ent.lat, cand.ent.lon, g) <= 500.0))
+        }) {
+            return Some(AdminCandidate {
+                exact_pip: true,
+                border_sliver: false,
+                area_deg2: *area,
+                dist_m: matched.dist_m,
+                ent: matched.ent.clone(),
+            });
+        }
+    }
+
+    // 2. Cross-county point-only locality guard: when an exact `County` polygon contains the query
+    //    point, prefer point-only localities inside that county (or a major enclosing metropolis
+    //    like `London` whose centroid sits in an adjacent central borough within 10 km) over small
+    //    towns/CDPs across the county border.
+    if let Some((_, cty)) = county_pip {
+        let mut best_in_county: Option<&AdminCandidate> = None;
+        for cand in fallbacks {
+            let allowed = cand.border_sliver
+                || geom_contains_point(cty.geometry.as_ref(), cand.ent.lat, cand.ent.lon)
+                || (cand.ent.popularity >= 0.85 && cand.dist_m <= 10_000.0);
+            if allowed
+                && best_in_county
+                    .as_ref()
+                    .is_none_or(|prev| admin_candidate_better(cand, prev))
+            {
+                best_in_county = Some(cand);
+            }
+        }
+        if let Some(in_cty) = best_in_county {
+            return Some(in_cty.clone());
+        }
+    }
+
+    best_loc
+}
+
+/// Fast boundary-respecting locality resolver shared by checkout autocomplete (`autocomplete.rs`)
+/// so suggestions near city borders (e.g. southern San Francisco vs Daly City) agree with
+/// `/v1/search`, `/v1/verify`, and `/v1/reverse`.
+pub(crate) fn resolve_enclosing_locality_name(
+    reader: &IndexReader,
+    lat: f64,
+    lon: f64,
+) -> Result<Option<String>> {
+    let cos_lat = lat.to_radians().cos().abs().max(0.2);
+    let (best_loc, loc_fallbacks) = scan_admin_layer(
+        reader,
+        Layer::Locality,
+        &[(0.02, 300), (0.10, 600), (0.45, 1200)],
+        0.0,
+        25_000.0,
+        true,
+        lat,
+        lon,
+        cos_lat,
+        true,
+    )?;
+    if let Some(ref b) = best_loc {
+        if b.exact_pip {
+            return Ok(Some(b.ent.name.clone()));
+        }
+    }
+    let dlat_c = 1.5;
+    let dlon_c = dlat_c / cos_lat;
+    let county_pip = lookup_containing_polygon(
+        reader,
+        Layer::County,
+        lat - dlat_c,
+        lon - dlon_c,
+        lat + dlat_c,
+        lon + dlon_c,
+        250,
+        lat,
+        lon,
+    )?;
+    let mut refined =
+        refine_locality_with_enclosing_admin(best_loc, &loc_fallbacks, county_pip.as_ref(), None);
+    if !refined.as_ref().is_some_and(|b| b.exact_pip) {
+        let region_pip = lookup_containing_polygon(
+            reader,
+            Layer::Region,
+            -90.0,
+            -180.0,
+            90.0,
+            180.0,
+            200,
+            lat,
+            lon,
+        )?;
+        refined = refine_locality_with_enclosing_admin(
+            refined,
+            &loc_fallbacks,
+            county_pip.as_ref(),
+            region_pip.as_ref(),
+        );
+    }
+    Ok(refined.and_then(|c| {
+        if c.exact_pip || c.border_sliver || c.dist_m <= 15_000.0 {
+            Some(c.ent.name)
+        } else {
+            None
+        }
+    }))
+}
+
 pub(crate) fn resolve_admin_hierarchy(
     reader: &IndexReader,
     lat: f64,
@@ -534,68 +838,97 @@ pub(crate) fn resolve_admin_hierarchy(
     // (Tokyo postcodes, Taipei urban villages, Sydney suburbs, London/NYC boroughs) never suffer
     // southern-row LIMIT truncation before reaching the query point.
     #[allow(clippy::type_complexity)]
-    let layer_specs: &[(Layer, &[(f64, usize)], f64, f64)] = &[
-        // (layer, &[(dlat, limit)], early_stop_point_dist_m, max_centroid_fallback_m)
-        (Layer::Neighbourhood, &[(0.015, 250), (0.06, 500), (0.20, 1000)], 0.0, 1_200.0),
-        (Layer::Macrohood, &[(0.02, 250), (0.08, 500), (0.25, 1000)], 0.0, 2_000.0),
-        (Layer::PostalCode, &[(0.015, 300), (0.06, 600), (0.25, 1000)], 800.0, 5_000.0),
-        (Layer::Locality, &[(0.02, 300), (0.10, 600), (0.45, 1200)], 0.0, 15_000.0),
+    let layer_specs: &[(Layer, &[(f64, usize)], f64, f64, bool)] = &[
+        // (layer, &[(dlat, limit)], early_stop_point_dist_m, max_centroid_fallback_m, strict_polygon_exclusion)
+        (Layer::Neighbourhood, &[(0.015, 250), (0.06, 500), (0.20, 1000)], 0.0, 1_200.0, true),
+        (Layer::Macrohood, &[(0.02, 250), (0.08, 500), (0.25, 1000)], 0.0, 2_000.0, true),
+        (Layer::PostalCode, &[(0.015, 300), (0.06, 600), (0.25, 1000)], 800.0, 5_000.0, false),
+        (Layer::Locality, &[(0.02, 300), (0.10, 600), (0.45, 1200)], 0.0, 25_000.0, true),
     ];
 
-    // Best match per layer: (exact_pip, geom_bbox_area_deg2, centroid_dist_m, EntityRecord)
-    let mut best_by_layer: HashMap<Layer, (bool, f64, f64, EntityRecord)> = HashMap::new();
+    let mut best_by_layer: HashMap<Layer, AdminCandidate> = HashMap::new();
+    let mut locality_fallbacks: Vec<AdminCandidate> = Vec::new();
 
-    for &(layer, rings, early_stop_pt_m, max_fallback_dist) in layer_specs {
-        let mut best: Option<(bool, f64, f64, EntityRecord)> = None;
-        for &(dlat, lim) in rings {
-            let dlon = dlat / cos_lat;
-            let ents = reader.fetch_entities_by_layers_in_bbox(
-                &[layer],
-                lat - dlat,
-                lon - dlon,
-                lat + dlat,
-                lon + dlon,
-                lim,
-            )?;
-            for ent in ents {
-                let contains = geom_contains_point(ent.geometry.as_ref(), lat, lon);
-                let dist = haversine_meters(lat, lon, ent.lat, ent.lon);
-                if !contains && dist > max_fallback_dist {
-                    continue;
-                }
-                let area = if contains {
-                    geom_bbox_area_deg2(ent.geometry.as_ref())
-                } else {
-                    f64::INFINITY
-                };
-                let replace = match &best {
-                    None => true,
-                    Some((prev_c, prev_area, prev_d, _)) => {
-                        if contains != *prev_c {
-                            contains
-                        } else if contains {
-                            // Prefer the most specific (smallest) containing polygon, then closest centroid.
-                            (area < *prev_area * 0.999)
-                                || ((area - *prev_area).abs() <= *prev_area * 0.001 && dist < *prev_d)
-                        } else {
-                            dist < *prev_d
-                        }
-                    }
-                };
-                if replace {
-                    best = Some((contains, area, dist, ent));
-                }
-            }
-            // Stop widening as soon as an exact polygon PIP match is found, or a very close
-            // point-only postal code matched in the tight ring.
-            if let Some((is_pip, _, dist_m, _)) = &best {
-                if *is_pip || (early_stop_pt_m > 0.0 && *dist_m <= early_stop_pt_m) {
-                    break;
-                }
-            }
+    for &(layer, rings, early_stop_pt_m, max_fallback_dist, strict_poly) in layer_specs {
+        let (best, fallbacks) = scan_admin_layer(
+            reader,
+            layer,
+            rings,
+            early_stop_pt_m,
+            max_fallback_dist,
+            strict_poly,
+            lat,
+            lon,
+            cos_lat,
+            layer == Layer::Locality,
+        )?;
+        if layer == Layer::Locality {
+            locality_fallbacks = fallbacks;
         }
         if let Some(found) = best {
             best_by_layer.insert(layer, found);
+        }
+    }
+
+    // When no `Layer::Locality` polygon directly matched PIP, resolve enclosing `County` / `Region`
+    // polygons early so consolidated city-counties (`San Francisco`, `Toronto`) and city-states
+    // (`Berlin`, `Dubai`) promote their matching `Locality` to exact PIP and prevent cross-border
+    // towns (`Daly City`, `Broadmoor`, `Sausalito`) from hijacking addresses.
+    let mut county_pip: Option<(f64, EntityRecord)> = None;
+    let mut county_queried = false;
+    let mut region_pip: Option<(f64, EntityRecord)> = None;
+    let mut region_queried = false;
+
+    if !best_by_layer
+        .get(&Layer::Locality)
+        .is_some_and(|b| b.exact_pip)
+    {
+        let dlat_c = 1.5;
+        let dlon_c = dlat_c / cos_lat;
+        county_pip = lookup_containing_polygon(
+            reader,
+            Layer::County,
+            lat - dlat_c,
+            lon - dlon_c,
+            lat + dlat_c,
+            lon + dlon_c,
+            250,
+            lat,
+            lon,
+        )?;
+        county_queried = true;
+
+        let cur = best_by_layer.remove(&Layer::Locality);
+        let mut refined = refine_locality_with_enclosing_admin(
+            cur,
+            &locality_fallbacks,
+            county_pip.as_ref(),
+            None,
+        );
+        if !refined.as_ref().is_some_and(|b| b.exact_pip) {
+            region_pip = lookup_containing_polygon(
+                reader,
+                Layer::Region,
+                -90.0,
+                -180.0,
+                90.0,
+                180.0,
+                200,
+                lat,
+                lon,
+            )?;
+            region_queried = true;
+            refined = refine_locality_with_enclosing_admin(
+                refined,
+                &locality_fallbacks,
+                county_pip.as_ref(),
+                region_pip.as_ref(),
+            );
+        }
+        if let Some(r) = refined {
+            if r.exact_pip || r.border_sliver || r.dist_m <= 15_000.0 {
+                best_by_layer.insert(Layer::Locality, r);
+            }
         }
     }
 
@@ -604,36 +937,37 @@ pub(crate) fn resolve_admin_hierarchy(
 
     let macrohood_is_pip = best_by_layer
         .get(&Layer::Macrohood)
-        .map(|b| b.0)
+        .map(|b| b.exact_pip)
         .unwrap_or(false);
     let locality_is_pip = best_by_layer
         .get(&Layer::Locality)
-        .map(|b| b.0)
+        .map(|b| b.exact_pip)
         .unwrap_or(false);
 
     // Only attach a point-only Neighbourhood or Macrohood when it is very close (<= 400m) or
-    // no exact enclosing Locality polygon matched (prevents nearby enclaves/points like Vatican
-    // City 1.9km away from hijacking an address inside Roma + Trastevere).
-    if let Some((is_pip, _, dist_m, e)) = best_by_layer.get(&Layer::Neighbourhood) {
-        if *is_pip || !locality_is_pip || *dist_m <= 400.0 {
-            h.neighbourhood = Some(e.name.clone());
-            parent_ids.extend_from_slice(&e.parents);
+    // matched an exact containing polygon (prevents nearby enclaves/points like Vatican City
+    // 1.9km away in Roma or Covent Garden 900m north of Downing Street from hijacking labels).
+    let has_locality = best_by_layer.contains_key(&Layer::Locality);
+    if let Some(b) = best_by_layer.get(&Layer::Neighbourhood) {
+        if b.exact_pip || b.border_sliver || b.dist_m <= 400.0 || !has_locality {
+            h.neighbourhood = Some(b.ent.name.clone());
+            parent_ids.extend_from_slice(&b.ent.parents);
         }
     }
-    if let Some((is_pip, _, dist_m, e)) = best_by_layer.get(&Layer::Macrohood) {
-        if *is_pip || !locality_is_pip || *dist_m <= 400.0 {
-            h.macrohood = Some(e.name.clone());
-            parent_ids.extend_from_slice(&e.parents);
-            if *is_pip {
-                fallback_ent = Some(e.clone());
+    if let Some(b) = best_by_layer.get(&Layer::Macrohood) {
+        if b.exact_pip || b.border_sliver || b.dist_m <= 400.0 || !has_locality {
+            h.macrohood = Some(b.ent.name.clone());
+            parent_ids.extend_from_slice(&b.ent.parents);
+            if b.exact_pip {
+                fallback_ent = Some(b.ent.clone());
             }
         }
     }
-    if let Some((_, _, _, e)) = best_by_layer.get(&Layer::PostalCode) {
-        h.postalcode = Some(e.name.clone());
-        parent_ids.extend_from_slice(&e.parents);
+    if let Some(b) = best_by_layer.get(&Layer::PostalCode) {
+        h.postalcode = Some(b.ent.name.clone());
+        parent_ids.extend_from_slice(&b.ent.parents);
         if fallback_ent.is_none() {
-            fallback_ent = Some(e.clone());
+            fallback_ent = Some(b.ent.clone());
         }
     }
 
@@ -646,20 +980,20 @@ pub(crate) fn resolve_admin_hierarchy(
     if macrohood_is_pip && !locality_is_pip {
         let keep_major_city = best_by_layer
             .get(&Layer::Locality)
-            .is_some_and(|(_, _, dist_m, loc)| loc.popularity >= 0.80 && *dist_m <= 15_000.0);
+            .is_some_and(|b| b.ent.popularity >= 0.80 && b.dist_m <= 15_000.0);
         if keep_major_city {
-            if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Locality) {
-                h.locality = Some(e.name.clone());
-                parent_ids.extend_from_slice(&e.parents);
+            if let Some(b) = best_by_layer.get(&Layer::Locality) {
+                h.locality = Some(b.ent.name.clone());
+                parent_ids.extend_from_slice(&b.ent.parents);
             }
-        } else if let Some((_, _, _, m)) = best_by_layer.get(&Layer::Macrohood) {
-            h.locality = Some(m.name.clone());
-            fallback_ent = Some(m.clone());
+        } else if let Some(m) = best_by_layer.get(&Layer::Macrohood) {
+            h.locality = Some(m.ent.name.clone());
+            fallback_ent = Some(m.ent.clone());
         }
-    } else if let Some((_, _, _, e)) = best_by_layer.get(&Layer::Locality) {
-        h.locality = Some(e.name.clone());
-        parent_ids.extend_from_slice(&e.parents);
-        fallback_ent = Some(e.clone());
+    } else if let Some(b) = best_by_layer.get(&Layer::Locality) {
+        h.locality = Some(b.ent.name.clone());
+        parent_ids.extend_from_slice(&b.ent.parents);
+        fallback_ent = Some(b.ent.clone());
     }
 
     if !parent_ids.is_empty() {
@@ -694,86 +1028,57 @@ pub(crate) fn resolve_admin_hierarchy(
     // Separate, dedicated PIP lookups for County, Region, and Country so large county counts
     // never starve Region rows, huge states (Queensland, New York, Texas, WA) whose centroids sit
     // >8° away always match PIP, and Overture shards without `wof_labels` still populate `country`.
-    let mut county_pip: Option<EntityRecord> = None;
-    if h.county.is_none() || (!locality_is_pip && !macrohood_is_pip) {
+    if !county_queried && (h.county.is_none() || (!locality_is_pip && !macrohood_is_pip)) {
         let dlat_c = 1.5;
         let dlon_c = dlat_c / cos_lat;
-        let counties = reader.fetch_entities_by_layers_in_bbox(
-            &[Layer::County],
+        county_pip = lookup_containing_polygon(
+            reader,
+            Layer::County,
             lat - dlat_c,
             lon - dlon_c,
             lat + dlat_c,
             lon + dlon_c,
             250,
+            lat,
+            lon,
         )?;
-        let mut best_area = f64::INFINITY;
-        for ent in counties {
-            if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
-                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
-                if area < best_area {
-                    best_area = area;
-                    county_pip = Some(ent);
-                }
-            }
+    }
+    if let Some((_, ref c)) = county_pip {
+        if h.county.is_none() {
+            h.county = Some(c.name.clone());
         }
-        if let Some(ref c) = county_pip {
-            if h.county.is_none() {
-                h.county = Some(c.name.clone());
-            }
-            if fallback_ent.is_none() {
-                fallback_ent = Some(c.clone());
-            }
+        if fallback_ent.is_none() {
+            fallback_ent = Some(c.clone());
         }
     }
 
-    if h.region.is_none() || fallback_ent.is_none() {
-        let regions = reader.fetch_entities_by_layers_in_bbox(
-            &[Layer::Region],
+    if !region_queried && (h.region.is_none() || fallback_ent.is_none()) {
+        region_pip = lookup_containing_polygon(
+            reader,
+            Layer::Region,
             -90.0,
             -180.0,
             90.0,
             180.0,
             200,
+            lat,
+            lon,
         )?;
-        let mut best_region: Option<(f64, EntityRecord)> = None;
-        for ent in regions {
-            if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
-                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
-                if best_region.as_ref().is_none_or(|(pa, _)| area < *pa) {
-                    best_region = Some((area, ent));
-                }
-            }
+    }
+    if let Some((_, reg)) = region_pip {
+        if h.region.is_none() {
+            h.region = Some(reg.name.clone());
         }
-        if let Some((_, reg)) = best_region {
-            if h.region.is_none() {
-                h.region = Some(reg.name.clone());
-            }
-            if fallback_ent.is_none() {
-                fallback_ent = Some(reg);
-            }
+        if fallback_ent.is_none() {
+            fallback_ent = Some(reg);
         }
     }
 
     let mut country_area_deg2 = f64::INFINITY;
     if h.country.is_none() {
-        let countries = reader.fetch_entities_by_layers_in_bbox(
-            &[Layer::Country],
-            -90.0,
-            -180.0,
-            90.0,
-            180.0,
-            60,
-        )?;
-        let mut best_country: Option<(f64, EntityRecord)> = None;
-        for ent in countries {
-            if geom_contains_point(ent.geometry.as_ref(), lat, lon) {
-                let area = geom_bbox_area_deg2(ent.geometry.as_ref());
-                if best_country.as_ref().is_none_or(|(pa, _)| area < *pa) {
-                    best_country = Some((area, ent));
-                }
-            }
-        }
-        if let Some((area, ctry)) = best_country {
+        if let Some((area, ctry)) =
+            lookup_containing_polygon(reader, Layer::Country, -90.0, -180.0, 90.0, 180.0, 60, lat, lon)?
+        {
             country_area_deg2 = area;
             h.country = Some(ctry.name);
         }
@@ -786,9 +1091,9 @@ pub(crate) fn resolve_admin_hierarchy(
     if !locality_is_pip && !macrohood_is_pip && country_area_deg2 < 0.25 {
         let loc_too_far = best_by_layer
             .get(&Layer::Locality)
-            .is_some_and(|(_, _, d, _)| *d > 1_500.0);
+            .is_some_and(|b| b.dist_m > 1_500.0);
         if loc_too_far {
-            if let Some(c) = county_pip {
+            if let Some((_, c)) = county_pip {
                 h.macrohood = Some(c.name);
                 if let Some(ref ctry) = h.country {
                     h.locality = Some(ctry.clone());
@@ -831,12 +1136,42 @@ fn geom_bbox_area_deg2(geom: Option<&Geometry<f64>>) -> f64 {
     }
 }
 
+fn geom_is_polygon(geom: Option<&Geometry<f64>>) -> bool {
+    matches!(geom, Some(Geometry::Polygon(_) | Geometry::MultiPolygon(_)))
+}
+
 fn geom_contains_point(geom: Option<&Geometry<f64>>, lat: f64, lon: f64) -> bool {
     let pt = Point::new(lon, lat);
     match geom {
         Some(Geometry::Polygon(poly)) => poly.contains(&pt),
         Some(Geometry::MultiPolygon(mp)) => mp.contains(&pt),
         _ => false,
+    }
+}
+
+fn point_to_polygon_boundary_m(lat: f64, lon: f64, geom: &Geometry<f64>) -> f64 {
+    use geo::BoundingRect;
+    if let Some(rect) = geom.bounding_rect() {
+        // Fast O(1) bbox reject (~220m margin) before scanning ring vertices.
+        let cos_lat = lat.to_radians().cos().abs().max(0.2);
+        let pad_lat = 0.002;
+        let pad_lon = pad_lat / cos_lat;
+        if lat < rect.min().y - pad_lat
+            || lat > rect.max().y + pad_lat
+            || lon < rect.min().x - pad_lon
+            || lon > rect.max().x + pad_lon
+        {
+            return f64::INFINITY;
+        }
+    }
+    match geom {
+        Geometry::Polygon(poly) => point_to_linestring_dist_m(lat, lon, poly.exterior()),
+        Geometry::MultiPolygon(mp) => mp
+            .0
+            .iter()
+            .map(|poly| point_to_linestring_dist_m(lat, lon, poly.exterior()))
+            .fold(f64::INFINITY, f64::min),
+        _ => f64::INFINITY,
     }
 }
 
@@ -879,4 +1214,166 @@ fn point_to_linestring_dist_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::{Polygon, coord};
+    use texspace_index::{BuildConfig, IndexBuilder};
+    use texspace_ingest::RawEntity;
+
+    fn rect_poly(min_lon: f64, min_lat: f64, max_lon: f64, max_lat: f64) -> Geometry<f64> {
+        Geometry::Polygon(Polygon::new(
+            LineString::from(vec![
+                coord! { x: min_lon, y: min_lat },
+                coord! { x: max_lon, y: min_lat },
+                coord! { x: max_lon, y: max_lat },
+                coord! { x: min_lon, y: max_lat },
+                coord! { x: min_lon, y: min_lat },
+            ]),
+            vec![],
+        ))
+    }
+
+    fn make_admin(
+        id: &str,
+        name: &str,
+        layer: Layer,
+        lat: f64,
+        lon: f64,
+        popularity: f64,
+        geometry: Geometry<f64>,
+    ) -> RawEntity {
+        RawEntity {
+            source: Source::Overture,
+            layer,
+            source_id: id.to_string(),
+            name: name.to_string(),
+            attributes: vec![],
+            shortcode: String::new(),
+            lat,
+            lon,
+            popularity,
+            parents: vec![],
+            geometry,
+            point_radius_m: 0.0,
+        }
+    }
+
+    #[test]
+    fn consolidated_city_county_and_polygon_exclusion_prevent_border_hijack() {
+        let dir = std::env::temp_dir().join(format!(
+            "texspace_border_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let db_path = dir.join("border.db");
+        let _ = std::fs::remove_file(&db_path);
+
+        // Mirrors real San Francisco vs Daly City / Broadmoor / Sausalito Overture geometry:
+        // - `San Francisco` has a County polygon [37.708..37.812] and a point-only Locality at downtown (37.788, -122.408).
+        // - `Daly City` has a Locality polygon [37.650..37.707] whose centroid (37.690, -122.472) is closer
+        //   to southern SF (37.720, -122.438) than downtown SF is.
+        // - `Broadmoor` is a point-only Locality in San Mateo County (37.692, -122.478) closer to Outer Sunset
+        //   (37.748, -122.502) than downtown SF is.
+        // - `Chinatown` is a Neighbourhood polygon strictly north of downtown [37.792..37.798] that must NOT
+        //   hijack a point 800m away outside its polygon.
+        let entities = vec![
+            make_admin(
+                "r:ca",
+                "California",
+                Layer::Region,
+                36.70,
+                -119.50,
+                0.98,
+                rect_poly(-124.5, 32.5, -114.0, 42.0),
+            ),
+            make_admin(
+                "c:sf",
+                "San Francisco",
+                Layer::County,
+                37.76,
+                -122.45,
+                0.78,
+                rect_poly(-122.52, 37.708, -122.36, 37.812),
+            ),
+            make_admin(
+                "c:sm",
+                "San Mateo County",
+                Layer::County,
+                37.55,
+                -122.40,
+                0.77,
+                rect_poly(-122.52, 37.400, -122.25, 37.7079),
+            ),
+            make_admin(
+                "l:sf",
+                "San Francisco",
+                Layer::Locality,
+                37.788,
+                -122.408,
+                0.87,
+                Geometry::Point(Point::new(-122.408, 37.788)),
+            ),
+            make_admin(
+                "l:dc",
+                "Daly City",
+                Layer::Locality,
+                37.690,
+                -122.472,
+                0.70,
+                rect_poly(-122.50, 37.650, -122.41, 37.707),
+            ),
+            make_admin(
+                "l:bm",
+                "Broadmoor",
+                Layer::Locality,
+                37.692,
+                -122.478,
+                0.48,
+                Geometry::Point(Point::new(-122.478, 37.692)),
+            ),
+            make_admin(
+                "n:ct",
+                "Chinatown",
+                Layer::Neighbourhood,
+                37.795,
+                -122.407,
+                0.55,
+                rect_poly(-122.410, 37.792, -122.403, 37.798),
+            ),
+        ];
+
+        IndexBuilder::new(BuildConfig::default())
+            .build(&db_path, entities, vec![], vec![])
+            .expect("build border test db");
+
+        let reader = IndexReader::open(&db_path).expect("open border test db");
+
+        // 1. Southern SF (4865 Mission St) must resolve to San Francisco, NOT Daly City.
+        let (h_south, _) = resolve_admin_hierarchy(&reader, 37.72047, -122.43765).unwrap();
+        assert_eq!(h_south.locality.as_deref(), Some("San Francisco"));
+        assert_eq!(
+            resolve_enclosing_locality_name(&reader, 37.72047, -122.43765)
+                .unwrap()
+                .as_deref(),
+            Some("San Francisco")
+        );
+
+        // 2. Outer Sunset SF must resolve to San Francisco, NOT Broadmoor or Daly City.
+        let (h_sunset, _) = resolve_admin_hierarchy(&reader, 37.7485, -122.5020).unwrap();
+        assert_eq!(h_sunset.locality.as_deref(), Some("San Francisco"));
+
+        // 3. Point 900m south of Chinatown polygon (37.786, -122.407) must NOT inherit Chinatown.
+        let (h_dt, _) = resolve_admin_hierarchy(&reader, 37.786, -122.407).unwrap();
+        assert_eq!(h_dt.locality.as_deref(), Some("San Francisco"));
+        assert_eq!(h_dt.neighbourhood.as_deref(), None);
+
+        // 4. Real Daly City point inside Daly City polygon still resolves to Daly City.
+        let (h_dc, _) = resolve_admin_hierarchy(&reader, 37.6879, -122.4702).unwrap();
+        assert_eq!(h_dc.locality.as_deref(), Some("Daly City"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

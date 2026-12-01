@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use anyhow::Result;
-use geo::{Contains, Geometry, Point};
 use texspace_index::{EntityRecord, HouseMatchKind, IndexReader};
 use texspace_ingest::{Layer, Source};
 use texspace_spatial::{cover_point, haversine_meters};
@@ -392,7 +391,7 @@ fn parse_positive_housenumber(tok: &str) -> Option<String> {
 /// Split tokens after a house number into `(street_prefix, optional_trailing_context_prefix)`.
 /// E.g. `["mission", "st", "san", "f"]` -> `("mission st", Some("san f"))`,
 /// `["miss"]` -> `("miss", None)`.
-fn split_street_and_context_prefix(rest: &[String]) -> (String, Option<String>) {
+pub(crate) fn split_street_and_context_prefix(rest: &[String]) -> (String, Option<String>) {
     for (i, tok) in rest.iter().enumerate() {
         if i >= 1 && is_bare_street_affix(tok) && !matches!(tok.as_str(), "n" | "s" | "e" | "w") {
             let street = rest[..=i].join(" ");
@@ -421,33 +420,11 @@ fn build_address_suggestion(
 ) -> Result<Option<SearchResult>> {
     let name = format!("{} {}", hit.housenumber, street_name);
     let mut label = name.clone();
-    // Enrich with postcode & enclosing locality (preferring exact WKB polygon containment).
+    // Enrich with enclosing locality (boundary-respecting PIP + consolidated city-county support)
+    // and postcode so suggestions near city borders match `/v1/search`, `/v1/verify`, and `/v1/reverse`.
     let mut ctx_parts: Vec<String> = Vec::new();
-    if let Ok(admins) = reader.fetch_entities_by_layers_in_bbox(
-        &[Layer::Locality],
-        hit.lat - 0.18,
-        hit.lon - 0.22,
-        hit.lat + 0.18,
-        hit.lon + 0.22,
-        24,
-    ) {
-        let pt = Point::new(hit.lon, hit.lat);
-        let chosen = admins
-            .iter()
-            .find(|a| match &a.geometry {
-                Some(Geometry::Polygon(p)) => p.contains(&pt),
-                Some(Geometry::MultiPolygon(mp)) => mp.contains(&pt),
-                _ => false,
-            })
-            .or_else(|| {
-                admins.iter().min_by(|a, b| {
-                    haversine_meters(hit.lat, hit.lon, a.lat, a.lon)
-                        .total_cmp(&haversine_meters(hit.lat, hit.lon, b.lat, b.lon))
-                })
-            });
-        if let Some(loc) = chosen {
-            ctx_parts.push(loc.name.clone());
-        }
+    if let Ok(Some(loc)) = crate::reverse::resolve_enclosing_locality_name(reader, hit.lat, hit.lon) {
+        ctx_parts.push(loc);
     }
     if !hit.postcode.is_empty() {
         ctx_parts.push(hit.postcode.clone());
