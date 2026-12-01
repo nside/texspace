@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Offline Spatial-First Geocoding Engine in Rust</title>
-  <meta name="description" content="Open-source Rust geocoder implementing TEXSPACE over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops and 18.5M parcels across 128 global shards with live OSM diffs, address verification, and zero per-request fees." />
+  <title>texspace — Serverless Planet-Scale Geocoding</title>
+  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 427M global rooftops directly from 8.5 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -12,8 +12,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — Offline Spatial-First Geocoding Engine in Rust" />
-  <meta property="og:description" content="Sub-25 ms self-hosted, Browser WASM, and embedded Rust geocoding over memory-mapped SQLite shards and S2 geometry. 427M+ rooftops across 128 global shards with zero per-request fees." />
+  <meta property="og:title" content="texspace — Serverless Planet-Scale Geocoding" />
+  <meta property="og:description" content="Query 427M global rooftops directly from 8.5 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -55,14 +55,14 @@
         <!-- Left column: Concise pitch + Install + Live API Controls & JSON -->
         <div class="hero-left">
           <div class="hero-intro">
-            <h1>Planet-scale geocoding over static HTTP Range requests.</h1>
+            <h1>Serverless planet-scale geocoding.</h1>
             <p class="lead">
-              Open-source Rust geocoder implementing TEXSPACE over Hilbert-clustered <code>.txg</code> archives and S2 geometry. Query 427M global rooftops straight from static object storage via HTTP <code>206 Partial Content</code> Range reads in your browser or Cloudflare Worker &mdash; or self-host locally on a single NVMe VPS.
+              Query 427M global rooftops directly from 8.5 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
             </p>
 
             <div class="cmd-bar mono">
               <span class="prompt">$</span>
-              <code id="hero-install-cmd">texspace txg --txg https://shards.texspace.dev/txg/v1 &quot;10 Downing Street, London&quot;</code>
+              <code id="hero-install-cmd">npm install texspace</code>
               <button class="copy-btn" data-copy="#hero-install-cmd">Copy</button>
             </div>
           </div>
@@ -289,22 +289,29 @@
 
         <div class="table-wrap" style="margin-top: 28px;">
           <div class="table-bar mono">
-            <span>SELF-HOSTED PLANET FOOTPRINT &mdash; 8-VCPU AMD HETZNER CPX42 (16 GB RAM, NVMe)</span>
+            <span>PLANET DEPLOYMENT FOOTPRINT &mdash; SERVERLESS CDN VS. SELF-HOSTED</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Engine</th>
-                  <th>Planet RAM</th>
-                  <th>Planet Disk</th>
+                  <th>Server RAM</th>
+                  <th>Planet Storage</th>
                   <th>Setup</th>
                   <th>Runtime stack</th>
                 </tr>
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace</strong></td>
+                  <td><strong>texspace (serverless)</strong></td>
+                  <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
+                  <td><strong>8.5 GB</strong> <span class="muted">(static R2 / S3)</span></td>
+                  <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
+                  <td>Static CDN + HTTP 206 Range (WASM / JS / Rust)</td>
+                </tr>
+                <tr class="row-hi">
+                  <td><strong>texspace (self-hosted)</strong></td>
                   <td><strong>4&ndash;16 GB</strong> <span class="muted">(65 MB idle heap)</span></td>
                   <td><strong>~100 GiB NVMe</strong></td>
                   <td><strong>~15 min pull</strong></td>

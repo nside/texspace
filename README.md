@@ -1,14 +1,39 @@
 # texspace
 
-A Rust geocoder implementing TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over memory-mapped SQLite shards and S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, and GeoNames.
+**Serverless planet-scale geocoding.** Query 427M global rooftops directly from **8.5 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
 
-It runs as a CLI, HTTP server, embeddable Rust crate, native DuckDB SQL extension, C/Python library, or offline mobile library on iOS and Android without Elasticsearch, PostgreSQL, or `libpostal`.
+Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
 
-- Live demo: [texspace.dev](https://texspace.dev) / [texspace.dev/demo](https://texspace.dev/demo)
-- Releases (7 platforms + DuckDB + iOS/Android archives): [GitHub Releases](https://github.com/nside/texspace/releases)
-- Crates: [crates.io/crates/texspace](https://crates.io/crates/texspace)
+- Live serverless demo: [texspace.dev](https://texspace.dev) / [texspace.dev/demo](https://texspace.dev/demo)
+- JavaScript / TypeScript SDK: [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`)
+- Rust CLI & crates: [crates.io/crates/texspace](https://crates.io/crates/texspace)
+- Pre-built binaries (7 platforms + DuckDB + iOS/Android + WASM): [GitHub Releases](https://github.com/nside/texspace/releases)
 
-## Quickstart
+## Quickstart (Serverless — Zero Servers, Zero Download)
+
+```bash
+npm install texspace
+```
+
+```js
+import { Texspace } from "texspace";
+
+// Queries 427M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v1");
+
+const uk  = await geo.search("10 Downing Street, London, SW1A 2AA");
+const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+const ac  = await geo.autocomplete("4865 Mission St San F", { focus: [37.7749, -122.4194] });
+const rev = await geo.reverse(37.7485, -122.5020);
+```
+
+Or from the Rust CLI with zero local download:
+
+```bash
+texspace txg --txg https://shards.texspace.dev/txg/v1 "10 Downing Street, London, SW1A 2AA"
+```
+
+## Quickstart (Self-Hosted & Offline Mobile)
 
 Install the CLI from crates.io (or grab a pre-built binary from [GitHub Releases](https://github.com/nside/texspace/releases)):
 
