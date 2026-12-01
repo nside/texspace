@@ -460,7 +460,10 @@ impl ShardRoot {
         out.extend_from_slice(&deg_to_e7(self.min_lon).to_le_bytes());
         out.extend_from_slice(&deg_to_e7(self.max_lat).to_le_bytes());
         out.extend_from_slice(&deg_to_e7(self.max_lon).to_le_bytes());
-        write_uvarint(&mut out, self.macro_admin_block.offset);
+        write_uvarint(
+            &mut out,
+            self.macro_admin_block.offset.saturating_sub(data_base),
+        );
         write_uvarint(&mut out, self.macro_admin_block.comp_len as u64);
         write_uvarint(&mut out, self.macro_admin_block.raw_len as u64);
 
@@ -529,7 +532,7 @@ impl ShardRoot {
         let max_lat = e7_to_deg(r.read_i32()?);
         let max_lon = e7_to_deg(r.read_i32()?);
         let macro_admin_block = BlockRef {
-            offset: r.read_uvarint()?,
+            offset: data_base + r.read_uvarint()?,
             comp_len: r.read_uvarint()? as u32,
             raw_len: r.read_uvarint()? as u32,
         };

@@ -314,15 +314,29 @@ fn simplify_linestring(ls: &LineString<f64>, max_pts: usize) -> Vec<Coord<f64>> 
     if ls.0.len() <= max_pts {
         return ls.0.clone();
     }
+    // O(N) pre-decimation cap before Douglas-Peucker so giant 100k+ vertex geometries
+    // never trigger quadratic worst-case simplification.
+    let work: LineString<f64> = if ls.0.len() > 800 {
+        let step = (ls.0.len() / 800).max(1);
+        let mut pts: Vec<Coord<f64>> = ls.0.iter().step_by(step).copied().collect();
+        if let Some(&last) = ls.0.last() {
+            if pts.last() != Some(&last) {
+                pts.push(last);
+            }
+        }
+        LineString::from(pts)
+    } else {
+        ls.clone()
+    };
     for eps in [0.00005, 0.00015, 0.0004, 0.001, 0.003] {
-        let s = ls.simplify(&eps);
+        let s = work.simplify(&eps);
         if s.0.len() <= max_pts {
             return s.0;
         }
     }
-    let step = (ls.0.len() as f64 / max_pts.max(2) as f64).ceil() as usize;
-    let mut out: Vec<Coord<f64>> = ls.0.iter().step_by(step.max(1)).copied().collect();
-    if let Some(&last) = ls.0.last() {
+    let step = (work.0.len() as f64 / max_pts.max(2) as f64).ceil() as usize;
+    let mut out: Vec<Coord<f64>> = work.0.iter().step_by(step.max(1)).copied().collect();
+    if let Some(&last) = work.0.last() {
         if out.last() != Some(&last) {
             out.push(last);
         }
@@ -342,14 +356,14 @@ pub fn write_compact_polygon_rings(out: &mut Vec<u8>, geom: Option<&Geometry<f64
             }
         }
         Some(Geometry::MultiPolygon(mp)) => {
-            // Keep largest exterior rings by vertex/bbox area.
-            let mut polys: Vec<&Polygon<f64>> = mp.0.iter().collect();
-            polys.sort_by(|a, b| {
-                let area_a = ring_bbox_area(a.exterior());
-                let area_b = ring_bbox_area(b.exterior());
-                area_b.total_cmp(&area_a)
-            });
-            for p in polys.into_iter().take(max_rings) {
+            // Keep largest exterior rings by bbox area (precomputed once in O(N)).
+            let mut polys: Vec<(f64, &Polygon<f64>)> = mp
+                .0
+                .iter()
+                .map(|p| (ring_bbox_area(p.exterior()), p))
+                .collect();
+            polys.sort_by(|a, b| b.0.total_cmp(&a.0));
+            for (_, p) in polys.into_iter().take(max_rings) {
                 let r = simplify_ring(p.exterior(), max_pts_per_ring);
                 if r.len() >= 4 {
                     rings.push(r);
@@ -423,14 +437,28 @@ fn simplify_ring(ls: &LineString<f64>, max_pts: usize) -> Vec<Coord<f64>> {
     if ls.0.len() <= max_pts {
         return ls.0.clone();
     }
+    // O(N) pre-decimation cap before Douglas-Peucker so 100k+ vertex island/coastline rings
+    // (Australia, Japan, India, Canada, Russia) finish in <1 ms instead of minutes.
+    let work: LineString<f64> = if ls.0.len() > 800 {
+        let step = (ls.0.len() / 800).max(1);
+        let mut pts: Vec<Coord<f64>> = ls.0.iter().step_by(step).copied().collect();
+        if let Some(&first) = pts.first() {
+            if pts.last() != Some(&first) {
+                pts.push(first);
+            }
+        }
+        LineString::from(pts)
+    } else {
+        ls.clone()
+    };
     for eps in [0.0001, 0.0003, 0.0008, 0.002, 0.005, 0.015] {
-        let s = ls.simplify(&eps);
+        let s = work.simplify(&eps);
         if s.0.len() <= max_pts && s.0.len() >= 4 {
             return s.0;
         }
     }
-    let step = (ls.0.len() as f64 / max_pts.max(4) as f64).ceil() as usize;
-    let mut out: Vec<Coord<f64>> = ls.0.iter().step_by(step.max(1)).copied().collect();
+    let step = (work.0.len() as f64 / max_pts.max(4) as f64).ceil() as usize;
+    let mut out: Vec<Coord<f64>> = work.0.iter().step_by(step.max(1)).copied().collect();
     if let Some(&first) = out.first() {
         if out.last() != Some(&first) {
             out.push(first);

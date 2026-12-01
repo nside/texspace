@@ -106,45 +106,17 @@ pub fn write_router_txg(
         start = end;
     }
 
-    // 3. Relocate fence offsets past HEADER + compressed Root Block (2-pass fixed point).
-    let mut data_base = HEADER_SIZE as u64;
-    let (root_raw_len, root_comp) = loop {
-        let relocated_attr: Vec<StrFence> = attr_fences_rel
-            .iter()
-            .map(|f| StrFence {
-                first_key: f.first_key.clone(),
-                block: BlockRef {
-                    offset: f.block.offset + data_base,
-                    comp_len: f.block.comp_len,
-                    raw_len: f.block.raw_len,
-                },
-            })
-            .collect();
-        let relocated_admin: Vec<StrFence> = admin_fences_rel
-            .iter()
-            .map(|f| StrFence {
-                first_key: f.first_key.clone(),
-                block: BlockRef {
-                    offset: f.block.offset + data_base,
-                    comp_len: f.block.comp_len,
-                    raw_len: f.block.raw_len,
-                },
-            })
-            .collect();
-        let root = RouterRoot {
-            compression,
-            shards: shards.clone(),
-            attr_fences: relocated_attr,
-            admin_fences: relocated_admin,
-        };
-        let raw = root.encode(data_base);
-        let comp = compress_block(&raw, compression)?;
-        let new_base = HEADER_SIZE as u64 + comp.len() as u64;
-        if new_base == data_base {
-            break (raw.len() as u64, comp);
-        }
-        data_base = new_base;
+    // 3. Encode Root Block in a single deterministic pass (all fences are encoded relative to
+    //    `data_base`, so the encoded root bytes are mathematically invariant to `data_base`).
+    let root = RouterRoot {
+        compression,
+        shards: shards.clone(),
+        attr_fences: attr_fences_rel.clone(),
+        admin_fences: admin_fences_rel.clone(),
     };
+    let root_raw = root.encode(0);
+    let root_raw_len = root_raw.len() as u64;
+    let root_comp = compress_block(&root_raw, compression)?;
 
     let header = RouterHeader {
         compression,
@@ -557,90 +529,25 @@ pub fn write_shard_txg(
         start = end;
     }
 
-    // 9. Relocate all block offsets past HEADER + compressed Root Block (2-pass fixed point).
-    let mut data_base = HEADER_SIZE as u64;
-    let (root_raw_len, root_comp) = loop {
-        let root = ShardRoot {
-            compression,
-            shard_id: shard_id.to_string(),
-            min_lat,
-            min_lon,
-            max_lat,
-            max_lon,
-            macro_admin_block: BlockRef {
-                offset: macro_rel.offset + data_base,
-                comp_len: macro_rel.comp_len,
-                raw_len: macro_rel.raw_len,
-            },
-            attr_fences: attr_fences_rel
-                .iter()
-                .map(|f| StrFence {
-                    first_key: f.first_key.clone(),
-                    block: BlockRef {
-                        offset: f.block.offset + data_base,
-                        comp_len: f.block.comp_len,
-                        raw_len: f.block.raw_len,
-                    },
-                })
-                .collect(),
-            post_blocks: post_blocks_rel
-                .iter()
-                .map(|p| PostBlockMeta {
-                    first_s2_cell: p.first_s2_cell,
-                    last_s2_cell: p.last_s2_cell,
-                    block: BlockRef {
-                        offset: p.block.offset + data_base,
-                        comp_len: p.block.comp_len,
-                        raw_len: p.block.raw_len,
-                    },
-                })
-                .collect(),
-            ent_fences: ent_fences_rel
-                .iter()
-                .map(|f| EntFence {
-                    first_hilbert_id: f.first_hilbert_id,
-                    first_s2_cell: f.first_s2_cell,
-                    last_s2_cell: f.last_s2_cell,
-                    block: BlockRef {
-                        offset: f.block.offset + data_base,
-                        comp_len: f.block.comp_len,
-                        raw_len: f.block.raw_len,
-                    },
-                })
-                .collect(),
-            addr_fences: addr_fences_rel
-                .iter()
-                .map(|f| AddrFence {
-                    first_street_id: f.first_street_id,
-                    first_hn_key: f.first_hn_key,
-                    block: BlockRef {
-                        offset: f.block.offset + data_base,
-                        comp_len: f.block.comp_len,
-                        raw_len: f.block.raw_len,
-                    },
-                })
-                .collect(),
-            admin_fences: admin_fences_rel
-                .iter()
-                .map(|f| AdminFence {
-                    first_s2_cell: f.first_s2_cell,
-                    last_s2_cell: f.last_s2_cell,
-                    block: BlockRef {
-                        offset: f.block.offset + data_base,
-                        comp_len: f.block.comp_len,
-                        raw_len: f.block.raw_len,
-                    },
-                })
-                .collect(),
-        };
-        let raw = root.encode(data_base);
-        let comp = compress_block(&raw, compression)?;
-        let new_base = HEADER_SIZE as u64 + comp.len() as u64;
-        if new_base == data_base {
-            break (raw.len() as u64, comp);
-        }
-        data_base = new_base;
+    // 9. Encode ShardRoot in a single deterministic pass (all fences & `macro_admin_block`
+    //    are encoded relative to `data_base`, eliminating any fixed-point oscillation!).
+    let root = ShardRoot {
+        compression,
+        shard_id: shard_id.to_string(),
+        min_lat,
+        min_lon,
+        max_lat,
+        max_lon,
+        macro_admin_block: macro_rel,
+        attr_fences: attr_fences_rel.clone(),
+        post_blocks: post_blocks_rel.clone(),
+        ent_fences: ent_fences_rel.clone(),
+        addr_fences: addr_fences_rel.clone(),
+        admin_fences: admin_fences_rel.clone(),
     };
+    let root_raw = root.encode(0);
+    let root_raw_len = root_raw.len() as u64;
+    let root_comp = compress_block(&root_raw, compression)?;
 
     let header = ShardHeader {
         compression,
