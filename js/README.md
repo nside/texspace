@@ -16,7 +16,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Zero servers — fetches only the 16-32 KB compressed blocks needed via HTTP Range
-const geo = await Texspace.open("https://texspace.dev/txg/v1");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v1");
 
 const hits = await geo.search("10 Downing Street, London, SW1A 2AA");
 console.log(hits.results[0], hits.range_stats);

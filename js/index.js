@@ -100,7 +100,7 @@ export class Texspace {
   }
 
   /**
-   * Open a routed multi-shard archive (e.g. `"https://texspace.dev/txg/v1"`).
+   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v1"`).
    */
   static async open(baseUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);

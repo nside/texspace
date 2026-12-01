@@ -160,7 +160,7 @@ export function r2BucketTransport(
  * over HTTP `206 Partial Content` Range requests (pure-Rust WebAssembly, zero backend servers).
  */
 export class Texspace {
-  /** Open a routed multi-shard archive (e.g. `"https://texspace.dev/txg/v1"` or `"https://shards.texspace.dev/txg/v1"`). */
+  /** Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v1"`). */
   static open(baseUrl: string, options?: OpenOptions): Promise<Texspace>;
 
   /** Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v1/shards/us_ca.txg"`). */

@@ -133,7 +133,7 @@
         { label: 'Mountain View CA', val: '1600 Amphitheatre Pkwy, Mountain View' },
         { label: 'Reverse SF', val: '37.7485, -122.5020' },
       ],
-      buildUrl: (v) => `HTTP 206 Range · /txg/v1/router.txg → 128 shards · 0 API calls`,
+      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v1/router.txg → 128 shards · 0 API calls`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) => {
         const hit = d?.results?.[0];
@@ -338,7 +338,7 @@
     }
 
     async function runTxgQuery(client, stepFn) {
-      const baseUrl = new URL('./txg/v1', window.location.href).href.replace(/\/+$/, '');
+      const baseUrl = 'https://shards.texspace.dev/txg/v1';
       client.beginQuery();
       for (let round = 0; round < 16; round++) {
         const step = JSON.parse(stepFn());
