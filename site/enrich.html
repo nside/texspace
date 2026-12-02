@@ -162,7 +162,7 @@
 
         <div class="chip-row">
           <button type="button" class="chip" data-pt="37.72047,-122.43765">San Francisco, CA</button>
-          <button type="button" class="chip" data-pt="37.4342,-122.1325">Palo Alto, CA</button>
+          <button type="button" class="chip" data-pt="37.43296,-122.12910">Palo Alto, CA</button>
           <button type="button" class="chip" data-pt="40.7484,-73.9857">New York, NY</button>
           <button type="button" class="chip" data-pt="51.50334,-0.12740">London, UK</button>
           <button type="button" class="chip" data-pt="35.6762,139.6503">Tokyo, JP</button>
@@ -287,27 +287,32 @@
     }
 
     function initMap() {
-      let curStyle = mapStyle();
-      map = new maplibregl.Map({
-        container: "enr-map",
-        style: curStyle,
-        center: [-122.1325, 37.4342],
-        zoom: 7.5,
-      });
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-      map.on("style.load", () => {
-        if (lastPolyFeature) drawPolygon(lastPolyFeature);
-      });
-      map.on("click", (e) => {
-        enrichPoint(e.lngLat.lat, e.lngLat.lng, false);
-      });
-      window.addEventListener("texspace:themechange", () => {
-        const next = mapStyle();
-        if (next !== curStyle) {
-          curStyle = next;
-          map.setStyle(next);
-        }
-      });
+      if (typeof window.maplibregl === "undefined") return;
+      try {
+        let curStyle = mapStyle();
+        map = new window.maplibregl.Map({
+          container: "enr-map",
+          style: curStyle,
+          center: [-122.12910, 37.43296],
+          zoom: 7.5,
+        });
+        map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+        map.on("style.load", () => {
+          if (lastPolyFeature) drawPolygon(lastPolyFeature);
+        });
+        map.on("click", (e) => {
+          enrichPoint(e.lngLat.lat, e.lngLat.lng, false);
+        });
+        window.addEventListener("texspace:themechange", () => {
+          const next = mapStyle();
+          if (map && next !== curStyle) {
+            curStyle = next;
+            map.setStyle(next);
+          }
+        });
+      } catch {
+        map = null;
+      }
     }
 
     async function ensureClient() {
@@ -364,9 +369,11 @@
         drawPolygon(polyGeom);
 
         if (pin) pin.remove();
-        pin = new maplibregl.Marker({ color: "#2dd4a0" }).setLngLat([lon, lat]).addTo(map);
-        if (fly && map) {
-          map.flyTo({ center: [lon, lat], zoom: stateHit ? 5.5 : 4.5, duration: 600 });
+        if (map) {
+          pin = new window.maplibregl.Marker({ color: accentHex() }).setLngLat([lon, lat]).addTo(map);
+          if (fly) {
+            map.flyTo({ center: [lon, lat], zoom: stateHit ? 5.5 : 4.5, duration: 600 });
+          }
         }
 
         // Strip bulky geometry arrays from displayed JSON preview for readability
@@ -417,7 +424,7 @@
     });
 
     initMap();
-    enrichPoint(37.4342, -122.1325, true);
+    enrichPoint(37.43296, -122.12910, true);
   </script>
 </body>
 </html>

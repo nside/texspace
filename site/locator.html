@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/locator" />
   <meta property="og:title" content="Live Store Locator &amp; Nearby Search Prototype — texspace" />
-  <meta property="og:description" content="Mount private GeoJSON locations in browser RAM and run plain-English proximity queries with zero backend servers." />
+  <meta property="og:description" content="Mount private GeoJSON locations in browser RAM and run radius, category, and plain-English proximity queries with zero backend servers." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -35,23 +35,19 @@
       border-radius: 999px; padding: 3px 10px; margin-bottom: 10px;
     }
     .proto-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 8px; }
-    .proto-lead { color: var(--text-2); max-width: 740px; font-size: 14.5px; line-height: 1.55; margin: 0; }
+    .proto-lead { color: var(--text-2); max-width: 760px; font-size: 14.5px; line-height: 1.55; margin: 0; }
     .proto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .btn-ghost {
-      background: var(--bg-alt); color: var(--text); border: 1px solid var(--line);
-    }
+    .btn-ghost { background: var(--bg-alt); color: var(--text); border: 1px solid var(--line); }
     .btn-ghost:hover { border-color: var(--line-hi); background: var(--surface); }
 
     .loc-shell {
       display: grid;
-      grid-template-columns: 420px minmax(0, 1fr);
+      grid-template-columns: 430px minmax(0, 1fr);
       gap: 18px;
       padding: 20px 0 40px;
       align-items: start;
     }
-    @media (max-width: 980px) {
-      .loc-shell { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 980px) { .loc-shell { grid-template-columns: 1fr; } }
 
     .loc-panel {
       background: var(--bg-elev);
@@ -72,15 +68,16 @@
     }
     .loc-input:focus { outline: none; border-color: var(--accent); }
 
-    .loc-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .loc-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .loc-select {
       height: 32px; padding: 0 9px; border-radius: 4px;
       border: 1px solid var(--line); background: var(--input-bg); color: var(--text);
-      font-family: var(--font-mono); font-size: 11.5px;
+      font-family: var(--font-mono); font-size: 11.5px; cursor: pointer;
     }
     .loc-toggle {
       display: inline-flex; align-items: center; gap: 6px;
       font-size: 12px; color: var(--text-2); margin-left: auto; cursor: pointer;
+      user-select: none;
     }
 
     .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -91,17 +88,20 @@
       padding: 4px 9px; cursor: pointer;
       transition: border-color 0.12s, color 0.12s, background 0.12s;
     }
-    .chip:hover { border-color: var(--accent-line); color: var(--text); background: var(--surface); }
+    .chip:hover, .chip.active {
+      border-color: var(--accent-line); color: var(--accent); background: var(--accent-dim);
+    }
 
     .loc-meta {
-      font-family: var(--font-mono); font-size: 11.5px; color: var(--muted);
-      padding: 7px 10px; border-radius: 4px;
+      font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2);
+      padding: 8px 10px; border-radius: 4px;
       background: var(--bg-alt); border: 1px solid var(--line);
+      line-height: 1.45;
     }
 
     .loc-list {
       display: flex; flex-direction: column; gap: 8px;
-      max-height: 440px; overflow-y: auto; padding-right: 2px;
+      max-height: 430px; overflow-y: auto; padding-right: 2px;
     }
 
     .loc-card {
@@ -114,20 +114,32 @@
       border-color: var(--accent-line); background: var(--surface);
     }
     .loc-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .loc-card-title { display: inline-flex; align-items: center; gap: 7px; }
+    .loc-rank {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      background: var(--accent); color: var(--accent-btn-fg);
+    }
+    .loc-rank.public { background: var(--accent-blue); color: var(--accent-btn-fg); }
     .loc-card-name { font-size: 13.5px; font-weight: 600; color: var(--text); }
     .loc-card-dist {
       font-family: var(--font-mono); font-size: 11px; font-weight: 600;
       color: var(--accent); background: var(--accent-dim); border: 1px solid var(--accent-line);
       border-radius: 999px; padding: 1px 7px; white-space: nowrap;
     }
-    .loc-card-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
-    .loc-card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .loc-card-sub { font-size: 12px; color: var(--text-2); margin-top: 4px; padding-left: 27px; }
+    .loc-card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; padding-left: 27px; }
     .loc-tag {
       font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
       background: var(--bg-elev); border: 1px solid var(--line);
       border-radius: 3px; padding: 1px 6px;
     }
-    .loc-tag-private { color: var(--accent-blue); border-color: color-mix(in srgb, var(--accent-blue) 40%, transparent); }
+    .loc-tag-private {
+      color: var(--accent);
+      background: var(--accent-dim);
+      border-color: var(--accent-line);
+    }
 
     .loc-map-col { display: flex; flex-direction: column; gap: 14px; }
     .loc-map-wrap {
@@ -144,6 +156,34 @@
       font-family: var(--font-mono); font-size: 11px; color: var(--text);
       background: var(--ctrl-bg); border: 1px solid var(--line);
       border-radius: 4px; padding: 5px 9px; pointer-events: none;
+    }
+    .map-legend {
+      position: absolute; bottom: 10px; left: 10px; z-index: 5;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
+      background: var(--ctrl-bg); border: 1px solid var(--line);
+      border-radius: 4px; padding: 5px 9px; pointer-events: none;
+    }
+    .leg-dot {
+      display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle;
+    }
+
+    .pin-rank {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      color: var(--accent-btn-fg); background: var(--accent);
+      border: 2px solid var(--bg); cursor: pointer;
+    }
+    .pin-rank.public { background: var(--accent-blue); }
+    .pin-ghost {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--muted); border: 2px solid var(--bg); opacity: 0.72; cursor: pointer;
+    }
+    .pin-anchor {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--accent-amber); border: 2px solid var(--bg);
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-amber) 32%, transparent);
     }
 
     details.geojson-editor {
@@ -194,7 +234,7 @@
         <div class="proto-eyebrow">Working Prototype &middot; 0 Servers &middot; Browser RAM Overlay</div>
         <h1>Store Locator &amp; Nearby Search</h1>
         <p class="proto-lead">
-          12 private demo stores, warehouses, and EV superchargers are mounted directly inside browser memory via <code>geo.mountGeoJSON()</code> alongside 450M global public places. Search any address, type a plain-English query, click anywhere on the map, or paste your own GeoJSON locations below.
+          12 private demo stores, warehouses, and EV superchargers are mounted inside browser memory via <code>geo.mountGeoJSON()</code>. Type any customer address (or a plain-English query like <em>&ldquo;stations within 2km of 10 Downing Street, London&rdquo;</em>), adjust the category or radius, click anywhere on the map, or paste your own GeoJSON locations below.
         </p>
       </div>
       <div class="proto-actions">
@@ -208,7 +248,7 @@
     <div class="loc-shell">
       <section class="loc-panel" aria-label="Store locator controls">
         <div class="loc-search-row">
-          <input id="loc-q" class="loc-input" type="text" value="warehouses within 5km of 4865 Mission St, San Francisco, CA 94112" aria-label="Address or nearby query" placeholder="Address or 'stores within 5km of ...'" />
+          <input id="loc-q" class="loc-input" type="text" value="4865 Mission St, San Francisco, CA 94112" aria-label="Customer address or nearby query" placeholder="Address, city, ZIP, or 'stations within 2km of ...'" />
           <button type="button" id="loc-run" class="btn btn-primary btn-sm">Find</button>
         </div>
 
@@ -218,25 +258,26 @@
             <option value="store">Stores</option>
             <option value="warehouse">Warehouses</option>
             <option value="charger">EV Chargers</option>
-            <option value="station">Public Transit Stations</option>
+            <option value="station">Transit Stations</option>
           </select>
           <select id="loc-radius" class="loc-select" aria-label="Search radius">
-            <option value="1500">1.5 km</option>
-            <option value="5000" selected>5 km</option>
-            <option value="15000">15 km</option>
-            <option value="35000">35 km</option>
+            <option value="2000">2 km</option>
+            <option value="5000">5 km</option>
+            <option value="10000" selected>10 km</option>
+            <option value="25000">25 km</option>
           </select>
-          <label class="loc-toggle">
-            <input type="checkbox" id="loc-planet" checked />
-            <span>Include public places</span>
+          <label class="loc-toggle" title="Fuse global public places alongside your private overlay sites">
+            <input type="checkbox" id="loc-planet" />
+            <span>Also show public places</span>
           </label>
         </div>
 
         <div class="chip-row">
-          <button type="button" class="chip" data-sample="warehouses within 5km of 4865 Mission St, San Francisco, CA 94112" data-cat="">SF Warehouses</button>
-          <button type="button" class="chip" data-sample="chargers within 10km of 2750 Middlefield Rd, Palo Alto, CA 94306" data-cat="">Palo Alto EV Hubs</button>
-          <button type="button" class="chip" data-sample="stores within 3km of 10 Downing Street, London" data-cat="">London Stores</button>
-          <button type="button" class="chip" data-sample="stations within 2km of 10 Downing Street, London" data-cat="">London Transit</button>
+          <button type="button" class="chip active" data-preset="sf_all">SF All Sites (10km)</button>
+          <button type="button" class="chip" data-preset="sf_wh">SF Warehouses</button>
+          <button type="button" class="chip" data-preset="pa_ev">Palo Alto EV Hubs</button>
+          <button type="button" class="chip" data-preset="ldn_store">London Stores</button>
+          <button type="button" class="chip" data-preset="ldn_transit">London Transit (Public)</button>
         </div>
 
         <div id="loc-meta" class="loc-meta">Booting serverless WASM geocoder &amp; mounting 12 private sites...</div>
@@ -246,8 +287,14 @@
 
       <div class="loc-map-col">
         <div class="loc-map-wrap">
-          <div class="map-pill" id="loc-map-hint">Click anywhere on the map to find nearest locations</div>
+          <div class="map-pill" id="loc-map-hint">Click anywhere on the map to move the search center</div>
           <div id="loc-map" aria-label="Interactive store locator map"></div>
+          <div class="map-legend">
+            <span><i class="leg-dot" style="background:var(--accent-amber)"></i>Search center</span>
+            <span><i class="leg-dot" style="background:var(--accent)"></i>Matched private site</span>
+            <span><i class="leg-dot" style="background:var(--accent-blue)"></i>Public place</span>
+            <span><i class="leg-dot" style="background:var(--muted)"></i>Other mounted site</span>
+          </div>
         </div>
 
         <details class="geojson-editor">
@@ -297,7 +344,7 @@
         { type: "Feature", id: "WH-SF-02", properties: { name: "Acme Dogpatch Micro-Hub", category: "warehouse", address: "2201 3rd St, San Francisco, CA", dock_doors: 6, same_day: true }, geometry: { type: "Point", coordinates: [-122.3885, 37.7618] } },
         { type: "Feature", id: "ST-SF-03", properties: { name: "Acme Mission Retail Flagship", category: "store", address: "2650 Mission St, San Francisco, CA", hours: "08:00-21:00", pickup_lockers: 24 }, geometry: { type: "Point", coordinates: [-122.4189, 37.7544] } },
         { type: "Feature", id: "EV-SF-04", properties: { name: "Acme Daly City Fast Charge", category: "charger", address: "6400 Mission St, Daly City, CA", stalls: 12, max_kw: 350 }, geometry: { type: "Point", coordinates: [-122.4564, 37.7052] } },
-        { type: "Feature", id: "EV-PA-01", properties: { name: "Acme Midtown Palo Alto Superhub", category: "charger", address: "2750 Middlefield Rd, Palo Alto, CA", stalls: 16, max_kw: 350 }, geometry: { type: "Point", coordinates: [-122.1325, 37.4342] } },
+        { type: "Feature", id: "EV-PA-01", properties: { name: "Acme Midtown Palo Alto Superhub", category: "charger", address: "2750 Middlefield Rd, Palo Alto, CA", stalls: 16, max_kw: 350 }, geometry: { type: "Point", coordinates: [-122.1291, 37.43296] } },
         { type: "Feature", id: "ST-PA-02", properties: { name: "Acme University Ave Store", category: "store", address: "420 University Ave, Palo Alto, CA", hours: "09:00-20:00", pickup_lockers: 18 }, geometry: { type: "Point", coordinates: [-122.1604, 37.4468] } },
         { type: "Feature", id: "EV-MV-03", properties: { name: "Acme Mountain View Express Charge", category: "charger", address: "550 Castro St, Mountain View, CA", stalls: 10, max_kw: 250 }, geometry: { type: "Point", coordinates: [-122.0802, 37.3897] } },
         { type: "Feature", id: "WH-RC-04", properties: { name: "Acme Peninsula Logistics Depot", category: "warehouse", address: "1100 Industrial Rd, San Carlos, CA", dock_doors: 18, cold_storage: true }, geometry: { type: "Point", coordinates: [-122.2508, 37.5082] } },
@@ -306,6 +353,14 @@
         { type: "Feature", id: "EV-LDN-03", properties: { name: "Acme Westminster Rapid Hub", category: "charger", address: "Victoria Embankment, London SW1A", stalls: 8, max_kw: 300 }, geometry: { type: "Point", coordinates: [-0.1232, 51.5017] } },
         { type: "Feature", id: "WH-LDN-04", properties: { name: "Acme Vauxhall Urban Depot", category: "warehouse", address: "90 Nine Elms Ln, London SW8", dock_doors: 8, same_day: true }, geometry: { type: "Point", coordinates: [-0.1286, 51.4848] } },
       ],
+    };
+
+    const PRESETS = {
+      sf_all:      { q: "4865 Mission St, San Francisco, CA 94112", cat: "", radius: 10000, planet: false },
+      sf_wh:       { q: "4865 Mission St, San Francisco, CA 94112", cat: "warehouse", radius: 10000, planet: false },
+      pa_ev:       { q: "2750 Middlefield Rd, Palo Alto, CA 94306", cat: "charger", radius: 10000, planet: false },
+      ldn_store:   { q: "10 Downing Street, London", cat: "store", radius: 5000, planet: false },
+      ldn_transit: { q: "stations within 2km of 10 Downing Street, London", cat: "station", radius: 2000, planet: true },
     };
 
     const qInput = document.getElementById("loc-q");
@@ -319,15 +374,20 @@
     const editorCount = document.getElementById("editor-count");
     const editorStatus = document.getElementById("editor-status");
 
+    let mountedGeoJSON = DEFAULT_SITES;
     geojsonInput.value = JSON.stringify(DEFAULT_SITES, null, 2);
 
     let geo = null;
     let map = null;
     let markers = [];
+    let ghostMarkers = [];
     let anchorMarker = null;
+    let currentAnchor = { lat: 37.72047, lon: -122.43765, label: "4865 Mission Street, San Francisco, 94112" };
+    let lastCircleSpec = null;
 
     function isLight() { return document.documentElement.getAttribute("data-theme") === "light"; }
     function mapStyle() { return isLight() ? "https://tiles.openfreemap.org/styles/liberty" : "https://tiles.openfreemap.org/styles/dark"; }
+    function accentColor() { return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2dd4a0"; }
 
     function compass(deg) {
       if (typeof deg !== "number") return "";
@@ -344,62 +404,150 @@
       return String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     }
 
+    function makeCirclePolygon(lat, lon, radiusM, steps = 64) {
+      const coords = [];
+      const earthR = 6371008.8;
+      const latRad = (lat * Math.PI) / 180;
+      const dLat = (radiusM / earthR) * (180 / Math.PI);
+      const dLon = dLat / Math.max(0.1, Math.cos(latRad));
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * 2 * Math.PI;
+        coords.push([lon + dLon * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+      }
+      return {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [coords] } }],
+      };
+    }
+
+    function drawRadiusRing(lat, lon, radiusM) {
+      lastCircleSpec = { lat, lon, radiusM };
+      if (!map || !map.isStyleLoaded()) return;
+      const fc = makeCirclePolygon(lat, lon, radiusM);
+      const col = accentColor();
+      if (map.getSource("search-radius")) {
+        map.getSource("search-radius").setData(fc);
+        map.setPaintProperty("search-radius-fill", "fill-color", col);
+        map.setPaintProperty("search-radius-line", "line-color", col);
+      } else {
+        map.addSource("search-radius", { type: "geojson", data: fc });
+        map.addLayer({
+          id: "search-radius-fill",
+          type: "fill",
+          source: "search-radius",
+          paint: { "fill-color": col, "fill-opacity": 0.09 },
+        });
+        map.addLayer({
+          id: "search-radius-line",
+          type: "line",
+          source: "search-radius",
+          paint: { "line-color": col, "line-width": 1.6, "line-dasharray": [3, 2] },
+        });
+      }
+    }
+
     function clearMarkers() {
       markers.forEach((m) => m.remove());
       markers = [];
+      ghostMarkers.forEach((m) => m.remove());
+      ghostMarkers = [];
       if (anchorMarker) { anchorMarker.remove(); anchorMarker = null; }
     }
 
     function initMap() {
-      let curStyle = mapStyle();
-      map = new maplibregl.Map({
-        container: "loc-map",
-        style: curStyle,
-        center: [-122.43765, 37.72047],
-        zoom: 12.2,
-      });
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-      map.on("click", (e) => {
-        runCoordQuery(e.lngLat.lat, e.lngLat.lng);
-      });
-      window.addEventListener("texspace:themechange", () => {
-        const next = mapStyle();
-        if (next !== curStyle) {
-          curStyle = next;
-          map.setStyle(next);
-        }
-      });
+      if (typeof window.maplibregl === "undefined") return;
+      try {
+        let curStyle = mapStyle();
+        map = new window.maplibregl.Map({
+          container: "loc-map",
+          style: curStyle,
+          center: [currentAnchor.lon, currentAnchor.lat],
+          zoom: 11.4,
+        });
+        map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+        map.on("style.load", () => {
+          if (lastCircleSpec) drawRadiusRing(lastCircleSpec.lat, lastCircleSpec.lon, lastCircleSpec.radiusM);
+        });
+        map.on("click", (e) => {
+          currentAnchor = {
+            lat: e.lngLat.lat,
+            lon: e.lngLat.lng,
+            label: `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`,
+          };
+          qInput.value = currentAnchor.label;
+          clearPresetHighlight();
+          runFromAnchor(false);
+        });
+        window.addEventListener("texspace:themechange", () => {
+          const next = mapStyle();
+          if (map && next !== curStyle) {
+            curStyle = next;
+            map.setStyle(next);
+          }
+        });
+      } catch {
+        map = null;
+      }
     }
 
-    function renderResults(res) {
+    function clearPresetHighlight() {
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+    }
+
+    function renderResults(res, fitView = true) {
       clearMarkers();
       const hits = res.results || [];
       const rs = res.range_stats || {};
       const kb = ((rs.bytes_fetched || 0) / 1024).toFixed(0);
-      metaEl.textContent = `${hits.length} results · ${res.elapsed_ms ?? 0} ms · ${rs.rtt_rounds ?? 0} RTTs · ${kb} KB · radius ${fmtDist(res.radius_m || Number(radiusSelect.value))}`;
+      const rad = res.radius_m || Number(radiusSelect.value);
+      const aLat = typeof res.anchor_lat === "number" ? res.anchor_lat : currentAnchor.lat;
+      const aLon = typeof res.anchor_lon === "number" ? res.anchor_lon : currentAnchor.lon;
 
-      if (typeof res.anchor_lat === "number" && typeof res.anchor_lon === "number" && map) {
+      metaEl.textContent = `${hits.length} matched within ${fmtDist(rad)} · ${res.elapsed_ms ?? 0} ms · ${rs.rtt_rounds ?? 0} RTTs · ${kb} KB`;
+
+      if (map) {
+        drawRadiusRing(aLat, aLon, rad);
         const anchorEl = document.createElement("div");
-        anchorEl.style.cssText = "width:14px;height:14px;border-radius:50%;background:var(--accent-amber);border:2px solid var(--bg);box-shadow:0 0 0 4px color-mix(in srgb, var(--accent-amber) 30%, transparent);";
-        anchorMarker = new maplibregl.Marker({ element: anchorEl })
-          .setLngLat([res.anchor_lon, res.anchor_lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setText(res.anchor_label || `Search center (${res.anchor_lat.toFixed(4)}, ${res.anchor_lon.toFixed(4)})`))
+        anchorEl.className = "pin-anchor";
+        anchorMarker = new window.maplibregl.Marker({ element: anchorEl })
+          .setLngLat([aLon, aLat])
+          .setPopup(new window.maplibregl.Popup({ offset: 12 }).setText(res.anchor_label || currentAnchor.label))
           .addTo(map);
       }
 
+      // Render unmatched mounted private sites as subtle reference pins so users can see all 12 sites on the map
+      const matchedIds = new Set(hits.map((h) => h.id).filter(Boolean));
+      const matchedNames = new Set(hits.map((h) => h.name));
+      if (map && mountedGeoJSON?.features) {
+        for (const f of mountedGeoJSON.features) {
+          const coords = f.geometry?.coordinates;
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const fname = f.properties?.name || f.id || "Site";
+          if ((f.id && matchedIds.has(f.id)) || matchedNames.has(fname)) continue;
+          const el = document.createElement("div");
+          el.className = "pin-ghost";
+          el.title = `${fname} (${f.properties?.category || "site"}) — outside current filter/radius`;
+          const gm = new window.maplibregl.Marker({ element: el })
+            .setLngLat([coords[0], coords[1]])
+            .setPopup(new window.maplibregl.Popup({ offset: 10 }).setHTML(`<strong>${esc(fname)}</strong><br/><span class="mono">${esc(f.properties?.category || "private site")} (outside current radius/filter)</span>`))
+            .addTo(map);
+          ghostMarkers.push(gm);
+        }
+      }
+
       if (!hits.length) {
-        listEl.innerHTML = `<div class="loc-meta">No locations matched within this radius. Try increasing the radius or clearing the category filter.</div>`;
-        if (typeof res.anchor_lat === "number" && map) {
-          map.flyTo({ center: [res.anchor_lon, res.anchor_lat], zoom: 12.5 });
+        listEl.innerHTML = `<div class="loc-meta">No locations matched within <strong>${esc(fmtDist(rad))}</strong>${catSelect.value ? ` for category <code>${esc(catSelect.value)}</code>` : ""}. Try increasing the radius, switching to <em>All categories</em>, or picking another city preset above.</div>`;
+        if (map && fitView) {
+          map.flyTo({ center: [aLon, aLat], zoom: rad >= 20000 ? 9.8 : rad >= 10000 ? 11 : 12.2, duration: 500 });
         }
         return;
       }
 
-      const bounds = new maplibregl.LngLatBounds();
-      if (typeof res.anchor_lat === "number") bounds.extend([res.anchor_lon, res.anchor_lat]);
+      const bounds = map ? new window.maplibregl.LngLatBounds() : null;
+      if (bounds) bounds.extend([aLon, aLat]);
 
       listEl.innerHTML = hits.map((h, i) => {
-        const isPriv = h.layer === "overlay" || h.shard_id === "acme_live";
+        const isPriv = String(h.shard_id || "").startsWith("overlay:");
         const props = h.properties || {};
         const propTags = Object.entries(props)
           .filter(([k]) => !["name", "category", "address"].includes(k))
@@ -408,12 +556,15 @@
           .join("");
         return `<button type="button" class="loc-card" data-hit-idx="${i}">
           <div class="loc-card-head">
-            <span class="loc-card-name">${esc(h.name || h.label)}</span>
+            <span class="loc-card-title">
+              <span class="loc-rank ${isPriv ? "" : "public"}">${i + 1}</span>
+              <span class="loc-card-name">${esc(h.name || h.label)}</span>
+            </span>
             <span class="loc-card-dist">${esc(fmtDist(h.distance_m))} ${esc(compass(h.bearing_deg))}</span>
           </div>
           <div class="loc-card-sub">${esc(h.label)}</div>
           <div class="loc-card-tags">
-            <span class="loc-tag ${isPriv ? "loc-tag-private" : ""}">${isPriv ? "private overlay" : esc(h.layer || "public")}</span>
+            <span class="loc-tag ${isPriv ? "loc-tag-private" : ""}">${isPriv ? "private site" : "public place"}</span>
             ${h.category ? `<span class="loc-tag">${esc(h.category)}</span>` : ""}
             ${propTags}
           </div>
@@ -421,15 +572,18 @@
       }).join("");
 
       hits.forEach((h, i) => {
-        bounds.extend([h.lon, h.lat]);
-        const isPriv = h.layer === "overlay" || h.shard_id === "acme_live";
-        const pin = document.createElement("div");
-        pin.style.cssText = `width:12px;height:12px;border-radius:50%;background:${isPriv ? "var(--accent)" : "var(--accent-blue)"};border:2px solid var(--bg);cursor:pointer;`;
-        const marker = new maplibregl.Marker({ element: pin })
-          .setLngLat([h.lon, h.lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<strong>${esc(h.name || h.label)}</strong><br/>${esc(fmtDist(h.distance_m))} ${esc(compass(h.bearing_deg))}`))
-          .addTo(map);
-        markers.push(marker);
+        const isPriv = String(h.shard_id || "").startsWith("overlay:");
+        if (bounds) bounds.extend([h.lon, h.lat]);
+        if (map) {
+          const pin = document.createElement("div");
+          pin.className = `pin-rank ${isPriv ? "" : "public"}`;
+          pin.textContent = String(i + 1);
+          const marker = new window.maplibregl.Marker({ element: pin })
+            .setLngLat([h.lon, h.lat])
+            .setPopup(new window.maplibregl.Popup({ offset: 14 }).setHTML(`<strong>#${i + 1} ${esc(h.name || h.label)}</strong><br/>${esc(fmtDist(h.distance_m))} ${esc(compass(h.bearing_deg))}`))
+            .addTo(map);
+          markers.push(marker);
+        }
       });
 
       listEl.querySelectorAll("[data-hit-idx]").forEach((btn) => {
@@ -438,54 +592,49 @@
           const h = hits[idx];
           listEl.querySelectorAll(".loc-card").forEach((c) => c.classList.remove("active"));
           btn.classList.add("active");
-          map.flyTo({ center: [h.lon, h.lat], zoom: 14.5 });
-          markers[idx]?.togglePopup();
+          if (map) {
+            map.flyTo({ center: [h.lon, h.lat], zoom: 14.2, duration: 450 });
+            markers[idx]?.togglePopup();
+          }
         });
       });
 
-      map.fitBounds(bounds, { padding: 56, maxZoom: 14.5, duration: 550 });
+      if (map && fitView && bounds) {
+        map.fitBounds(bounds, { padding: 64, maxZoom: 14.2, duration: 550 });
+      }
     }
 
     async function ensureClient() {
       if (!geo) {
         geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
-        const count = geo.mountGeoJSON("acme_live", DEFAULT_SITES);
+        const count = geo.mountGeoJSON("acme_live", mountedGeoJSON);
         editorCount.textContent = `${count} mounted sites`;
       }
       return geo;
     }
 
-    async function runTextQuery() {
-      const text = qInput.value.trim();
-      if (!text) return;
+    async function runFromAnchor(fitView = true) {
       runBtn.disabled = true;
-      metaEl.textContent = "Searching private overlay & planet index...";
+      metaEl.textContent = `Scanning within ${fmtDist(Number(radiusSelect.value))} of ${currentAnchor.label}...`;
       try {
         const client = await ensureClient();
+        const cat = catSelect.value;
+        // If the user explicitly selects Transit Stations, automatically include public places
+        if (cat === "station" && !planetCheck.checked) {
+          planetCheck.checked = true;
+        }
         const opts = {
+          lat: currentAnchor.lat,
+          lon: currentAnchor.lon,
           radius_m: Number(radiusSelect.value),
           limit: 12,
           includePlanet: planetCheck.checked,
           includeOverlays: true,
         };
-        if (catSelect.value) opts.category = catSelect.value;
-
-        const isRelational = /\b(within|near|around|of)\b/i.test(text);
-        if (isRelational) {
-          const res = await client.nearby(text, opts);
-          renderResults(res);
-        } else {
-          const found = await client.search(text, { limit: 1 });
-          const top = found.results?.[0];
-          if (!top) {
-            metaEl.textContent = `Could not resolve anchor "${text}".`;
-            listEl.innerHTML = "";
-            return;
-          }
-          const res = await client.nearby({ ...opts, lat: top.lat, lon: top.lon });
-          res.anchor_label = top.label;
-          renderResults(res);
-        }
+        if (cat) opts.category = cat;
+        const res = await client.nearby(opts);
+        res.anchor_label = currentAnchor.label;
+        renderResults(res, fitView);
       } catch (err) {
         metaEl.textContent = `Error: ${err?.message || err}`;
       } finally {
@@ -493,37 +642,72 @@
       }
     }
 
-    async function runCoordQuery(lat, lon) {
-      metaEl.textContent = `Scanning around ${lat.toFixed(4)}, ${lon.toFixed(4)}...`;
+    async function runTextQuery() {
+      const text = qInput.value.trim();
+      if (!text) return;
+      runBtn.disabled = true;
+      metaEl.textContent = `Locating "${text}"...`;
       try {
         const client = await ensureClient();
-        const opts = {
-          lat,
-          lon,
-          radius_m: Number(radiusSelect.value),
-          limit: 12,
-          includePlanet: planetCheck.checked,
-          includeOverlays: true,
-        };
-        if (catSelect.value) opts.category = catSelect.value;
-        const res = await client.nearby(opts);
-        qInput.value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-        renderResults(res);
+
+        // Direct "lat, lon" input
+        const cm = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+        if (cm) {
+          currentAnchor = { lat: Number(cm[1]), lon: Number(cm[2]), label: text };
+          await runFromAnchor(true);
+          return;
+        }
+
+        // Plain-English relational query ("stations within 2km of 10 Downing Street, London")
+        const isRelational = /\b(within|near|around)\b.+\bof\b|\bwithin\s+\d/i.test(text);
+        if (isRelational) {
+          const wantsPublic = /\b(station|stations|hospital|hospitals|park|parks|airport|airports|school|schools|coffee|hotel|hotels)\b/i.test(text);
+          if (wantsPublic) planetCheck.checked = true;
+          const res = await client.nearby(text, {
+            radius_m: Number(radiusSelect.value),
+            limit: 12,
+            includePlanet: planetCheck.checked,
+            includeOverlays: true,
+          });
+          if (typeof res.anchor_lat === "number" && typeof res.anchor_lon === "number") {
+            currentAnchor = { lat: res.anchor_lat, lon: res.anchor_lon, label: res.anchor_label || text };
+          }
+          renderResults(res, true);
+          return;
+        }
+
+        // Standard customer address / city / ZIP -> resolve anchor first, then filter with active dropdowns
+        const found = await client.search(text, { limit: 1 });
+        const top = found.results?.[0];
+        if (!top) {
+          metaEl.textContent = `Could not locate "${text}". Try a street address, city, or postal code.`;
+          listEl.innerHTML = "";
+          return;
+        }
+        currentAnchor = { lat: top.lat, lon: top.lon, label: top.label || text };
+        await runFromAnchor(true);
       } catch (err) {
         metaEl.textContent = `Error: ${err?.message || err}`;
+      } finally {
+        runBtn.disabled = false;
       }
     }
 
-    runBtn.addEventListener("click", runTextQuery);
-    qInput.addEventListener("keydown", (e) => e.key === "Enter" && runTextQuery());
-    catSelect.addEventListener("change", runTextQuery);
-    radiusSelect.addEventListener("change", runTextQuery);
-    planetCheck.addEventListener("change", runTextQuery);
+    runBtn.addEventListener("click", () => { clearPresetHighlight(); runTextQuery(); });
+    qInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearPresetHighlight(); runTextQuery(); } });
+    catSelect.addEventListener("change", () => { clearPresetHighlight(); runFromAnchor(true); });
+    radiusSelect.addEventListener("change", () => { clearPresetHighlight(); runFromAnchor(true); });
+    planetCheck.addEventListener("change", () => { clearPresetHighlight(); runFromAnchor(true); });
 
-    document.querySelectorAll("[data-sample]").forEach((btn) => {
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        qInput.value = btn.dataset.sample;
-        catSelect.value = btn.dataset.cat || "";
+        clearPresetHighlight();
+        btn.classList.add("active");
+        const p = PRESETS[btn.dataset.preset];
+        qInput.value = p.q;
+        catSelect.value = p.cat;
+        radiusSelect.value = String(p.radius);
+        planetCheck.checked = p.planet;
         runTextQuery();
       });
     });
@@ -533,21 +717,23 @@
         const parsed = JSON.parse(geojsonInput.value);
         const client = await ensureClient();
         const count = client.mountGeoJSON("acme_live", parsed);
+        mountedGeoJSON = parsed;
         editorCount.textContent = `${count} mounted sites`;
-        editorStatus.textContent = `Mounted ${count} private sites in browser RAM — re-running query.`;
-        runTextQuery();
+        editorStatus.textContent = `Mounted ${count} private sites in browser RAM — refreshed results.`;
+        runFromAnchor(true);
       } catch (err) {
         editorStatus.textContent = `Invalid GeoJSON: ${err?.message || err}`;
       }
     });
 
     document.getElementById("editor-reset").addEventListener("click", async () => {
+      mountedGeoJSON = DEFAULT_SITES;
       geojsonInput.value = JSON.stringify(DEFAULT_SITES, null, 2);
       const client = await ensureClient();
       const count = client.mountGeoJSON("acme_live", DEFAULT_SITES);
       editorCount.textContent = `${count} mounted sites`;
       editorStatus.textContent = "Reset to 12 default demo sites.";
-      runTextQuery();
+      runFromAnchor(true);
     });
 
     initMap();
