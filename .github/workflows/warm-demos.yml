@@ -1,0 +1,37 @@
+name: Warm Serverless Demo CDN Cache
+
+on:
+  schedule:
+    # Keep US Cloudflare edge PoP + Cloudflare Upper Tier + API page cache warm every 4 hours.
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Warming scope: full (all interactive + batch demos) or quick (interactive chips only)"
+        required: false
+        default: "full"
+        type: choice
+        options:
+          - full
+          - quick
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "warm-demos"
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Warm TXG v2 CDN & verify demo examples
+        run: node scripts/warm_demos.mjs --mode=${{ inputs.mode || 'full' }} --include-api

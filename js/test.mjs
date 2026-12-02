@@ -118,6 +118,28 @@ try {
   assert.equal(daly.results[0].components.locality, "Daly City");
   console.log("  [OK] Daly City  :", daly.results[0].label, `(${daly.elapsed_ms} ms, ${daly.range_stats.rtt_rounds} RTTs)`);
 
+  // Verify non-blocking background `warm()` populates transport cache so subsequent search makes 0 HTTP requests
+  const warmRes = await geo.warm(["H3B 2Y5", { type: "timezone", lat: 37.7749, lon: -122.4194 }], {
+    delayMs: 0,
+    respectSaveData: false,
+  });
+  assert.equal(warmRes.warmed, 2);
+  const reqsBeforeWarmHit = totalReqs;
+  const warmedQc = await geo.search("H3B 2Y5", { limit: 1 });
+  assert.ok(warmedQc.results[0].label.includes("H3B2Y5"));
+  assert.equal(totalReqs, reqsBeforeWarmHit, "warmed query should be served with 0 extra HTTP requests");
+  // Repeat warm call deduplicates already-warmed items
+  const warmDup = await geo.warm(["H3B 2Y5"], { delayMs: 0, respectSaveData: false });
+  assert.equal(warmDup.warmed, 0);
+  assert.equal(warmDup.skipped, 1);
+  // Aborted signal skips cleanly
+  const acAbort = new AbortController();
+  acAbort.abort();
+  const warmAborted = await geo.warm(["California"], { signal: acAbort.signal, respectSaveData: false });
+  assert.equal(warmAborted.warmed, 0);
+  assert.equal(warmAborted.skipped, 1);
+  console.log("  [OK] Warm API   :", warmedQc.results[0].label, `(${warmedQc.elapsed_ms} ms, 0 extra HTTP reqs after warm)`);
+
   console.log(`  Cache stats: ${JSON.stringify(geo.cacheStats())} | HTTP 206 total: ${totalReqs} reqs, ${(totalBytes/1024).toFixed(0)} KB`);
   geo.free();
 

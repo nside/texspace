@@ -35,6 +35,36 @@ Plus Code Googleplex,849VCWC8+R9`;
 let wasmModPromise = null;
 let txgClientPromise = null;
 let cachePromise = null;
+const memCache = new Map();
+const MAX_MEM_ENTRIES = 512;
+const MAX_MEM_BYTES = 24 * 1024 * 1024;
+let memBytes = 0;
+const inflightRanges = new Map();
+
+function memGet(key) {
+  const val = memCache.get(key);
+  if (!val) return null;
+  memCache.delete(key);
+  memCache.set(key, val);
+  return val;
+}
+
+function memSet(key, bytes) {
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_MEM_BYTES / 2) return;
+  const prev = memCache.get(key);
+  if (prev) {
+    memBytes -= prev.byteLength;
+    memCache.delete(key);
+  }
+  memCache.set(key, bytes);
+  memBytes += bytes.byteLength;
+  while (memCache.size > MAX_MEM_ENTRIES || memBytes > MAX_MEM_BYTES) {
+    const oldestKey = memCache.keys().next().value;
+    const oldest = memCache.get(oldestKey);
+    memCache.delete(oldestKey);
+    if (oldest) memBytes -= oldest.byteLength;
+  }
+}
 
 async function ensureWasm() {
   if (!wasmModPromise) {
@@ -67,45 +97,62 @@ function getBrowserCache() {
   return cachePromise;
 }
 
-async function fetchRangeBytes(r) {
-  const browserCache = await getBrowserCache();
+function fetchRangeBytes(r) {
   const end = r.offset + r.len - 1;
   const url = `${TXG_BASE}/${r.path}`;
   const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
-  if (browserCache) {
-    try {
-      const hit = await browserCache.match(cacheKey);
-      if (hit) return new Uint8Array(await hit.arrayBuffer());
-    } catch (_) {}
-  }
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const resp = await fetch(url, { headers: { Range: `bytes=${r.offset}-${end}` } });
-      if (resp.status !== 206 && resp.status !== 200) {
-        throw new Error(`HTTP ${resp.status} for ${r.path}`);
-      }
-      const buf = new Uint8Array(await resp.arrayBuffer());
-      if (browserCache && buf.byteLength > 0) {
-        try {
-          browserCache
-            .put(
-              cacheKey,
-              new Response(buf.slice().buffer, {
-                status: 200,
-                headers: {
-                  "Content-Type": "application/octet-stream",
-                  "Cache-Control": "public, max-age=31536000, immutable",
-                },
-              })
-            )
-            .catch(() => {});
-        } catch (_) {}
-      }
-      return buf;
-    } catch (err) {
-      if (attempt === 1) throw err;
+
+  const memHit = memGet(cacheKey);
+  if (memHit) return Promise.resolve(memHit);
+
+  const pending = inflightRanges.get(cacheKey);
+  if (pending) return pending;
+
+  const promise = (async () => {
+    const browserCache = await getBrowserCache();
+    if (browserCache) {
+      try {
+        const hit = await browserCache.match(cacheKey);
+        if (hit) {
+          const buf = new Uint8Array(await hit.arrayBuffer());
+          memSet(cacheKey, buf);
+          return buf;
+        }
+      } catch (_) {}
     }
-  }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch(url, { headers: { Range: `bytes=${r.offset}-${end}` } });
+        if (resp.status !== 206 && resp.status !== 200) {
+          throw new Error(`HTTP ${resp.status} for ${r.path}`);
+        }
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        memSet(cacheKey, buf);
+        if (browserCache && buf.byteLength > 0) {
+          try {
+            browserCache
+              .put(
+                cacheKey,
+                new Response(buf.slice().buffer, {
+                  status: 200,
+                  headers: {
+                    "Content-Type": "application/octet-stream",
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                  },
+                })
+              )
+              .catch(() => {});
+          } catch (_) {}
+        }
+        return buf;
+      } catch (err) {
+        if (attempt === 1) throw err;
+      }
+    }
+  })();
+
+  inflightRanges.set(cacheKey, promise);
+  return promise.finally(() => inflightRanges.delete(cacheKey));
 }
 
 async function runStep(client, stepFn) {
@@ -702,9 +749,71 @@ btnSample.addEventListener("click", () => {
   runBatch();
 });
 
-btnRun.addEventListener("click", () => runBatch());
+// Pre-warm WASM + router.txg + tz.txg on page idle, and start warming sample queries on button hover/focus.
+let sampleWarmStarted = false;
+let sampleWarmAbort = null;
+function cancelSampleWarm() {
+  if (sampleWarmAbort) {
+    sampleWarmAbort.abort();
+    sampleWarmAbort = null;
+  }
+}
+
+async function warmBatchRoots() {
+  const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+  if (conn && (conn.saveData || conn.effectiveType === "2g" || conn.effectiveType === "slow-2g")) return;
+  try {
+    const mod = await ensureWasm();
+    const warmClient = mod.TxgClient.routed("router.txg");
+    try {
+      await runStep(warmClient, (c) => c.stepPrefetchJson(NaN, NaN));
+      await runStep(warmClient, (c) => c.stepTimezoneJson("tz.txg", 37.7749, -122.4194, Math.floor(Date.now() / 1000)));
+    } finally {
+      warmClient.free();
+    }
+  } catch (_) {}
+}
+
+async function warmSampleQueries() {
+  if (sampleWarmStarted || running) return;
+  sampleWarmStarted = true;
+  sampleWarmAbort = new AbortController();
+  const signal = sampleWarmAbort.signal;
+  try {
+    const mod = await ensureWasm();
+    const warmClient = mod.TxgClient.routed("router.txg");
+    const sampleTable = parseInputTable(SAMPLE_CSV);
+    try {
+      for (const row of sampleTable.rows) {
+        if (signal.aborted || running) break;
+        const q = (row[1] || "").trim();
+        if (!q) continue;
+        try {
+          await runStep(warmClient, (c) => c.stepSearchJson(q, 1, NaN, NaN));
+        } catch (_) {}
+      }
+    } finally {
+      warmClient.free();
+    }
+  } catch (_) {}
+}
+
+btnSample.addEventListener("pointerenter", () => warmSampleQueries().catch(() => {}));
+btnSample.addEventListener("focus", () => warmSampleQueries().catch(() => {}));
+
+if (typeof window.requestIdleCallback === "function") {
+  window.requestIdleCallback(() => warmBatchRoots(), { timeout: 1500 });
+} else {
+  setTimeout(() => warmBatchRoots(), 400);
+}
+
+btnRun.addEventListener("click", () => {
+  cancelSampleWarm();
+  runBatch();
+});
 btnStop.addEventListener("click", () => { abortFlag = true; });
 btnClear.addEventListener("click", () => {
+  cancelSampleWarm();
   abortFlag = true;
   addrInput.value = "";
   batchResults = [];
@@ -721,10 +830,14 @@ btnClear.addEventListener("click", () => {
   progStats.textContent = "";
 });
 
-addrInput.addEventListener("input", () => refreshParsedPreview());
+addrInput.addEventListener("input", () => {
+  cancelSampleWarm();
+  refreshParsedPreview();
+});
 
 function handleFile(file) {
   if (!file) return;
+  cancelSampleWarm();
   const reader = new FileReader();
   reader.onload = () => {
     addrInput.value = String(reader.result || "");

@@ -292,6 +292,72 @@
       statusEl.textContent = `Searching "${btn.dataset.q}" via HTTP 206 Range...`;
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
+
+    // Keep demo chips + tz.txg warm via non-blocking hover/focus + idle background prefetching.
+    function warmItemsForChip(geo, q) {
+      const loc = typeof geo.parseDirect === "function" ? geo.parseDirect(q) : null;
+      if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+        return [{ type: "reverse", lat: loc.lat, lon: loc.lon, limit: 1 }];
+      }
+      return [{ type: "search", query: q, limit: 5 }];
+    }
+
+    const chipsEl = document.getElementById("chips");
+    const warmChipEl = (btn) => {
+      const q = btn?.dataset?.q;
+      if (!q) return;
+      ctrl.getClient()
+        .then((geo) => {
+          if (typeof geo.warm === "function") {
+            return geo.warm(warmItemsForChip(geo, q), { respectSaveData: false, delayMs: 0 });
+          }
+        })
+        .catch(() => {});
+    };
+    chipsEl.addEventListener("pointerenter", (e) => warmChipEl(e.target.closest(".chip")), true);
+    chipsEl.addEventListener("focusin", (e) => warmChipEl(e.target.closest(".chip")));
+
+    const warmInspectorTz = () => {
+      ctrl.getClient()
+        .then((geo) => {
+          if (typeof geo.warm === "function") {
+            return geo.warm([{ type: "timezone", lat: lastPoint.lat, lon: lastPoint.lon }], {
+              respectSaveData: false,
+              delayMs: 0,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    btnInspect.addEventListener("pointerenter", warmInspectorTz);
+    btnInspect.addEventListener("focus", warmInspectorTz);
+
+    let idleWarmStarted = false;
+    function startIdleDemoWarm() {
+      if (idleWarmStarted) return;
+      idleWarmStarted = true;
+      const run = () => {
+        ctrl.getClient()
+          .then((geo) => {
+            if (typeof geo.warm !== "function") return;
+            const items = [];
+            chipsEl.querySelectorAll(".chip").forEach((btn) => {
+              const q = btn.dataset.q;
+              if (q) items.push(...warmItemsForChip(geo, q));
+            });
+            items.push({ type: "timezone", lat: lastPoint.lat, lon: lastPoint.lon });
+            return geo.warm(items, { delayMs: 120, respectSaveData: true });
+          })
+          .catch(() => {});
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(run, { timeout: 2500 });
+      } else {
+        setTimeout(run, 1200);
+      }
+    }
+    map.once("idle", startIdleDemoWarm);
+    setTimeout(startIdleDemoWarm, 2500);
   </script>
 </body>
 </html>

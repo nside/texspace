@@ -264,6 +264,51 @@ export interface OpenOptions {
   cache?: "auto" | boolean | string;
 }
 
+export interface WarmSearchItem {
+  type?: "search";
+  query: string;
+  limit?: number;
+  focus?: [number, number];
+}
+
+export interface WarmReverseItem {
+  type: "reverse";
+  lat: number;
+  lon: number;
+  limit?: number;
+}
+
+export interface WarmTimezoneItem {
+  type: "timezone";
+  lat: number;
+  lon: number;
+  tzPath?: string;
+  timestamp?: number;
+}
+
+export interface WarmPrefetchItem {
+  type: "prefetch";
+  lat?: number;
+  lon?: number;
+}
+
+export type WarmItem = string | WarmSearchItem | WarmReverseItem | WarmTimezoneItem | WarmPrefetchItem;
+
+export interface WarmOptions {
+  /** Optional `AbortSignal` to cancel background warming cleanly. */
+  signal?: AbortSignal;
+  /** Delay in milliseconds between consecutive warm items (default: `35`). */
+  delayMs?: number;
+  /** Skip automatic background warming on `navigator.connection.saveData` / 2G links (default: `true`). */
+  respectSaveData?: boolean;
+}
+
+export interface WarmResponse {
+  warmed: number;
+  skipped: number;
+  elapsed_ms: number;
+}
+
 export interface SearchOptions {
   limit?: number;
   /** Optional proximity bias `[lat, lon]`. */
@@ -316,8 +361,29 @@ export class Texspace {
   /** Reverse geocode `(lat, lon)` to nearest rooftop/parcel/POI/street + boundary-respecting hierarchy. */
   reverse(lat: number, lon: number, options?: ReverseOptions): Promise<TxgReverseResponse>;
 
+  /** Structured field geocoding with per-field concordance scoring & conflict detection. */
+  structured(query: TxgStructuredQuery, options?: SearchOptions): Promise<TxgStructuredResponse>;
+
+  /** Serverless IANA timezone lookup against static `tz.txg`. */
+  timezone(lat: number, lon: number, options?: { tzPath?: string; timestamp?: number }): Promise<TxgTimezoneResponse>;
+
+  /** Encode `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey, DMS, WKT, and `geo:` URI. */
+  encodeSpatial(lat: number, lon: number): SpatialEncoding;
+
+  /** Parse any direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code, DMS, WKT, `geo:`, map URL). */
+  parseDirect(query: string): DirectLocation | null;
+
+  /** Client-side serverless batch geocoder (zero rows uploaded; shares warm TXG block cache). */
+  batch(queries: Array<string | { query: string }>, options?: BatchOptions): Promise<BatchResponse>;
+
   /** Pre-warm `router.txg` root (and optionally the enclosing regional shard + macro admin block for `lat, lon`). */
   prefetch(lat?: number, lon?: number): Promise<TxgPrefetchResponse>;
+
+  /**
+   * Non-blocking background pre-warmer for sample queries, reverse points, or `tz.txg`.
+   * Shares transport cache (in-flight coalescing + LRU memory + `caches.open`) and yields to interactive queries.
+   */
+  warm(items: WarmItem[], options?: WarmOptions): Promise<WarmResponse>;
 
   /** Inspect in-memory WASM block cache hits and total wire bytes transferred. */
   cacheStats(): CacheStats;

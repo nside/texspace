@@ -76,15 +76,48 @@ export function httpRangeTransport(baseUrl, options = {}) {
 }
 
 /**
- * Wrap any `RangeTransport` with persistent browser / Edge Cache API storage (`caches.open`).
+ * Wrap any `RangeTransport` with:
+ *   1. In-flight request coalescing (concurrent queries / background warmers share one HTTP 206 fetch)
+ *   2. Bounded in-memory LRU byte-range cache (works even in Safari Private Mode / non-HTTPS / Node)
+ *   3. Persistent browser / Edge Cache API storage (`caches.open`) across page reloads
+ *
  * Because immutable `.txg` byte ranges never change for a given release URL, returning visitors
- * get 0-RTT router boot and instant sub-100ms repeat queries across page reloads.
- * Silently falls back to `inner` in Node.js or restricted private browsing contexts.
+ * get 0-RTT router boot and instant sub-50ms repeat or pre-warmed queries.
  */
 export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v2") {
   const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
   const isSingleFile = cleanBase.endsWith(".txg");
+  const MAX_MEM_ENTRIES = 512;
+  const MAX_MEM_BYTES = 24 * 1024 * 1024;
+  const memCache = new Map();
+  let memBytes = 0;
+  const inflight = new Map();
   let cachePromise = null;
+
+  function memGet(key) {
+    const val = memCache.get(key);
+    if (!val) return null;
+    memCache.delete(key);
+    memCache.set(key, val);
+    return val;
+  }
+
+  function memSet(key, bytes) {
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_MEM_BYTES / 2) return;
+    const prev = memCache.get(key);
+    if (prev) {
+      memBytes -= prev.byteLength;
+      memCache.delete(key);
+    }
+    memCache.set(key, bytes);
+    memBytes += bytes.byteLength;
+    while (memCache.size > MAX_MEM_ENTRIES || memBytes > MAX_MEM_BYTES) {
+      const oldestKey = memCache.keys().next().value;
+      const oldest = memCache.get(oldestKey);
+      memCache.delete(oldestKey);
+      if (oldest) memBytes -= oldest.byteLength;
+    }
+  }
 
   function getCache() {
     if (cachePromise !== null) return cachePromise;
@@ -104,38 +137,60 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
   }
 
   return async (req) => {
-    const cache = await getCache();
     const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
     const end = req.offset + req.len - 1;
     const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range=${req.offset}-${end}`;
 
-    if (cache) {
-      try {
-        const hit = await cache.match(cacheKey);
-        if (hit) {
-          return new Uint8Array(await hit.arrayBuffer());
-        }
-      } catch {
-        // Ignore Cache API read errors (e.g. private mode / quota).
-      }
+    const memHit = memGet(cacheKey);
+    if (memHit) {
+      return memHit;
     }
 
-    const bytes = await inner(req);
-    if (cache && bytes.byteLength > 0) {
-      try {
-        const resp = new Response(bytes.slice().buffer, {
-          status: 200,
-          headers: {
-            "Content-Type": "application/octet-stream",
-            "Cache-Control": "public, max-age=31536000, immutable",
-          },
-        });
-        cache.put(cacheKey, resp).catch(() => {});
-      } catch {
-        // Ignore Cache API write errors.
-      }
+    const pending = inflight.get(cacheKey);
+    if (pending) {
+      return pending;
     }
-    return bytes;
+
+    const promise = (async () => {
+      const cache = await getCache();
+      if (cache) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            const buf = new Uint8Array(await hit.arrayBuffer());
+            memSet(cacheKey, buf);
+            return buf;
+          }
+        } catch {
+          // Ignore Cache API read errors (e.g. private mode / quota).
+        }
+      }
+
+      const bytes = await inner(req);
+      memSet(cacheKey, bytes);
+      if (cache && bytes.byteLength > 0) {
+        try {
+          const resp = new Response(bytes.slice().buffer, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Cache-Control": "public, max-age=31536000, immutable",
+            },
+          });
+          cache.put(cacheKey, resp).catch(() => {});
+        } catch {
+          // Ignore Cache API write errors.
+        }
+      }
+      return bytes;
+    })();
+
+    inflight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      inflight.delete(cacheKey);
+    }
   };
 }
 
@@ -175,16 +230,82 @@ function nowMs() {
     : Date.now();
 }
 
+function isSaveDataConnection() {
+  const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
+}
+
+function normalizeWarmItem(item) {
+  if (typeof item === "string") {
+    const q = item.trim();
+    return q ? { type: "search", query: q, limit: 3 } : null;
+  }
+  if (!item || typeof item !== "object") return null;
+  const type = item.type || "search";
+  if (type === "search") {
+    const q = String(item.query || "").trim();
+    return q ? { type: "search", query: q, limit: item.limit ?? 3, focus: item.focus } : null;
+  }
+  if (type === "reverse") {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? { type: "reverse", lat, lon, limit: item.limit ?? 1 }
+      : null;
+  }
+  if (type === "timezone") {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? { type: "timezone", lat, lon, tzPath: item.tzPath || "tz.txg", timestamp: item.timestamp }
+      : null;
+  }
+  if (type === "prefetch") {
+    return {
+      type: "prefetch",
+      lat: item.lat !== undefined && item.lat !== null ? Number(item.lat) : NaN,
+      lon: item.lon !== undefined && item.lon !== null ? Number(item.lon) : NaN,
+    };
+  }
+  return null;
+}
+
+function warmItemKey(norm) {
+  if (norm.type === "search") {
+    const f = Array.isArray(norm.focus) ? `@${norm.focus[0].toFixed(2)},${norm.focus[1].toFixed(2)}` : "";
+    return `s:${norm.query.toLowerCase()}${f}`;
+  }
+  if (norm.type === "reverse") {
+    return `r:${norm.lat.toFixed(4)},${norm.lon.toFixed(4)}`;
+  }
+  if (norm.type === "timezone") {
+    return `tz:${norm.tzPath}:${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}`;
+  }
+  return `pf:${Number.isFinite(norm.lat) ? norm.lat.toFixed(2) : ""},${Number.isFinite(norm.lon) ? norm.lon.toFixed(2) : ""}`;
+}
+
 export class Texspace {
   #client;
   #transport;
+  #initInfo;
   #queue;
+  #activeQueries;
+  #idleWaiters;
+  #warmedKeys;
+  #warmingKeys;
 
-  constructor(client, transport) {
+  constructor(client, transport, initInfo = { kind: "routed", path: "router.txg" }) {
     this.#client = client;
     this.#transport = transport;
+    this.#initInfo = initInfo;
     // Serialize calls against the single WASM `TxgClient` instance (shares in-memory block cache safely).
     this.#queue = Promise.resolve();
+    this.#activeQueries = 0;
+    this.#idleWaiters = [];
+    this.#warmedKeys = new Set();
+    this.#warmingKeys = new Set();
   }
 
   /**
@@ -195,7 +316,7 @@ export class Texspace {
     const transport = buildTransport(baseUrl, options);
     const routerPath = options.routerPath || "router.txg";
     const client = TxgClient.routed(routerPath);
-    return new Texspace(client, transport);
+    return new Texspace(client, transport, { kind: "routed", path: routerPath });
   }
 
   /**
@@ -206,10 +327,37 @@ export class Texspace {
     const transport = buildTransport(shardUrl, options);
     const fileName = String(shardUrl).split("/").pop() || "shard.txg";
     const client = TxgClient.singleShard(fileName);
-    return new Texspace(client, transport);
+    return new Texspace(client, transport, { kind: "single", path: fileName });
+  }
+
+  #notifyIdleIfDone() {
+    if (this.#activeQueries === 0 && this.#idleWaiters.length > 0) {
+      const waiters = this.#idleWaiters.splice(0, this.#idleWaiters.length);
+      for (const fn of waiters) fn();
+    }
+  }
+
+  #waitUntilIdle(signal) {
+    if (this.#activeQueries === 0 || signal?.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const idx = this.#idleWaiters.indexOf(done);
+        if (idx >= 0) this.#idleWaiters.splice(idx, 1);
+        resolve();
+      };
+      this.#idleWaiters.push(done);
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    });
   }
 
   async #run(stepFn) {
+    this.#activeQueries += 1;
     const exec = async () => {
       const t0 = nowMs();
       this.#client.beginQuery();
@@ -235,7 +383,12 @@ export class Texspace {
     };
     const next = this.#queue.then(exec, exec);
     this.#queue = next.catch(() => {});
-    return next;
+    try {
+      return await next;
+    } finally {
+      this.#activeQueries = Math.max(0, this.#activeQueries - 1);
+      this.#notifyIdleIfDone();
+    }
   }
 
   async search(query, options = {}) {
@@ -397,6 +550,123 @@ export class Texspace {
     const la = lat !== undefined && lat !== null ? Number(lat) : NaN;
     const lo = lon !== undefined && lon !== null ? Number(lon) : NaN;
     return this.#run((c) => c.stepPrefetchJson(la, lo));
+  }
+
+  /**
+   * Non-blocking background pre-warmer for sample queries, reverse points, or `tz.txg`.
+   * Uses a short-lived sibling `TxgClient` sharing the same transport cache (in-flight coalescing +
+   * LRU memory cache + browser `caches.open`), yielding automatically whenever interactive queries run.
+   */
+  async warm(items, options = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const signal = options.signal || null;
+    const delayMs = options.delayMs ?? 35;
+    const respectSaveData = options.respectSaveData ?? true;
+    const t0 = nowMs();
+
+    if (list.length === 0 || signal?.aborted || (respectSaveData && isSaveDataConnection())) {
+      return { warmed: 0, skipped: list.length, elapsed_ms: 0 };
+    }
+
+    const warmClient =
+      this.#initInfo.kind === "single"
+        ? TxgClient.singleShard(this.#initInfo.path)
+        : TxgClient.routed(this.#initInfo.path);
+
+    let warmed = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (signal?.aborted) {
+          skipped += list.length - i;
+          break;
+        }
+        const norm = normalizeWarmItem(list[i]);
+        if (!norm) {
+          skipped += 1;
+          continue;
+        }
+        const key = warmItemKey(norm);
+        if (this.#warmedKeys.has(key) || this.#warmingKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+
+        await this.#waitUntilIdle(signal);
+        if (signal?.aborted) {
+          skipped += list.length - i;
+          break;
+        }
+        if (this.#warmedKeys.has(key) || this.#warmingKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        this.#warmingKeys.add(key);
+
+        const stepFn = () => {
+          if (norm.type === "search") {
+            const [fla, flo] = norm.focus ?? [NaN, NaN];
+            return warmClient.stepSearchJson(norm.query, norm.limit, fla, flo);
+          }
+          if (norm.type === "reverse") {
+            return warmClient.stepReverseJson(norm.lat, norm.lon, norm.limit);
+          }
+          if (norm.type === "timezone") {
+            const ts =
+              norm.timestamp !== undefined && norm.timestamp !== null
+                ? Number(norm.timestamp)
+                : Math.floor(Date.now() / 1000);
+            return warmClient.stepTimezoneJson(norm.tzPath, norm.lat, norm.lon, ts);
+          }
+          return warmClient.stepPrefetchJson(norm.lat, norm.lon);
+        };
+
+        try {
+          warmClient.beginQuery();
+          let ok = false;
+          for (let round = 0; round < 16; round++) {
+            if (signal?.aborted) break;
+            await this.#waitUntilIdle(signal);
+            if (signal?.aborted) break;
+            const step = JSON.parse(stepFn());
+            if (step.error) break;
+            if (step.done) {
+              ok = true;
+              break;
+            }
+            const fetched = await Promise.all(
+              step.ranges.map(async (r) => [r, await this.#transport(r)])
+            );
+            for (const [r, buf] of fetched) {
+              warmClient.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+            }
+            warmClient.finishRound();
+          }
+          if (ok) {
+            this.#warmedKeys.add(key);
+            warmed += 1;
+          } else {
+            skipped += 1;
+          }
+        } catch {
+          skipped += 1;
+        } finally {
+          this.#warmingKeys.delete(key);
+        }
+
+        if (delayMs > 0 && i + 1 < list.length && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+    } finally {
+      warmClient.free();
+    }
+
+    return {
+      warmed,
+      skipped,
+      elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+    };
   }
 
   cacheStats() {

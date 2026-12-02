@@ -492,6 +492,43 @@
     }
 
     let txgBrowserCachePromise = null;
+    const txgMemCache = new Map();
+    const TXG_MAX_MEM_ENTRIES = 512;
+    const TXG_MAX_MEM_BYTES = 24 * 1024 * 1024;
+    let txgMemBytes = 0;
+    const txgInflight = new Map();
+    let txgQueue = Promise.resolve();
+    let txgActiveQueries = 0;
+    const txgIdleWaiters = [];
+    const txgWarmedKeys = new Set();
+    const txgWarmingKeys = new Set();
+    let txgSamplesWarmStarted = false;
+
+    function txgMemGet(key) {
+      const val = txgMemCache.get(key);
+      if (!val) return null;
+      txgMemCache.delete(key);
+      txgMemCache.set(key, val);
+      return val;
+    }
+
+    function txgMemSet(key, bytes) {
+      if (!bytes || bytes.byteLength === 0 || bytes.byteLength > TXG_MAX_MEM_BYTES / 2) return;
+      const prev = txgMemCache.get(key);
+      if (prev) {
+        txgMemBytes -= prev.byteLength;
+        txgMemCache.delete(key);
+      }
+      txgMemCache.set(key, bytes);
+      txgMemBytes += bytes.byteLength;
+      while (txgMemCache.size > TXG_MAX_MEM_ENTRIES || txgMemBytes > TXG_MAX_MEM_BYTES) {
+        const oldestKey = txgMemCache.keys().next().value;
+        const oldest = txgMemCache.get(oldestKey);
+        txgMemCache.delete(oldestKey);
+        if (oldest) txgMemBytes -= oldest.byteLength;
+      }
+    }
+
     function getTxgBrowserCache() {
       if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
       if (typeof window === 'undefined' || !window.caches || typeof Response === 'undefined') {
@@ -502,27 +539,32 @@
       return txgBrowserCachePromise;
     }
 
-    async function runTxgQuery(client, stepFn, trackStats = true) {
+    function fetchTxgRange(r) {
       const baseUrl = 'https://shards.texspace.dev/txg/v2';
-      const browserCache = await getTxgBrowserCache();
-      if (trackStats) client.beginQuery();
-      for (let round = 0; round < 16; round++) {
-        const step = JSON.parse(stepFn());
-        if (step.error) throw new Error(step.error);
-        if (step.done) return step.result;
-        const fetched = await Promise.all(
-          step.ranges.map(async (r) => {
-            const end = r.offset + r.len - 1;
-            const url = `${baseUrl}/${r.path}`;
-            const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
-            if (browserCache) {
-              try {
-                const hit = await browserCache.match(cacheKey);
-                if (hit) {
-                  return [r, new Uint8Array(await hit.arrayBuffer())];
-                }
-              } catch (_) {}
+      const end = r.offset + r.len - 1;
+      const url = `${baseUrl}/${r.path}`;
+      const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
+
+      const memHit = txgMemGet(cacheKey);
+      if (memHit) return Promise.resolve(memHit);
+
+      const pending = txgInflight.get(cacheKey);
+      if (pending) return pending;
+
+      const promise = (async () => {
+        const browserCache = await getTxgBrowserCache();
+        if (browserCache) {
+          try {
+            const hit = await browserCache.match(cacheKey);
+            if (hit) {
+              const buf = new Uint8Array(await hit.arrayBuffer());
+              txgMemSet(cacheKey, buf);
+              return buf;
             }
+          } catch (_) {}
+        }
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
             const resp = await fetch(url, {
               headers: { Range: `bytes=${r.offset}-${end}` },
             });
@@ -530,6 +572,7 @@
               throw new Error(`HTTP ${resp.status} for ${r.path} bytes=${r.offset}-${end}`);
             }
             const buf = new Uint8Array(await resp.arrayBuffer());
+            txgMemSet(cacheKey, buf);
             if (browserCache && buf.byteLength > 0) {
               try {
                 browserCache.put(
@@ -544,15 +587,112 @@
                 ).catch(() => {});
               } catch (_) {}
             }
-            return [r, buf];
-          })
-        );
-        for (const [r, buf] of fetched) {
-          client.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+            return buf;
+          } catch (err) {
+            if (attempt === 1) throw err;
+          }
         }
-        if (trackStats) client.finishRound();
+      })();
+
+      txgInflight.set(cacheKey, promise);
+      return promise.finally(() => txgInflight.delete(cacheKey));
+    }
+
+    function waitTxgIdle() {
+      if (txgActiveQueries === 0) return Promise.resolve();
+      return new Promise((resolve) => txgIdleWaiters.push(resolve));
+    }
+
+    async function runTxgQuery(client, stepFn, trackStats = true) {
+      txgActiveQueries += 1;
+      const exec = async () => {
+        if (trackStats) client.beginQuery();
+        for (let round = 0; round < 16; round++) {
+          const step = JSON.parse(stepFn());
+          if (step.error) throw new Error(step.error);
+          if (step.done) return step.result;
+          const fetched = await Promise.all(
+            step.ranges.map(async (r) => [r, await fetchTxgRange(r)])
+          );
+          for (const [r, buf] of fetched) {
+            client.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+          }
+          if (trackStats) client.finishRound();
+        }
+        throw new Error('TXG exceeded max range rounds');
+      };
+      const next = txgQueue.then(exec, exec);
+      txgQueue = next.catch(() => {});
+      try {
+        return await next;
+      } finally {
+        txgActiveQueries = Math.max(0, txgActiveQueries - 1);
+        if (txgActiveQueries === 0 && txgIdleWaiters.length > 0) {
+          const waiters = txgIdleWaiters.splice(0, txgIdleWaiters.length);
+          for (const fn of waiters) fn();
+        }
       }
-      throw new Error('TXG exceeded max range rounds');
+    }
+
+    async function warmTxgValues(values, { respectSaveData = true, delayMs = 90 } = {}) {
+      const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+      if (respectSaveData && conn && (conn.saveData || conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g')) {
+        return;
+      }
+      const list = Array.isArray(values) ? values : [];
+      if (list.length === 0) return;
+      let mod;
+      try {
+        mod = await ensureWasmModule();
+      } catch {
+        return;
+      }
+      const warmClient = mod.TxgClient.routed('router.txg');
+      try {
+        for (let i = 0; i < list.length; i++) {
+          const raw = String(list[i] || '').trim();
+          const key = raw.toLowerCase();
+          if (!key || txgWarmedKeys.has(key) || txgWarmingKeys.has(key)) continue;
+          await waitTxgIdle();
+          if (txgWarmedKeys.has(key) || txgWarmingKeys.has(key)) continue;
+          txgWarmingKeys.add(key);
+          try {
+            const coordMatch = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw);
+            warmClient.beginQuery();
+            let ok = false;
+            for (let round = 0; round < 16; round++) {
+              await waitTxgIdle();
+              const step = JSON.parse(
+                coordMatch
+                  ? warmClient.stepReverseJson(parseFloat(coordMatch[1]), parseFloat(coordMatch[2]), 3)
+                  : warmClient.stepSearchJson(raw, 3, NaN, NaN)
+              );
+              if (step.error) break;
+              if (step.done) {
+                ok = true;
+                break;
+              }
+              const fetched = await Promise.all(
+                step.ranges.map(async (r) => [r, await fetchTxgRange(r)])
+              );
+              for (const [r, buf] of fetched) {
+                warmClient.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+              }
+              warmClient.finishRound();
+            }
+            if (ok) txgWarmedKeys.add(key);
+          } catch (_) {
+            // Best-effort warming
+          } finally {
+            txgWarmingKeys.delete(key);
+          }
+          if (delayMs > 0 && i + 1 < list.length) {
+            await new Promise((r) => setTimeout(r, delayMs));
+          }
+        }
+      } finally {
+        warmClient.free();
+      }
     }
 
     function setTab(epName) {
@@ -573,6 +713,11 @@
         const b = document.createElement('button');
         b.className = 'wb-chip' + (idx === 0 ? ' active' : '');
         b.textContent = s.label;
+        if (currentEp === 'txg') {
+          const triggerWarm = () => warmTxgValues([s.val], { respectSaveData: false, delayMs: 0 }).catch(() => {});
+          b.addEventListener('pointerenter', triggerWarm);
+          b.addEventListener('focus', triggerWarm);
+        }
         b.addEventListener('click', () => {
           samplesEl.querySelectorAll('.wb-chip').forEach((c) => c.classList.remove('active'));
           b.classList.add('active');
@@ -640,6 +785,19 @@
           if (!visitorPrefetched && focus && typeof client.stepPrefetchJson === 'function') {
             visitorPrefetched = true;
             runTxgQuery(client, () => client.stepPrefetchJson(focus.lat, focus.lon), false).catch(() => {});
+          }
+          if (!txgSamplesWarmStarted) {
+            txgSamplesWarmStarted = true;
+            txgWarmedKeys.add(val.trim().toLowerCase());
+            const remaining = ENDPOINTS.txg.samples
+              .map((s) => s.val)
+              .filter((v) => v.trim().toLowerCase() !== val.trim().toLowerCase());
+            const scheduleWarm = () => warmTxgValues(remaining, { respectSaveData: true, delayMs: 120 }).catch(() => {});
+            if (typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(scheduleWarm, { timeout: 2000 });
+            } else {
+              setTimeout(scheduleWarm, 700);
+            }
           }
         } catch (err) {
           statusEl.textContent = 'txg range error';
