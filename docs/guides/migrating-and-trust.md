@@ -115,9 +115,10 @@ const res = await geo.enrich(37.43296, -122.1291, {
 - **Source code:** [MIT License](../../LICENSE) — permissive commercial use with zero copyleft requirements.
 - **Open data & ODbL clarity:** Pre-built shards combine Overture Maps (`CDLA-Permissive-2.0` / `ODbL-1.0`), OpenStreetMap (`ODbL-1.0`), Public Domain national address registries (USDOT NAD, StatCan, G-NAF, Cadastre Etalab), and GeoNames (`CC-BY-4.0`). Under the official **OpenStreetMap Foundation Geocoding Guideline**, geocoding outputs (coordinates linked to your own customer or order records) constitute a **Collective Database / Produced Work** — storing geocoded results in your proprietary database does **not** trigger ODbL share-alike obligations on your customer data.
 - **Required attribution:** Include a standard data attribution line on maps or about/credits pages (see [`ATTRIBUTION.md`](../../ATTRIBUTION.md)):
-  ```text
-  Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overture Maps Foundation, and public civic address registries.
-  ```
+
+```text
+Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overture Maps Foundation, and public civic address registries.
+```
 
 ### Does any customer PII leave the browser or our VPC?
 
