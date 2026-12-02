@@ -5,9 +5,14 @@ eyebrow: Use Case · Territories, Risk & Geofencing
 section: use-cases
 order: 4
 replaces: Managed PostGIS databases, Carto, real-time point-in-polygon APIs
+demo_url: /enrich
+demo_label: Open Territory Enrichment Prototype
 ---
 
 # Territory & Data Enrichment
+
+> [!TIP]
+> **Working Prototype:** Click anywhere on Earth to enrich coordinates with street address, local timezone, and real boundary polygons drawn live on a map at **[texspace.dev/enrich](https://texspace.dev/enrich)**.
 
 Turning an address into latitude and longitude is often just step one. Most products immediately need to answer business questions about that location: **Is this customer inside our same-day delivery area? Which regional sales rep owns this account? Is this property inside a flood zone, school district, or tax jurisdiction? What local timezone is the user in?**
 

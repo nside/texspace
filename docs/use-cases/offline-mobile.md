@@ -5,9 +5,14 @@ eyebrow: Use Case · Mobile & Field Operations
 section: use-cases
 order: 7
 replaces: Online-only mobile geocoding SDKs
+demo_url: /offline
+demo_label: Open 100% Offline Geocoder Prototype
 ---
 
 # Offline Mobile & Air-Gapped Apps
+
+> [!TIP]
+> **Working Prototype:** Run sub-millisecond air-gapped geocoding from a 949 KB San Francisco bundle (0 network bytes after load) and browse all 51 mobile metro packs at **[texspace.dev/offline](https://texspace.dev/offline)**.
 
 Delivery drivers in underground garages, field technicians in rural areas, aviation/maritime crews, and offline-first travel apps can't depend on a reliable cellular connection just to look up a street address or reverse-geocode a GPS pin.
 

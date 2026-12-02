@@ -22,10 +22,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles.css?v=10" />
-  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/territory-enrichment" data-search-index="/assets/docs-search-index.json?v=1">
+<body data-docs-url="/docs/territory-enrichment" data-search-index="/assets/docs-search-index.json?v=2">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,7 +78,7 @@
         <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Use Cases</span></nav>
         <div class="docs-eyebrow">Use Case · Territories, Risk &amp; Geofencing</div>
         <h1>Territory &amp; Data Enrichment</h1>
-<div class="docs-replaces"><strong>Replaces</strong> <span>Managed PostGIS databases, Carto, real-time point-in-polygon APIs</span></div>
+<div class="docs-hero-bar"><a class="docs-proto-btn" href="/enrich"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Territory Enrichment Prototype</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>Managed PostGIS databases, Carto, real-time point-in-polygon APIs</span></div></div>
 <p>Turning an address into latitude and longitude is often just step one. Most products immediately need to answer business questions about that location: <strong>Is this customer inside our same-day delivery area? Which regional sales rep owns this account? Is this property inside a flood zone, school district, or tax jurisdiction? What local timezone is the user in?</strong></p>
 <p>Traditionally, answering those questions requires provisioning a PostGIS database, importing boundary shapefiles, indexing geometries, and maintaining an enrichment API server. With <code>texspace</code>, you convert any GeoJSON boundary map once into a single static file, host it alongside your app (on S3, Cloudflare R2, or any CDN), and enrich any coordinate with reverse address, local timezone, and custom territory matches in a single call — with zero databases to maintain.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
@@ -177,7 +177,7 @@ if (match.count &gt; 0) {
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#step-1-prepare-your-boundary-file-once">Step 1: Prepare Your Boundary File Once</a></li><li><a class="docs-toc-link" href="#step-2-enrich-any-coordinate">Step 2: Enrich Any Coordinate</a></li><li><a class="docs-toc-link depth-3" href="#checking-a-single-boundary-file-lookuplayer">Checking a Single Boundary File (lookupLayer)</a></li><li><a class="docs-toc-link" href="#ready-to-use-public-boundary-layers">Ready-to-Use Public Boundary Layers</a></li><li><a class="docs-toc-link depth-3" href="#cli-equivalent">CLI Equivalent</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/territory-enrichment.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#step-1-prepare-your-boundary-file-once">Step 1: Prepare Your Boundary File Once</a></li><li><a class="docs-toc-link" href="#step-2-enrich-any-coordinate">Step 2: Enrich Any Coordinate</a></li><li><a class="docs-toc-link depth-3" href="#checking-a-single-boundary-file-lookuplayer">Checking a Single Boundary File (lookupLayer)</a></li><li><a class="docs-toc-link" href="#ready-to-use-public-boundary-layers">Ready-to-Use Public Boundary Layers</a></li><li><a class="docs-toc-link depth-3" href="#cli-equivalent">CLI Equivalent</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/territory-enrichment.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">

@@ -5,9 +5,14 @@ eyebrow: Use Case · AI Agents & Tool Use
 section: use-cases
 order: 6
 replaces: External geocoding APIs, hallucinated LLM coordinates
+demo_url: /agents
+demo_label: Open AI Agent & MCP Simulator
 ---
 
 # AI Agents & MCP Tools
+
+> [!TIP]
+> **Working Prototype:** Execute live MCP tool calls, test address-conflict guardrails, and measure ~70% JSON token savings at **[texspace.dev/agents](https://texspace.dev/agents)**.
 
 Language models are great at understanding messy user prompts (*"Find hospitals within 3 km of SFO"* or *"Verify this customer's shipping address before issuing a refund"*), but terrible at remembering real-world coordinates, postal boundaries, or Daylight Saving Time rules. Calling standard GeoJSON APIs from an agent also wastes thousands of context tokens on deeply nested geometry wrappers.
 

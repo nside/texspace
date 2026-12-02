@@ -5,9 +5,14 @@ eyebrow: Use Case · Retail, Logistics & Dispatch
 section: use-cases
 order: 2
 replaces: Algolia GeoSearch, Mapbox Search Box, custom PostGIS store finders
+demo_url: /locator
+demo_label: Open Store Locator Prototype
 ---
 
 # Store Locators & Nearby Search
+
+> [!TIP]
+> **Working Prototype:** Explore a live MapLibre store, warehouse, and EV charger locator — and paste your own GeoJSON locations directly in the browser — at **[texspace.dev/locator](https://texspace.dev/locator)**.
 
 Public maps know streets and cities, but your users want to find **your** locations — the closest retail store, fulfillment warehouse, EV supercharger, clinic, or pickup locker to their home address or current GPS coordinates.
 

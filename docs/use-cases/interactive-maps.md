@@ -5,9 +5,14 @@ eyebrow: Use Case · Maps & Visualization
 section: use-cases
 order: 3
 replaces: Mapbox Search JS, Google Maps Places Search Box
+demo_url: https://nside.github.io/texspace/
+demo_label: Open Serverless MapLibre Prototype
 ---
 
 # Interactive Maps & Location Search
+
+> [!TIP]
+> **Working Prototype:** Launch the 100% serverless MapLibre GL + vector tiles prototype hosted on GitHub Pages at **[nside.github.io/texspace](https://nside.github.io/texspace/)** (or the full search workbench at **[texspace.dev/demo](https://texspace.dev/demo)**).
 
 Putting a reliable search bar onto an interactive web map usually ties you to a metered platform: you pay per map load, pay again per autocomplete session, and pay again every time a user clicks the map to inspect an address.
 

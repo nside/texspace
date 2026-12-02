@@ -14,15 +14,15 @@ Ship checkout address autofill, store locators, interactive maps, territory poin
 
 <!-- use-case-grid -->
 
-| Product Use Case | Replaces | Start Here |
-|---|---|---|
-| **Checkout & Address Verification** | Google Places Autocomplete, Smarty, Loqate | [Checkout & Verification](use-cases/checkout-autocomplete.md) |
-| **Store Locators & Nearby Search** | Algolia GeoSearch, Mapbox Search, custom PostGIS | [Store Locators & Nearby](use-cases/store-locators.md) |
-| **Interactive Maps & Location Search** | Mapbox Search JS, Google Maps Places | [Interactive Maps](use-cases/interactive-maps.md) |
-| **Territory & Data Enrichment** | Managed PostGIS PIP APIs, Carto | [Territory & Data Enrichment](use-cases/territory-enrichment.md) |
-| **Private Batch CSV & Warehouse SQL** | Paid bulk CSV tools, ToS-restricted batch APIs | [Batch CSV & Warehouse SQL](use-cases/batch-and-analytics.md) |
-| **AI Agents & MCP Tools** | External geocoding tools, hallucinated coordinates | [AI Agents & MCP](use-cases/ai-agents-mcp.md) |
-| **Offline Mobile & Air-Gapped Apps** | Online-only mobile location SDKs | [Offline Mobile Apps](use-cases/offline-mobile.md) |
+| Product Use Case | Replaces | Guide | Working Prototype |
+|---|---|---|---|
+| **Checkout & Address Verification** | Google Places Autocomplete, Smarty, Loqate | [Checkout & Verification](use-cases/checkout-autocomplete.md) | [texspace.dev/checkout](https://texspace.dev/checkout) |
+| **Store Locators & Nearby Search** | Algolia GeoSearch, Mapbox Search, custom PostGIS | [Store Locators & Nearby](use-cases/store-locators.md) | [texspace.dev/locator](https://texspace.dev/locator) |
+| **Interactive Maps & Location Search** | Mapbox Search JS, Google Maps Places | [Interactive Maps](use-cases/interactive-maps.md) | [nside.github.io/texspace](https://nside.github.io/texspace/) |
+| **Territory & Data Enrichment** | Managed PostGIS PIP APIs, Carto | [Territory & Data Enrichment](use-cases/territory-enrichment.md) | [texspace.dev/enrich](https://texspace.dev/enrich) |
+| **Private Batch CSV & Warehouse SQL** | Paid bulk CSV tools, ToS-restricted batch APIs | [Batch CSV & Warehouse SQL](use-cases/batch-and-analytics.md) | [texspace.dev/batch](https://texspace.dev/batch) |
+| **AI Agents & MCP Tools** | External geocoding tools, hallucinated coordinates | [AI Agents & MCP](use-cases/ai-agents-mcp.md) | [texspace.dev/agents](https://texspace.dev/agents) |
+| **Offline Mobile & Air-Gapped Apps** | Online-only mobile location SDKs | [Offline Mobile Apps](use-cases/offline-mobile.md) | [texspace.dev/offline](https://texspace.dev/offline) |
 
 ## Getting Started & Guides
 

@@ -5,7 +5,7 @@
 Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
 
 - **Developer Documentation & Interactive Sandboxes:** [texspace.dev/docs](https://texspace.dev/docs) · In-repo docs: [`docs/README.md`](docs/README.md)
-- **Live Serverless Demos (0 servers):** [nside.github.io/texspace](https://nside.github.io/texspace/) (MapLibre) · [texspace.dev/checkout](https://texspace.dev/checkout) (`<texspace-address-input>`) · [texspace.dev/batch](https://texspace.dev/batch) (Private CSV)
+- **Live Working Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
 - **Packages & Releases:** [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`) · [crates.io/crates/texspace](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
 
 ## Quickstart (Serverless — Zero Servers, Zero Download)

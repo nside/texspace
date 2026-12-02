@@ -4,6 +4,8 @@ description: Choose between the free public CDN, self-hosted S3/R2 buckets, zero
 eyebrow: Guide · Production Operations
 section: guides
 order: 4
+demo_url: https://nside.github.io/texspace/
+demo_label: Open Zero-Server Static Prototype
 ---
 
 # Hosting, Caching & Self-Hosting

@@ -5,9 +5,14 @@ eyebrow: Use Case · E-Commerce & Forms
 section: use-cases
 order: 1
 replaces: Google Places Autocomplete, Loqate, Smarty, Lob
+demo_url: /checkout
+demo_label: Open Checkout Form Prototype
 ---
 
 # Checkout & Address Verification
+
+> [!TIP]
+> **Working Prototype:** Try a complete live shipping form with autofill, GeoIP city bias, and wrong-city detection at **[texspace.dev/checkout](https://texspace.dev/checkout)**.
 
 Checkout forms lose conversions when shoppers have to type full street addresses on mobile, and fulfillment teams lose money when typos or wrong cities slip into shipping labels. Traditional autocomplete services solve part of that problem, but charge per session, require managing API keys, and send every customer's home address to a third-party server.
 

@@ -4,6 +4,8 @@ description: Parse and convert between decimal coordinates, DMS, Plus Codes, H3,
 eyebrow: Guide · Coordinates & GIS Helpers
 section: guides
 order: 3
+demo_url: /demo
+demo_label: Open Live Coordinate & Map Prototype
 ---
 
 # Coordinates & Spatial Grids

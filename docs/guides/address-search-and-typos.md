@@ -4,6 +4,8 @@ description: How texspace handles real-world spelling mistakes, apartment units,
 eyebrow: Guide · Search & Data Quality
 section: guides
 order: 2
+demo_url: /checkout
+demo_label: Try Live Search & Verification Prototype
 ---
 
 # Address Search, Typos & Verification

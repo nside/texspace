@@ -22,10 +22,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles.css?v=10" />
-  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/coordinates-and-grids" data-search-index="/assets/docs-search-index.json?v=1">
+<body data-docs-url="/docs/coordinates-and-grids" data-search-index="/assets/docs-search-index.json?v=2">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,6 +78,7 @@
         <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Guides</span></nav>
         <div class="docs-eyebrow">Guide · Coordinates &amp; GIS Helpers</div>
         <h1>Coordinates &amp; Spatial Grids</h1>
+<div class="docs-hero-bar"><a class="docs-proto-btn" href="/demo"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Live Coordinate &amp; Map Prototype</span><span aria-hidden="true">&nearr;</span></a></div>
 <p>Operations, analytics, and GIS teams constantly exchange locations in different notations — decimal coordinates (<code>37.72047, -122.43765</code>), degrees-minutes-seconds (<code>37°46&#x27;29.6&quot;N</code>), Google Plus Codes (<code>849VQHFQ+5W</code>), Uber H3 hexagons, Google S2 cells, map tile coordinates (<code>14/2621/6331</code>), WKT points, or pasted Google Maps / OpenStreetMap URLs.</p>
 <p><code>texspace</code> understands all of these formats automatically inside <code>search()</code> and <code>autocomplete()</code> — and exposes two zero-network helpers (<code>parseDirect()</code> and <code>encodeSpatial()</code>) so you can parse and convert between every spatial notation instantaneously in the browser or server.</p>
 <h2 id="supported-input-formats">Supported Input Formats<a class="heading-anchor" href="#supported-input-formats" aria-label="Link to Supported Input Formats">#</a></h2>
@@ -130,7 +131,7 @@ console.log({
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#supported-input-formats">Supported Input Formats</a></li><li><a class="docs-toc-link" href="#converting-in-javascript--typescript-zero-network">Converting in JavaScript / TypeScript (Zero Network)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/coordinates-and-grids.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#supported-input-formats">Supported Input Formats</a></li><li><a class="docs-toc-link" href="#converting-in-javascript--typescript-zero-network">Converting in JavaScript / TypeScript (Zero Network)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/coordinates-and-grids.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">

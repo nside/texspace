@@ -22,10 +22,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles.css?v=10" />
-  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=1">
+<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=2">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,7 +78,7 @@
         <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Use Cases</span></nav>
         <div class="docs-eyebrow">Use Case · Data Engineering &amp; Privacy</div>
         <h1>Private Batch CSV &amp; Warehouse SQL</h1>
-<div class="docs-replaces"><strong>Replaces</strong> <span>Paid bulk CSV geocoders, ToS-restricted Google/Mapbox batch APIs</span></div>
+<div class="docs-hero-bar"><a class="docs-proto-btn" href="/batch"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Private CSV Batch Prototype</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>Paid bulk CSV geocoders, ToS-restricted Google/Mapbox batch APIs</span></div></div>
 <p>Bulk geocoding a customer table, patient registry, or insurance portfolio usually comes with two major headaches: paying thousands of dollars per million rows, and dealing with vendor terms of service that forbid permanently storing or caching the coordinates you just paid for — not to mention uploading sensitive PII to third-party servers.</p>
 <p><code>texspace</code> is <strong>MIT licensed</strong>, meaning you can geocode and store every coordinate, postal code, parcel APN, and timezone in your warehouse forever with zero restrictions. Choose the workflow that matches your dataset size: private in-browser CSV processing (<code>0 rows uploaded</code>), vectorized DuckDB SQL, Python, or multi-threaded CLI batching.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
@@ -167,7 +167,7 @@ texspace batch \
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#option-1-browser-csv-tool--client-side-geobatch-zero-rows-uploaded">Option 1: Browser CSV Tool &amp; Client-Side geo.batch() (Zero Rows Uploaded)</a></li><li><a class="docs-toc-link" href="#option-2-vectorized-duckdb-sql-extension-millions-of-rows-locally">Option 2: Vectorized DuckDB SQL Extension (Millions of Rows Locally)</a></li><li><a class="docs-toc-link" href="#option-3-python--cli-bulk-processing">Option 3: Python &amp; CLI Bulk Processing</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/batch-and-analytics.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#option-1-browser-csv-tool--client-side-geobatch-zero-rows-uploaded">Option 1: Browser CSV Tool &amp; Client-Side geo.batch() (Zero Rows Uploaded)</a></li><li><a class="docs-toc-link" href="#option-2-vectorized-duckdb-sql-extension-millions-of-rows-locally">Option 2: Vectorized DuckDB SQL Extension (Millions of Rows Locally)</a></li><li><a class="docs-toc-link" href="#option-3-python--cli-bulk-processing">Option 3: Python &amp; CLI Bulk Processing</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/batch-and-analytics.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">

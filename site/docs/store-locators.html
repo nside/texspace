@@ -22,10 +22,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles.css?v=10" />
-  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/store-locators" data-search-index="/assets/docs-search-index.json?v=1">
+<body data-docs-url="/docs/store-locators" data-search-index="/assets/docs-search-index.json?v=2">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,7 +78,7 @@
         <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Use Cases</span></nav>
         <div class="docs-eyebrow">Use Case · Retail, Logistics &amp; Dispatch</div>
         <h1>Store Locators &amp; Nearby Search</h1>
-<div class="docs-replaces"><strong>Replaces</strong> <span>Algolia GeoSearch, Mapbox Search Box, custom PostGIS store finders</span></div>
+<div class="docs-hero-bar"><a class="docs-proto-btn" href="/locator"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Store Locator Prototype</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>Algolia GeoSearch, Mapbox Search Box, custom PostGIS store finders</span></div></div>
 <p>Public maps know streets and cities, but your users want to find <strong>your</strong> locations — the closest retail store, fulfillment warehouse, EV supercharger, clinic, or pickup locker to their home address or current GPS coordinates.</p>
 <p>With <code>texspace</code>, you load your own private location list directly alongside the global map. Your sites immediately show up in address search, autocomplete, and reverse lookups (complete with your custom metadata like store hours, dock doors, or available stalls), and you can run plain-English proximity searches like <code>&quot;warehouses within 2km of 4865 Mission St, San Francisco&quot;</code> — without ever uploading proprietary store data to a third-party search service.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
@@ -216,7 +216,7 @@ EV-02,Acme Palo Alto Superhub,charger,&quot;2750 Middlefield Rd, Palo Alto, CA&q
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#quick-example-mount-private-locations--search-nearby">Quick Example: Mount Private Locations &amp; Search Nearby</a></li><li><a class="docs-toc-link" href="#two-ways-to-load-your-locations">Two Ways to Load Your Locations</a></li><li><a class="docs-toc-link depth-3" href="#option-1-load-directly-in-memory-best-for-up-to-50000-sites">Option 1: Load Directly in Memory (Best for up to ~50,000 sites)</a></li><li><a class="docs-toc-link depth-3" href="#option-2-package-a-large-catalog-as-a-static-file-10k1m-sites">Option 2: Package a Large Catalog as a Static File (10k–1M+ sites)</a></li><li><a class="docs-toc-link" href="#searching-around-known-gps-coordinates">Searching Around Known GPS Coordinates</a></li><li><a class="docs-toc-link" href="#supported-nearby-phrases--categories">Supported Nearby Phrases &amp; Categories</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/store-locators.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#quick-example-mount-private-locations--search-nearby">Quick Example: Mount Private Locations &amp; Search Nearby</a></li><li><a class="docs-toc-link" href="#two-ways-to-load-your-locations">Two Ways to Load Your Locations</a></li><li><a class="docs-toc-link depth-3" href="#option-1-load-directly-in-memory-best-for-up-to-50000-sites">Option 1: Load Directly in Memory (Best for up to ~50,000 sites)</a></li><li><a class="docs-toc-link depth-3" href="#option-2-package-a-large-catalog-as-a-static-file-10k1m-sites">Option 2: Package a Large Catalog as a Static File (10k–1M+ sites)</a></li><li><a class="docs-toc-link" href="#searching-around-known-gps-coordinates">Searching Around Known GPS Coordinates</a></li><li><a class="docs-toc-link" href="#supported-nearby-phrases--categories">Supported Nearby Phrases &amp; Categories</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/store-locators.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">

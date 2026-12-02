@@ -34,10 +34,10 @@ GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
 CSS_STYLES_VER = "10"
-CSS_DOCS_VER = "1"
+CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "2"
-SEARCH_INDEX_VER = "1"
+SEARCH_INDEX_VER = "2"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -110,30 +110,38 @@ NAV_GROUPS_ORDER = ["Overview", "Use Cases", "Guides", "Reference", "Internals"]
 USE_CASE_CARDS = [
     {
         "url": "/docs/checkout-autocomplete",
+        "demo_url": "/checkout",
+        "demo_label": "Prototype: /checkout",
         "tag": "E-Commerce & Forms",
         "title": "Checkout & Address Verification",
         "desc": "Drop-in address autocomplete, sibling form autofill, unit extraction, and rooftop deliverability checks.",
-        "replaces": "Google Places Autocomplete, Smarty, Loqate",
+        "replaces": "Google Places, Smarty, Loqate",
         "wide": False,
     },
     {
         "url": "/docs/store-locators",
+        "demo_url": "/locator",
+        "demo_label": "Prototype: /locator",
         "tag": "Retail & Logistics",
         "title": "Store Locators & Nearby Search",
         "desc": "Load your own private stores, warehouses, or EV chargers and answer \"within 5km of\" queries.",
-        "replaces": "Algolia GeoSearch, Mapbox Search, custom PostGIS",
+        "replaces": "Algolia GeoSearch, Mapbox, PostGIS",
         "wide": False,
     },
     {
         "url": "/docs/interactive-maps",
+        "demo_url": "https://nside.github.io/texspace/",
+        "demo_label": "Prototype: MapLibre",
         "tag": "Maps & Visualization",
         "title": "Interactive Maps & Search",
         "desc": "Add a viewport-biased search bar and click-to-reverse geocoding to MapLibre GL JS in 3 lines.",
-        "replaces": "Mapbox Search JS, Google Maps Places",
+        "replaces": "Mapbox Search JS, Google Maps",
         "wide": False,
     },
     {
         "url": "/docs/territory-enrichment",
+        "demo_url": "/enrich",
+        "demo_label": "Prototype: /enrich",
         "tag": "Territories & Risk",
         "title": "Territory & Data Enrichment",
         "desc": "Check delivery zones, sales territories, flood maps, states, and local timezones without PostGIS.",
@@ -142,22 +150,28 @@ USE_CASE_CARDS = [
     },
     {
         "url": "/docs/batch-and-analytics",
+        "demo_url": "/batch",
+        "demo_label": "Prototype: /batch",
         "tag": "Data Engineering",
         "title": "Private Batch CSV & Warehouse SQL",
         "desc": "Geocode sensitive CSVs in-browser with zero rows uploaded, or run vectorized DuckDB SQL offline.",
-        "replaces": "Paid bulk CSV tools, ToS-restricted batch APIs",
+        "replaces": "Paid bulk CSV & batch APIs",
         "wide": False,
     },
     {
         "url": "/docs/ai-agents-mcp",
+        "demo_url": "/agents",
+        "demo_label": "Prototype: /agents",
         "tag": "AI & Tool Use",
         "title": "AI Agents & MCP Tools",
         "desc": "Ground Claude, Cursor, or custom LLM workflows with 9 local tools and ~70% smaller compact JSON.",
-        "replaces": "External geocoding tools, hallucinated coords",
+        "replaces": "External geocoding tools",
         "wide": False,
     },
     {
         "url": "/docs/offline-mobile",
+        "demo_url": "/offline",
+        "demo_label": "Prototype: /offline",
         "tag": "Mobile & Field Operations",
         "title": "Offline Mobile & Air-Gapped Apps",
         "desc": "Ship 5–35 MB downloadable metro packs inside iOS Swift, Android Kotlin, or 100% air-gapped web apps with zero internet required.",
@@ -245,29 +259,23 @@ def render_use_case_grid() -> str:
     cards: List[str] = []
     for c in USE_CASE_CARDS:
         wide_cls = " uc-card-wide" if c["wide"] else ""
-        if c["wide"]:
-            cards.append(
-                f'<a class="uc-card{wide_cls}" href="{c["url"]}">'
-                f'<div>'
-                f'<div class="uc-tag">{html.escape(c["tag"])}</div>'
-                f'<div class="uc-title" style="margin-top:4px">{html.escape(c["title"])}</div>'
-                f'<div class="uc-desc" style="margin-top:4px">{html.escape(c["desc"])}</div>'
-                f'</div>'
-                f'<div class="uc-arrow" aria-hidden="true">Explore &rarr;</div>'
-                f'</a>'
-            )
-        else:
-            cards.append(
-                f'<a class="uc-card" href="{c["url"]}">'
-                f'<div class="uc-card-top">'
-                f'<span class="uc-tag">{html.escape(c["tag"])}</span>'
-                f'<span class="uc-arrow" aria-hidden="true">&rarr;</span>'
-                f'</div>'
-                f'<div class="uc-title">{html.escape(c["title"])}</div>'
-                f'<div class="uc-desc">{html.escape(c["desc"])}</div>'
-                f'<div class="uc-replaces">Replaces: {html.escape(c["replaces"])}</div>'
-                f'</a>'
-            )
+        ext_attrs = ' target="_blank" rel="noopener"' if c["demo_url"].startswith("http") else ""
+        cards.append(
+            f'<div class="uc-card{wide_cls}">'
+            f'<a class="uc-card-main" href="{c["url"]}">'
+            f'<div class="uc-card-top">'
+            f'<span class="uc-tag">{html.escape(c["tag"])}</span>'
+            f'<span class="uc-arrow" aria-hidden="true">Guide &rarr;</span>'
+            f'</div>'
+            f'<div class="uc-title">{html.escape(c["title"])}</div>'
+            f'<div class="uc-desc">{html.escape(c["desc"])}</div>'
+            f'</a>'
+            f'<div class="uc-card-foot">'
+            f'<span class="uc-replaces">Replaces: {html.escape(c["replaces"])}</span>'
+            f'<a class="uc-proto-pill" href="{html.escape(c["demo_url"], quote=True)}"{ext_attrs}>{html.escape(c["demo_label"])} &nearr;</a>'
+            f'</div>'
+            f'</div>'
+        )
     return '<div class="uc-grid">\n' + "\n".join(cards) + "\n</div>"
 
 
@@ -585,6 +593,8 @@ def compile_markdown(
     body: str,
     source_rel: str,
     replaces_banner: Optional[str] = None,
+    demo_url: Optional[str] = None,
+    demo_label: Optional[str] = None,
     inside_tab: bool = False,
 ) -> CompiledMarkdown:
     lines = body.splitlines()
@@ -722,11 +732,24 @@ def compile_markdown(
                 current_sec_id = ""
                 current_sec_title = plain
                 out.append(f"<h1>{render_inline(raw_text, source_rel)}</h1>")
-                if replaces_banner:
-                    out.append(
-                        f'<div class="docs-replaces"><strong>Replaces</strong> '
-                        f'<span>{html.escape(replaces_banner)}</span></div>'
-                    )
+                if replaces_banner or demo_url:
+                    bar_parts = []
+                    if demo_url:
+                        ext_attrs = ' target="_blank" rel="noopener"' if demo_url.startswith("http") else ""
+                        lbl = demo_label or "Open Working Prototype"
+                        bar_parts.append(
+                            f'<a class="docs-proto-btn" href="{html.escape(demo_url, quote=True)}"{ext_attrs}>'
+                            f'<span class="docs-proto-dot" aria-hidden="true"></span>'
+                            f'<span>{html.escape(lbl)}</span>'
+                            f'<span aria-hidden="true">&nearr;</span>'
+                            f'</a>'
+                        )
+                    if replaces_banner:
+                        bar_parts.append(
+                            f'<div class="docs-replaces"><strong>Replaces</strong> '
+                            f'<span>{html.escape(replaces_banner)}</span></div>'
+                        )
+                    out.append(f'<div class="docs-hero-bar">{"".join(bar_parts)}</div>')
             else:
                 if not inside_tab and level in (2, 3):
                     flush_section()
@@ -753,6 +776,9 @@ def compile_markdown(
             if m_alert:
                 kind = m_alert.group(1).lower()
                 inner = "\n".join(bq_lines[1:]).strip()
+                # When demo_url is already rendered in the hero CTA bar, skip the GitHub-only leading Working Prototype TIP
+                if demo_url and kind == "tip" and inner.startswith("**Working Prototype:**"):
+                    continue
                 inner_html = render_inline(inner, source_rel)
                 current_sec_buf.append(strip_md_inline(inner))
                 out.append(
@@ -941,8 +967,12 @@ def render_toc_column(toc: List[Tuple[int, str, str]], source_rel: str) -> str:
         f'{toc_block}'
         f'<div class="docs-toc-meta">'
         f'<a href="{html.escape(edit_url, quote=True)}" target="_blank" rel="noopener">View source on GitHub &nearr;</a>'
-        f'<a href="/checkout">Checkout UI Playground &nearr;</a>'
-        f'<a href="/batch">Private CSV Batch Tool &nearr;</a>'
+        f'<a href="/checkout">Checkout Prototype &nearr;</a>'
+        f'<a href="/locator">Store Locator Prototype &nearr;</a>'
+        f'<a href="/enrich">Territory Enrich Prototype &nearr;</a>'
+        f'<a href="/batch">Private Batch CSV &nearr;</a>'
+        f'<a href="/agents">AI Agents / MCP Prototype &nearr;</a>'
+        f'<a href="/offline">100% Offline Prototype &nearr;</a>'
         f'<a href="/demo">Interactive Map Demo &nearr;</a>'
         f'</div>'
         f'</aside>'
@@ -1140,7 +1170,11 @@ def write_sitemap() -> None:
 
     entries.extend([
         (f"{SITE_ORIGIN}/checkout", "weekly", "0.95"),
+        (f"{SITE_ORIGIN}/locator", "weekly", "0.95"),
+        (f"{SITE_ORIGIN}/enrich", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/batch", "weekly", "0.95"),
+        (f"{SITE_ORIGIN}/agents", "weekly", "0.95"),
+        (f"{SITE_ORIGIN}/offline", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/demo", "weekly", "0.9"),
         (f"{SITE_ORIGIN}/openapi.json", "monthly", "0.6"),
         (f"{SITE_ORIGIN}/llms.txt", "monthly", "0.6"),
@@ -1331,6 +1365,10 @@ def run_checks() -> List[str]:
         *DOCS_DIR.rglob("*.md"),
         *(SITE_DIR / "docs").rglob("*.html"),
         SITE_DIR / "docs.html",
+        SITE_DIR / "locator.html",
+        SITE_DIR / "enrich.html",
+        SITE_DIR / "agents.html",
+        SITE_DIR / "offline.html",
         SITE_DIR / "assets" / "docs.js",
         SITE_DIR / "assets" / "docs.css",
         SITE_DIR / "assets" / "docs-search-index.json",
@@ -1351,6 +1389,19 @@ def run_checks() -> List[str]:
                     f"[Jargon gate] {uc_file.relative_to(REPO_ROOT)} contains '{term}' in title/preamble — keep product use-case openings plain English"
                 )
 
+    # 6. Prototype Coverage Gate: every use-case page must declare a valid working prototype URL
+    for uc_file in sorted((DOCS_DIR / "use-cases").glob("*.md")):
+        meta, _ = parse_frontmatter(uc_file.read_text(encoding="utf-8"))
+        d_url = meta.get("demo_url", "").strip()
+        d_lbl = meta.get("demo_label", "").strip()
+        if not d_url or not d_lbl:
+            errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} missing demo_url or demo_label")
+            continue
+        if d_url.startswith("/") and d_url != "/demo":
+            proto_html = SITE_DIR / f"{d_url.lstrip('/')}.html"
+            if not proto_html.exists():
+                errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
+
     return errors
 
 
@@ -1368,7 +1419,13 @@ def build_all() -> int:
         meta, body = parse_frontmatter(raw)
         replaces = meta.get("replaces")
 
-        compiled = compile_markdown(body, spec.source, replaces_banner=replaces)
+        compiled = compile_markdown(
+            body,
+            spec.source,
+            replaces_banner=replaces,
+            demo_url=meta.get("demo_url"),
+            demo_label=meta.get("demo_label"),
+        )
         out_html = render_page_html(spec, idx, meta, compiled)
 
         out_path = REPO_ROOT / spec.out_file
@@ -1423,7 +1480,7 @@ def main() -> int:
             for e in errors:
                 print(f"  - {e}", file=sys.stderr)
             return 1
-        print("All 5 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate).")
+        print("All 6 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage).")
     return 0
 
 

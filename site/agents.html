@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live AI Agent &amp; MCP Tool-Call Prototype — texspace</title>
+  <meta name="description" content="Test real MCP geocoding, address verification, proximity search, GeoIP, and timezone tool calls live — and compare compact JSON vs standard GeoJSON context token savings for AI agents." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/agents" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/agents" />
+  <meta property="og:title" content="Live AI Agent &amp; MCP Tool-Call Prototype — texspace" />
+  <meta property="og:description" content="Execute live MCP geocoding tool calls, inspect agent verification guardrails, and measure ~70% JSON token savings." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <style>
+    .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
+    .proto-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .proto-eyebrow {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--accent); background: var(--accent-dim); border: 1px solid var(--accent-line);
+      border-radius: 999px; padding: 3px 10px; margin-bottom: 10px;
+    }
+    .proto-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 8px; }
+    .proto-lead { color: var(--text-2); max-width: 760px; font-size: 14.5px; line-height: 1.55; margin: 0; }
+    .proto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn-ghost { background: var(--bg-alt); color: var(--text); border: 1px solid var(--line); }
+    .btn-ghost:hover { border-color: var(--line-hi); background: var(--surface); }
+
+    .ag-shell { padding: 22px 0 44px; display: flex; flex-direction: column; gap: 18px; }
+    .ag-scenarios { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 960px) { .ag-scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .ag-scenarios { grid-template-columns: 1fr; } }
+
+    .sc-card {
+      text-align: left; padding: 13px 14px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--bg-elev);
+      cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .sc-card:hover, .sc-card.active {
+      border-color: var(--accent-line); background: var(--surface);
+    }
+    .sc-tool {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+      color: var(--accent); text-transform: uppercase;
+    }
+    .sc-title { font-size: 13.5px; font-weight: 650; color: var(--text); }
+    .sc-prompt { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+
+    .ag-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .ag-grid { grid-template-columns: 1fr; } }
+
+    .ag-panel {
+      background: var(--bg-elev); border: 1px solid var(--line);
+      border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .ag-label {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+    }
+    .ag-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ag-select, .ag-input {
+      height: 36px; padding: 0 11px; border-radius: 4px;
+      border: 1px solid var(--line); background: var(--input-bg); color: var(--text);
+      font-family: var(--font-mono); font-size: 12.5px;
+    }
+    .ag-input { flex: 1 1 200px; min-width: 0; }
+    .ag-input:focus, .ag-select:focus { outline: none; border-color: var(--accent); }
+
+    .ag-pre {
+      margin: 0; padding: 12px 14px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--code-bg); color: var(--code-fg);
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.5;
+      max-height: 310px; overflow: auto;
+    }
+
+    .ag-decision {
+      padding: 12px 14px; border-radius: 6px;
+      border: 1px solid var(--accent-line); background: var(--accent-dim);
+      font-size: 13.5px; line-height: 1.5; color: var(--text);
+    }
+    .ag-decision.warn {
+      border-color: color-mix(in srgb, var(--accent-amber) 45%, transparent);
+      background: color-mix(in srgb, var(--accent-amber) 12%, transparent);
+    }
+
+    .token-bar {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    }
+    @media (max-width: 560px) { .token-bar { grid-template-columns: 1fr; } }
+    .tok-stat {
+      padding: 10px 12px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--bg-alt);
+    }
+    .tok-k { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+    .tok-v { font-family: var(--font-mono); font-size: 16px; font-weight: 650; color: var(--text); margin-top: 3px; }
+    .tok-v.accent { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">texspace</span>
+        <span class="brand-ver mono">prototype · /agents</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs">Docs</a>
+        <a href="/checkout">Checkout</a>
+        <a href="/locator">Store Locator</a>
+        <a href="/enrich">Territory Enrich</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/agents" style="color:var(--accent)">AI Agents</a>
+        <a href="/offline">Offline</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="proto-hero">
+    <div class="wrap proto-top">
+      <div>
+        <div class="proto-eyebrow">Working Prototype &middot; MCP JSON-RPC 2.0 &middot; ?format=compact</div>
+        <h1>AI Agents &amp; MCP Tool-Call Simulator</h1>
+        <p class="proto-lead">
+          Pick a realistic LLM agent task or edit any tool call below to execute it live against <code>texspace</code>. Inspect the exact MCP JSON-RPC request, see how compact JSON cuts LLM context usage by ~70% vs. standard GeoJSON, and test built-in address conflict guardrails.
+        </p>
+      </div>
+      <div class="proto-actions">
+        <a href="/docs/ai-agents-mcp" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
+        <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">/llms.txt &nearr;</a>
+        <a href="/openapi.json" target="_blank" rel="noopener" class="btn btn-primary btn-sm">OpenAPI 3.1 &nearr;</a>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap ag-shell">
+    <div class="ag-scenarios" role="group" aria-label="Agent scenarios">
+      <button type="button" class="sc-card active" data-sc="verify_conflict">
+        <span class="sc-tool">geocode_verify</span>
+        <span class="sc-title">Catch Bad Shipping Address</span>
+        <span class="sc-prompt">&ldquo;Verify 4865 Mission St Apt 4B 94112 Oakland before printing a label.&rdquo;</span>
+      </button>
+      <button type="button" class="sc-card" data-sc="nearby_sfo">
+        <span class="sc-tool">geocode_nearby</span>
+        <span class="sc-title">Relational Proximity Search</span>
+        <span class="sc-prompt">&ldquo;Find hospitals within 4km of SFO airport.&rdquo;</span>
+      </button>
+      <button type="button" class="sc-card" data-sc="search_typo">
+        <span class="sc-tool">geocode_search</span>
+        <span class="sc-title">Typo-Tolerant Grounding</span>
+        <span class="sc-prompt">&ldquo;Where is 10 Dwoning Street in Lnodon?&rdquo;</span>
+      </button>
+      <button type="button" class="sc-card" data-sc="geoip_tz">
+        <span class="sc-tool">geocode_geoip</span>
+        <span class="sc-title">IP Risk &amp; Local Time Check</span>
+        <span class="sc-prompt">&ldquo;Locate IP 8.8.8.8 and check its ASN + local timezone.&rdquo;</span>
+      </button>
+    </div>
+
+    <div class="ag-grid">
+      <section class="ag-panel" aria-label="MCP tool request">
+        <div class="ag-label">1. MCP Tool Call Input</div>
+        <div class="ag-row">
+          <select id="ag-tool" class="ag-select" aria-label="MCP tool name">
+            <option value="geocode_verify">geocode_verify</option>
+            <option value="geocode_search">geocode_search</option>
+            <option value="geocode_nearby">geocode_nearby</option>
+            <option value="geocode_reverse">geocode_reverse</option>
+            <option value="geocode_geoip">geocode_geoip</option>
+            <option value="geocode_timezone">geocode_timezone</option>
+          </select>
+          <input id="ag-arg" class="ag-input" type="text" value="4865 Mission St Apt 4B 94112 Oakland" aria-label="Tool query argument" />
+          <button type="button" id="ag-run" class="btn btn-primary btn-sm">Execute Tool</button>
+        </div>
+
+        <div class="ag-label">MCP JSON-RPC 2.0 Request (<code>texspace mcp</code>)</div>
+        <pre id="ag-req" class="ag-pre"></pre>
+
+        <div class="ag-label">Equivalent Compact HTTP Endpoint</div>
+        <pre id="ag-curl" class="ag-pre" style="max-height:92px;"></pre>
+      </section>
+
+      <section class="ag-panel" aria-label="MCP tool response and token savings">
+        <div class="ag-label">2. Agent Guardrail Interpretation</div>
+        <div id="ag-decision" class="ag-decision">Running live tool call...</div>
+
+        <div class="token-bar">
+          <div class="tok-stat">
+            <div class="tok-k">Compact Payload</div>
+            <div class="tok-v accent" id="tok-compact">—</div>
+          </div>
+          <div class="tok-stat">
+            <div class="tok-k">Standard GeoJSON</div>
+            <div class="tok-v" id="tok-full">—</div>
+          </div>
+          <div class="tok-stat">
+            <div class="tok-k">Context Saved</div>
+            <div class="tok-v accent" id="tok-saved">—</div>
+          </div>
+        </div>
+
+        <div class="ag-label" id="ag-res-label">Live Tool Response (Compact JSON)</div>
+        <pre id="ag-res" class="ag-pre">// Live response appears here</pre>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta"><strong>texspace</strong> &middot; MIT License. Local MCP server &amp; compact JSON REST API for grounded AI agents.</div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs/ai-agents-mcp">guide</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/locator">/locator</a>
+        <a href="/enrich">/enrich</a>
+        <a href="/batch">/batch</a>
+        <a href="/offline">/offline</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module">
+    const API = "https://api.texspace.dev";
+
+    const SCENARIOS = {
+      verify_conflict: { tool: "geocode_verify", arg: "4865 Mission St Apt 4B 94112 Oakland" },
+      nearby_sfo:      { tool: "geocode_nearby", arg: "hospitals within 4km of SFO" },
+      search_typo:     { tool: "geocode_search", arg: "10 Dwoning Street, Lnodon" },
+      geoip_tz:        { tool: "geocode_geoip",  arg: "8.8.8.8" },
+    };
+
+    const toolSel = document.getElementById("ag-tool");
+    const argIn = document.getElementById("ag-arg");
+    const runBtn = document.getElementById("ag-run");
+    const reqEl = document.getElementById("ag-req");
+    const curlEl = document.getElementById("ag-curl");
+    const resEl = document.getElementById("ag-res");
+    const resLbl = document.getElementById("ag-res-label");
+    const decEl = document.getElementById("ag-decision");
+    const tokCompact = document.getElementById("tok-compact");
+    const tokFull = document.getElementById("tok-full");
+    const tokSaved = document.getElementById("tok-saved");
+
+    function buildUrls(tool, raw) {
+      const q = encodeURIComponent(raw);
+      if (tool === "geocode_verify") {
+        return {
+          mcpArgs: { query: raw },
+          compactUrl: `${API}/v1/verify?text=${q}`,
+          fullUrl: `${API}/v1/search?text=${q}&size=3`,
+        };
+      }
+      if (tool === "geocode_nearby") {
+        return {
+          mcpArgs: { query: raw, limit: 3 },
+          compactUrl: `${API}/v1/nearby?q=${q}&size=3&format=compact`,
+          fullUrl: `${API}/v1/nearby?q=${q}&size=3`,
+        };
+      }
+      if (tool === "geocode_reverse") {
+        const [lat, lon] = raw.split(",").map((s) => Number(s.trim()));
+        return {
+          mcpArgs: { lat: lat || 37.72047, lon: lon || -122.43765, limit: 2 },
+          compactUrl: `${API}/v1/reverse?point.lat=${lat || 37.72047}&point.lon=${lon || -122.43765}&size=2&format=compact`,
+          fullUrl: `${API}/v1/reverse?point.lat=${lat || 37.72047}&point.lon=${lon || -122.43765}&size=2`,
+        };
+      }
+      if (tool === "geocode_geoip") {
+        return {
+          mcpArgs: { ip: raw },
+          compactUrl: `${API}/v1/geoip?ip=${q}`,
+          fullUrl: null,
+        };
+      }
+      if (tool === "geocode_timezone") {
+        const [lat, lon] = raw.split(",").map((s) => Number(s.trim()));
+        return {
+          mcpArgs: { lat: lat || 37.7749, lon: lon || -122.4194 },
+          compactUrl: `${API}/v1/timezone?lat=${lat || 37.7749}&lon=${lon || -122.4194}`,
+          fullUrl: null,
+        };
+      }
+      return {
+        mcpArgs: { query: raw, limit: 3, profile: "balanced" },
+        compactUrl: `${API}/v1/search?text=${q}&size=3&format=compact`,
+        fullUrl: `${API}/v1/search?text=${q}&size=3`,
+      };
+    }
+
+    function summarizeGuardrail(tool, data) {
+      decEl.classList.remove("warn");
+      if (tool === "geocode_verify") {
+        const conflicts = data.conflicting_tokens || [];
+        const label = data.label || data.top_result?.label || "";
+        const postcode = data.components?.postcode || data.top_result?.components?.postcode || "";
+        const unit = data.components?.unit || data.unit || "none";
+        if (conflicts.length) {
+          decEl.classList.add("warn");
+          return `Conflict caught: "${conflicts.join(", ")}" does not match postal code ${postcode}. Resolved rooftop is "${label}" (${data.status}, unit: ${unit}). Agent should confirm the corrected city with the user before shipping.`;
+        }
+        return `Verified (${data.status}): deliverable=${data.deliverable}. Safe to proceed with "${label}".`;
+      }
+      if (tool === "geocode_nearby") {
+        const hits = data.results || [];
+        if (!hits.length) {
+          decEl.classList.add("warn");
+          return "No matching places found within the requested radius — agent should widen radius or ask for a clearer landmark.";
+        }
+        const top = hits[0];
+        return `Grounded ${hits.length} nearby hits. Closest: "${top.label || top.name}" (${Math.round(top.distance_m || 0)} m away) — zero hallucinated coordinates.`;
+      }
+      if (tool === "geocode_geoip") {
+        const tz = typeof data.timezone === "string" ? data.timezone : data.timezone?.tzid || "—";
+        return `IP ${data.ip || ""} resolved offline to ${data.city || "Unknown"}, ${data.country_code || ""} (ASN ${data.asn || "—"} ${data.org || ""}), timezone ${tz}.`;
+      }
+      if (tool === "geocode_timezone") {
+        return `Timezone resolved to ${data.tzid || "—"} (${data.utc_offset || ""}, local time ${data.local_time || ""}).`;
+      }
+      const hits = data.results || [];
+      if (!hits.length) {
+        decEl.classList.add("warn");
+        return "Zero matches returned — agent should ask the user for a city or postal code.";
+      }
+      const top = hits[0];
+      return `Grounded top hit: "${top.label}" at (${top.lat}, ${top.lon}) · match_level=${top.match_level || top.layer} · confidence=${top.confidence ?? "—"}.`;
+    }
+
+    async function runTool() {
+      const tool = toolSel.value;
+      const raw = argIn.value.trim();
+      if (!raw) return;
+
+      const { mcpArgs, compactUrl, fullUrl } = buildUrls(tool, raw);
+      const mcpReq = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: tool, arguments: mcpArgs },
+      };
+      reqEl.textContent = JSON.stringify(mcpReq, null, 2);
+      curlEl.textContent = `curl "${compactUrl}"`;
+
+      runBtn.disabled = true;
+      decEl.textContent = "Executing live tool call...";
+      try {
+        const t0 = performance.now();
+        const [cResp, fResp] = await Promise.all([
+          fetch(compactUrl),
+          fullUrl ? fetch(fullUrl) : Promise.resolve(null),
+        ]);
+        const cText = await cResp.text();
+        const fText = fResp ? await fResp.text() : null;
+        const ms = (performance.now() - t0).toFixed(0);
+
+        const cJson = JSON.parse(cText);
+        const cBytes = new TextEncoder().encode(cText).length;
+        const cTok = Math.ceil(cBytes / 4);
+        tokCompact.textContent = `${cBytes.toLocaleString()} B (~${cTok} tok)`;
+
+        if (fText) {
+          const fBytes = new TextEncoder().encode(fText).length;
+          const fTok = Math.ceil(fBytes / 4);
+          const pct = fBytes > 0 ? Math.max(0, Math.round((1 - cBytes / fBytes) * 100)) : 0;
+          tokFull.textContent = `${fBytes.toLocaleString()} B (~${fTok} tok)`;
+          tokSaved.textContent = pct > 0 ? `-${pct}% (~${Math.max(0, fTok - cTok)} tok)` : "Already compact";
+        } else {
+          tokFull.textContent = "Native compact";
+          tokSaved.textContent = "Minimal JSON";
+        }
+
+        resLbl.textContent = `Live Tool Response (${ms} ms · HTTP ${cResp.status})`;
+        resEl.textContent = JSON.stringify(cJson, null, 2);
+        decEl.textContent = summarizeGuardrail(tool, cJson);
+      } catch (err) {
+        decEl.classList.add("warn");
+        decEl.textContent = `Request failed: ${err?.message || err}`;
+        resEl.textContent = String(err?.message || err);
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+
+    runBtn.addEventListener("click", runTool);
+    argIn.addEventListener("keydown", (e) => e.key === "Enter" && runTool());
+    toolSel.addEventListener("change", () => {
+      if (toolSel.value === "geocode_reverse" || toolSel.value === "geocode_timezone") {
+        if (!argIn.value.includes(",")) argIn.value = "37.72047, -122.43765";
+      } else if (toolSel.value === "geocode_geoip") {
+        argIn.value = "8.8.8.8";
+      }
+      runTool();
+    });
+
+    document.querySelectorAll("[data-sc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-sc]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const sc = SCENARIOS[btn.dataset.sc];
+        toolSel.value = sc.tool;
+        argIn.value = sc.arg;
+        runTool();
+      });
+    });
+
+    runTool();
+  </script>
+</body>
+</html>

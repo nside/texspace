@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live 100% Offline Geocoder &amp; Mobile Pack Catalog Prototype — texspace</title>
+  <meta name="description" content="Load a 949 KB San Francisco offline geocoding pack into browser RAM and run sub-millisecond search, autocomplete, reverse geocoding, and verification with zero network calls — plus browse all 51 iOS/Android mobile metro packs." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/offline" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/offline" />
+  <meta property="og:title" content="Live 100% Offline Geocoder &amp; Mobile Pack Catalog — texspace" />
+  <meta property="og:description" content="Run air-gapped rooftop geocoding in sub-millisecond local time from a 949 KB pack, and explore all 51 downloadable mobile metro packs." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <style>
+    .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
+    .proto-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .proto-eyebrow {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--accent); background: var(--accent-dim); border: 1px solid var(--accent-line);
+      border-radius: 999px; padding: 3px 10px; margin-bottom: 10px;
+    }
+    .proto-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 8px; }
+    .proto-lead { color: var(--text-2); max-width: 760px; font-size: 14.5px; line-height: 1.55; margin: 0; }
+    .proto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn-ghost { background: var(--bg-alt); color: var(--text); border: 1px solid var(--line); }
+    .btn-ghost:hover { border-color: var(--line-hi); background: var(--surface); }
+
+    .off-shell { padding: 22px 0 48px; display: flex; flex-direction: column; gap: 24px; }
+    .off-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 920px) { .off-grid { grid-template-columns: 1fr; } }
+
+    .off-card {
+      background: var(--bg-elev); border: 1px solid var(--line);
+      border-radius: 8px; padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .off-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .off-title { font-size: 15.5px; font-weight: 650; color: var(--text); }
+    .pill {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px;
+      background: var(--accent-dim); border: 1px solid var(--accent-line); color: var(--accent);
+    }
+
+    .stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .stat-box {
+      padding: 9px 11px; border-radius: 6px;
+      background: var(--bg-alt); border: 1px solid var(--line);
+    }
+    .stat-k { font-family: var(--font-mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat-v { font-family: var(--font-mono); font-size: 14.5px; font-weight: 600; color: var(--text); margin-top: 2px; }
+
+    .off-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .off-select, .off-input {
+      height: 36px; padding: 0 11px; border-radius: 4px;
+      border: 1px solid var(--line); background: var(--input-bg); color: var(--text);
+      font-family: var(--font-mono); font-size: 12.5px;
+    }
+    .off-input { flex: 1 1 180px; min-width: 0; }
+    .off-input:focus, .off-select:focus { outline: none; border-color: var(--accent); }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
+      background: var(--bg-alt); border: 1px solid var(--line); border-radius: 999px;
+      padding: 4px 9px; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent-line); color: var(--text); background: var(--surface); }
+
+    .off-pre {
+      margin: 0; padding: 12px 14px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--code-bg); color: var(--code-fg);
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.5;
+      max-height: 320px; overflow: auto;
+    }
+
+    /* 51-Pack Mobile Catalog */
+    .cat-table-wrap {
+      overflow-x: auto; border: 1px solid var(--line); border-radius: 6px;
+      max-height: 400px; overflow-y: auto;
+    }
+    .cat-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    .cat-table th {
+      position: sticky; top: 0; background: var(--table-head-bg); color: var(--text);
+      padding: 9px 12px; border-bottom: 1px solid var(--line); font-weight: 600;
+    }
+    .cat-table td {
+      padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--text-2);
+    }
+    .cat-table tr:last-child td { border-bottom: none; }
+    .cat-copy {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
+      background: var(--bg-alt); border: 1px solid var(--line);
+      border-radius: 3px; padding: 3px 8px; cursor: pointer; white-space: nowrap;
+    }
+    .cat-copy:hover { border-color: var(--accent-line); color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">texspace</span>
+        <span class="brand-ver mono">prototype · /offline</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs">Docs</a>
+        <a href="/checkout">Checkout</a>
+        <a href="/locator">Store Locator</a>
+        <a href="/enrich">Territory Enrich</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/agents">AI Agents</a>
+        <a href="/offline" style="color:var(--accent)">Offline</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="proto-hero">
+    <div class="wrap proto-top">
+      <div>
+        <div class="proto-eyebrow">Working Prototype &middot; 949 KB Air-Gapped Bundle &middot; 0 Network Per Query</div>
+        <h1>100% Offline Geocoder &amp; Mobile Pack Catalog</h1>
+        <p class="proto-lead">
+          Once the compact <code>sf_city.txw.zst</code> city pack (<strong>949 KB</strong>) finishes loading into browser WebAssembly memory, every search, keystroke autocomplete, reverse lookup, and verification runs locally with <strong>zero network requests</strong> — even if you turn off Wi-Fi. Below, browse all 51 downloadable iOS &amp; Android metro packs.
+        </p>
+      </div>
+      <div class="proto-actions">
+        <a href="/docs/offline-mobile" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
+        <a href="/docs/reference/embedded#5-offline-mobile-sdks--ios-swift--android-kotlin-mobile" class="btn btn-primary btn-sm">Mobile SDK Reference</a>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap off-shell">
+    <section class="off-card" aria-label="Air-gapped offline browser geocoder">
+      <div class="off-head">
+        <div class="off-title">Air-Gapped San Francisco Geocoder (<code>TexspaceOffline</code>)</div>
+        <span id="off-status" class="pill">Loading 949 KB pack into RAM...</span>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-box">
+          <div class="stat-k">Network Per Query</div>
+          <div class="stat-v" style="color:var(--accent)">0 bytes (Airplane Mode)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">Last Query Latency</div>
+          <div class="stat-v" id="off-ms">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">Queries Run Offline</div>
+          <div class="stat-v" id="off-count">0</div>
+        </div>
+      </div>
+
+      <div class="chip-row">
+        <button type="button" class="chip" data-q="4865 Mission St Apt 4B, San Francisco 94112" data-mode="search">Search: 4865 Mission St Apt 4B</button>
+        <button type="button" class="chip" data-q="Golden Gate Bridge" data-mode="search">Landmark: Golden Gate Bridge</button>
+        <button type="button" class="chip" data-q="4865 Miss" data-mode="autocomplete">Typeahead: 4865 Miss</button>
+        <button type="button" class="chip" data-q="37.72047, -122.43765" data-mode="reverse">Reverse: 37.72047, -122.43765</button>
+        <button type="button" class="chip" data-q="4865 Mission St 94112" data-mode="verify">Verify: 4865 Mission St 94112</button>
+      </div>
+
+      <div class="off-row">
+        <select id="off-mode" class="off-select" aria-label="Offline operation">
+          <option value="search">sf.search()</option>
+          <option value="autocomplete">sf.autocomplete() (live on type)</option>
+          <option value="reverse">sf.reverse(lat, lon)</option>
+          <option value="verify">sf.verify()</option>
+        </select>
+        <input id="off-q" class="off-input" type="text" value="4865 Mission St Apt 4B, San Francisco 94112" aria-label="Offline query" />
+        <button type="button" id="off-run" class="btn btn-primary btn-sm" disabled>Run Offline</button>
+      </div>
+
+      <pre id="off-out" class="off-pre">// Decompressing sf_city.txw.zst (949 KB) in WebAssembly RAM...</pre>
+    </section>
+
+    <section class="off-card" aria-label="51-Pack Global Mobile Catalog">
+      <div class="off-head">
+        <div class="off-title">51 Pre-Built iOS &amp; Android Offline Metro Packs</div>
+        <span id="cat-count" class="pill">Loading catalog...</span>
+      </div>
+
+      <div class="off-row">
+        <input id="cat-filter" class="off-input" type="search" placeholder="Filter by city, country, or pack ID (e.g. london, tokyo, nyc, sf_bay, paris)..." aria-label="Filter mobile packs" />
+      </div>
+
+      <div class="cat-table-wrap">
+        <table class="cat-table">
+          <thead>
+            <tr>
+              <th>Pack ID</th>
+              <th>Coverage</th>
+              <th style="text-align:right">Download (zstd)</th>
+              <th style="text-align:right">Entities</th>
+              <th style="text-align:right">Addresses</th>
+              <th>Pull Command</th>
+            </tr>
+          </thead>
+          <tbody id="cat-body">
+            <tr><td colspan="6">Fetching live manifest from shards.texspace.dev/mobile/latest.json...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta"><strong>texspace</strong> &middot; MIT License. 100% offline WebAssembly &amp; iOS/Android mobile geocoding packs.</div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs/offline-mobile">guide</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/locator">/locator</a>
+        <a href="/enrich">/enrich</a>
+        <a href="/batch">/batch</a>
+        <a href="/agents">/agents</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module">
+    import { TexspaceOffline } from "/sdk/index.js?v=24";
+
+    const statusEl = document.getElementById("off-status");
+    const msEl = document.getElementById("off-ms");
+    const countEl = document.getElementById("off-count");
+    const modeSel = document.getElementById("off-mode");
+    const qIn = document.getElementById("off-q");
+    const runBtn = document.getElementById("off-run");
+    const outEl = document.getElementById("off-out");
+
+    let sf = null;
+    let queryCount = 0;
+
+    function runOffline() {
+      if (!sf) return;
+      const mode = modeSel.value;
+      const raw = qIn.value.trim();
+      if (!raw) return;
+
+      const t0 = performance.now();
+      let res;
+      if (mode === "reverse") {
+        const [lat, lon] = raw.split(",").map((s) => Number(s.trim()));
+        res = sf.reverse(Number.isFinite(lat) ? lat : 37.72047, Number.isFinite(lon) ? lon : -122.43765, 5);
+      } else if (mode === "autocomplete") {
+        res = sf.autocomplete(raw, 5);
+      } else if (mode === "verify") {
+        res = sf.verify(raw);
+      } else {
+        res = sf.search(raw, 5);
+      }
+      const ms = (performance.now() - t0).toFixed(2);
+      queryCount++;
+      msEl.textContent = `${ms} ms`;
+      countEl.textContent = String(queryCount);
+      outEl.textContent = JSON.stringify(res, null, 2);
+    }
+
+    async function bootOffline() {
+      const t0 = performance.now();
+      try {
+        sf = await TexspaceOffline.fromZstdUrl("/wasm/sf_city.txw.zst");
+        const bootMs = (performance.now() - t0).toFixed(0);
+        const st = sf.stats ? sf.stats() : {};
+        statusEl.textContent = `Loaded in ${bootMs} ms · Ready Offline (${(st.addresses || 0).toLocaleString()} rooftops · ${(st.entities || 0).toLocaleString()} streets/POIs)`;
+        runBtn.disabled = false;
+        runOffline();
+      } catch (err) {
+        statusEl.textContent = "Failed to load pack";
+        outEl.textContent = String(err?.message || err);
+      }
+    }
+
+    runBtn.addEventListener("click", runOffline);
+    qIn.addEventListener("keydown", (e) => e.key === "Enter" && runOffline());
+    qIn.addEventListener("input", () => {
+      if (modeSel.value === "autocomplete") runOffline();
+    });
+    modeSel.addEventListener("change", () => {
+      if (modeSel.value === "reverse" && !qIn.value.includes(",")) {
+        qIn.value = "37.72047, -122.43765";
+      }
+      runOffline();
+    });
+
+    document.querySelectorAll("[data-q]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        modeSel.value = btn.dataset.mode;
+        qIn.value = btn.dataset.q;
+        runOffline();
+      });
+    });
+
+    // Live 51-Pack Mobile Catalog
+    const catBody = document.getElementById("cat-body");
+    const catCount = document.getElementById("cat-count");
+    const catFilter = document.getElementById("cat-filter");
+    let allPacks = [];
+
+    function esc(s) {
+      return String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    }
+
+    function renderPacks(q = "") {
+      const needle = q.trim().toLowerCase();
+      const shown = allPacks.filter((p) => !needle || `${p.id} ${p.name}`.toLowerCase().includes(needle));
+      catCount.textContent = `${shown.length} / ${allPacks.length} packs`;
+      if (!shown.length) {
+        catBody.innerHTML = `<tr><td colspan="6">No packs match "${esc(q)}".</td></tr>`;
+        return;
+      }
+      catBody.innerHTML = shown.map((p) => {
+        const mb = ((p.compressed_bytes || 0) / (1024 * 1024)).toFixed(1);
+        const cmd = `texspace pull --mobile world_base,${p.id} -o data/mobile`;
+        return `<tr>
+          <td><code>${esc(p.id)}</code></td>
+          <td>${esc(p.name)}</td>
+          <td style="text-align:right" class="mono">${mb} MB</td>
+          <td style="text-align:right" class="mono">${(p.entities || 0).toLocaleString()}</td>
+          <td style="text-align:right" class="mono">${(p.addresses || 0).toLocaleString()}</td>
+          <td><button type="button" class="cat-copy" data-cmd="${esc(cmd)}">Copy CLI</button></td>
+        </tr>`;
+      }).join("");
+
+      catBody.querySelectorAll("[data-cmd]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(b.dataset.cmd);
+          const prev = b.textContent;
+          b.textContent = "Copied!";
+          setTimeout(() => { b.textContent = prev; }, 1200);
+        });
+      });
+    }
+
+    async function loadCatalog() {
+      try {
+        const r = await fetch("https://shards.texspace.dev/mobile/latest.json");
+        const data = await r.json();
+        allPacks = data.packs || [];
+        renderPacks("");
+      } catch (err) {
+        catCount.textContent = "Catalog unavailable";
+        catBody.innerHTML = `<tr><td colspan="6">Could not fetch mobile catalog: ${esc(err?.message || err)}</td></tr>`;
+      }
+    }
+
+    catFilter.addEventListener("input", () => renderPacks(catFilter.value));
+
+    bootOffline();
+    loadCatalog();
+  </script>
+</body>
+</html>

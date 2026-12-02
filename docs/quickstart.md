@@ -4,6 +4,8 @@ description: Install texspace and run your first address search, verification, t
 eyebrow: Getting Started
 section: guides
 order: 1
+demo_url: /demo
+demo_label: Open Interactive Map Prototype
 ---
 
 # 5-Minute Quickstart

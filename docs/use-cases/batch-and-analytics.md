@@ -5,9 +5,14 @@ eyebrow: Use Case · Data Engineering & Privacy
 section: use-cases
 order: 5
 replaces: Paid bulk CSV geocoders, ToS-restricted Google/Mapbox batch APIs
+demo_url: /batch
+demo_label: Open Private CSV Batch Prototype
 ---
 
 # Private Batch CSV & Warehouse SQL
+
+> [!TIP]
+> **Working Prototype:** Drag and drop any CSV to geocode rows 100% inside your browser (zero rows uploaded) at **[texspace.dev/batch](https://texspace.dev/batch)**.
 
 Bulk geocoding a customer table, patient registry, or insurance portfolio usually comes with two major headaches: paying thousands of dollars per million rows, and dealing with vendor terms of service that forbid permanently storing or caching the coordinates you just paid for — not to mention uploading sensitive PII to third-party servers.
 

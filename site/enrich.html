@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Territory &amp; Data Enrichment Prototype — texspace</title>
+  <meta name="description" content="Click anywhere on the map to run live point-in-polygon territory enrichment: reverse street address, local IANA timezone, US state and world country boundaries drawn directly on the map — zero PostGIS, zero backend servers." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/enrich" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/enrich" />
+  <meta property="og:title" content="Live Territory &amp; Data Enrichment Prototype — texspace" />
+  <meta property="og:description" content="Click anywhere on Earth to enrich coordinates with street address, local timezone, and real boundary polygons in one call — zero PostGIS." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <style>
+    .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
+    .proto-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .proto-eyebrow {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--accent); background: var(--accent-dim); border: 1px solid var(--accent-line);
+      border-radius: 999px; padding: 3px 10px; margin-bottom: 10px;
+    }
+    .proto-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 8px; }
+    .proto-lead { color: var(--text-2); max-width: 740px; font-size: 14.5px; line-height: 1.55; margin: 0; }
+    .proto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn-ghost { background: var(--bg-alt); color: var(--text); border: 1px solid var(--line); }
+    .btn-ghost:hover { border-color: var(--line-hi); background: var(--surface); }
+
+    .enr-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+      gap: 18px;
+      padding: 20px 0 40px;
+      align-items: start;
+    }
+    @media (max-width: 980px) { .enr-shell { grid-template-columns: 1fr; } }
+
+    .enr-map-col { display: flex; flex-direction: column; gap: 12px; }
+    .enr-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: var(--bg-elev); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    }
+    .enr-input {
+      flex: 1 1 200px; min-width: 0; height: 34px; padding: 0 10px;
+      border-radius: 4px; border: 1px solid var(--line);
+      background: var(--input-bg); color: var(--text); font-size: 13px;
+    }
+    .enr-input:focus { outline: none; border-color: var(--accent); }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
+      background: var(--bg-alt); border: 1px solid var(--line); border-radius: 999px;
+      padding: 4px 9px; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent-line); color: var(--text); background: var(--surface); }
+
+    .enr-map-wrap {
+      position: relative; height: 520px; border-radius: 8px;
+      border: 1px solid var(--line); overflow: hidden; background: var(--map-pane-bg);
+    }
+    #enr-map { width: 100%; height: 100%; }
+    .map-pill {
+      position: absolute; top: 10px; left: 10px; z-index: 5;
+      font-family: var(--font-mono); font-size: 11px; color: var(--text);
+      background: var(--ctrl-bg); border: 1px solid var(--line);
+      border-radius: 4px; padding: 5px 9px; pointer-events: none;
+    }
+
+    .enr-card {
+      background: var(--bg-elev); border: 1px solid var(--line);
+      border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .enr-stats {
+      font-family: var(--font-mono); font-size: 11.5px; color: var(--muted);
+      padding: 7px 10px; border-radius: 4px; background: var(--bg-alt); border: 1px solid var(--line);
+    }
+    .enr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 560px) { .enr-grid { grid-template-columns: 1fr; } }
+    .enr-kv {
+      padding: 11px 12px; border-radius: 6px;
+      background: var(--bg-alt); border: 1px solid var(--line);
+    }
+    .enr-kv-wide { grid-column: 1 / -1; }
+    .enr-k {
+      font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px;
+    }
+    .enr-v { font-size: 14px; font-weight: 600; color: var(--text); word-break: break-word; }
+    .enr-sub { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); margin-top: 3px; }
+    .badge-ok { color: var(--accent); }
+    .badge-out { color: var(--accent-amber); }
+
+    .enr-json {
+      margin: 0; padding: 12px; border-radius: 6px;
+      background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--line);
+      font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5;
+      max-height: 250px; overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">texspace</span>
+        <span class="brand-ver mono">prototype · /enrich</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs">Docs</a>
+        <a href="/checkout">Checkout</a>
+        <a href="/locator">Store Locator</a>
+        <a href="/enrich" style="color:var(--accent)">Territory Enrich</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/agents">AI Agents</a>
+        <a href="/offline">Offline</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="proto-hero">
+    <div class="wrap proto-top">
+      <div>
+        <div class="proto-eyebrow">Working Prototype &middot; Zero PostGIS &middot; Live Polygon Joins</div>
+        <h1>Territory &amp; Data Enrichment</h1>
+        <p class="proto-lead">
+          Click anywhere on the map — or search an address — to enrich that point in one parallel call: street address, local IANA timezone, US State &amp; World Country polygon boundaries (drawn live on the map), plus a sample Bay Area express delivery zone check.
+        </p>
+      </div>
+      <div class="proto-actions">
+        <a href="/docs/territory-enrichment" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
+        <a href="/docs/reference/js-sdk#timezone-spatial-joins-txgl--parallel-enrichment" class="btn btn-primary btn-sm">SDK Reference</a>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap">
+    <div class="enr-shell">
+      <div class="enr-map-col">
+        <div class="enr-bar">
+          <input id="enr-q" class="enr-input" type="text" placeholder="Type any address or 'lat, lon'..." value="2750 Middlefield Rd, Palo Alto, CA 94306" aria-label="Address or coordinate to enrich" />
+          <button type="button" id="enr-go" class="btn btn-primary btn-sm">Enrich</button>
+        </div>
+
+        <div class="chip-row">
+          <button type="button" class="chip" data-pt="37.72047,-122.43765">San Francisco, CA</button>
+          <button type="button" class="chip" data-pt="37.4342,-122.1325">Palo Alto, CA</button>
+          <button type="button" class="chip" data-pt="40.7484,-73.9857">New York, NY</button>
+          <button type="button" class="chip" data-pt="51.50334,-0.12740">London, UK</button>
+          <button type="button" class="chip" data-pt="35.6762,139.6503">Tokyo, JP</button>
+          <button type="button" class="chip" data-pt="-33.8568,151.2153">Sydney, AU</button>
+        </div>
+
+        <div class="enr-map-wrap">
+          <div class="map-pill">Click anywhere on Earth to enrich &amp; highlight matched boundary polygon</div>
+          <div id="enr-map" aria-label="Interactive territory enrichment map"></div>
+        </div>
+      </div>
+
+      <section class="enr-card" aria-label="Enrichment results">
+        <div id="enr-stats" class="enr-stats">Booting serverless enrichment engine...</div>
+
+        <div class="enr-grid">
+          <div class="enr-kv enr-kv-wide">
+            <div class="enr-k">Reverse Address</div>
+            <div class="enr-v" id="out-addr">—</div>
+            <div class="enr-sub" id="out-coord">—</div>
+          </div>
+
+          <div class="enr-kv">
+            <div class="enr-k">Local Timezone</div>
+            <div class="enr-v" id="out-tz">—</div>
+            <div class="enr-sub" id="out-time">—</div>
+          </div>
+
+          <div class="enr-kv">
+            <div class="enr-k">Delivery Eligibility (Sample Zone)</div>
+            <div class="enr-v" id="out-zone">—</div>
+            <div class="enr-sub" id="out-sla">—</div>
+          </div>
+
+          <div class="enr-kv">
+            <div class="enr-k">Matched State Layer</div>
+            <div class="enr-v" id="out-state">—</div>
+            <div class="enr-sub" id="out-state-sub">layers/us_states.txg</div>
+          </div>
+
+          <div class="enr-kv">
+            <div class="enr-k">Matched Country Layer</div>
+            <div class="enr-v" id="out-country">—</div>
+            <div class="enr-sub" id="out-country-sub">layers/world_countries.txg</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="enr-k" style="margin-bottom:6px;">Raw <code>geo.enrich()</code> JSON Payload</div>
+          <pre id="enr-json" class="enr-json">// Click the map or pick a city to inspect full enrichment JSON</pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta"><strong>texspace</strong> &middot; MIT License. Serverless point-in-polygon enrichment with zero PostGIS databases.</div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs/territory-enrichment">guide</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/locator">/locator</a>
+        <a href="/batch">/batch</a>
+        <a href="/agents">/agents</a>
+        <a href="/offline">/offline</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module">
+    import { Texspace } from "/sdk/index.js?v=24";
+
+    // Sample Bay Area Express Delivery Zone (demonstrates custom business polygon alongside hosted US States + World Countries)
+    const BAY_EXPRESS_BBOX = { minLat: 37.34, maxLat: 37.82, minLon: -122.52, maxLon: -122.05 };
+
+    let geo = null;
+    let map = null;
+    let pin = null;
+    let lastPolyFeature = null;
+
+    const qInput = document.getElementById("enr-q");
+    const goBtn = document.getElementById("enr-go");
+    const statsEl = document.getElementById("enr-stats");
+    const jsonEl = document.getElementById("enr-json");
+
+    function isLight() { return document.documentElement.getAttribute("data-theme") === "light"; }
+    function mapStyle() { return isLight() ? "https://tiles.openfreemap.org/styles/liberty" : "https://tiles.openfreemap.org/styles/dark"; }
+
+    function accentHex() {
+      return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2dd4a0";
+    }
+
+    function drawPolygon(geometry) {
+      if (!map || !map.isStyleLoaded()) return;
+      const fc = geometry
+        ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry }] }
+        : { type: "FeatureCollection", features: [] };
+      const col = accentHex();
+
+      if (map.getSource("matched-poly")) {
+        map.getSource("matched-poly").setData(fc);
+        map.setPaintProperty("matched-poly-fill", "fill-color", col);
+        map.setPaintProperty("matched-poly-line", "line-color", col);
+      } else {
+        map.addSource("matched-poly", { type: "geojson", data: fc });
+        map.addLayer({
+          id: "matched-poly-fill",
+          type: "fill",
+          source: "matched-poly",
+          paint: { "fill-color": col, "fill-opacity": 0.16 },
+        });
+        map.addLayer({
+          id: "matched-poly-line",
+          type: "line",
+          source: "matched-poly",
+          paint: { "line-color": col, "line-width": 2 },
+        });
+      }
+    }
+
+    function initMap() {
+      let curStyle = mapStyle();
+      map = new maplibregl.Map({
+        container: "enr-map",
+        style: curStyle,
+        center: [-122.1325, 37.4342],
+        zoom: 7.5,
+      });
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+      map.on("style.load", () => {
+        if (lastPolyFeature) drawPolygon(lastPolyFeature);
+      });
+      map.on("click", (e) => {
+        enrichPoint(e.lngLat.lat, e.lngLat.lng, false);
+      });
+      window.addEventListener("texspace:themechange", () => {
+        const next = mapStyle();
+        if (next !== curStyle) {
+          curStyle = next;
+          map.setStyle(next);
+        }
+      });
+    }
+
+    async function ensureClient() {
+      if (!geo) geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+      return geo;
+    }
+
+    async function enrichPoint(lat, lon, fly = true) {
+      statsEl.textContent = `Enriching ${lat.toFixed(5)}, ${lon.toFixed(5)} across reverse + timezone + state + country layers...`;
+      try {
+        const client = await ensureClient();
+        const res = await client.enrich(lat, lon, {
+          reverse: true,
+          timezone: true,
+          spatial: false,
+          layers: ["layers/us_states.txg", "layers/world_countries.txg"],
+          includeGeometry: true,
+        });
+
+        const rs = res.range_stats || {};
+        const kb = ((rs.bytes_fetched || 0) / 1024).toFixed(0);
+        statsEl.textContent = `${res.elapsed_ms ?? 0} ms · ${rs.rtt_rounds ?? 0} RTTs · ${rs.range_requests ?? 0} ranges · ${kb} KB · 0 PostGIS servers`;
+
+        document.getElementById("out-addr").textContent = res.reverse?.label || "No nearby street record";
+        document.getElementById("out-coord").textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+        const tz = res.timezone;
+        document.getElementById("out-tz").textContent = tz?.tzid || "—";
+        document.getElementById("out-time").textContent = tz ? `${tz.local_time} (${tz.abbreviation}, ${tz.utc_offset})` : "—";
+
+        const stateHit = res.layers?.us_states?.[0];
+        const countryHit = res.layers?.world_countries?.[0];
+        document.getElementById("out-state").textContent = stateHit ? stateHit.id : "Outside US States";
+        document.getElementById("out-state-sub").textContent = stateHit?.properties?.source_id
+          ? `${stateHit.properties.country || "US"} · ${stateHit.properties.source_id.slice(0, 18)}…`
+          : "layers/us_states.txg";
+
+        document.getElementById("out-country").textContent = countryHit ? countryHit.id : "International waters / unmatched";
+        document.getElementById("out-country-sub").textContent = countryHit?.properties?.source_id
+          ? `Layer: ${countryHit.properties.layer || "country"} · ${countryHit.properties.source_id.slice(0, 18)}…`
+          : "layers/world_countries.txg";
+
+        const inBay =
+          lat >= BAY_EXPRESS_BBOX.minLat && lat <= BAY_EXPRESS_BBOX.maxLat &&
+          lon >= BAY_EXPRESS_BBOX.minLon && lon <= BAY_EXPRESS_BBOX.maxLon;
+        const zoneEl = document.getElementById("out-zone");
+        zoneEl.textContent = inBay ? "Eligible · SF-BAY-EXPRESS" : "Standard Shipping";
+        zoneEl.className = `enr-v ${inBay ? "badge-ok" : "badge-out"}`;
+        document.getElementById("out-sla").textContent = inBay ? "Same-day 2-hour delivery zone" : "Outside Bay Area express polygon";
+
+        // Highlight matched state (preferred if in US) or country polygon on map
+        const polyGeom = stateHit?.geometry || countryHit?.geometry || null;
+        lastPolyFeature = polyGeom;
+        drawPolygon(polyGeom);
+
+        if (pin) pin.remove();
+        pin = new maplibregl.Marker({ color: "#2dd4a0" }).setLngLat([lon, lat]).addTo(map);
+        if (fly && map) {
+          map.flyTo({ center: [lon, lat], zoom: stateHit ? 5.5 : 4.5, duration: 600 });
+        }
+
+        // Strip bulky geometry arrays from displayed JSON preview for readability
+        const preview = structuredClone(res);
+        for (const k of Object.keys(preview.layers || {})) {
+          preview.layers[k] = preview.layers[k].map((m) => ({
+            ...m,
+            geometry: m.geometry ? `[${m.geometry.type} drawn on map]` : undefined,
+          }));
+        }
+        jsonEl.textContent = JSON.stringify(preview, null, 2);
+      } catch (err) {
+        statsEl.textContent = `Error: ${err?.message || err}`;
+      }
+    }
+
+    async function handleInput() {
+      const raw = qInput.value.trim();
+      if (!raw) return;
+      goBtn.disabled = true;
+      try {
+        const m = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+        if (m) {
+          await enrichPoint(Number(m[1]), Number(m[2]), true);
+        } else {
+          const client = await ensureClient();
+          const res = await client.search(raw, { limit: 1 });
+          const top = res.results?.[0];
+          if (!top) {
+            statsEl.textContent = `No match found for "${raw}".`;
+            return;
+          }
+          await enrichPoint(top.lat, top.lon, true);
+        }
+      } finally {
+        goBtn.disabled = false;
+      }
+    }
+
+    goBtn.addEventListener("click", handleInput);
+    qInput.addEventListener("keydown", (e) => e.key === "Enter" && handleInput());
+    document.querySelectorAll("[data-pt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [la, lo] = btn.dataset.pt.split(",").map(Number);
+        qInput.value = `${la}, ${lo}`;
+        enrichPoint(la, lo, true);
+      });
+    });
+
+    initMap();
+    enrichPoint(37.4342, -122.1325, true);
+  </script>
+</body>
+</html>

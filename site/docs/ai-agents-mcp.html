@@ -22,10 +22,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles.css?v=10" />
-  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/ai-agents-mcp" data-search-index="/assets/docs-search-index.json?v=1">
+<body data-docs-url="/docs/ai-agents-mcp" data-search-index="/assets/docs-search-index.json?v=2">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,7 +78,7 @@
         <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Use Cases</span></nav>
         <div class="docs-eyebrow">Use Case · AI Agents &amp; Tool Use</div>
         <h1>AI Agents &amp; MCP Tools</h1>
-<div class="docs-replaces"><strong>Replaces</strong> <span>External geocoding APIs, hallucinated LLM coordinates</span></div>
+<div class="docs-hero-bar"><a class="docs-proto-btn" href="/agents"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open AI Agent &amp; MCP Simulator</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>External geocoding APIs, hallucinated LLM coordinates</span></div></div>
 <p>Language models are great at understanding messy user prompts (<em>&quot;Find hospitals within 3 km of SFO&quot;</em> or <em>&quot;Verify this customer&#x27;s shipping address before issuing a refund&quot;</em>), but terrible at remembering real-world coordinates, postal boundaries, or Daylight Saving Time rules. Calling standard GeoJSON APIs from an agent also wastes thousands of context tokens on deeply nested geometry wrappers.</p>
 <p><code>texspace</code> ships a native <strong>Model Context Protocol (MCP)</strong> server (<code>texspace mcp</code>) plus a compact REST mode (<code>?format=compact</code>) built specifically for AI agents. Every response strips boilerplate by ~70% and returns explicit <code>match_level</code>, <code>confidence</code>, and <code>conflicting_tokens</code> fields so your agent knows immediately whether to trust a coordinate or ask the user a clarifying question.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
@@ -132,7 +132,7 @@
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#setup-with-claude-desktop-cursor-or-windsurf">Setup with Claude Desktop, Cursor, or Windsurf</a></li><li><a class="docs-toc-link" href="#all-9-built-in-mcp-tools">All 9 Built-In MCP Tools</a></li><li><a class="docs-toc-link" href="#compact-mode-for-custom-llm-pipelines-formatcompact">Compact Mode for Custom LLM Pipelines (?format=compact)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/ai-agents-mcp.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#setup-with-claude-desktop-cursor-or-windsurf">Setup with Claude Desktop, Cursor, or Windsurf</a></li><li><a class="docs-toc-link" href="#all-9-built-in-mcp-tools">All 9 Built-In MCP Tools</a></li><li><a class="docs-toc-link" href="#compact-mode-for-custom-llm-pipelines-formatcompact">Compact Mode for Custom LLM Pipelines (?format=compact)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/ai-agents-mcp.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">
