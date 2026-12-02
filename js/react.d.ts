@@ -2,10 +2,16 @@ import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from "re
 import type {
   BatchOptions,
   BatchResponse,
+  EnrichOptions,
+  NearbyOptions,
   OpenOptions,
+  OverlaySiteInput,
   ReverseOptions,
   SearchOptions,
   Texspace,
+  TxgEnrichResponse,
+  TxgLayerResponse,
+  TxgNearbyResponse,
   TxgPrefetchResponse,
   TxgReverseResponse,
   TxgSearchResponse,
@@ -107,6 +113,12 @@ export interface UseTexspaceResult {
   reverse(lat: number, lon: number, options?: ReverseOptions): Promise<TxgReverseResponse>;
   structured(query: TxgStructuredQuery, options?: SearchOptions): Promise<TxgStructuredResponse>;
   timezone(lat: number, lon: number, options?: { tzPath?: string; timestamp?: number }): Promise<TxgTimezoneResponse>;
+  lookupLayer(layerPath: string, lat: number, lon: number, options?: { includeGeometry?: boolean; maxMatches?: number; limit?: number }): Promise<TxgLayerResponse>;
+  enrich(lat: number, lon: number, options?: EnrichOptions): Promise<TxgEnrichResponse>;
+  nearby(queryOrOpts: string | NearbyOptions, options?: NearbyOptions): Promise<TxgNearbyResponse>;
+  mountOverlay(name: string, sites: OverlaySiteInput[] | string): Promise<number>;
+  mountGeoJSON(name: string, geojson: Record<string, unknown> | string): Promise<number>;
+  unmountOverlay(name: string): Promise<boolean>;
   batch(queries: Array<string | { query: string }>, options?: BatchOptions): Promise<BatchResponse>;
   prefetch(lat?: number, lon?: number): Promise<TxgPrefetchResponse>;
   warm(items: WarmItem[], options?: WarmOptions): Promise<WarmResponse>;

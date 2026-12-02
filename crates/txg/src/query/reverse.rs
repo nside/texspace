@@ -6,6 +6,7 @@ use texspace_spatial::{cover_point, haversine_meters};
 
 use crate::codec::NO_ADMIN;
 use crate::format::*;
+use crate::overlay::collect_overlay_reverse_hits;
 use super::admin::*;
 use super::cache::TxgCache;
 use super::router::pick_shard_for_point;
@@ -20,6 +21,7 @@ pub fn step_reverse(
 ) -> Result<Step<TxgReverseResponse>> {
     let limit = if limit == 0 { 5 } else { limit };
     let mut missing: Vec<RangeReq> = Vec::new();
+    let overlay_rev = collect_overlay_reverse_hits(cache, lat, lon, 150.0, &mut missing)?;
 
     // Stage 1: Pick enclosing shard from router catalog (0 extra RTTs once router root cached!).
     let (shard_path, root_hint) = match target {
@@ -126,7 +128,7 @@ pub fn step_reverse(
     }
 
     let base_comps = resolve_txg_admin_for_point(&macros, &locals, lat, lon);
-    let mut candidates: Vec<(u8, f64, TxgReverseHit)> = Vec::new();
+    let mut candidates: Vec<(u8, f64, TxgReverseHit)> = overlay_rev;
 
     addr_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (d, st, a) in addr_hits.into_iter().take(limit * 2) {
@@ -169,6 +171,7 @@ pub fn step_reverse(
                 housenumber: Some(a.housenumber),
                 apn: if a.apn.is_empty() { None } else { Some(a.apn) },
                 components: c,
+                properties: None,
             },
         ));
     }
@@ -207,6 +210,7 @@ pub fn step_reverse(
                     housenumber: None,
                     apn: None,
                     components: poi_comps,
+                    properties: None,
                 },
             ));
         }
@@ -240,6 +244,7 @@ pub fn step_reverse(
                 housenumber: None,
                 apn: None,
                 components: c,
+                properties: None,
             },
         ));
     }
@@ -269,6 +274,7 @@ pub fn step_reverse(
                     housenumber: None,
                     apn: None,
                     components: base_comps,
+                    properties: None,
                 },
             ));
         }

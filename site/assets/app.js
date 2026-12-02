@@ -481,8 +481,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=20', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=20', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=24', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=24', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;

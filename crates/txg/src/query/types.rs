@@ -40,8 +40,8 @@ pub fn layer_name(layer: u8) -> &'static str {
 }
 
 /// Initial speculative read size for a file's header + root block when `root_end` isn't known yet
-/// (256 KiB comfortably covers the full 128-shard planet `router.txg` root in 1 single RTT).
-pub const INITIAL_PROBE_BYTES: u32 = 262_144;
+/// (384 KiB comfortably covers the full 128-shard 450M-rooftop planet `router.txg` root in 1 single RTT).
+pub const INITIAL_PROBE_BYTES: u32 = 393_216;
 
 /// One HTTP `Range: bytes=offset..(offset + len - 1)` request emitted by the Sans-I/O engine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,6 +115,9 @@ pub struct TxgHit {
     pub geometry: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
+    /// Optional custom JSON properties attached to private overlay hits (`TXGO` / `mountGeoJSON`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub properties: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -163,6 +166,9 @@ pub struct TxgReverseHit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apn: Option<String>,
     pub components: TxgComponents,
+    /// Optional custom JSON properties attached to private overlay hits (`TXGO` / `mountGeoJSON`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub properties: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

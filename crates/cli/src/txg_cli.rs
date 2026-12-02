@@ -8,8 +8,9 @@ use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
 use texspace_index::pack_directory_to_txg;
 use texspace_txg::{
-    FileRangeSource, RangeReq, RangeSource, TxgCache, TxgQueryOptions, TxgTarget, run_sync,
-    step_autocomplete, step_reverse, step_search, step_timezone, step_verify,
+    FileRangeSource, RangeReq, RangeSource, TxgCache, TxgEnrichSpec, TxgNearbyRequest,
+    TxgQueryOptions, TxgTarget, run_sync, step_autocomplete, step_enrich, step_layer_lookup,
+    step_nearby, step_reverse, step_search, step_timezone, step_verify,
 };
 
 /// Parallel HTTP `206 Partial Content` Range transport backed by `curl`.
@@ -31,7 +32,9 @@ impl RangeSource for HttpRangeSource {
     fn read_ranges(&self, reqs: &[RangeReq]) -> Result<Vec<Vec<u8>>> {
         reqs.par_iter()
             .map(|req| {
-                let url = if self.base_url.ends_with(".txg") {
+                let url = if req.path.starts_with("http://") || req.path.starts_with("https://") {
+                    req.path.clone()
+                } else if self.base_url.ends_with(".txg") {
                     self.base_url.clone()
                 } else {
                     format!("{}/{}", self.base_url, req.path)
@@ -116,6 +119,14 @@ pub fn run_pack_txg(
     Ok(())
 }
 
+fn split_csv_args(vals: &[String]) -> Vec<String> {
+    vals.iter()
+        .flat_map(|v| v.split(','))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_txg_query(
     source_spec: &str,
@@ -125,6 +136,14 @@ pub fn run_txg_query(
     lon: Option<f64>,
     focus_lat: Option<f64>,
     focus_lon: Option<f64>,
+    radius_m: f64,
+    category: Option<&str>,
+    layers: &[String],
+    overlays: &[String],
+    spatial: bool,
+    include_geometry: bool,
+    no_reverse: bool,
+    no_timezone: bool,
     limit: usize,
     json_out: bool,
 ) -> Result<()> {
@@ -153,6 +172,10 @@ pub fn run_txg_query(
     };
 
     let mut cache = TxgCache::new();
+    for ov in split_csv_args(overlays) {
+        cache.add_overlay_path(ov);
+    }
+    let layer_list = split_csv_args(layers);
     let t0 = Instant::now();
 
     let execute = |src: &dyn RangeSource, cache: &mut TxgCache| -> Result<serde_json::Value> {
@@ -197,7 +220,62 @@ pub fn run_txg_query(
                 let resp = run_sync(cache, &wrapper, |c| step_timezone(tz_rel, c, la, lo, ts))?;
                 Ok(serde_json::to_value(resp)?)
             }
-            other => bail!("unknown txg mode '{other}' (expected search|verify|autocomplete|reverse|timezone)"),
+            "layer" => {
+                let la = lat.ok_or_else(|| anyhow!("--lat required for layer mode"))?;
+                let lo = lon.ok_or_else(|| anyhow!("--lon required for layer mode"))?;
+                let layer_rel = if let Some(first) = layer_list.first() {
+                    first.as_str()
+                } else if source_spec.ends_with(".txg") {
+                    Path::new(source_spec)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("layer.txg")
+                } else {
+                    bail!("specify a .txg file via --txg or --layers for layer mode");
+                };
+                let resp = run_sync(cache, &wrapper, |c| {
+                    step_layer_lookup(layer_rel, c, la, lo, include_geometry, limit)
+                })?;
+                Ok(serde_json::to_value(resp)?)
+            }
+            "enrich" => {
+                let la = lat.ok_or_else(|| anyhow!("--lat required for enrich mode"))?;
+                let lo = lon.ok_or_else(|| anyhow!("--lon required for enrich mode"))?;
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let spec = TxgEnrichSpec {
+                    reverse: !no_reverse,
+                    timezone: !no_timezone,
+                    spatial,
+                    tz_path: None,
+                    timestamp: Some(ts),
+                    layers: layer_list.clone(),
+                    include_geometry,
+                };
+                let resp = run_sync(cache, &wrapper, |c| step_enrich(&target, c, la, lo, &spec))?;
+                Ok(serde_json::to_value(resp)?)
+            }
+            "nearby" => {
+                let req = TxgNearbyRequest {
+                    query: query.map(|s| s.to_string()),
+                    category: category.map(|s| s.to_string()),
+                    lat,
+                    lon,
+                    radius_m,
+                    limit,
+                    include_planet: true,
+                    include_overlays: true,
+                    focus_lat,
+                    focus_lon,
+                };
+                let resp = run_sync(cache, &wrapper, |c| step_nearby(&target, c, &req))?;
+                Ok(serde_json::to_value(resp)?)
+            }
+            other => bail!(
+                "unknown txg mode '{other}' (expected search|verify|autocomplete|reverse|timezone|layer|enrich|nearby)"
+            ),
         }
     };
 
@@ -242,6 +320,60 @@ pub fn run_txg_query(
             );
             println!("  lines={}", val["formatted_lines"]);
             println!("  corrections={}", val["corrections"]);
+        } else if mode == "layer" {
+            if let Some(arr) = val["matches"].as_array() {
+                for (i, m) in arr.iter().enumerate() {
+                    println!(
+                        "  {}. [{}] id={} props={}",
+                        i + 1,
+                        val["layer"].as_str().unwrap_or(""),
+                        m["id"].as_str().unwrap_or(""),
+                        m["properties"],
+                    );
+                }
+            }
+        } else if mode == "enrich" {
+            if let Some(rev) = val.get("reverse").filter(|v| !v.is_null()) {
+                println!("  reverse : {}", rev["label"].as_str().unwrap_or(""));
+            }
+            if let Some(tz) = val.get("timezone").filter(|v| !v.is_null()) {
+                println!(
+                    "  timezone: {} ({}, {})",
+                    tz["tzid"].as_str().unwrap_or(""),
+                    tz["abbreviation"].as_str().unwrap_or(""),
+                    tz["utc_offset"].as_str().unwrap_or("")
+                );
+            }
+            if let Some(layers_obj) = val.get("layers").and_then(|v| v.as_object()) {
+                for (k, v) in layers_obj {
+                    println!("  layer[{k}]: {}", v);
+                }
+            }
+        } else if mode == "nearby" {
+            if let Some(al) = val["anchor_label"].as_str() {
+                println!(
+                    "  anchor: {} ({:.5}, {:.5}) radius={:.0}m",
+                    al,
+                    val["anchor_lat"].as_f64().unwrap_or(0.0),
+                    val["anchor_lon"].as_f64().unwrap_or(0.0),
+                    val["radius_m"].as_f64().unwrap_or(0.0),
+                );
+            }
+            if let Some(arr) = val["results"].as_array() {
+                for (i, r) in arr.iter().enumerate() {
+                    println!(
+                        "  {}. {} [{} | {}] {:.0}m @ {:.0}° ({:.5}, {:.5})",
+                        i + 1,
+                        r["label"].as_str().unwrap_or(""),
+                        r["layer"].as_str().unwrap_or(""),
+                        r["shard_id"].as_str().unwrap_or(""),
+                        r["distance_m"].as_f64().unwrap_or(0.0),
+                        r["bearing_deg"].as_f64().unwrap_or(0.0),
+                        r["lat"].as_f64().unwrap_or(0.0),
+                        r["lon"].as_f64().unwrap_or(0.0),
+                    );
+                }
+            }
         } else if let Some(arr) = val["results"].as_array() {
             for (i, r) in arr.iter().enumerate() {
                 println!(

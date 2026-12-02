@@ -560,24 +560,72 @@ pub(crate) enum Commands {
         out: PathBuf,
     },
 
+    /// Pack any GeoJSON / `.geojsonl` polygon dataset (Census tracts, FEMA flood zones, districts,
+    /// delivery territories) into a static HTTP-Range `TXGL` spatial-join archive ("PMTiles for PIP").
+    PackLayer {
+        /// Input GeoJSON `FeatureCollection` or `.geojsonl` file of `Polygon` / `MultiPolygon` features
+        #[arg(long, short = 'i')]
+        input: PathBuf,
+
+        /// Layer identifier stored in archive root (e.g. `us_states`, `fema_flood`, `census_tracts`)
+        #[arg(long)]
+        name: String,
+
+        /// Optional human-readable layer description
+        #[arg(long, default_value = "")]
+        description: String,
+
+        /// Optional JSON property key to use as feature ID (defaults to `id` / `GEOID` / `code` / `name`)
+        #[arg(long)]
+        id_prop: Option<String>,
+
+        /// Optional Douglas-Peucker simplification tolerance in degrees (e.g. `0.0005` ≈ 55m)
+        #[arg(long)]
+        simplify: Option<f64>,
+
+        /// Output static `.txg` file path (e.g. `layers/us_states.txg`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+    },
+
+    /// Pack a CSV, TSV, or GeoJSON list of private sites (stores, warehouses, EV chargers, hubs)
+    /// into a static HTTP-Range `TXGO` overlay archive that fuses into serverless search & nearby.
+    PackOverlay {
+        /// Input CSV, TSV, GeoJSON `FeatureCollection`, or `.geojsonl` file of sites
+        #[arg(long, short = 'i')]
+        input: PathBuf,
+
+        /// Overlay identifier (e.g. `acme_stores`, `ev_chargers`)
+        #[arg(long)]
+        name: String,
+
+        /// Optional human-readable overlay description
+        #[arg(long, default_value = "")]
+        description: String,
+
+        /// Output static `.txg` file path (e.g. `overlays/acme_stores.txg`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+    },
+
     /// Query a local directory or remote HTTP/HTTPS `.txg` archive directly via HTTP `Range:` requests (zero server).
     Txg {
-        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg` or `https://shards.texspace.dev/txg`)
+        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg` or `https://shards.texspace.dev/txg/v2`)
         #[arg(long)]
         txg: String,
 
-        /// Mode: `search`, `verify`, `autocomplete`, or `reverse`
+        /// Mode: `search`, `verify`, `autocomplete`, `reverse`, `timezone`, `layer`, `enrich`, or `nearby`
         #[arg(long, default_value = "search")]
         mode: String,
 
-        /// Query or prefix text (for `search`, `verify`, `autocomplete`)
+        /// Query or prefix text (for `search`, `verify`, `autocomplete`, or relational `nearby`)
         query: Option<String>,
 
-        /// Latitude (for `reverse`)
+        /// Latitude (for `reverse`, `timezone`, `layer`, `enrich`, or coordinate `nearby`)
         #[arg(long, allow_hyphen_values = true)]
         lat: Option<f64>,
 
-        /// Longitude (for `reverse`)
+        /// Longitude (for `reverse`, `timezone`, `layer`, `enrich`, or coordinate `nearby`)
         #[arg(long, allow_hyphen_values = true)]
         lon: Option<f64>,
 
@@ -588,6 +636,38 @@ pub(crate) enum Commands {
         /// Optional proximity focus longitude
         #[arg(long, allow_hyphen_values = true)]
         focus_lon: Option<f64>,
+
+        /// Search radius in meters for `--mode nearby` (default `2000`)
+        #[arg(long, default_value_t = 2000.0)]
+        radius: f64,
+
+        /// Optional category filter for `--mode nearby` (e.g. `station`, `warehouse`, `park`)
+        #[arg(long)]
+        category: Option<String>,
+
+        /// Static `TXGL` polygon layer path(s) or URL(s) for `--mode enrich` (repeatable or comma-separated)
+        #[arg(long)]
+        layers: Vec<String>,
+
+        /// Static `TXGO` private overlay path(s) or URL(s) fused into `search`, `autocomplete`, `reverse`, `nearby`
+        #[arg(long)]
+        overlays: Vec<String>,
+
+        /// Include spatial grid encodings (S2/H3/Geohash/Plus Code) in `--mode enrich`
+        #[arg(long)]
+        spatial: bool,
+
+        /// Include GeoJSON polygon geometry in `--mode layer` / `--mode enrich`
+        #[arg(long)]
+        geometry: bool,
+
+        /// Skip reverse geocoding in `--mode enrich`
+        #[arg(long)]
+        no_reverse: bool,
+
+        /// Skip timezone lookup in `--mode enrich`
+        #[arg(long)]
+        no_timezone: bool,
 
         /// Max results to return
         #[arg(long, default_value_t = 5)]

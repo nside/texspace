@@ -292,6 +292,94 @@ impl TxgClient {
         ))
     }
 
+    /// Register a static HTTP-Range `TXGO` private overlay archive path or absolute URL.
+    #[wasm_bindgen(js_name = addOverlayPath)]
+    pub fn add_overlay_path(&mut self, path: &str) {
+        self.cache.add_overlay_path(path);
+    }
+
+    /// Clear all registered static `TXGO` overlay paths.
+    #[wasm_bindgen(js_name = clearOverlayPaths)]
+    pub fn clear_overlay_paths(&mut self) {
+        self.cache.clear_overlay_paths();
+    }
+
+    /// Mount an ephemeral in-memory array of private site objects (JSON array of `OverlaySiteInput`).
+    #[wasm_bindgen(js_name = mountOverlayJson)]
+    pub fn mount_overlay_json(&mut self, name: &str, sites_json: &str) -> Result<usize, JsValue> {
+        let sites: Vec<texspace_txg::OverlaySiteInput> = serde_json::from_str(sites_json)
+            .map_err(|e| JsValue::from_str(&format!("invalid overlay sites JSON: {e}")))?;
+        Ok(self.cache.mount_overlay(name, sites))
+    }
+
+    /// Mount a GeoJSON `FeatureCollection` or `.geojsonl` string directly in RAM (0 CLI, 0 RTTs).
+    #[wasm_bindgen(js_name = mountGeoJson)]
+    pub fn mount_geojson(&mut self, name: &str, geojson_str: &str) -> Result<usize, JsValue> {
+        self.cache
+            .mount_geojson(name, geojson_str)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Unmount an in-memory overlay (or remove a static `TXGO` overlay path) by name.
+    #[wasm_bindgen(js_name = unmountOverlay)]
+    pub fn unmount_overlay(&mut self, name: &str) -> bool {
+        self.cache.unmount_overlay(name)
+    }
+
+    /// Advance a Sans-I/O serverless point-in-polygon lookup against any static `TXGL` archive.
+    #[wasm_bindgen(js_name = stepLayerLookupJson)]
+    pub fn step_layer_lookup_json(
+        &mut self,
+        layer_path: &str,
+        lat: f64,
+        lon: f64,
+        include_geometry: bool,
+        max_matches: usize,
+    ) -> String {
+        serialize_txg_step(texspace_txg::step_layer_lookup(
+            layer_path,
+            &mut self.cache,
+            lat,
+            lon,
+            include_geometry,
+            max_matches,
+        ))
+    }
+
+    /// Advance a unified parallel Sans-I/O spatial enrichment step (`reverse` + `timezone` +
+    /// `spatial` + arbitrary static `TXGL` polygon `layers`).
+    #[wasm_bindgen(js_name = stepEnrichJson)]
+    pub fn step_enrich_json(&mut self, lat: f64, lon: f64, spec_json: &str) -> String {
+        let spec: texspace_txg::TxgEnrichSpec = match serde_json::from_str(spec_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({ "done": true, "error": format!("invalid enrich spec JSON: {e}") })
+                    .to_string();
+            }
+        };
+        serialize_txg_step(texspace_txg::step_enrich(
+            &self.target,
+            &mut self.cache,
+            lat,
+            lon,
+            &spec,
+        ))
+    }
+
+    /// Advance a Sans-I/O serverless nearby or relational spatial search step across planet
+    /// shards and mounted private overlays (`TXGO` + in-memory mounts).
+    #[wasm_bindgen(js_name = stepNearbyJson)]
+    pub fn step_nearby_json(&mut self, req_json: &str) -> String {
+        let req: texspace_txg::TxgNearbyRequest = match serde_json::from_str(req_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({ "done": true, "error": format!("invalid nearby request JSON: {e}") })
+                    .to_string();
+            }
+        };
+        serialize_txg_step(texspace_txg::step_nearby(&self.target, &mut self.cache, &req))
+    }
+
     /// Lifetime cache telemetry (`cached_blocks`, `total_bytes_fetched`, `total_range_requests`, `total_cache_hits`).
     #[wasm_bindgen(js_name = cacheStatsJson)]
     pub fn cache_stats_json(&self) -> String {

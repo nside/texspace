@@ -37,6 +37,13 @@ async function ensureWasmInitialized(wasmSource) {
   return wasmInitPromise;
 }
 
+function resolveRangeUrl(cleanBase, isSingleFile, reqPath) {
+  if (/^https?:\/\//i.test(reqPath)) {
+    return reqPath;
+  }
+  return isSingleFile ? cleanBase : `${cleanBase}/${reqPath}`;
+}
+
 /**
  * Create an HTTP `206 Partial Content` byte-range transport rooted at `baseUrl`.
  */
@@ -50,7 +57,7 @@ export function httpRangeTransport(baseUrl, options = {}) {
   const extraHeaders = options.headers || {};
 
   return async (req) => {
-    const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
+    const url = resolveRangeUrl(cleanBase, isSingleFile, req.path);
     const end = req.offset + req.len - 1;
     const init = {
       headers: {
@@ -137,7 +144,7 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
   }
 
   return async (req) => {
-    const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
+    const url = resolveRangeUrl(cleanBase, isSingleFile, req.path);
     const end = req.offset + req.len - 1;
     const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range=${req.offset}-${end}`;
 
@@ -316,6 +323,13 @@ export class Texspace {
     const transport = buildTransport(baseUrl, options);
     const routerPath = options.routerPath || "router.txg";
     const client = TxgClient.routed(routerPath);
+    if (Array.isArray(options.overlays)) {
+      for (const ov of options.overlays) {
+        if (typeof ov === "string" && ov.trim()) {
+          client.addOverlayPath(ov.trim());
+        }
+      }
+    }
     return new Texspace(client, transport, { kind: "routed", path: routerPath });
   }
 
@@ -327,6 +341,13 @@ export class Texspace {
     const transport = buildTransport(shardUrl, options);
     const fileName = String(shardUrl).split("/").pop() || "shard.txg";
     const client = TxgClient.singleShard(fileName);
+    if (Array.isArray(options.overlays)) {
+      for (const ov of options.overlays) {
+        if (typeof ov === "string" && ov.trim()) {
+          client.addOverlayPath(ov.trim());
+        }
+      }
+    }
     return new Texspace(client, transport, { kind: "single", path: fileName });
   }
 
@@ -434,6 +455,104 @@ export class Texspace {
         ? Number(options.timestamp)
         : Math.floor(Date.now() / 1000);
     return this.#run((c) => c.stepTimezoneJson(tzPath, Number(lat), Number(lon), ts));
+  }
+
+  /**
+   * Serverless point-in-polygon lookup against any static `TXGL` polygon archive ("PMTiles for PIP")
+   * in 1–2 HTTP 206 Range requests with zero backend servers.
+   */
+  async lookupLayer(layerPath, lat, lon, options = {}) {
+    const includeGeometry = Boolean(options.includeGeometry ?? options.geometry ?? false);
+    const maxMatches = options.maxMatches ?? options.limit ?? 16;
+    return this.#run((c) =>
+      c.stepLayerLookupJson(String(layerPath), Number(lat), Number(lon), includeGeometry, maxMatches)
+    );
+  }
+
+  /**
+   * Unified parallel serverless spatial enrichment: reverse geocode + IANA timezone + spatial grid IDs
+   * + arbitrary custom `TXGL` polygon layers (`layers: ["layers/us_states.txg", "https://.../fema.txg"]`).
+   */
+  async enrich(lat, lon, options = {}) {
+    const spec = {
+      reverse: options.reverse ?? true,
+      timezone: options.timezone ?? true,
+      spatial: options.spatial ?? false,
+      tz_path: options.tzPath || options.tz_path || null,
+      timestamp:
+        options.timestamp !== undefined && options.timestamp !== null
+          ? Number(options.timestamp)
+          : Math.floor(Date.now() / 1000),
+      layers: Array.isArray(options.layers) ? options.layers.map(String) : [],
+      include_geometry: Boolean(options.includeGeometry ?? options.include_geometry ?? false),
+    };
+    const payload = JSON.stringify(spec);
+    return this.#run((c) => c.stepEnrichJson(Number(lat), Number(lon), payload));
+  }
+
+  /**
+   * Register a static HTTP-Range `TXGO` private overlay archive path or absolute URL so its sites
+   * fuse automatically into `search()`, `autocomplete()`, `reverse()`, and `nearby()`.
+   */
+  addOverlay(overlayPath) {
+    this.#client.addOverlayPath(String(overlayPath));
+  }
+
+  /** Clear all registered static `TXGO` overlay paths. */
+  clearOverlays() {
+    this.#client.clearOverlayPaths();
+  }
+
+  /**
+   * Mount an ephemeral in-memory array of private site objects (`{ id?, name, category?, address?, lat, lon, properties? }`)
+   * directly into WASM RAM (zero CLI steps, zero network RTTs). Returns the count of mounted sites.
+   */
+  mountOverlay(name, sites) {
+    const json = typeof sites === "string" ? sites : JSON.stringify(sites || []);
+    return this.#client.mountOverlayJson(String(name), json);
+  }
+
+  /**
+   * Mount a GeoJSON `FeatureCollection` object or string directly into WASM RAM (zero CLI, zero RTTs).
+   * Mounted features participate immediately in `search()`, `autocomplete()`, `reverse()`, and `nearby()`.
+   */
+  mountGeoJSON(name, geojson) {
+    const str = typeof geojson === "string" ? geojson : JSON.stringify(geojson || {});
+    return this.#client.mountGeoJson(String(name), str);
+  }
+
+  /** Unmount an in-memory overlay or remove a registered static `TXGO` overlay path by name. */
+  unmountOverlay(name) {
+    return this.#client.unmountOverlay(String(name));
+  }
+
+  /**
+   * Serverless nearby & relational spatial search across planet shards and mounted private overlays.
+   *
+   * Accepts either:
+   * - A natural-language relational string: `geo.nearby("stations within 2km of 10 Downing Street, London")`
+   * - Or an explicit options object: `geo.nearby({ lat: 37.72, lon: -122.44, radius_m: 2000, category: "warehouse" })`
+   */
+  async nearby(queryOrOpts, options = {}) {
+    const raw =
+      typeof queryOrOpts === "string"
+        ? { ...options, query: queryOrOpts }
+        : { ...(queryOrOpts || {}), ...options };
+    const [fla, flo] = Array.isArray(raw.focus) ? raw.focus : [raw.focus_lat, raw.focus_lon];
+    const req = {
+      query: raw.query ?? null,
+      category: raw.category ?? null,
+      lat: raw.lat !== undefined && raw.lat !== null ? Number(raw.lat) : null,
+      lon: raw.lon !== undefined && raw.lon !== null ? Number(raw.lon) : null,
+      radius_m: Number(raw.radius_m ?? raw.radiusM ?? raw.radius ?? 2000),
+      limit: Number(raw.limit ?? 10),
+      include_planet: raw.include_planet ?? raw.includePlanet ?? true,
+      include_overlays: raw.include_overlays ?? raw.includeOverlays ?? true,
+      focus_lat: Number.isFinite(fla) ? Number(fla) : null,
+      focus_lon: Number.isFinite(flo) ? Number(flo) : null,
+    };
+    const payload = JSON.stringify(req);
+    return this.#run((c) => c.stepNearbyJson(payload));
   }
 
   /**

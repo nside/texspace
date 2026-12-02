@@ -6,6 +6,15 @@ use anyhow::{Result, bail};
 
 use crate::codec::*;
 use crate::format::*;
+use crate::layer::{
+    DecodedLayerFeature, LAYER_INITIAL_PROBE_BYTES, LayerRoot, decode_feature_block,
+    decode_layer_header, decode_layer_root,
+};
+use crate::overlay::{
+    MountedOverlay, OVERLAY_HEADER_SIZE, OVERLAY_INITIAL_PROBE_BYTES, OverlayRoot, OverlaySite,
+    OverlaySiteInput, OverlayTermRow, decode_overlay_header, decode_overlay_root,
+    decode_overlay_site_block, decode_overlay_term_block, parse_overlay_geojson,
+};
 use crate::tz::{TzRoot, TZ_HEADER_SIZE, TZ_INITIAL_PROBE_BYTES, decode_tz_header, decode_tz_polygon, decode_tz_root};
 use super::types::*;
 
@@ -49,6 +58,20 @@ pub struct TxgCache {
     tz_polys: HashMap<BlockKey, geo::Polygon<f64>>,
     /// Decoded `tz.txg` TZif rule blobs.
     tz_tzifs: HashMap<BlockKey, Vec<u8>>,
+    /// Decoded `TXGL` polygon layer roots keyed by path.
+    layer_roots: HashMap<String, LayerRoot>,
+    /// Decoded `TXGL` polygon feature blocks.
+    layer_features: HashMap<BlockKey, DecodedLayerFeature>,
+    /// Mounted static `TXGO` private overlay archive paths / URLs.
+    overlay_paths: Vec<String>,
+    /// In-memory mounted private overlays (zero CLI / zero network RTTs).
+    mounted_overlays: Vec<MountedOverlay>,
+    /// Decoded `TXGO` overlay roots keyed by path.
+    overlay_roots: HashMap<String, OverlayRoot>,
+    /// Decoded `TXGO` overlay site blocks.
+    overlay_site_blocks: HashMap<BlockKey, Vec<OverlaySite>>,
+    /// Decoded `TXGO` overlay term blocks.
+    overlay_term_blocks: HashMap<BlockKey, Vec<OverlayTermRow>>,
     /// Current query's stats accumulator.
     cur_stats: RangeStats,
     /// Lifetime cache stats.
@@ -70,8 +93,67 @@ impl TxgCache {
         std::mem::take(&mut self.cur_stats)
     }
 
+    pub(crate) fn merge_query_stats(&mut self, other: &RangeStats) {
+        self.cur_stats.rtt_rounds += other.rtt_rounds;
+        self.cur_stats.range_requests += other.range_requests;
+        self.cur_stats.cache_hits += other.cache_hits;
+        self.cur_stats.bytes_fetched += other.bytes_fetched;
+    }
+
     pub fn cached_block_count(&self) -> usize {
         self.raw_ranges.len()
+    }
+
+    /// Register a static HTTP-Range `TXGO` private overlay archive path or URL.
+    pub fn add_overlay_path(&mut self, path: impl Into<String>) {
+        let p = path.into();
+        if !p.is_empty() && !self.overlay_paths.contains(&p) {
+            self.overlay_paths.push(p);
+        }
+    }
+
+    /// Remove all registered static `TXGO` overlay paths.
+    pub fn clear_overlay_paths(&mut self) {
+        self.overlay_paths.clear();
+    }
+
+    pub fn overlay_paths(&self) -> &[String] {
+        &self.overlay_paths
+    }
+
+    /// Mount an ephemeral in-memory overlay of private sites (replaces any existing mount of the same `name`).
+    pub fn mount_overlay(&mut self, name: impl Into<String>, sites: Vec<OverlaySiteInput>) -> usize {
+        let name = name.into();
+        self.mounted_overlays.retain(|o| o.name != name);
+        let ov = MountedOverlay::from_inputs(name, sites);
+        let count = ov.sites.len();
+        if count > 0 {
+            self.mounted_overlays.push(ov);
+        }
+        count
+    }
+
+    /// Mount a GeoJSON `FeatureCollection` / `.geojsonl` string directly into RAM (0 network RTTs).
+    pub fn mount_geojson(&mut self, name: impl Into<String>, geojson_str: &str) -> Result<usize> {
+        let sites = parse_overlay_geojson(geojson_str)?;
+        Ok(self.mount_overlay(name, sites))
+    }
+
+    /// Unmount an in-memory overlay by name (or remove a static `TXGO` overlay path matching `name`).
+    pub fn unmount_overlay(&mut self, name: &str) -> bool {
+        let before_mem = self.mounted_overlays.len();
+        self.mounted_overlays.retain(|o| o.name != name);
+        let before_paths = self.overlay_paths.len();
+        self.overlay_paths.retain(|p| p != name);
+        self.mounted_overlays.len() < before_mem || self.overlay_paths.len() < before_paths
+    }
+
+    pub(crate) fn mounted_overlays(&self) -> &[MountedOverlay] {
+        &self.mounted_overlays
+    }
+
+    pub fn has_overlays(&self) -> bool {
+        !self.mounted_overlays.is_empty() || !self.overlay_paths.is_empty()
     }
 
     /// Insert a single fetched range without bumping `rtt_rounds` (for WASM `Promise.all` loops;
@@ -136,17 +218,23 @@ impl TxgCache {
             return self.raw_ranges.get(&key).map(|v| v.as_slice());
         }
         // Check if an initial `offset == 0` probe already covers `[offset .. offset + len]`.
-        let probe_key = BlockKey {
-            path: path.to_string(),
-            offset: 0,
-            len: INITIAL_PROBE_BYTES,
-        };
-        if let Some(buf) = self.raw_ranges.get(&probe_key) {
-            let end = offset.saturating_add(len as u64) as usize;
-            if end <= buf.len() {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                return Some(&buf[offset as usize..end]);
+        for probe_len in [
+            INITIAL_PROBE_BYTES,
+            TZ_INITIAL_PROBE_BYTES,
+            LAYER_INITIAL_PROBE_BYTES,
+        ] {
+            let probe_key = BlockKey {
+                path: path.to_string(),
+                offset: 0,
+                len: probe_len,
+            };
+            if let Some(buf) = self.raw_ranges.get(&probe_key) {
+                let end = offset.saturating_add(len as u64) as usize;
+                if end <= buf.len() {
+                    self.cur_stats.cache_hits += 1;
+                    self.total_cache_hits += 1;
+                    return Some(&buf[offset as usize..end]);
+                }
             }
         }
         let req = RangeReq {
@@ -498,6 +586,139 @@ impl TxgCache {
         let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
         self.tz_tzifs.insert(key, raw.clone());
         Ok(Some(raw))
+    }
+
+    pub(crate) fn ensure_layer(
+        &mut self,
+        path: &str,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<LayerRoot>> {
+        if let Some(root) = self.layer_roots.get(path) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(root.clone()));
+        }
+        let Some(probe) = self.fetch_raw(path, 0, LAYER_INITIAL_PROBE_BYTES, true, missing) else {
+            return Ok(None);
+        };
+        let probe_owned = probe.to_vec();
+        let (comp, _n_feats, root_comp_len, root_raw_len) = decode_layer_header(&probe_owned)?;
+        let root_off = crate::layer::LAYER_HEADER_SIZE as u64;
+        let root_end = (root_off as usize) + (root_comp_len as usize);
+        let root = if root_end <= probe_owned.len() {
+            decode_layer_root(&probe_owned[root_off as usize..root_end], comp, root_raw_len as usize)?
+        } else {
+            let Some(bytes) = self.fetch_raw(path, root_off, root_comp_len, false, missing) else {
+                return Ok(None);
+            };
+            decode_layer_root(bytes, comp, root_raw_len as usize)?
+        };
+        self.layer_roots.insert(path.to_string(), root.clone());
+        Ok(Some(root))
+    }
+
+    pub(crate) fn get_layer_feature(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<DecodedLayerFeature>> {
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        };
+        if let Some(f) = self.layer_features.get(&key) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(f.clone()));
+        }
+        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
+            return Ok(None);
+        };
+        let feat = decode_feature_block(bytes, comp, bref.raw_len as usize)?;
+        self.layer_features.insert(key, feat.clone());
+        Ok(Some(feat))
+    }
+
+    pub(crate) fn ensure_overlay(
+        &mut self,
+        path: &str,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<OverlayRoot>> {
+        if let Some(root) = self.overlay_roots.get(path) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(root.clone()));
+        }
+        let Some(probe) = self.fetch_raw(path, 0, OVERLAY_INITIAL_PROBE_BYTES, true, missing) else {
+            return Ok(None);
+        };
+        let probe_owned = probe.to_vec();
+        let (comp, _site_count, root_comp_len, root_raw_len) = decode_overlay_header(&probe_owned)?;
+        let root_off = OVERLAY_HEADER_SIZE as u64;
+        let root_end = (root_off as usize) + (root_comp_len as usize);
+        let root = if root_end <= probe_owned.len() {
+            decode_overlay_root(&probe_owned[root_off as usize..root_end], comp, root_raw_len as usize)?
+        } else {
+            let Some(bytes) = self.fetch_raw(path, root_off, root_comp_len, false, missing) else {
+                return Ok(None);
+            };
+            decode_overlay_root(bytes, comp, root_raw_len as usize)?
+        };
+        self.overlay_roots.insert(path.to_string(), root.clone());
+        Ok(Some(root))
+    }
+
+    pub(crate) fn get_overlay_site_block(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Vec<OverlaySite>>> {
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        };
+        if let Some(v) = self.overlay_site_blocks.get(&key) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(v.clone()));
+        }
+        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
+            return Ok(None);
+        };
+        let rows = decode_overlay_site_block(bytes, comp, bref.raw_len as usize)?;
+        self.overlay_site_blocks.insert(key, rows.clone());
+        Ok(Some(rows))
+    }
+
+    pub(crate) fn get_overlay_term_block(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Vec<OverlayTermRow>>> {
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        };
+        if let Some(v) = self.overlay_term_blocks.get(&key) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(v.clone()));
+        }
+        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
+            return Ok(None);
+        };
+        let rows = decode_overlay_term_block(bytes, comp, bref.raw_len as usize)?;
+        self.overlay_term_blocks.insert(key, rows.clone());
+        Ok(Some(rows))
     }
 }
 

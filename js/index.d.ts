@@ -47,6 +47,8 @@ export interface TxgHit {
   geometry?: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
   /** Optional suggested map zoom level. */
   zoom?: number;
+  /** Optional custom JSON properties attached to private overlay hits (`TXGO` / `mountGeoJSON`). */
+  properties?: Record<string, unknown>;
 }
 
 export interface TxgStructuredQuery {
@@ -205,6 +207,8 @@ export interface TxgReverseHit {
   housenumber?: string;
   apn?: string;
   components: TxgComponents;
+  /** Optional custom JSON properties attached to private overlay hits (`TXGO` / `mountGeoJSON`). */
+  properties?: Record<string, unknown>;
 }
 
 export interface TxgReverseResponse {
@@ -212,6 +216,104 @@ export interface TxgReverseResponse {
   lon: number;
   count: number;
   results: TxgReverseHit[];
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
+export interface TxgLayerMatch {
+  id: string;
+  properties: Record<string, unknown>;
+  /** `[min_lat, min_lon, max_lat, max_lon]` */
+  bbox: [number, number, number, number];
+  geometry?: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
+}
+
+export interface TxgLayerResponse {
+  layer: string;
+  description?: string;
+  lat: number;
+  lon: number;
+  count: number;
+  matches: TxgLayerMatch[];
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
+export interface EnrichOptions {
+  /** Include reverse geocode hit (default: `true`). */
+  reverse?: boolean;
+  /** Include IANA timezone lookup from `tz.txg` (default: `true`). */
+  timezone?: boolean;
+  /** Include spatial grid encodings (S2/H3/Geohash/Plus Code/tiles) (default: `false`). */
+  spatial?: boolean;
+  /** Custom `tz.txg` relative path or URL. */
+  tzPath?: string;
+  /** Unix epoch seconds for timezone DST evaluation (defaults to now). */
+  timestamp?: number;
+  /** Static `TXGL` polygon layer paths or absolute URLs to join in parallel. */
+  layers?: string[];
+  /** Include compact GeoJSON polygon geometries on matched layer features (default: `false`). */
+  includeGeometry?: boolean;
+}
+
+export interface TxgEnrichResponse {
+  lat: number;
+  lon: number;
+  reverse?: TxgReverseHit;
+  timezone?: TxgTimezoneResponse;
+  spatial?: SpatialEncoding;
+  layers?: Record<string, TxgLayerMatch[]>;
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
+export interface OverlaySiteInput {
+  id?: string;
+  name: string;
+  category?: string;
+  address?: string;
+  lat: number;
+  lon: number;
+  properties?: Record<string, unknown>;
+}
+
+export interface NearbyOptions {
+  query?: string;
+  category?: string;
+  lat?: number;
+  lon?: number;
+  /** Search radius in meters (default: `2000`, clamped to `[50, 50000]`). */
+  radius_m?: number;
+  radiusM?: number;
+  radius?: number;
+  limit?: number;
+  includePlanet?: boolean;
+  includeOverlays?: boolean;
+  focus?: [number, number];
+}
+
+export interface TxgNearbyHit {
+  label: string;
+  name: string;
+  lat: number;
+  lon: number;
+  layer: string;
+  category?: string;
+  distance_m: number;
+  bearing_deg: number;
+  shard_id: string;
+  id?: string;
+  properties?: Record<string, unknown>;
+}
+
+export interface TxgNearbyResponse {
+  anchor_lat: number;
+  anchor_lon: number;
+  anchor_label?: string;
+  radius_m: number;
+  filter?: string;
+  count: number;
+  results: TxgNearbyHit[];
   range_stats: RangeStats;
   elapsed_ms?: number;
 }
@@ -262,6 +364,8 @@ export interface OpenOptions {
    * Pass `false` to disable, or a custom cache namespace string.
    */
   cache?: "auto" | boolean | string;
+  /** Optional static `TXGO` private overlay archive paths or absolute URLs mounted at open time. */
+  overlays?: string[];
 }
 
 export interface WarmSearchItem {
@@ -366,6 +470,35 @@ export class Texspace {
 
   /** Serverless IANA timezone lookup against static `tz.txg`. */
   timezone(lat: number, lon: number, options?: { tzPath?: string; timestamp?: number }): Promise<TxgTimezoneResponse>;
+
+  /** Serverless point-in-polygon lookup against any static `TXGL` polygon archive ("PMTiles for PIP"). */
+  lookupLayer(
+    layerPath: string,
+    lat: number,
+    lon: number,
+    options?: { includeGeometry?: boolean; maxMatches?: number; limit?: number }
+  ): Promise<TxgLayerResponse>;
+
+  /** Unified parallel spatial enrichment: reverse + timezone + spatial grid IDs + arbitrary static `TXGL` layers. */
+  enrich(lat: number, lon: number, options?: EnrichOptions): Promise<TxgEnrichResponse>;
+
+  /** Register a static HTTP-Range `TXGO` private overlay archive path or absolute URL. */
+  addOverlay(overlayPath: string): void;
+
+  /** Clear all registered static `TXGO` overlay paths. */
+  clearOverlays(): void;
+
+  /** Mount an ephemeral array of private site objects directly into WASM RAM (0 CLI, 0 RTTs). */
+  mountOverlay(name: string, sites: OverlaySiteInput[] | string): number;
+
+  /** Mount a GeoJSON `FeatureCollection` directly into WASM RAM (0 CLI, 0 RTTs). */
+  mountGeoJSON(name: string, geojson: Record<string, unknown> | string): number;
+
+  /** Unmount an in-memory overlay or remove a static `TXGO` overlay path by name. */
+  unmountOverlay(name: string): boolean;
+
+  /** Serverless coordinate or relational nearby search across planet shards and mounted overlays. */
+  nearby(queryOrOpts: string | NearbyOptions, options?: NearbyOptions): Promise<TxgNearbyResponse>;
 
   /** Encode `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey, DMS, WKT, and `geo:` URI. */
   encodeSpatial(lat: number, lon: number): SpatialEncoding;

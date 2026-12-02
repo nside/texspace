@@ -50,6 +50,10 @@ export class TxgClient {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Register a static HTTP-Range `TXGO` private overlay archive path or absolute URL.
+     */
+    addOverlayPath(path: string): void;
+    /**
      * Reset per-query telemetry counters before starting a new query loop.
      */
     beginQuery(): void;
@@ -58,9 +62,21 @@ export class TxgClient {
      */
     cacheStatsJson(): string;
     /**
+     * Clear all registered static `TXGO` overlay paths.
+     */
+    clearOverlayPaths(): void;
+    /**
      * Mark one parallel `Promise.all` fetch round complete (increments `rtt_rounds`).
      */
     finishRound(): void;
+    /**
+     * Mount a GeoJSON `FeatureCollection` or `.geojsonl` string directly in RAM (0 CLI, 0 RTTs).
+     */
+    mountGeoJson(name: string, geojson_str: string): number;
+    /**
+     * Mount an ephemeral in-memory array of private site objects (JSON array of `OverlaySiteInput`).
+     */
+    mountOverlayJson(name: string, sites_json: string): number;
     /**
      * Supply fetched bytes for one `RangeReq` emitted by `step*Json()`.
      */
@@ -77,6 +93,20 @@ export class TxgClient {
      * Advance a Sans-I/O checkout autocomplete step.
      */
     stepAutocompleteJson(prefix: string, limit: number, focus_lat: number, focus_lon: number): string;
+    /**
+     * Advance a unified parallel Sans-I/O spatial enrichment step (`reverse` + `timezone` +
+     * `spatial` + arbitrary static `TXGL` polygon `layers`).
+     */
+    stepEnrichJson(lat: number, lon: number, spec_json: string): string;
+    /**
+     * Advance a Sans-I/O serverless point-in-polygon lookup against any static `TXGL` archive.
+     */
+    stepLayerLookupJson(layer_path: string, lat: number, lon: number, include_geometry: boolean, max_matches: number): string;
+    /**
+     * Advance a Sans-I/O serverless nearby or relational spatial search step across planet
+     * shards and mounted private overlays (`TXGO` + in-memory mounts).
+     */
+    stepNearbyJson(req_json: string): string;
     /**
      * Pre-warm `router.txg` root (and optionally the enclosing regional shard root + macro admin
      * polygons when finite `lat`/`lon` are passed; pass `NaN` to prefetch the planet router only).
@@ -104,6 +134,10 @@ export class TxgClient {
      * Advance a Sans-I/O address verification step.
      */
     stepVerifyJson(query: string, focus_lat: number, focus_lon: number): string;
+    /**
+     * Unmount an in-memory overlay (or remove a static `TXGO` overlay path) by name.
+     */
+    unmountOverlay(name: string): boolean;
 }
 
 /**
@@ -133,19 +167,27 @@ export interface InitOutput {
     readonly texspacewasm_searchJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly texspacewasm_statsJson: (a: number) => [number, number];
     readonly texspacewasm_verifyJson: (a: number, b: number, c: number) => [number, number];
+    readonly txgclient_addOverlayPath: (a: number, b: number, c: number) => void;
     readonly txgclient_beginQuery: (a: number) => void;
     readonly txgclient_cacheStatsJson: (a: number) => [number, number];
+    readonly txgclient_clearOverlayPaths: (a: number) => void;
     readonly txgclient_finishRound: (a: number) => void;
+    readonly txgclient_mountGeoJson: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly txgclient_mountOverlayJson: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly txgclient_provideRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly txgclient_routed: (a: number, b: number) => number;
     readonly txgclient_singleShard: (a: number, b: number) => number;
     readonly txgclient_stepAutocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepEnrichJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly txgclient_stepLayerLookupJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly txgclient_stepNearbyJson: (a: number, b: number, c: number) => [number, number];
     readonly txgclient_stepPrefetchJson: (a: number, b: number, c: number) => [number, number];
     readonly txgclient_stepReverseJson: (a: number, b: number, c: number, d: number) => [number, number];
     readonly txgclient_stepSearchJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly txgclient_stepStructuredJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly txgclient_stepTimezoneJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly txgclient_stepVerifyJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly txgclient_unmountOverlay: (a: number, b: number, c: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

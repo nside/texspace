@@ -1,0 +1,692 @@
+//! Sans-I/O serverless nearby & relational spatial search (`step_nearby`).
+//!
+//! Supports both:
+//! 1. **Coordinate-anchored nearby search**: `(lat, lon, radius_m, category/query)` scanning
+//!    S2 Hilbert `ENTS` blocks across planet shard(s) AND any mounted private `TXGO` / in-memory overlays.
+//! 2. **Relational natural-language queries**: e.g. `"stations within 2km of 10 Downing Street, London"`,
+//!    `"warehouses near 4865 Mission St, San Francisco"`, `"parks within 1.5 mi of SFO"` —
+//!    resolves the anchor via `step_search`, then executes the S2 Hilbert radius scan in parallel!
+
+use std::collections::HashSet;
+
+use anyhow::{Result, bail};
+use s2rst::s2::CellId;
+use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
+use texspace_spatial::{cover_point, haversine_meters};
+use texspace_text::{normalize_attribute, tokenize};
+
+use crate::codec::NO_ADMIN;
+use crate::format::{EntFence, ShardRoot, TxgEntity};
+use crate::overlay::collect_overlay_sites_in_radius;
+use super::admin::{format_address_label, resolve_txg_admin_for_entity};
+use super::cache::TxgCache;
+use super::router::pick_shard_for_point;
+use super::search::step_search;
+use super::types::*;
+
+fn default_nearby_radius() -> f64 {
+    2_000.0
+}
+fn default_nearby_limit() -> usize {
+    10
+}
+fn default_true() -> bool {
+    true
+}
+
+/// Request specification for [`step_nearby`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TxgNearbyRequest {
+    /// Optional filter term (e.g. `"stations"`, `"warehouse"`, `"park"`) OR full natural-language
+    /// relational query when `lat`/`lon` are omitted (e.g. `"stations within 2km of 10 Downing Street, London"`).
+    #[serde(default)]
+    pub query: Option<String>,
+    /// Optional explicit category filter (e.g. `"warehouse"`, `"charger"`, `"hospital"`, `"station"`).
+    #[serde(default)]
+    pub category: Option<String>,
+    /// Optional explicit anchor latitude (when omitted, parsed from `query`).
+    #[serde(default)]
+    pub lat: Option<f64>,
+    /// Optional explicit anchor longitude (when omitted, parsed from `query`).
+    #[serde(default)]
+    pub lon: Option<f64>,
+    /// Search radius in meters (default `2000.0`, clamped to `[50, 50_000]`).
+    #[serde(default = "default_nearby_radius")]
+    pub radius_m: f64,
+    /// Maximum hits to return (default `10`).
+    #[serde(default = "default_nearby_limit")]
+    pub limit: usize,
+    /// Include public planet POIs / landmarks / campuses / venues from TXG shards (default `true`).
+    #[serde(default = "default_true")]
+    pub include_planet: bool,
+    /// Include mounted static `TXGO` and in-memory private overlays (default `true`).
+    #[serde(default = "default_true")]
+    pub include_overlays: bool,
+    /// Optional focus latitude used when resolving a textual anchor.
+    #[serde(default)]
+    pub focus_lat: Option<f64>,
+    /// Optional focus longitude used when resolving a textual anchor.
+    #[serde(default)]
+    pub focus_lon: Option<f64>,
+}
+
+impl Default for TxgNearbyRequest {
+    fn default() -> Self {
+        Self {
+            query: None,
+            category: None,
+            lat: None,
+            lon: None,
+            radius_m: default_nearby_radius(),
+            limit: default_nearby_limit(),
+            include_planet: true,
+            include_overlays: true,
+            focus_lat: None,
+            focus_lon: None,
+        }
+    }
+}
+
+/// One nearby hit returned by [`step_nearby`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TxgNearbyHit {
+    pub label: String,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub layer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    pub distance_m: f64,
+    pub bearing_deg: f64,
+    pub shard_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub properties: Option<JsonValue>,
+}
+
+/// Response returned by [`step_nearby`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TxgNearbyResponse {
+    pub anchor_lat: f64,
+    pub anchor_lon: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_label: Option<String>,
+    pub radius_m: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    pub count: usize,
+    pub results: Vec<TxgNearbyHit>,
+    pub range_stats: RangeStats,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ParsedNearbyQuery {
+    pub what: Option<String>,
+    pub radius_m: Option<f64>,
+    pub anchor: String,
+}
+
+/// Parse natural-language relational nearby queries such as:
+/// - `"stations within 2km of 10 Downing Street, London"`
+/// - `"warehouses within 5 miles of 4865 Mission St, San Francisco"`
+/// - `"hospitals 800m from SFO"`
+/// - `"coffee near Golden Gate Bridge"`
+/// - `"ev chargers around 2750 Middlefield Rd, Palo Alto"`
+pub(crate) fn parse_nearby_query(raw: &str) -> Option<ParsedNearbyQuery> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+
+    // 1. Pattern: `<what?> (within|in|under|<) <num> <unit> (of|from) <anchor>`
+    //    or       `<what?> <num> <unit> (of|from|around) <anchor>`
+    for kw in [" within ", " in ", " under "] {
+        if let Some(pos) = lower.find(kw) {
+            let before = trimmed[..pos].trim();
+            let after = &trimmed[pos + kw.len()..];
+            if let Some((rad_m, anchor)) = parse_distance_and_anchor(after) {
+                return Some(ParsedNearbyQuery {
+                    what: clean_what_phrase(before),
+                    radius_m: Some(rad_m),
+                    anchor,
+                });
+            }
+        }
+    }
+
+    // 2. Pattern: `<what?> <num><unit> (of|from|around) <anchor>` without "within"
+    for sep in [" of ", " from "] {
+        if let Some(pos) = lower.find(sep) {
+            let left = trimmed[..pos].trim();
+            let anchor = trimmed[pos + sep.len()..].trim();
+            if !anchor.is_empty() {
+                if let Some((what_prefix, rad_m)) = split_trailing_distance(left) {
+                    return Some(ParsedNearbyQuery {
+                        what: clean_what_phrase(what_prefix),
+                        radius_m: Some(rad_m),
+                        anchor: anchor.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Pattern: `<what?> (near|around|by|close to|next to) <anchor>`
+    for kw in [" close to ", " next to ", " near ", " around "] {
+        if let Some(pos) = lower.find(kw) {
+            let before = trimmed[..pos].trim();
+            let anchor = trimmed[pos + kw.len()..].trim();
+            if !anchor.is_empty() {
+                return Some(ParsedNearbyQuery {
+                    what: clean_what_phrase(before),
+                    radius_m: None,
+                    anchor: anchor.to_string(),
+                });
+            }
+        }
+    }
+
+    None
+}
+
+fn clean_what_phrase(raw: &str) -> Option<String> {
+    let mut s = raw.trim();
+    for lead in ["find ", "show ", "search ", "nearest ", "closest ", "all "] {
+        if s.to_ascii_lowercase().starts_with(lead) {
+            s = s[lead.len()..].trim();
+        }
+    }
+    if s.is_empty() || s.eq_ignore_ascii_case("places") || s.eq_ignore_ascii_case("anything") {
+        None
+    } else {
+        Some(s.to_string())
+    }
+}
+
+fn parse_unit_meters(unit: &str) -> Option<f64> {
+    match unit.to_ascii_lowercase().as_str() {
+        "m" | "meter" | "meters" | "metre" | "metres" => Some(1.0),
+        "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => Some(1_000.0),
+        "mi" | "mile" | "miles" => Some(1_609.344),
+        "ft" | "feet" | "foot" => Some(0.3048),
+        "yd" | "yard" | "yards" => Some(0.9144),
+        _ => None,
+    }
+}
+
+fn parse_distance_token(tok: &str) -> Option<f64> {
+    let idx = tok
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(tok.len());
+    if idx == 0 || idx == tok.len() {
+        return None;
+    }
+    let val: f64 = tok[..idx].parse().ok()?;
+    let mult = parse_unit_meters(&tok[idx..])?;
+    (val > 0.0 && val.is_finite()).then_some(val * mult)
+}
+
+fn parse_distance_and_anchor(after: &str) -> Option<(f64, String)> {
+    let s = after.trim();
+    let lower = s.to_ascii_lowercase();
+    let (dist_part, anchor) = [" of ", " from ", " around "]
+        .iter()
+        .find_map(|sep| {
+            lower.find(sep).map(|p| (s[..p].trim(), s[p + sep.len()..].trim()))
+        })?;
+    if anchor.is_empty() {
+        return None;
+    }
+    let rad_m = parse_distance_phrase(dist_part)?;
+    Some((rad_m, anchor.to_string()))
+}
+
+fn parse_distance_phrase(phrase: &str) -> Option<f64> {
+    let parts: Vec<&str> = phrase.split_whitespace().collect();
+    if parts.len() == 1 {
+        return parse_distance_token(parts[0]);
+    }
+    if parts.len() == 2 {
+        let val: f64 = parts[0].parse().ok()?;
+        let mult = parse_unit_meters(parts[1])?;
+        return (val > 0.0 && val.is_finite()).then_some(val * mult);
+    }
+    None
+}
+
+fn split_trailing_distance(left: &str) -> Option<(&str, f64)> {
+    let parts: Vec<&str> = left.split_whitespace().collect();
+    if parts.is_empty() {
+        return None;
+    }
+    // Check last single token like `"2km"` or `"500m"`.
+    if let Some(rad) = parse_distance_token(parts[parts.len() - 1]) {
+        let cut = left.len() - parts[parts.len() - 1].len();
+        return Some((left[..cut].trim(), rad));
+    }
+    // Check last 2 tokens like `"2 km"` or `"1.5 miles"`.
+    if parts.len() >= 2 {
+        let tail = format!("{} {}", parts[parts.len() - 2], parts[parts.len() - 1]);
+        if let Some(rad) = parse_distance_phrase(&tail) {
+            let cut = left.rfind(parts[parts.len() - 2]).unwrap_or(0);
+            return Some((left[..cut].trim(), rad));
+        }
+    }
+    None
+}
+
+fn bearing_deg(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let phi1 = lat1.to_radians();
+    let phi2 = lat2.to_radians();
+    let dlam = (lon2 - lon1).to_radians();
+    let y = dlam.sin() * phi2.cos();
+    let x = phi1.cos() * phi2.sin() - phi1.sin() * phi2.cos() * dlam.cos();
+    let deg = y.atan2(x).to_degrees();
+    let norm = (deg + 360.0) % 360.0;
+    (norm * 10.0).round() / 10.0
+}
+
+fn expand_filter_terms(filter: &str) -> Vec<String> {
+    let norm = normalize_attribute(filter);
+    let mut terms: Vec<String> = Vec::new();
+    let mut add = |s: &str| {
+        if s.len() >= 2 && !terms.iter().any(|x| x == s) {
+            terms.push(s.to_string());
+        }
+    };
+    add(&norm);
+    for tok in tokenize(filter) {
+        add(&tok);
+        // Simple English singularization for plurals (`"stations"` -> `"station"`, `"warehouses"` -> `"warehouse"`).
+        if tok.len() > 4 && tok.ends_with("ies") {
+            add(&format!("{}y", &tok[..tok.len() - 3]));
+        } else if tok.len() > 3 && tok.ends_with('s') && !tok.ends_with("ss") {
+            add(&tok[..tok.len() - 1]);
+        }
+        match tok.as_str() {
+            "station" | "stations" | "transit" | "metro" | "subway" | "train" | "trains" | "tube" => {
+                for syn in [
+                    "station", "underground", "metro", "subway", "rail", "train", "bart",
+                    "caltrain", "gare", "bahnhof", "u-bahn", "s-bahn", "eki", "terminal",
+                ] {
+                    add(syn);
+                }
+            }
+            "hospital" | "hospitals" | "medical" | "clinic" | "clinics" => {
+                for syn in ["hospital", "medical", "clinic", "health", "infirmary", "center"] {
+                    add(syn);
+                }
+            }
+            "park" | "parks" | "garden" | "gardens" => {
+                for syn in ["park", "garden", "gardens", "plaza", "square", "reserve", "green"] {
+                    add(syn);
+                }
+            }
+            "school" | "schools" | "university" | "universities" | "college" | "colleges" => {
+                for syn in ["school", "academy", "college", "university", "campus", "institute"] {
+                    add(syn);
+                }
+            }
+            "hotel" | "hotels" | "lodging" => {
+                for syn in ["hotel", "inn", "resort", "hostel", "suites", "motel"] {
+                    add(syn);
+                }
+            }
+            "airport" | "airports" => {
+                for syn in ["airport", "aeroport", "aeropuerto", "flughafen", "international"] {
+                    add(syn);
+                }
+            }
+            "coffee" | "cafe" | "cafes" => {
+                for syn in ["coffee", "cafe", "café", "espresso", "roasters", "starbucks", "peet"] {
+                    add(syn);
+                }
+            }
+            "warehouse" | "warehouses" | "depot" | "depots" | "hub" | "hubs" => {
+                for syn in ["warehouse", "depot", "fulfillment", "distribution", "hub", "logistics"] {
+                    add(syn);
+                }
+            }
+            "charger" | "chargers" | "charging" | "ev" | "supercharger" => {
+                for syn in ["charger", "charging", "supercharger", "ev"] {
+                    add(syn);
+                }
+            }
+            "store" | "stores" | "shop" | "shops" | "retail" | "branch" | "branches" => {
+                for syn in ["store", "shop", "market", "flagship", "branch", "retail"] {
+                    add(syn);
+                }
+            }
+            _ => {}
+        }
+    }
+    terms
+}
+
+fn matches_filter(haystack_lower: &str, filter_terms: &[String]) -> bool {
+    if filter_terms.is_empty() {
+        return true;
+    }
+    let words: Vec<&str> = haystack_lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    filter_terms.iter().any(|term| {
+        if term.contains(' ') {
+            haystack_lower.contains(term.as_str())
+        } else {
+            words.iter().any(|&w| {
+                w == term.as_str()
+                    || (term.len() >= 6 && w.starts_with(term.as_str()))
+            })
+        }
+    })
+}
+
+fn find_shards_for_radius<'a>(
+    shards: &'a [crate::format::ShardCatalogEntry],
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+) -> Vec<&'a crate::format::ShardCatalogEntry> {
+    let deg_pad = (radius_m / 111_000.0) * 1.2;
+    let lon_pad = deg_pad / lat.to_radians().cos().abs().max(0.2);
+    let mut hits: Vec<&crate::format::ShardCatalogEntry> = shards
+        .iter()
+        .filter(|s| {
+            lat + deg_pad >= s.min_lat
+                && lat - deg_pad <= s.max_lat
+                && lon + lon_pad >= s.min_lon
+                && lon - lon_pad <= s.max_lon
+        })
+        .collect();
+    if hits.is_empty() {
+        if let Some(best) = pick_shard_for_point(shards, lat, lon) {
+            hits.push(best);
+        }
+    }
+    // Sort by smallest bbox area first (most specific metro/regional shard) and cap at 2 shards.
+    hits.sort_by(|a, b| {
+        let aa = (a.max_lat - a.min_lat) * (a.max_lon - a.min_lon);
+        let ba = (b.max_lat - b.min_lat) * (b.max_lon - b.min_lon);
+        aa.total_cmp(&ba)
+    });
+    hits.truncate(2);
+    hits
+}
+
+/// Sans-I/O serverless nearby & relational spatial search across planet shards and mounted overlays.
+pub fn step_nearby(
+    target: &TxgTarget,
+    cache: &mut TxgCache,
+    req: &TxgNearbyRequest,
+) -> Result<Step<TxgNearbyResponse>> {
+    let limit = if req.limit == 0 { 10 } else { req.limit.min(100) };
+
+    // 1. Resolve anchor `(lat, lon)` + effective radius & filter (either explicit coords or relational query).
+    let (anchor_lat, anchor_lon, anchor_label, eff_radius_m, eff_filter) =
+        if let (Some(la), Some(lo)) = (req.lat, req.lon) {
+            let filter = req
+                .category
+                .as_deref()
+                .or(req.query.as_deref())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            (la, lo, None, req.radius_m.clamp(50.0, 50_000.0), filter)
+        } else {
+            let q = req
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("nearby requires either (lat, lon) or a relational query"))?;
+            let (what, parsed_rad, anchor_text) = match parse_nearby_query(q) {
+                Some(p) => (p.what, p.radius_m, p.anchor),
+                None => (req.category.clone(), None, q.to_string()),
+            };
+            let anchor_opts = TxgQueryOptions {
+                limit: 1,
+                focus_lat: req.focus_lat,
+                focus_lon: req.focus_lon,
+            };
+            let anchor_hit = match step_search(target, cache, &anchor_text, &anchor_opts)? {
+                Step::NeedRanges(reqs) => return Ok(Step::NeedRanges(reqs)),
+                Step::Done(resp) => {
+                    cache.merge_query_stats(&resp.range_stats);
+                    resp.results.into_iter().next()
+                }
+            };
+            let Some(hit) = anchor_hit else {
+                bail!("could not resolve nearby anchor '{anchor_text}'");
+            };
+            let rad = parsed_rad.unwrap_or(req.radius_m).clamp(50.0, 50_000.0);
+            let filter = req.category.clone().or(what);
+            (hit.lat, hit.lon, Some(hit.label), rad, filter)
+        };
+
+    let filter_terms = eff_filter
+        .as_deref()
+        .map(expand_filter_terms)
+        .unwrap_or_default();
+    let mut missing: Vec<RangeReq> = Vec::new();
+    let mut hits: Vec<(u8, f64, TxgNearbyHit)> = Vec::new();
+
+    // 2. Scan mounted overlays (both in-memory RAM overlays and static `TXGO` HTTP-Range archives).
+    if req.include_overlays && cache.has_overlays() {
+        let ov_sites = collect_overlay_sites_in_radius(
+            cache,
+            anchor_lat,
+            anchor_lon,
+            eff_radius_m,
+            &mut missing,
+        )?;
+        for (ov_name, site, d) in ov_sites {
+            let hay = format!(
+                "{} {} {} {}",
+                site.name.to_ascii_lowercase(),
+                site.category.to_ascii_lowercase(),
+                site.address.to_ascii_lowercase(),
+                site.id.to_ascii_lowercase()
+            );
+            if !matches_filter(&hay, &filter_terms) {
+                continue;
+            }
+            let label = if !site.address.is_empty() {
+                format!("{}, {}", site.name, site.address)
+            } else {
+                site.name.clone()
+            };
+            let cat = (!site.category.is_empty()).then(|| site.category.clone());
+            let props = if site.properties.as_object().is_some_and(|m| m.is_empty()) {
+                None
+            } else {
+                Some(site.properties)
+            };
+            hits.push((
+                0,
+                d,
+                TxgNearbyHit {
+                    label,
+                    name: site.name,
+                    lat: site.lat,
+                    lon: site.lon,
+                    layer: cat
+                        .as_deref()
+                        .map(|c| c.to_ascii_lowercase())
+                        .unwrap_or_else(|| "overlay".to_string()),
+                    category: cat,
+                    distance_m: (d * 10.0).round() / 10.0,
+                    bearing_deg: bearing_deg(anchor_lat, anchor_lon, site.lat, site.lon),
+                    shard_id: format!("overlay:{ov_name}"),
+                    id: Some(site.id),
+                    properties: props,
+                },
+            ));
+        }
+    }
+
+    // 3. Scan planet TXG shard(s) via S2 Hilbert cell cap over `ENTS` blocks.
+    if req.include_planet {
+        let shard_specs: Vec<(String, Option<u32>)> = match target {
+            TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
+            TxgTarget::Routed { router_path } => {
+                if let Some(router) = cache.ensure_router(router_path, &mut missing)? {
+                    find_shards_for_radius(&router.shards, anchor_lat, anchor_lon, eff_radius_m)
+                        .into_iter()
+                        .map(|s| (s.rel_path.clone(), Some(s.shard_root_end)))
+                        .collect()
+                } else {
+                    Vec::new()
+                }
+            }
+        };
+
+        let mut loaded_roots: Vec<(String, ShardRoot)> = Vec::new();
+        for (sp, hint) in shard_specs {
+            if let Some(root) = cache.ensure_shard(&sp, hint, &mut missing)? {
+                loaded_roots.push((sp, root));
+            }
+        }
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
+        }
+
+        let cap = cover_point(anchor_lat, anchor_lon, eff_radius_m, 12);
+        for (sp, root) in &loaded_roots {
+            let mut ent_fences: Vec<EntFence> = Vec::new();
+            for &c in cap.cells() {
+                let cid = CellId(c);
+                for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 6) {
+                    if ent_fences.len() < 24
+                        && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset)
+                    {
+                        ent_fences.push(ef);
+                    }
+                }
+            }
+            let macros = cache
+                .get_shard_admin_block(sp, root.compression, root.macro_admin_block, &mut missing)?
+                .unwrap_or_default();
+            let mut ents: Vec<TxgEntity> = Vec::new();
+            for ef in ent_fences {
+                if let Some(rows) =
+                    cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)?
+                {
+                    ents.extend(rows);
+                }
+            }
+            if !missing.is_empty() {
+                continue;
+            }
+
+            let mut seen_hids: HashSet<u32> = HashSet::new();
+            for e in ents {
+                if !seen_hids.insert(e.hilbert_id) {
+                    continue;
+                }
+                let is_poi = matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE);
+                if !is_poi {
+                    continue;
+                }
+                let d = haversine_meters(anchor_lat, anchor_lon, e.lat, e.lon);
+                if d > eff_radius_m {
+                    continue;
+                }
+                let hay = format!("{} {}", e.name.to_ascii_lowercase(), layer_name(e.layer));
+                if !matches_filter(&hay, &filter_terms) {
+                    continue;
+                }
+                let comps = resolve_txg_admin_for_entity(
+                    &macros,
+                    &[],
+                    e.lat,
+                    e.lon,
+                    e.parent_admins,
+                    NO_ADMIN,
+                );
+                let label = format_address_label(&e.name, &comps);
+                hits.push((
+                    1,
+                    d,
+                    TxgNearbyHit {
+                        label,
+                        name: e.name,
+                        lat: e.lat,
+                        lon: e.lon,
+                        layer: layer_name(e.layer).to_string(),
+                        category: None,
+                        distance_m: (d * 10.0).round() / 10.0,
+                        bearing_deg: bearing_deg(anchor_lat, anchor_lon, e.lat, e.lon),
+                        shard_id: root.shard_id.clone(),
+                        id: None,
+                        properties: None,
+                    },
+                ));
+            }
+        }
+    }
+
+    if !missing.is_empty() {
+        return Ok(Step::NeedRanges(missing));
+    }
+
+    // Sort by distance (with tiny tie-break preferring private overlays when equidistant).
+    hits.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut results: Vec<TxgNearbyHit> = Vec::with_capacity(limit);
+    for (_, _, hit) in hits {
+        let dup = results.iter().any(|e| {
+            e.name.eq_ignore_ascii_case(&hit.name)
+                && haversine_meters(e.lat, e.lon, hit.lat, hit.lon) < 35.0
+        });
+        if !dup {
+            results.push(hit);
+            if results.len() >= limit {
+                break;
+            }
+        }
+    }
+
+    Ok(Step::Done(TxgNearbyResponse {
+        anchor_lat,
+        anchor_lon,
+        anchor_label,
+        radius_m: eff_radius_m,
+        filter: eff_filter,
+        count: results.len(),
+        results,
+        range_stats: cache.take_query_stats(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relational_nearby_parser_extracts_what_radius_and_anchor() {
+        let p1 = parse_nearby_query("stations within 2km of 10 Downing Street, London").unwrap();
+        assert_eq!(p1.what.as_deref(), Some("stations"));
+        assert_eq!(p1.radius_m, Some(2000.0));
+        assert_eq!(p1.anchor, "10 Downing Street, London");
+
+        let p2 = parse_nearby_query("warehouses within 5 miles of 4865 Mission St, San Francisco").unwrap();
+        assert_eq!(p2.what.as_deref(), Some("warehouses"));
+        assert!((p2.radius_m.unwrap() - 8046.72).abs() < 0.1);
+        assert_eq!(p2.anchor, "4865 Mission St, San Francisco");
+
+        let p3 = parse_nearby_query("coffee near Golden Gate Bridge").unwrap();
+        assert_eq!(p3.what.as_deref(), Some("coffee"));
+        assert_eq!(p3.radius_m, None);
+        assert_eq!(p3.anchor, "Golden Gate Bridge");
+
+        let p4 = parse_nearby_query("hospitals 800m from SFO").unwrap();
+        assert_eq!(p4.what.as_deref(), Some("hospitals"));
+        assert_eq!(p4.radius_m, Some(800.0));
+        assert_eq!(p4.anchor, "SFO");
+    }
+}

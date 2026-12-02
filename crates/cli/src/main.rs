@@ -595,6 +595,54 @@ async fn main() -> Result<()> {
             );
         }
 
+        Commands::PackLayer {
+            input,
+            name,
+            description,
+            id_prop,
+            simplify,
+            out,
+        } => {
+            let t0 = Instant::now();
+            let stats = texspace_txg::pack_geojson_to_layer_txg(
+                &input,
+                &out,
+                &name,
+                &description,
+                id_prop.as_deref(),
+                simplify,
+            )?;
+            println!(
+                "Packed TXGL layer {} ({} features, {} polygons, root {:.1} KB, total {:.2} MB) in {:.2}s",
+                out.display(),
+                stats.features,
+                stats.polygons,
+                stats.root_bytes as f64 / 1024.0,
+                stats.total_bytes as f64 / 1e6,
+                t0.elapsed().as_secs_f64(),
+            );
+        }
+
+        Commands::PackOverlay {
+            input,
+            name,
+            description,
+            out,
+        } => {
+            let t0 = Instant::now();
+            let stats = texspace_txg::pack_sites_to_overlay_txg(&input, &out, &name, &description)?;
+            println!(
+                "Packed TXGO overlay {} ({} sites, {} terms, {} site blks, root {:.1} KB, total {:.2} KB) in {:.2}s",
+                out.display(),
+                stats.sites,
+                stats.terms,
+                stats.site_blocks,
+                stats.root_bytes as f64 / 1024.0,
+                stats.total_bytes as f64 / 1024.0,
+                t0.elapsed().as_secs_f64(),
+            );
+        }
+
         Commands::Txg {
             txg,
             mode,
@@ -603,6 +651,14 @@ async fn main() -> Result<()> {
             lon,
             focus_lat,
             focus_lon,
+            radius,
+            category,
+            layers,
+            overlays,
+            spatial,
+            geometry,
+            no_reverse,
+            no_timezone,
             limit,
             json,
         } => {
@@ -614,6 +670,14 @@ async fn main() -> Result<()> {
                 lon,
                 focus_lat,
                 focus_lon,
+                radius,
+                category.as_deref(),
+                &layers,
+                &overlays,
+                spatial,
+                geometry,
+                no_reverse,
+                no_timezone,
                 limit,
                 json,
             )?;

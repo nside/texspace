@@ -11,6 +11,7 @@ use texspace_text::{
 
 use crate::codec::{NO_ADMIN, hn_sort_key};
 use crate::format::*;
+use crate::overlay::collect_overlay_search_hits;
 use super::admin::*;
 use super::cache::TxgCache;
 use super::house::{
@@ -57,6 +58,7 @@ pub fn step_autocomplete(
             polygon: loc.polygon,
             geometry,
             zoom: loc.zoom,
+            properties: None,
         };
         return Ok(Step::Done(TxgSearchResponse {
             query: prefix.to_string(),
@@ -81,6 +83,7 @@ pub fn step_autocomplete(
         .map(|t| normalize_housenumber(t));
     let focus_pt = opts.focus_lat.zip(opts.focus_lon);
     let mut missing: Vec<RangeReq> = Vec::new();
+    let overlay_hits = collect_overlay_search_hits(cache, trimmed, opts, true, &mut missing)?;
 
     // Case 1: Global place prefix in routed mode (no leading house number -> 1 RTT via router admin blocks!).
     if leading_hn.is_none() {
@@ -139,9 +142,11 @@ pub fn step_autocomplete(
                             polygon: None,
                             geometry: None,
                             zoom: None,
+                            properties: None,
                         }
                     })
                     .collect();
+                results.extend(overlay_hits);
                 results.sort_by(|a, b| b.score.total_cmp(&a.score));
                 // Deduplicate identical multi-shard countries/regions (e.g. "France", "California").
                 let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
@@ -502,6 +507,7 @@ pub fn step_autocomplete(
                 polygon: None,
                 geometry: None,
                 zoom: None,
+                properties: None,
             });
         } else {
             let comps = resolve_txg_admin_for_entity(
@@ -538,10 +544,12 @@ pub fn step_autocomplete(
                 polygon: None,
                 geometry,
                 zoom: None,
+                properties: None,
             });
         }
     }
 
+    results.extend(overlay_hits);
     results.sort_by(|a, b| b.score.total_cmp(&a.score));
     results.truncate(limit);
 

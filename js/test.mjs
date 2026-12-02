@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { Texspace, TexspaceOffline } from "./index.js";
 import { TexspaceControl } from "./maplibre.js";
@@ -14,13 +16,87 @@ import {
 
 const planetDir = path.resolve("../data/txg_planet_v2");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
+const cliBin = path.resolve("../target/release/texspace");
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "texspace_sdk_test_"));
+
+// Pack temporary TXGL polygon layer & TXGO private overlay archives for end-to-end HTTP 206 tests.
+const testLayerGeojson = path.join(tmpDir, "zones.geojson");
+const testLayerTxg = path.join(tmpDir, "zones.txg");
+fs.writeFileSync(
+  testLayerGeojson,
+  JSON.stringify({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { zone_id: "SF-DELIVERY-A", sla_mins: 20, tier: "express" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-122.46, 37.70],
+              [-122.41, 37.70],
+              [-122.41, 37.74],
+              [-122.46, 37.74],
+              [-122.46, 37.70],
+            ],
+            [
+              [-122.43, 37.705],
+              [-122.42, 37.705],
+              [-122.42, 37.712],
+              [-122.43, 37.712],
+              [-122.43, 37.705],
+            ],
+          ],
+        },
+      },
+    ],
+  })
+);
+
+const testOverlayCsv = path.join(tmpDir, "acme_sites.csv");
+const testOverlayTxg = path.join(tmpDir, "acme_sites.txg");
+fs.writeFileSync(
+  testOverlayCsv,
+  [
+    "id,name,category,address,lat,lon,chargers",
+    'EV-PA-01,Acme Palo Alto Superhub,charger,"2750 Middlefield Rd, Palo Alto, CA",37.4342,-122.1325,16',
+    'WH-SF-02,Acme Excelsior Depot,warehouse,"4850 Mission St, San Francisco, CA",37.7209,-122.4371,8',
+  ].join("\n")
+);
+
+const hasCli = fs.existsSync(cliBin);
+if (hasCli) {
+  execFileSync(cliBin, [
+    "pack-layer",
+    "-i",
+    testLayerGeojson,
+    "--name",
+    "sf_delivery",
+    "--id-prop",
+    "zone_id",
+    "-o",
+    testLayerTxg,
+  ]);
+  execFileSync(cliBin, [
+    "pack-overlay",
+    "-i",
+    testOverlayCsv,
+    "--name",
+    "acme_static",
+    "-o",
+    testOverlayTxg,
+  ]);
+}
 
 // 1. Start a dumb static-only HTTP server supporting ONLY `Range: bytes=start-end` (206 Partial Content).
 let totalReqs = 0;
 let totalBytes = 0;
 const server = http.createServer((req, res) => {
   const rel = req.url.split("?")[0].replace(/^\/+/, "");
-  const full = path.join(planetDir, rel);
+  const full = rel.startsWith("_tmp/")
+    ? path.join(tmpDir, rel.slice(5))
+    : path.join(planetDir, rel);
   if (!fs.existsSync(full)) {
     res.writeHead(404);
     res.end();
@@ -125,6 +201,97 @@ try {
   assert.equal(daly.results[0].components.locality, "Daly City");
   console.log("  [OK] Daly City  :", daly.results[0].label, `(${daly.elapsed_ms} ms, ${daly.range_stats.rtt_rounds} RTTs)`);
 
+  // #1 Fuzzy typo tolerance across addresses & global places (0 server, bounded Damerau-Levenshtein)
+  const fuzzyCases = [
+    ["4865 Mision St, San Francisco, CA 94112", (r) => r.apn === "6272-015B"],
+    ["10 Dwoning Street, London", (r) => r.label.includes("10 Downing Street") && r.label.includes("London")],
+    ["Califronia", (r) => r.name === "California"],
+    ["San Fransisco", (r) => r.name === "San Francisco" && r.shard_id === "us_ca"],
+    ["Philidelphia", (r) => r.name === "Philadelphia"],
+    ["Lnodon", (r) => r.name === "London"],
+  ];
+  for (const [q, check] of fuzzyCases) {
+    const res = await geo.search(q, { limit: 2 });
+    assert.ok(res.results.length > 0 && check(res.results[0]), `Fuzzy typo failed for "${q}": got ${JSON.stringify(res.results[0])}`);
+  }
+  console.log(`  [OK] Fuzzy typos: ${fuzzyCases.length}/${fuzzyCases.length} passed (4865 Mision St, 10 Dwoning St, Califronia, San Fransisco, Philidelphia, Lnodon)`);
+
+  // #2 Universal Serverless Spatial Joins (`TXGL` point-in-polygon + parallel `enrich`)
+  if (hasCli) {
+    const layerUrl = `${baseUrl}/_tmp/zones.txg`;
+    const pipIn = await geo.lookupLayer(layerUrl, 37.72047, -122.43765);
+    assert.equal(pipIn.layer, "sf_delivery");
+    assert.equal(pipIn.count, 1);
+    assert.equal(pipIn.matches[0].id, "SF-DELIVERY-A");
+    assert.equal(pipIn.matches[0].properties.sla_mins, 20);
+    // Point inside the polygon hole must NOT match
+    const pipHole = await geo.lookupLayer(layerUrl, 37.708, -122.425);
+    assert.equal(pipHole.count, 0);
+
+    const enriched = await geo.enrich(37.72047, -122.43765, {
+      reverse: true,
+      timezone: true,
+      spatial: true,
+      layers: [layerUrl],
+    });
+    assert.ok(enriched.reverse?.label.includes("San Francisco"));
+    assert.equal(enriched.timezone?.tzid, "America/Los_Angeles");
+    assert.ok(enriched.spatial?.h3_r9);
+    assert.equal(enriched.layers?.sf_delivery?.[0]?.id, "SF-DELIVERY-A");
+    console.log("  [OK] TXGL+Enrich:", `${enriched.timezone.tzid} + layer=${enriched.layers.sf_delivery[0].id} (${enriched.elapsed_ms} ms, ${enriched.range_stats.rtt_rounds} RTTs)`);
+  }
+
+  // #3 Serverless Private Overlays (`mountGeoJSON` + static `TXGO`) + Relational `nearby()`
+  const mountedCount = geo.mountGeoJSON("acme_mem", {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "WH-MEM-1",
+        properties: {
+          name: "Acme Mission Fulfillment Center",
+          category: "warehouse",
+          address: "4850 Mission St, San Francisco, CA",
+          dock_doors: 12,
+        },
+        geometry: { type: "Point", coordinates: [-122.4371, 37.7209] },
+      },
+    ],
+  });
+  assert.equal(mountedCount, 1);
+
+  const ovHit = await geo.search("Acme Mission Fulfillment Center", { limit: 2 });
+  assert.equal(ovHit.results[0].shard_id, "overlay:acme_mem");
+  assert.equal(ovHit.results[0].properties?.dock_doors, 12);
+
+  const relOverlay = await geo.nearby("warehouses within 2km of 4865 Mission St, San Francisco, CA 94112", {
+    limit: 5,
+  });
+  assert.ok(relOverlay.results.some((r) => r.name === "Acme Mission Fulfillment Center" && r.distance_m < 120));
+  assert.equal(geo.unmountOverlay("acme_mem"), true);
+
+  if (hasCli) {
+    geo.addOverlay(`${baseUrl}/_tmp/acme_sites.txg`);
+    const staticOv = await geo.search("Acme Palo Alto Superhub", { limit: 2 });
+    assert.equal(staticOv.results[0].shard_id, "overlay:acme_static");
+    assert.equal(staticOv.results[0].properties?.chargers, "16");
+    const nearStatic = await geo.nearby({
+      lat: 37.4342,
+      lon: -122.1325,
+      radius_m: 500,
+      category: "charger",
+      includePlanet: false,
+    });
+    assert.equal(nearStatic.results[0].name, "Acme Palo Alto Superhub");
+    geo.clearOverlays();
+  }
+
+  const relPlanet = await geo.nearby("stations within 2km of 10 Downing Street, London", { limit: 5 });
+  assert.ok(relPlanet.anchor_label?.includes("10 Downing Street"));
+  assert.ok(relPlanet.results.some((r) => r.name.includes("Westminster Underground Station")));
+  assert.ok(!relPlanet.results.some((r) => r.name.toLowerCase().includes("training")));
+  console.log("  [OK] Overlays+Nb:", `${relPlanet.results[0].name} (${relPlanet.results[0].distance_m}m @ ${relPlanet.results[0].bearing_deg}°, ${relPlanet.elapsed_ms} ms)`);
+
   // Verify non-blocking background `warm()` populates transport cache so subsequent search makes 0 HTTP requests
   const warmRes = await geo.warm(["H3B 2Y5", { type: "timezone", lat: 37.7749, lon: -122.4194 }], {
     delayMs: 0,
@@ -218,4 +385,5 @@ try {
   console.log("ALL JS SDK TESTS PASSED!");
 } finally {
   server.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 }

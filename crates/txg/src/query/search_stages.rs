@@ -12,6 +12,10 @@ use texspace_text::query_parse::*;
 use crate::codec::{BlockRef, hn_sort_key};
 use crate::format::*;
 use super::cache::TxgCache;
+use super::fuzzy::{
+    early_transposition_variants, find_neighbor_str_fences, fuzzy_find_in_sorted_rows_weighted,
+    is_fuzzy_eligible,
+};
 use super::house::*;
 use super::router::SpanCandidate;
 use super::types::*;
@@ -42,9 +46,25 @@ pub(super) fn stage_load_attrs_and_macros(
 ) -> Result<AttrMacroStage> {
     let mut shard_attr_hits: Vec<Vec<MatchedAmr>> = Vec::with_capacity(roots.len());
     let mut shard_macros: Vec<Vec<TxgAdmin>> = Vec::with_capacity(roots.len());
+    let skip_long_span = |sc: &SpanCandidate| -> bool {
+        if sc.len < 4 {
+            return false;
+        }
+        let first_is_hn = tokens
+            .get(sc.start)
+            .is_some_and(|t| !t.is_empty() && t.len() <= 5 && t.bytes().all(|b| b.is_ascii_digit()));
+        let has_zip = (sc.start..(sc.start + sc.len).min(tokens.len())).any(|idx| {
+            let t = &tokens[idx];
+            t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit())
+        });
+        first_is_hn || has_zip
+    };
     for (sp, root) in roots {
         let mut needed_fences: Vec<BlockRef> = Vec::new();
         for sc in spans {
+            if skip_long_span(sc) {
+                continue;
+            }
             for (lk, _, _, _) in &sc.lookups {
                 if let Some(f) = find_str_fence(&root.attr_fences, lk) {
                     if !needed_fences.contains(&f.block) {
@@ -68,42 +88,196 @@ pub(super) fn stage_load_attrs_and_macros(
 
         let mut matched_amrs: Vec<MatchedAmr> = Vec::new();
         if missing.is_empty() {
-            let lookup_row = |key: &str| -> Option<AttrRow> {
+            let lookup_row = |key: &str, bmap: &HashMap<u64, Vec<AttrRow>>| -> Option<AttrRow> {
                 let f = find_str_fence(&root.attr_fences, key)?;
-                let rows = block_map.get(&f.block.offset)?;
+                let rows = bmap.get(&f.block.offset)?;
                 let idx = rows.binary_search_by(|r| r.norm.as_str().cmp(key)).ok()?;
                 Some(rows[idx].clone())
             };
+            let lookup_fuzzy =
+                |key: &str, bmap: &HashMap<u64, Vec<AttrRow>>| -> Option<(AttrRow, usize, f64)> {
+                    if !is_fuzzy_eligible(key) {
+                        return None;
+                    }
+                    let mut blocks_to_scan: Vec<BlockRef> = Vec::with_capacity(3);
+                    if let Some(f) = find_str_fence(&root.attr_fences, key) {
+                        blocks_to_scan.push(f.block);
+                    }
+                    for nf in find_neighbor_str_fences(&root.attr_fences, key) {
+                        if !blocks_to_scan.contains(&nf.block) {
+                            blocks_to_scan.push(nf.block);
+                        }
+                    }
+                    let mut best: Option<(AttrRow, usize, f64, u64)> = None;
+                    for bref in blocks_to_scan {
+                        let Some(rows) = bmap.get(&bref.offset) else {
+                            continue;
+                        };
+                        if let Some((idx, dist, score, w)) = fuzzy_find_in_sorted_rows_weighted(
+                            rows,
+                            key,
+                            |r| r.norm.as_str(),
+                            |r| r.entity_count as u64,
+                        ) {
+                            let better = match &best {
+                                None => true,
+                                Some((_, bdist, bscore, bw)) => {
+                                    dist < *bdist
+                                        || (dist == *bdist
+                                            && (w > *bw || (w == *bw && score > *bscore)))
+                                }
+                            };
+                            if better {
+                                best = Some((rows[idx].clone(), dist, score, w));
+                            }
+                        }
+                    }
+                    best.map(|(r, dist, score, _)| (r, dist, score))
+                };
+
+            // Compute bitmask of query tokens already covered by an exact shard ATTR hit so we
+            // never pay an extra neighbor/transposition RTT on clean exact-match addresses!
+            let mut exact_covered_mask = 0u64;
             for sc in spans {
-                if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm) {
+                if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
+                    || skip_long_span(sc)
+                {
                     continue;
                 }
+                if sc
+                    .lookups
+                    .iter()
+                    .any(|(lk, _, _, _)| lookup_row(lk, &block_map).is_some())
+                {
+                    exact_covered_mask |= sc.mask;
+                }
+            }
 
-                let mut matched_primary = false;
-                let mut matched_fallback = false;
-                let mut seen_norms: Vec<String> = Vec::new();
-                for (lk, text_score, is_exact, is_coemit) in &sc.lookups {
-                    if !*is_coemit && (matched_primary || matched_fallback) {
+            // Fallback probe for cross-fence typos (`"mision st"` vs `"mission st"`,
+            // `"califronia"` vs `"california"`) and early-char transpositions (`"lnodon"`).
+            let mut trans_fences: Vec<BlockRef> = Vec::new();
+            for sc in spans {
+                if sc.len > 2
+                    || should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
+                    || !is_fuzzy_eligible(&sc.raw_norm)
+                {
+                    continue;
+                }
+                let exact_row = sc
+                    .lookups
+                    .iter()
+                    .find_map(|(lk, _, _, _)| lookup_row(lk, &block_map));
+                let has_uncovered_tok = (sc.mask & !exact_covered_mask) != 0;
+                let obscure_standalone = sc.len == tokens.len()
+                    && exact_row.as_ref().is_some_and(|r| r.entity_count <= 2);
+                if (exact_row.is_none() && has_uncovered_tok) || obscure_standalone {
+                    for nf in find_neighbor_str_fences(&root.attr_fences, &sc.raw_norm) {
+                        if !block_map.contains_key(&nf.block.offset)
+                            && !trans_fences.contains(&nf.block)
+                        {
+                            trans_fences.push(nf.block);
+                        }
+                    }
+                    if exact_row.is_none() && lookup_fuzzy(&sc.raw_norm, &block_map).is_none() {
+                        for tv in early_transposition_variants(&sc.raw_norm) {
+                            if let Some(f) = find_str_fence(&root.attr_fences, &tv) {
+                                if !block_map.contains_key(&f.block.offset)
+                                    && !trans_fences.contains(&f.block)
+                                {
+                                    trans_fences.push(f.block);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for bref in trans_fences {
+                if let Some(rows) =
+                    cache.get_shard_attr_block(sp, root.compression, bref, missing)?
+                {
+                    block_map.insert(bref.offset, rows);
+                }
+            }
+
+            if missing.is_empty() {
+                for sc in spans {
+                    if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
+                        || skip_long_span(sc)
+                    {
                         continue;
                     }
-                    if let Some(row) = lookup_row(lk) {
-                        if seen_norms.contains(&row.norm) {
+
+                    let mut matched_primary = false;
+                    let mut matched_fallback = false;
+                    let mut seen_norms: Vec<String> = Vec::new();
+                    for (lk, text_score, is_exact, is_coemit) in &sc.lookups {
+                        if !*is_coemit && (matched_primary || matched_fallback) {
                             continue;
                         }
-                        seen_norms.push(row.norm.clone());
-                        if *is_exact && !*is_coemit {
-                            matched_primary = true;
-                        } else if !*is_coemit {
-                            matched_fallback = true;
+                        if let Some(row) = lookup_row(lk, &block_map) {
+                            if seen_norms.contains(&row.norm) {
+                                continue;
+                            }
+                            seen_norms.push(row.norm.clone());
+                            if *is_exact && !*is_coemit {
+                                matched_primary = true;
+                            } else if !*is_coemit {
+                                matched_fallback = true;
+                            }
+                            matched_amrs.push(MatchedAmr {
+                                start: sc.start,
+                                len: sc.len,
+                                mask: sc.mask,
+                                text_score: *text_score,
+                                exact: *is_exact,
+                                row,
+                            });
                         }
-                        matched_amrs.push(MatchedAmr {
-                            start: sc.start,
-                            len: sc.len,
-                            mask: sc.mask,
-                            text_score: *text_score,
-                            exact: *is_exact,
-                            row,
-                        });
+                    }
+
+                    // Typo-tolerant fallback in alphabetical `ATTR` blocks (+ neighbor / early transposition)
+                    // plus standalone obscure-village typo co-emit (`"san fransisco"` -> `"san francisco"`).
+                    let obscure_standalone = sc.len == tokens.len()
+                        && matched_amrs
+                            .last()
+                            .is_some_and(|m| m.mask == sc.mask && m.row.entity_count <= 2);
+                    let has_uncovered_tok = (sc.mask & !exact_covered_mask) != 0;
+                    if (((!matched_primary && !matched_fallback) && has_uncovered_tok)
+                        || obscure_standalone)
+                        && sc.len <= 3
+                        && is_fuzzy_eligible(&sc.raw_norm)
+                    {
+                        let fuzzy_hit = lookup_fuzzy(&sc.raw_norm, &block_map)
+                            .map(|(r, _, s)| (r, s))
+                            .or_else(|| {
+                                if !matched_primary && !matched_fallback && sc.len <= 2 {
+                                    early_transposition_variants(&sc.raw_norm)
+                                        .into_iter()
+                                        .find_map(|tv| {
+                                            lookup_row(&tv, &block_map)
+                                                .map(|r| (r, 0.89))
+                                                .or_else(|| {
+                                                    lookup_fuzzy(&tv, &block_map)
+                                                        .map(|(r, _, s)| (r, s))
+                                                })
+                                        })
+                                } else {
+                                    None
+                                }
+                            });
+                        if let Some((row, score)) = fuzzy_hit {
+                            let allow = !obscure_standalone || row.entity_count >= 10;
+                            if allow && !seen_norms.contains(&row.norm) {
+                                matched_amrs.push(MatchedAmr {
+                                    start: sc.start,
+                                    len: sc.len,
+                                    mask: sc.mask,
+                                    text_score: score,
+                                    exact: false,
+                                    row,
+                                });
+                            }
+                        }
                     }
                 }
             }
@@ -126,15 +300,13 @@ pub(super) fn stage_plan_interps(
     for ((sp, root), amrs) in roots.iter().zip(shard_attr_hits.iter()) {
         let mut interps = run_texspace_dfs(amrs, 24);
         if let Some(best_cov) = interps.first().map(|i| i.mask.count_ones()) {
-            let min_cov = if best_cov >= 4 {
-                best_cov.saturating_sub(2)
-            } else if best_cov >= 2 {
+            let min_cov = if best_cov >= 3 {
                 best_cov.saturating_sub(1)
             } else {
                 1
             };
             interps.retain(|i| i.mask.count_ones() >= min_cov);
-            interps.truncate(10);
+            interps.truncate(7);
         }
 
         let mut entity_ids: BTreeSet<u32> = BTreeSet::new();
@@ -174,7 +346,13 @@ pub(super) fn stage_plan_interps(
                         if !(has_narrow_amr && is_ultra_broad) {
                             let start = *first_block as usize;
                             let end = (start + *block_count as usize).min(root.post_blocks.len());
-                            let max_chunks = if row.entity_count <= 4_000 { 8 } else { 3 };
+                            let max_chunks = if row.entity_count <= 500 {
+                                6
+                            } else if row.entity_count <= 4_000 {
+                                4
+                            } else {
+                                2
+                            };
                             let mut fetched_chunks = 0usize;
                             for pb in &root.post_blocks[start..end] {
                                 if !block_overlaps_ranges(
@@ -197,7 +375,7 @@ pub(super) fn stage_plan_interps(
                                     for (c, hid) in pairs {
                                         if cell_overlaps_ranges(c, &focus_ranges) {
                                             hids.insert(hid);
-                                            if hids.len() >= 64 {
+                                            if hids.len() >= 48 {
                                                 break;
                                             }
                                         }
@@ -209,7 +387,12 @@ pub(super) fn stage_plan_interps(
                         }
                     }
                 }
-                let vec_hids: Vec<u32> = hids.into_iter().take(48).collect();
+                let hid_cap = if has_narrow_amr && row.entity_count > 200 {
+                    24
+                } else {
+                    40
+                };
+                let vec_hids: Vec<u32> = hids.into_iter().take(hid_cap).collect();
                 for &hid in &vec_hids {
                     entity_ids.insert(hid);
                 }
@@ -431,12 +614,17 @@ pub(super) fn stage_load_addrs_and_locals(
                             .then_with(|| a.hilbert_id.cmp(&b.hilbert_id))
                     });
                 }
-                for st in street_segs.into_iter().take(16) {
-                    if shard_street_budget >= 64 {
+                let mut seen_street_in_shard: HashSet<u32> = HashSet::new();
+                for (seg_idx, st) in street_segs.into_iter().take(10).enumerate() {
+                    if shard_street_budget >= 24 {
                         break;
                     }
+                    if !seen_street_in_shard.insert(st.hilbert_id) {
+                        continue;
+                    }
                     shard_street_budget += 1;
-                    for &k in adj_hn_keys.iter().take(3) {
+                    let key_cap = if seg_idx < 4 { 3 } else { 1 };
+                    for &k in adj_hn_keys.iter().take(key_cap) {
                         addr_lookups.insert((si, st.hilbert_id, k));
                     }
                 }
@@ -465,9 +653,11 @@ pub(super) fn stage_load_addrs_and_locals(
     // Fetch `ADDR` blocks + local `ADMIN` blocks in parallel!
     let mut addr_by_street: HashMap<(usize, u32), Vec<TxgAddr>> = HashMap::new();
     let mut seen_addr_blocks: HashSet<(usize, u64)> = HashSet::new();
-    for &(si, street_hid, hn_key) in &addr_lookups {
+    let dense_addr_fanout = addr_lookups.len() > 14;
+    for (lookup_idx, &(si, street_hid, hn_key)) in addr_lookups.iter().enumerate() {
         let (sp, root) = &roots[si];
-        let fences = root.find_addr_blocks(street_hid, Some(hn_key), 2);
+        let max_addr_blks = if dense_addr_fanout && lookup_idx >= 6 { 1 } else { 2 };
+        let fences = root.find_addr_blocks(street_hid, Some(hn_key), max_addr_blks);
         for af in fences {
             if !seen_addr_blocks.insert((si, af.block.offset)) {
                 continue;

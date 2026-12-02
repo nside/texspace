@@ -9,8 +9,10 @@ use texspace_text::query_parse::*;
 
 use crate::codec::NO_ADMIN;
 use crate::format::*;
+use crate::overlay::collect_overlay_search_hits;
 use super::admin::*;
 use super::cache::TxgCache;
+use super::fuzzy::{damerau_levenshtein_bounded, is_fuzzy_eligible};
 use super::house::*;
 use super::rank::*;
 use super::router::*;
@@ -63,6 +65,7 @@ pub fn step_search(
             polygon: loc.polygon,
             geometry,
             zoom: loc.zoom,
+            properties: None,
         };
         return Ok(Step::Done(TxgSearchResponse {
             query: query.to_string(),
@@ -90,8 +93,9 @@ pub fn step_search(
     let spans = build_query_spans(&tokens, unit_mask, paren_mask);
     let query_postcodes = extract_query_postcodes(&tokens, unit_mask);
 
-    // Stage 1: Resolve target shard(s).
+    // Stage 1: Resolve target shard(s) + collect mounted overlay hits in parallel!
     let mut missing: Vec<RangeReq> = Vec::new();
+    let overlay_hits = collect_overlay_search_hits(cache, trimmed, opts, false, &mut missing)?;
     let target_shards: Vec<(String, Option<u32>)> = match target {
         TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
         TxgTarget::Routed { router_path } => {
@@ -121,6 +125,9 @@ pub fn step_search(
             routed
         }
     };
+    if !missing.is_empty() {
+        return Ok(Step::NeedRanges(missing));
+    }
 
     // Stage 2: Load shard root(s) in parallel.
     let mut roots: Vec<(String, ShardRoot)> = Vec::new();
@@ -370,6 +377,7 @@ pub fn step_search(
                         polygon: None,
                         geometry: None,
                         zoom: Some(16.0),
+                        properties: None,
                     });
                     emitted_address = true;
                 }
@@ -590,6 +598,7 @@ pub fn step_search(
                                 polygon: None,
                                 geometry: None,
                                 zoom: None,
+                                properties: None,
                             });
                             emitted_address = true;
                         }
@@ -802,6 +811,7 @@ pub fn step_search(
                         polygon: None,
                         geometry,
                         zoom: None,
+                        properties: None,
                     });
                 }
             }
@@ -821,7 +831,13 @@ pub fn step_search(
                 && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
             if !is_iata && q_norm.len() >= 3 {
                 for admin in macros {
-                    if normalize_attribute(&admin.name) != q_norm {
+                    let admin_norm = normalize_attribute(&admin.name);
+                    let exact_admin = admin_norm == q_norm;
+                    let fuzzy_admin = !exact_admin
+                        && admin.popularity() >= 0.72
+                        && is_fuzzy_eligible(&q_norm)
+                        && damerau_levenshtein_bounded(&q_norm, &admin_norm, 1) == Some(1);
+                    if !exact_admin && !fuzzy_admin {
                         continue;
                     }
                     let mut comps = resolve_txg_admin_for_point(macros, locals, admin.lat, admin.lon);
@@ -860,7 +876,17 @@ pub fn step_search(
                         .geometry
                         .as_ref()
                         .and_then(|g| geometry_to_compact_geojson(g, 16));
-                    let ent_bonus = 2.5 + admin.popularity() * 3.8 + 1.8 + 0.8 + (tokens.len() as f64).min(4.0) * 0.35;
+                    let ent_bonus = 2.5
+                        + admin.popularity() * 3.8
+                        + if exact_admin {
+                            1.8
+                        } else if admin.popularity() >= 0.75 {
+                            3.0
+                        } else {
+                            1.4
+                        }
+                        + 0.8
+                        + (tokens.len() as f64).min(4.0) * 0.35;
                     let (score, confidence) = score_candidate(&ScoreInputs {
                         coverage: 1.0,
                         idf_sum: 8.0,
@@ -872,9 +898,27 @@ pub fn step_search(
                         postcode_adj: 0.0,
                         fine_unit_adj: 0.0,
                         dir_adj: 0.0,
-                        avg_text_score: 1.0,
-                        min_text_score: 1.0,
-                        exact_amr_ratio: 1.0,
+                        avg_text_score: if exact_admin {
+                            1.0
+                        } else if admin.popularity() >= 0.75 {
+                            0.96
+                        } else {
+                            0.92
+                        },
+                        min_text_score: if exact_admin {
+                            1.0
+                        } else if admin.popularity() >= 0.75 {
+                            0.96
+                        } else {
+                            0.92
+                        },
+                        exact_amr_ratio: if exact_admin {
+                            1.0
+                        } else if admin.popularity() >= 0.75 {
+                            0.95
+                        } else {
+                            0.75
+                        },
                         focus_bias: focus_proximity_bias(focus_pt, admin.lat, admin.lon),
                         dropped_zip_penalty: 0.0,
                         conflicting_count: 0,
@@ -908,6 +952,7 @@ pub fn step_search(
                         polygon: None,
                         geometry,
                         zoom: None,
+                        properties: None,
                     });
                 }
             }
@@ -993,10 +1038,12 @@ pub fn step_search(
                 polygon: None,
                 geometry: None,
                 zoom: None,
+                properties: None,
             });
         }
     }
 
+    candidates.extend(overlay_hits);
     let results = dedup_ranked_hits(candidates, limit);
 
     Ok(Step::Done(TxgSearchResponse {

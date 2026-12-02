@@ -4,8 +4,8 @@
  */
 
 const TXG_BASE = "https://shards.texspace.dev/txg/v2";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=20", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=20", import.meta.url).href;
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=24", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=24", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,10 Downing Street, London, SW1A 2AA

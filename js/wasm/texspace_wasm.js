@@ -180,6 +180,15 @@ export class TxgClient {
         wasm.__wbg_txgclient_free(ptr, 0);
     }
     /**
+     * Register a static HTTP-Range `TXGO` private overlay archive path or absolute URL.
+     * @param {string} path
+     */
+    addOverlayPath(path) {
+        const ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.txgclient_addOverlayPath(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
      * Reset per-query telemetry counters before starting a new query loop.
      */
     beginQuery() {
@@ -202,10 +211,64 @@ export class TxgClient {
         }
     }
     /**
+     * Clear all registered static `TXGO` overlay paths.
+     */
+    clearOverlayPaths() {
+        wasm.txgclient_clearOverlayPaths(this.__wbg_ptr);
+    }
+    /**
      * Mark one parallel `Promise.all` fetch round complete (increments `rtt_rounds`).
      */
     finishRound() {
         wasm.txgclient_finishRound(this.__wbg_ptr);
+    }
+    /**
+     * Mount a GeoJSON `FeatureCollection` or `.geojsonl` string directly in RAM (0 CLI, 0 RTTs).
+     * @param {string} name
+     * @param {string} geojson_str
+     * @returns {number}
+     */
+    mountGeoJson(name, geojson_str) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(geojson_str, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.txgclient_mountGeoJson(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
+     * Mount an ephemeral in-memory array of private site objects (JSON array of `OverlaySiteInput`).
+     * @param {string} name
+     * @param {string} sites_json
+     * @returns {number}
+     */
+    mountOverlayJson(name, sites_json) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(sites_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.txgclient_mountOverlayJson(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
     }
     /**
      * Supply fetched bytes for one `RangeReq` emitted by `step*Json()`.
@@ -277,6 +340,77 @@ export class TxgClient {
             return getStringFromWasm0(ret[0], ret[1]);
         } finally {
             wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
+     * Advance a unified parallel Sans-I/O spatial enrichment step (`reverse` + `timezone` +
+     * `spatial` + arbitrary static `TXGL` polygon `layers`).
+     * @param {number} lat
+     * @param {number} lon
+     * @param {string} spec_json
+     * @returns {string}
+     */
+    stepEnrichJson(lat, lon, spec_json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const val2 = +lat;
+            const val3 = +lon;
+            const ptr0 = passStringToWasm0(spec_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepEnrichJson(this.__wbg_ptr, val2, val3, ptr0, len0);
+            deferred4_0 = ret[0];
+            deferred4_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O serverless point-in-polygon lookup against any static `TXGL` archive.
+     * @param {string} layer_path
+     * @param {number} lat
+     * @param {number} lon
+     * @param {boolean} include_geometry
+     * @param {number} max_matches
+     * @returns {string}
+     */
+    stepLayerLookupJson(layer_path, lat, lon, include_geometry, max_matches) {
+        let deferred6_0;
+        let deferred6_1;
+        try {
+            const val2 = +lat;
+            const val3 = +lon;
+            const val4 = +include_geometry;
+            const val5 = +max_matches;
+            const ptr0 = passStringToWasm0(layer_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepLayerLookupJson(this.__wbg_ptr, ptr0, len0, val2, val3, val4, val5);
+            deferred6_0 = ret[0];
+            deferred6_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O serverless nearby or relational spatial search step across planet
+     * shards and mounted private overlays (`TXGO` + in-memory mounts).
+     * @param {string} req_json
+     * @returns {string}
+     */
+    stepNearbyJson(req_json) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepNearbyJson(this.__wbg_ptr, ptr0, len0);
+            deferred2_0 = ret[0];
+            deferred2_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
     }
     /**
@@ -416,6 +550,17 @@ export class TxgClient {
         } finally {
             wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
         }
+    }
+    /**
+     * Unmount an in-memory overlay (or remove a static `TXGO` overlay path) by name.
+     * @param {string} name
+     * @returns {boolean}
+     */
+    unmountOverlay(name) {
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.txgclient_unmountOverlay(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
 }
 if (Symbol.dispose) TxgClient.prototype[Symbol.dispose] = TxgClient.prototype.free;

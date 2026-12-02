@@ -5,6 +5,8 @@
 
 pub mod codec;
 pub mod format;
+pub mod layer;
+pub mod overlay;
 pub mod query;
 pub mod tz;
 pub mod writer;
@@ -22,14 +24,24 @@ pub use format::{
     ShardRoot,
 };
 pub use query::{
-    RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgPrefetchResponse,
-    TxgQueryOptions, TxgReverseHit, TxgReverseResponse, TxgSearchResponse, TxgStructuredHit,
-    TxgStructuredQuery, TxgStructuredResponse, TxgTarget, TxgVerifyResponse, run_sync,
-    step_autocomplete, step_prefetch, step_reverse, step_search, step_structured, step_verify,
+    RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgNearbyHit, TxgNearbyRequest,
+    TxgNearbyResponse, TxgPrefetchResponse, TxgQueryOptions, TxgReverseHit, TxgReverseResponse,
+    TxgSearchResponse, TxgStructuredHit, TxgStructuredQuery, TxgStructuredResponse, TxgTarget,
+    TxgVerifyResponse, run_sync, step_autocomplete, step_nearby, step_prefetch, step_reverse,
+    step_search, step_structured, step_verify,
+};
+pub use overlay::{
+    MAGIC_OVERLAY, OverlaySiteInput, OverlayWriteStats, pack_sites_to_overlay_txg,
+    parse_overlay_geojson, write_overlay_txg,
 };
 pub use tz::{
     MAGIC_TZ, TxgTimezoneResponse, TzPolyInput, TzWriteStats, TzZoneInput, step_timezone,
     write_tz_txg,
+};
+pub use layer::{
+    LayerFeatureInput, LayerWriteStats, MAGIC_LAYER, TxgEnrichResponse, TxgEnrichSpec,
+    TxgLayerMatch, TxgLayerResponse, pack_geojson_to_layer_txg, step_enrich, step_layer_lookup,
+    write_layer_txg,
 };
 pub use writer::{
     RouterWriteStats, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,
@@ -58,10 +70,13 @@ impl RangeSource for FileRangeSource {
     fn read_ranges(&self, reqs: &[RangeReq]) -> Result<Vec<Vec<u8>>> {
         let mut out = Vec::with_capacity(reqs.len());
         for req in reqs {
-            let full = if self.base_dir.is_file() {
+            let req_path = Path::new(&req.path);
+            let full = if req_path.is_absolute() {
+                req_path.to_path_buf()
+            } else if self.base_dir.is_file() {
                 self.base_dir.clone()
             } else {
-                self.base_dir.join(&req.path)
+                self.base_dir.join(req_path)
             };
             let mut f = File::open(&full)
                 .map_err(|e| anyhow!("failed to open TXG archive {}: {e}", full.display()))?;
@@ -398,6 +413,99 @@ mod tests {
         .unwrap();
         assert_eq!(rev.results[0].apn.as_deref(), Some("6272-015B"));
         assert_eq!(rev.results[0].components.locality.as_deref(), Some("San Francisco"));
+
+        // 6. Zero-CLI in-memory GeoJSON private overlay fusion into search, autocomplete, reverse & relational nearby!
+        let gj = serde_json::json!({
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": "WH-42",
+                    "properties": {
+                        "name": "Acme Excelsior Warehouse",
+                        "category": "warehouse",
+                        "address": "4850 Mission St, San Francisco, CA",
+                        "dock_doors": 12
+                    },
+                    "geometry": { "type": "Point", "coordinates": [-122.4371, 37.7209] }
+                }
+            ]
+        })
+        .to_string();
+        assert_eq!(cache.mount_geojson("acme", &gj).unwrap(), 1);
+
+        let ov_search = run_sync(&mut cache, &source, |c| {
+            step_search(&target, c, "Acme Excelsior Warehouse", &TxgQueryOptions::default())
+        })
+        .unwrap();
+        assert_eq!(ov_search.results[0].shard_id, "overlay:acme");
+        assert_eq!(
+            ov_search.results[0].properties.as_ref().unwrap()["dock_doors"].as_i64(),
+            Some(12)
+        );
+
+        let near = run_sync(&mut cache, &source, |c| {
+            step_nearby(
+                &target,
+                c,
+                &TxgNearbyRequest {
+                    query: Some("warehouses within 2km of 4865 Mission St, San Francisco 94112".into()),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+        assert_eq!(near.count, 1);
+        assert_eq!(near.results[0].name, "Acme Excelsior Warehouse");
+        assert_eq!(near.results[0].shard_id, "overlay:acme");
+        assert!(near.results[0].distance_m < 100.0);
+
+        // 7. Custom TXGL polygon layer + unified parallel `step_enrich`!
+        let layer_path = dir.join("zones.txg");
+        write_layer_txg(
+            &layer_path,
+            "delivery_zones",
+            "SF test zones",
+            &[LayerFeatureInput {
+                id: "SF-SOUTH".into(),
+                properties: serde_json::json!({ "zone": "SF-SOUTH", "sla_mins": 25 }),
+                polygons: vec![Polygon::new(
+                    LineString::from(vec![
+                        coord! { x: -122.46, y: 37.70 },
+                        coord! { x: -122.41, y: 37.70 },
+                        coord! { x: -122.41, y: 37.74 },
+                        coord! { x: -122.46, y: 37.74 },
+                        coord! { x: -122.46, y: 37.70 },
+                    ]),
+                    vec![],
+                )],
+            }],
+            None,
+        )
+        .unwrap();
+        let enriched = run_sync(&mut cache, &source, |c| {
+            step_enrich(
+                &target,
+                c,
+                sf_lat,
+                sf_lon,
+                &TxgEnrichSpec {
+                    reverse: true,
+                    timezone: false,
+                    spatial: true,
+                    layers: vec!["zones.txg".into()],
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+        assert_eq!(
+            enriched.reverse.as_ref().unwrap().apn.as_deref(),
+            Some("6272-015B")
+        );
+        assert!(enriched.spatial.is_some());
+        assert_eq!(enriched.layers["delivery_zones"].len(), 1);
+        assert_eq!(enriched.layers["delivery_zones"][0].id, "SF-SOUTH");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

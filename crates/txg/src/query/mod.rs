@@ -10,7 +10,9 @@
 mod admin;
 mod autocomplete;
 mod cache;
+pub(crate) mod fuzzy;
 mod house;
+mod nearby;
 mod rank;
 mod reverse;
 mod router;
@@ -22,6 +24,7 @@ mod verify;
 
 pub use autocomplete::step_autocomplete;
 pub use cache::{TxgCache, run_sync};
+pub use nearby::{TxgNearbyHit, TxgNearbyRequest, TxgNearbyResponse, step_nearby};
 pub use reverse::step_reverse;
 pub use search::step_search;
 pub use structured::{
