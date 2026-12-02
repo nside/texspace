@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTTP REST API Reference — texspace Docs</title>
+  <meta name="description" content="Pelias-compatible GeoJSON and compact JSON REST endpoints exposed by texspace serve — search, verify, autocomplete, reverse, nearby, batch, GeoIP, timezone, OpenAPI 3.1, and /llms.txt." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/reference/http-api" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/reference/http-api" />
+  <meta property="og:title" content="HTTP REST API Reference — texspace Docs" />
+  <meta property="og:description" content="Pelias-compatible GeoJSON and compact JSON REST endpoints exposed by texspace serve — search, verify, autocomplete, reverse, nearby, batch, GeoIP, timezone, OpenAPI 3.1, and /llms.txt." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/reference/http-api" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link active" href="/docs/reference/http-api" aria-current="page">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Reference</span></nav>
+        <div class="docs-eyebrow">Technical Reference · HTTP API</div>
+        <h1>HTTP REST API Reference (<code>texspace serve</code>)</h1>
+<p>When self-hosting the local engine via <code>texspace serve --db &lt;DIR&gt; --port 4000</code>, <code>texspace</code> exposes Pelias-compatible GeoJSON endpoints by default, plus <code>?format=compact</code> (~70% smaller JSON for APIs and AI agents), live OpenAPI 3.1 (<code>/openapi.json</code>), and agent discovery (<code>/llms.txt</code>).</p>
+<p>A public demo server is also available at <code>https://api.texspace.dev</code>.</p>
+<h2 id="endpoint-summary">Endpoint Summary<a class="heading-anchor" href="#endpoint-summary" aria-label="Link to Endpoint Summary">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Method &amp; Path</th><th>Description</th><th>Key Parameters</th></tr></thead><tbody><tr><td><code>GET /v1/search</code></td><td>Freeform geocoding (addresses, APNs, intersections, POIs, coords)</td><td><code>text</code>, <code>size</code>, <code>profile</code>, <code>focus.point.lat</code>, <code>focus.point.lon</code>, <code>focus.ip</code>, <code>boundary.rect.*</code>, <code>format=compact</code></td></tr><tr><td><code>GET | POST /v1/search/structured</code></td><td>Field-level geocoding with <code>field_conflicts</code></td><td><code>housenumber</code>, <code>street</code>, <code>unit</code>, <code>locality</code>, <code>region</code>, <code>postalcode</code>, <code>apn</code>, <code>address</code>, <code>profile</code>, <code>format</code></td></tr><tr><td><code>GET | POST /v1/verify</code></td><td>Address verification, deliverability, formatted lines &amp; corrections</td><td><code>text</code> (or JSON <code>{ &quot;query&quot;: &quot;...&quot; }</code>), <code>focus.point.lat/lon</code>, <code>focus.ip</code></td></tr><tr><td><code>GET /v1/autocomplete</code></td><td>Sub-5ms checkout typeahead with <code>highlights</code> &amp; <code>components</code></td><td><code>text</code>, <code>size</code>, <code>focus.point.lat</code>, <code>focus.point.lon</code>, <code>focus.ip</code>, <code>format=compact</code></td></tr><tr><td><code>GET /v1/reverse</code></td><td>4-tier reverse geocoding (<code>Parcel -&gt; Rooftop -&gt; POI/Street -&gt; Admin</code>)</td><td><code>point.lat</code>, <code>point.lon</code>, <code>size</code>, <code>boundary.circle.radius</code>, <code>format=compact</code></td></tr><tr><td><code>GET | POST /v1/nearby</code></td><td>Relational proximity &amp; directional search (<code>within 2km of</code>, <code>200m north of</code>)</td><td><code>q</code>, <code>what</code>, <code>anchor</code>, <code>point.lat</code>, <code>point.lon</code>, <code>radius_m</code>, <code>direction</code>, <code>size</code>, <code>format=compact</code></td></tr><tr><td><code>POST /v1/batch</code></td><td>Rayon-parallel bulk geocoding (up to 10,000 queries/request)</td><td>JSON <code>{ &quot;queries&quot;: [...], &quot;limit&quot;: 1, &quot;profile&quot;: &quot;balanced&quot;, &quot;focus_ip&quot;: &quot;auto&quot; | &quot;off&quot; | &quot;&lt;ip&gt;&quot; }</code></td></tr><tr><td><code>GET /v1/geoip</code></td><td>Sub-0.05ms offline IPv4/IPv6 + ASN + timezone lookup</td><td><code>ip</code> (omit to geolocate request IP via <code>CF-Connecting-IP</code> / <code>X-Forwarded-For</code> / socket)</td></tr><tr><td><code>POST /v1/geoip/batch</code></td><td>Parallel bulk offline GeoIP</td><td>JSON <code>{ &quot;ips&quot;: [&quot;8.8.8.8&quot;, &quot;1.1.1.1&quot;] }</code></td></tr><tr><td><code>GET /v1/timezone</code></td><td>Offline IANA timezone + DST + local time</td><td><code>lat</code> &amp; <code>lon</code> (or <code>point.lat</code>/<code>point.lon</code> or <code>location=lat,lon</code>), optional <code>timestamp</code></td></tr><tr><td><code>POST /v1/timezone/batch</code></td><td>Parallel bulk offline timezone lookup</td><td>JSON <code>{ &quot;points&quot;: [{ &quot;lat&quot;: 37.77, &quot;lon&quot;: -122.42 }] }</code></td></tr><tr><td><code>GET /v1/meta</code></td><td>Active shards, entity/parcel counts, bounding boxes, reload telemetry</td><td>—</td></tr><tr><td><code>GET /health</code></td><td>Liveness &amp; loaded shard health check</td><td>—</td></tr><tr><td><code>GET /openapi.json</code></td><td>Machine-readable OpenAPI 3.1 specification</td><td>—</td></tr><tr><td><code>GET /llms.txt</code></td><td>Concise agent discovery prompt</td><td>—</td></tr></tbody></table></div>
+<h2 id="example-requests">Example Requests<a class="heading-anchor" href="#example-requests" aria-label="Link to Example Requests">#</a></h2>
+<h3 id="search--compact-mode">Search &amp; Compact Mode<a class="heading-anchor" href="#search--compact-mode" aria-label="Link to Search &amp; Compact Mode">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pelias-compatible GeoJSON FeatureCollection
+curl &quot;https://api.texspace.dev/v1/search?text=2750+Middlefield+Rd+Palo+Alto+CA&amp;size=3&quot;
+
+# Compact JSON (~70% smaller — ideal for backends &amp; LLM tools)
+curl &quot;https://api.texspace.dev/v1/search?text=2750+Middlefield+Rd+Palo+Alto+CA&amp;size=3&amp;format=compact&quot;</code></pre></div>
+<h3 id="address-verification-post-v1verify">Address Verification (<code>POST /v1/verify</code>)<a class="heading-anchor" href="#address-verification-post-v1verify" aria-label="Link to Address Verification (POST /v1/verify)">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl -X POST https://api.texspace.dev/v1/verify \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{&quot;query&quot;:&quot;4865 Mission St Apt 4B 94112 Oakland&quot;}&#x27;</code></pre></div>
+<h3 id="parallel-batch-geocoding-post-v1batch">Parallel Batch Geocoding (<code>POST /v1/batch</code>)<a class="heading-anchor" href="#parallel-batch-geocoding-post-v1batch" aria-label="Link to Parallel Batch Geocoding (POST /v1/batch)">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl -X POST https://api.texspace.dev/v1/batch \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{
+    &quot;queries&quot;: [
+      &quot;2750 Middlefield Rd, Palo Alto, CA 94306&quot;,
+      &quot;10 Downing Street, London, SW1A 2AA&quot;,
+      &quot;4865 Mission St, San Francisco, CA 94112&quot;
+    ],
+    &quot;limit&quot;: 1,
+    &quot;profile&quot;: &quot;delivery&quot;
+  }&#x27;</code></pre></div>
+<h3 id="offline-geoip--iana-timezone">Offline GeoIP &amp; IANA Timezone<a class="heading-anchor" href="#offline-geoip--iana-timezone" aria-label="Link to Offline GeoIP &amp; IANA Timezone">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl &quot;https://api.texspace.dev/v1/geoip?ip=8.8.8.8&quot;
+curl &quot;https://api.texspace.dev/v1/timezone?lat=37.7749&amp;lon=-122.4194&quot;</code></pre></div>
+<h2 id="ranking-profiles-profile">Ranking Profiles (<code>profile=</code>)<a class="heading-anchor" href="#ranking-profiles-profile" aria-label="Link to Ranking Profiles (profile=)">#</a></h2>
+<p>Pass <code>profile=&lt;name&gt;</code> to <code>/v1/search</code>, <code>/v1/search/structured</code>, or <code>/v1/batch</code> to tune scoring for your product vertical:</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Profile</th><th>Behavior</th></tr></thead><tbody><tr><td><code>balanced</code> <em>(default)</em></td><td>Calibrated GBDT ranker balancing precision, coverage, and prominence.</td></tr><tr><td><code>delivery</code></td><td>Strongly prioritizes deliverable rooftop, parcel, and building pins; penalizes broad city/ZIP fallbacks.</td></tr><tr><td><code>real_estate</code></td><td>Boosts cadastral parcel polygons and APN/TMK matches.</td></tr><tr><td><code>consumer</code></td><td>Boosts popular landmarks, campuses, venues, and localities.</td></tr><tr><td><code>emergency</code></td><td>Prioritizes exact street intersections, addresses, and directional concordance.</td></tr></tbody></table></div>
+<h2 id="origin-ip-proximity-focus-focusip">Origin-IP Proximity Focus (<code>focus.ip</code>)<a class="heading-anchor" href="#origin-ip-proximity-focus-focusip" aria-label="Link to Origin-IP Proximity Focus (focus.ip)">#</a></h2>
+<p>When <code>geoip.db</code> is loaded in the data directory, <code>/v1/search</code>, <code>/v1/autocomplete</code>, and <code>/v1/nearby</code> automatically bias ambiguous results toward the caller&#x27;s city:</p>
+<ul>
+<li>Override per request with explicit <code>focus.point.lat</code> &amp; <code>focus.point.lon</code>, <code>focus.ip=&lt;ip&gt;</code>, or <code>focus.ip=off</code>.</li>
+<li>Disable server-wide via <code>--no-ip-focus</code>, <code>--ip-focus false</code>, or <code>TEXSPACE_IP_FOCUS=false</code>.</li>
+</ul>
+<h2 id="zero-downtime-hot-reload">Zero-Downtime Hot Reload<a class="heading-anchor" href="#zero-downtime-hot-reload" aria-label="Link to Zero-Downtime Hot Reload">#</a></h2>
+<p>When running <code>texspace update --db &lt;DIR&gt;</code> or <code>texspace sync-osm --db &lt;DIR&gt; --watch</code>, <code>texspace serve</code> automatically watches shard files (and handles <code>SIGHUP</code>) to atomically swap updated datasets and <code>osm_delta.db</code> with zero dropped connections.</p>
+<h2 id="related-references">Related References<a class="heading-anchor" href="#related-references" aria-label="Link to Related References">#</a></h2>
+<ul>
+<li><a href="/docs/reference/cli">CLI Reference</a> — Flags for <code>texspace serve</code>, <code>pull</code>, <code>update</code>, and <code>sync-osm</code>.</li>
+<li><a href="/docs/hosting-and-deployment">Hosting, Caching &amp; Self-Hosting</a> — Systemd, Docker, reverse proxy, and production deployment.</li>
+<li><a href="/docs/ai-agents-mcp">AI Agents &amp; MCP Guide</a> — Using <code>texspace mcp</code> alongside <code>/llms.txt</code> and <code>?format=compact</code>.</li>
+</ul>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/reference/cli"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">CLI Reference</span></a><a class="docs-pager-card docs-pager-next" href="/docs/reference/embedded"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">Embedded SDKs (Rust/Py/DuckDB)</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#endpoint-summary">Endpoint Summary</a></li><li><a class="docs-toc-link" href="#example-requests">Example Requests</a></li><li><a class="docs-toc-link depth-3" href="#search--compact-mode">Search &amp; Compact Mode</a></li><li><a class="docs-toc-link depth-3" href="#address-verification-post-v1verify">Address Verification (POST /v1/verify)</a></li><li><a class="docs-toc-link depth-3" href="#parallel-batch-geocoding-post-v1batch">Parallel Batch Geocoding (POST /v1/batch)</a></li><li><a class="docs-toc-link depth-3" href="#offline-geoip--iana-timezone">Offline GeoIP &amp; IANA Timezone</a></li><li><a class="docs-toc-link" href="#ranking-profiles-profile">Ranking Profiles (profile=)</a></li><li><a class="docs-toc-link" href="#origin-ip-proximity-focus-focusip">Origin-IP Proximity Focus (focus.ip)</a></li><li><a class="docs-toc-link" href="#zero-downtime-hot-reload">Zero-Downtime Hot Reload</a></li><li><a class="docs-toc-link" href="#related-references">Related References</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/reference/http-api.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

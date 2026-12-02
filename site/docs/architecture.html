@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Architecture &amp; Spatial-First Geocoding — texspace Docs</title>
+  <meta name="description" content="How texspace achieves higher geocoding accuracy than parse-first geocoders while running purely from static Hilbert-clustered byte-range files in WebAssembly." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/architecture" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/architecture" />
+  <meta property="og:title" content="Architecture &amp; Spatial-First Geocoding — texspace Docs" />
+  <meta property="og:description" content="How texspace achieves higher geocoding accuracy than parse-first geocoders while running purely from static Hilbert-clustered byte-range files in WebAssembly." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/architecture" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link active" href="/docs/architecture" aria-current="page">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Internals</span></nav>
+        <div class="docs-eyebrow">Internals · Architecture</div>
+        <h1>Architecture &amp; Spatial-First Geocoding</h1>
+<p>This document explains <strong>why</strong> <code>texspace</code> achieves higher accuracy than parse-first geocoders while running purely from static byte-range files in WebAssembly. For the byte-level archive layouts (<code>TXGR</code>, <code>TXGS</code>, <code>TXGZ</code>, <code>TXGL</code>, <code>TXGO</code>), see <a href="/docs/txg-format"><code>TXG_SPEC.md</code></a>.</p>
+<hr />
+<h2 id="1-spatial-first-intersection-vs-parse-first-geocoders">1. Spatial-First Intersection vs. Parse-First Geocoders<a class="heading-anchor" href="#1-spatial-first-intersection-vs-parse-first-geocoders" aria-label="Link to 1. Spatial-First Intersection vs. Parse-First Geocoders">#</a></h2>
+<p>Traditional open-source geocoders (<code>libpostal</code> / Pelias / Nominatim) follow a <strong>parse-first</strong> pipeline:</p>
+<ol>
+<li>Run an NLP tagger to guess <code>{housenumber, street, city, state, postcode}</code>.</li>
+<li>Issue structured queries against Elasticsearch or PostgreSQL using those guessed labels.</li>
+</ol>
+<p>When a user enters a swapped field, an ambiguous city/street collision (<code>&quot;Washington St, Lincoln&quot;</code>), a wrong city alongside a valid ZIP (<code>&quot;4865 Mission St Apt 4B 94112 Oakland&quot;</code>), or messy scraped web text, an early tagging mistake cascades into a complete miss or false city fallback.</p>
+<p><code>texspace</code> implements <strong>TEXSPACE</strong> (<em>Robust Location Search from Text Queries</em>, Sengar et al., ACMGIS &#x27;07): <strong>intersect spatial footprints first, classify fields second</strong>:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">text</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>raw query
+  ├─ 0-RTT fast path: direct coords, DMS/DDM, S2, H3, Slippy z/x/y, Quadkey, Geohash, Plus Code, WKT, geo:, map URLs
+  ├─ normalize text + extract sub-premise/unit/PO Box + mask parentheticals + non-Latin romanization
+  ├─ Stage 1 (router.txg, 384 KiB root cached in 1 RTT):
+  │    exact span bitmasks + global admin prominence + bounded Damerau-Levenshtein typo rescue
+  ├─ Stage 2-3 (selected shard(s) in parallel):
+  │    load ATTR leaf blocks + ADMIN_MACRO polygon block (and any mounted TXGO private overlays)
+  ├─ Stage 4 (in-RAM S2 CellUnion DFS):
+  │    galloping S2 CellUnion intersection across non-overlapping query token spans -&gt; top compact spatial focuses
+  ├─ Stage 5-6 (Hilbert-clustered ENTS + ADDR + local ADMIN):
+  │    resolve 4-tier address precision: parcel -&gt; rooftop -&gt; building-snapped -&gt; parity-aware interpolation
+  └─ Stage 7 (GBDT Ranker + Platt Calibration):
+       score coverage, compactness, directional/postcode/admin concordance, focus proximity -&gt; calibrated confidence</code></pre></div>
+<p>Because <code>&quot;4865 Mission St&quot;</code>, <code>&quot;94112&quot;</code>, and <code>&quot;San Francisco&quot;</code> share an S2 spatial intersection while <code>&quot;Oakland&quot;</code> does not overlap <code>&quot;94112&quot;</code>, the engine cleanly pins the exact parcel <code>6272-015B</code> and reports <code>conflicting_tokens: [&quot;oakland&quot;]</code> — without relying on fragile regex grammar rules.</p>
+<hr />
+<h2 id="2-hilbert-clustered-static-archives-txg-v2">2. Hilbert-Clustered Static Archives (<code>TXG</code> v2)<a class="heading-anchor" href="#2-hilbert-clustered-static-archives-txg-v2" aria-label="Link to 2. Hilbert-Clustered Static Archives (TXG v2)">#</a></h2>
+<p>All 74.8M entities and 450M+ rooftops across 128 geographic shards are sorted by <strong>S2 Level-30 Hilbert Cell ID</strong> (<code>s2_cell_l30(lat, lon)</code>):</p>
+<ul>
+<li><strong>Single-hop fence directories:</strong> Every <code>router.txg</code> and <code>&lt;shard&gt;.txg</code> embeds a compressed Root Block (<code>bytes 0..root_end</code>) mapping alphabetically sorted fence keys and Hilbert cell ranges directly to fixed byte offsets. Once the root is cached, every lookup resolves straight to a <code>16–32 KB</code> leaf block with <strong>zero intermediate B-tree RTTs</strong>.</li>
+<li><strong>Precomputed full-resolution admin hierarchy (<code>ENT_FLAG_SAME_PARENTS</code>):</strong> At pack time, full-resolution point-in-polygon admin containment (<code>[country, region, county, locality]</code>) is precomputed onto every entity and cross-border rooftop (<code>ADDR_FLAG_CUSTOM_LOCALITY</code>). Along the Hilbert curve, ~98% of consecutive entities inherit their predecessor&#x27;s parent vector in 0 bytes — guaranteeing that cross-border arterials like Mission St (San Francisco / Daly City) never suffer polygon-simplification drift.</li>
+<li><strong>High-ratio delta-E7 coordinates:</strong> Quantizing WGS84 coordinates to <code>i32</code> (<code>round(deg * 1e7)</code>, ~1.1 cm resolution) and ZigZag-varint delta encoding along Hilbert order packs rooftops to <code>~4–6 bytes/address</code> compressed — fitting the entire planet into <strong>8.80 GB</strong>.</li>
+</ul>
+<hr />
+<h2 id="3-pure-rust-fuzzy-typo-tolerance-zero-trigram-server">3. Pure-Rust Fuzzy Typo Tolerance (Zero Trigram Server)<a class="heading-anchor" href="#3-pure-rust-fuzzy-typo-tolerance-zero-trigram-server" aria-label="Link to 3. Pure-Rust Fuzzy Typo Tolerance (Zero Trigram Server)">#</a></h2>
+<p>Standard trigram indexes explode wire transfer over HTTP Range. Instead, <code>texspace-txg</code> exploits the <strong>sorted alphabetical layout</strong> of <code>ATTR</code> and <code>ADMIN</code> leaf blocks (<code>crates/txg/src/query/fuzzy.rs</code>):</p>
+<ol>
+<li><strong>Zero overhead on clean queries:</strong> An <code>exact_covered_mask</code> tracks which query tokens already matched verbatim; fuzzy probes never fire on already-covered spans.</li>
+<li><strong>In-block &amp; adjacent-fence bounded Damerau-Levenshtein:</strong> When a non-numeric, non-postal token (<code>&gt;= 5</code> chars) misses exact lookup, the engine scans already-loaded blocks + up to 2 adjacent alphabetical neighbor fences in RAM (<code>max_dist = 1</code> for 5–7 chars, <code>max_dist = 2</code> for 8+ chars), preserving exact street suffixes (<code>&quot;mision st&quot;</code> → <code>&quot;mission st&quot;</code>) and breaking distance ties by shard count / entity count (<code>&quot;california&quot;</code> beats obscure <code>&quot;californian&quot;</code>).</li>
+<li><strong>Early-character transposition probes:</strong> Swaps characters <code>(0, 1)</code> and <code>(1, 2)</code> to catch leading-letter typos crossing alphabetical boundaries (<code>&quot;lnodon&quot;</code> → <code>&quot;london&quot;</code>, <code>&quot;dwoning st&quot;</code> → <code>&quot;downing st&quot;</code>).</li>
+<li><strong>Standalone major-place admin rescue:</strong> If a bare place query verbatim-matches only an obscure low-prominence village (<code>pop_q8 &lt; 175</code>, e.g. <code>&quot;San Fransisco&quot;</code> in Ecuador), <code>router.txg</code> probes adjacent <code>ADMIN</code> prominence blocks (50× denser than <code>ATTR</code>) and elevates the matching high-prominence city (<code>&quot;San Francisco&quot;</code>, <code>us_ca</code>) into the ranker.</li>
+</ol>
+<hr />
+<h2 id="4-non-latin-scripts--multilingual-normalization">4. Non-Latin Scripts &amp; Multilingual Normalization<a class="heading-anchor" href="#4-non-latin-scripts--multilingual-normalization" aria-label="Link to 4. Non-Latin Scripts &amp; Multilingual Normalization">#</a></h2>
+<ul>
+<li><strong>Automatic deterministic romanization (<code>crates/text/src/romanize.rs</code>):</strong> Chinese Hanzi (Pinyin), Japanese Kana (Hepburn), Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai are romanized at index build time and focus-scoped query time.</li>
+<li><strong>CJK &amp; European street handling:</strong> Native CJK address tokenization (<code>114臺北市內湖區瑞光路192號10樓</code>), Germanic street decompounding (<code>Friedrichstraße</code> ↔ <code>Friedrich Strasse</code>), Romance article normalization (<code>Rue de la Paix</code>), UK/Canadian/Dutch fine-unit postal codes (<code>SW1A 2AA</code>, <code>H3B 2Y5</code>, <code>1012 JS</code>), and US highway / frontage-road aliases (<code>E US 290 Hwy</code> ↔ <code>East United States Highway 290</code>).</li>
+</ul>
+<hr />
+<h2 id="5-direct-zero-network-spatial-formats">5. Direct Zero-Network Spatial Formats<a class="heading-anchor" href="#5-direct-zero-network-spatial-formats" aria-label="Link to 5. Direct Zero-Network Spatial Formats">#</a></h2>
+<p>Both <code>search()</code> and <code>autocomplete()</code> (as well as <code>parseDirect()</code>) resolve all of the following in <strong>0 Range requests</strong>:</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Format</th><th>Examples</th></tr></thead><tbody><tr><td>Decimal coordinates</td><td><code>37.7749, -122.4194</code></td></tr><tr><td>DMS / DDM</td><td><code>37°46&#x27;29.6&quot;N 122°25&#x27;09.8&quot;W</code></td></tr><tr><td>S2 Cell Token / ID</td><td><code>s2:8085808c</code></td></tr><tr><td>H3 Hex Index</td><td><code>h3:8928308280fffff</code></td></tr><tr><td>Slippy Map Tile</td><td><code>14/2621/6331</code></td></tr><tr><td>Bing Quadkey</td><td><code>qk:023010203330</code></td></tr><tr><td>Geohash</td><td><code>gh:9q8yyk8y</code></td></tr><tr><td>Open Location Code (Plus Code)</td><td><code>849VQHFQ+5W</code></td></tr><tr><td>WKT Point / Polygon</td><td><code>POINT(-122.4194 37.7749)</code></td></tr><tr><td><code>geo:</code> URI</td><td><code>geo:37.7749,-122.4194</code></td></tr><tr><td>Map URLs</td><td>OpenStreetMap &amp; Google Maps coordinate URLs</td></tr></tbody></table></div>
+<hr />
+<h2 id="6-verified-accuracy--performance">6. Verified Accuracy &amp; Performance<a class="heading-anchor" href="#6-verified-accuracy--performance" aria-label="Link to 6. Verified Accuracy &amp; Performance">#</a></h2>
+<p>Evaluated on the strictly independent <strong>440-query, 9-country, 5-continent Third-Party Global Civic Holdout</strong> (<a href="https://github.com/nside/texspace/blob/main/eval/third_party_global_holdout_report.md" target="_blank" rel="noopener"><code>eval/third_party_global_holdout_report.md</code></a>, zero records sampled from Overture/OSM/OpenAddresses/GeoNames):</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Engine</th><th>Mode</th><th style="text-align:right">Top-1 Pass</th><th style="text-align:right">Top-3 Pass</th><th style="text-align:right">Median Error</th><th style="text-align:right">Misses</th><th style="text-align:right">Latency (p50)</th><th style="text-align:right">Cost / 1M</th></tr></thead><tbody><tr><td><strong><code>texspace</code> (Local SQLite)</strong></td><td>Self-hosted</td><td style="text-align:right"><strong>95.2%</strong></td><td style="text-align:right"><strong>96.6%</strong></td><td style="text-align:right"><strong>12.7 m</strong></td><td style="text-align:right">0.0%</td><td style="text-align:right">24.2 ms</td><td style="text-align:right">$0</td></tr><tr><td><strong><code>texspace</code> (Serverless TXG v2 WASM)</strong></td><td><strong>0 servers / HTTP 206</strong></td><td style="text-align:right"><strong>94.1%</strong></td><td style="text-align:right"><strong>95.7%</strong></td><td style="text-align:right"><strong>14.3 m</strong></td><td style="text-align:right"><strong>0.0%</strong></td><td style="text-align:right"><strong>37.9 ms</strong> <em>(warm: 255 KB / 4 RTTs)</em></td><td style="text-align:right"><strong>~$0</strong></td></tr><tr><td>ArcGIS</td><td>Paid API</td><td style="text-align:right">95.0%</td><td style="text-align:right">96.8%</td><td style="text-align:right">12.0 m</td><td style="text-align:right">0.0%</td><td style="text-align:right">269.2 ms</td><td style="text-align:right">$40–$500</td></tr><tr><td>Google Maps</td><td>Paid API</td><td style="text-align:right">93.6%</td><td style="text-align:right">93.9%</td><td style="text-align:right">20.9 m</td><td style="text-align:right">0.0%</td><td style="text-align:right">170.7 ms</td><td style="text-align:right">$5,000</td></tr><tr><td>Mapbox v6</td><td>Paid API</td><td style="text-align:right">87.5%</td><td style="text-align:right">90.0%</td><td style="text-align:right">19.6 m</td><td style="text-align:right">0.0%</td><td style="text-align:right">206.0 ms</td><td style="text-align:right">$750–$5,000</td></tr><tr><td>Pelias / Geocode Earth</td><td>Paid / Self-hosted</td><td style="text-align:right">76.6%</td><td style="text-align:right">77.0%</td><td style="text-align:right">23.4 m</td><td style="text-align:right">0.2%</td><td style="text-align:right">258.2 ms</td><td style="text-align:right">$500–$1,000</td></tr><tr><td>Photon</td><td>Self-hosted</td><td style="text-align:right">63.2%</td><td style="text-align:right">66.6%</td><td style="text-align:right">27.1 m</td><td style="text-align:right">24.8%</td><td style="text-align:right">813.5 ms</td><td style="text-align:right">Free</td></tr></tbody></table></div>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/reference/embedded"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Embedded SDKs (Rust/Py/DuckDB)</span></a><a class="docs-pager-card docs-pager-next" href="/docs/txg-format"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">TXG Binary Specification</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-spatial-first-intersection-vs-parse-first-geocoders">1. Spatial-First Intersection vs. Parse-First Geocoders</a></li><li><a class="docs-toc-link" href="#2-hilbert-clustered-static-archives-txg-v2">2. Hilbert-Clustered Static Archives (TXG v2)</a></li><li><a class="docs-toc-link" href="#3-pure-rust-fuzzy-typo-tolerance-zero-trigram-server">3. Pure-Rust Fuzzy Typo Tolerance (Zero Trigram Server)</a></li><li><a class="docs-toc-link" href="#4-non-latin-scripts--multilingual-normalization">4. Non-Latin Scripts &amp; Multilingual Normalization</a></li><li><a class="docs-toc-link" href="#5-direct-zero-network-spatial-formats">5. Direct Zero-Network Spatial Formats</a></li><li><a class="docs-toc-link" href="#6-verified-accuracy--performance">6. Verified Accuracy &amp; Performance</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/architecture.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

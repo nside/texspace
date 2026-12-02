@@ -1,9 +1,10 @@
-import { Texspace } from "../sdk/index.js?v=24";
+import { Texspace } from "/sdk/index.js?v=24";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v2";
 
 let clientPromise = null;
 let demoOverlayMounted = false;
+let searchIndexCache = null;
 
 const DEMO_OVERLAY_GEOJSON = {
   type: "FeatureCollection",
@@ -60,6 +61,14 @@ function fmtStats(res) {
   return `${res.elapsed_ms ?? 0} ms · ${rs.rtt_rounds ?? 0} RTTs · ${rs.range_requests ?? 0} ranges · ${kb} KB · ${rs.cache_hits ?? 0} cache hits`;
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 // 1. Copy buttons on every code block
 function initCopyButtons() {
   document.querySelectorAll(".docs-code-block").forEach((block) => {
@@ -102,81 +111,45 @@ function initCodeTabs() {
   });
 }
 
-// 3. Sidebar search filter + Cmd/Ctrl+K shortcut
-function initSidebarSearch() {
-  const input = document.getElementById("docs-search");
-  const nav = document.getElementById("docs-nav");
-  if (!input || !nav) return;
-
-  const groups = [...nav.querySelectorAll(".docs-nav-group")];
-  const links = [...nav.querySelectorAll("a[href^='#']")];
-
-  function applyFilter() {
-    const q = input.value.trim().toLowerCase();
-    for (const g of groups) {
-      let visible = 0;
-      g.querySelectorAll("a").forEach((a) => {
-        const hay = `${a.textContent} ${a.dataset.keywords || ""}`.toLowerCase();
-        const match = !q || hay.includes(q);
-        a.style.display = match ? "" : "none";
-        if (match) visible++;
-      });
-      g.style.display = visible > 0 ? "" : "none";
-    }
-  }
-
-  input.addEventListener("input", applyFilter);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      const first = links.find((a) => a.style.display !== "none");
-      if (first) {
-        first.click();
-        input.blur();
-      }
-    } else if (e.key === "Escape") {
-      input.value = "";
-      applyFilter();
-      input.blur();
-    }
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      input.focus();
-      input.select();
-    }
-  });
-
-  // Mobile nav toggle
-  const mobileBtn = document.getElementById("docs-mobile-toggle");
+// 3. Mobile sidebar drawer
+function initMobileDrawer() {
+  const btn = document.getElementById("docs-mobile-toggle");
   const sidebar = document.getElementById("docs-sidebar");
-  if (mobileBtn && sidebar) {
-    mobileBtn.addEventListener("click", () => {
-      sidebar.classList.toggle("open");
-    });
-    links.forEach((a) => {
-      a.addEventListener("click", () => sidebar.classList.remove("open"));
-    });
-  }
+  const backdrop = document.getElementById("docs-drawer-backdrop");
+  if (!btn || !sidebar || !backdrop) return;
+
+  const setOpen = (open) => {
+    sidebar.classList.toggle("open", open);
+    backdrop.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
+  btn.addEventListener("click", () => setOpen(!sidebar.classList.contains("open")));
+  backdrop.addEventListener("click", () => setOpen(false));
+  sidebar.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sidebar.classList.contains("open")) {
+      setOpen(false);
+    }
+  });
 }
 
-// 4. Scrollspy for sidebar & right TOC
-function initScrollSpy() {
-  const sections = [...document.querySelectorAll("section.docs-section[id]")];
-  const navLinks = [...document.querySelectorAll("#docs-nav a[href^='#'], #docs-toc a[href^='#']")];
-  if (!sections.length || !navLinks.length) return;
+// 4. Right "On This Page" TOC scrollspy
+function initTocScrollSpy() {
+  const tocLinks = [...document.querySelectorAll("#docs-toc a[href^='#']")];
+  if (!tocLinks.length) return;
 
-  const byId = new Map();
-  navLinks.forEach((a) => {
-    const id = a.getAttribute("href").slice(1);
-    if (!byId.has(id)) byId.set(id, []);
-    byId.get(id).push(a);
-  });
+  const targets = tocLinks
+    .map((a) => ({
+      link: a,
+      el: document.getElementById(a.getAttribute("href").slice(1)),
+    }))
+    .filter((t) => t.el);
+
+  if (!targets.length) return;
 
   const setActive = (id) => {
-    navLinks.forEach((a) => a.classList.remove("active"));
-    (byId.get(id) || []).forEach((a) => a.classList.add("active"));
+    tocLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${id}`));
   };
 
   const obs = new IntersectionObserver(
@@ -188,15 +161,265 @@ function initScrollSpy() {
         setActive(visible[0].target.id);
       }
     },
-    { rootMargin: "-84px 0px -65% 0px", threshold: 0.01 }
+    { rootMargin: "-76px 0px -70% 0px", threshold: 0.01 }
   );
 
-  sections.forEach((s) => obs.observe(s));
+  targets.forEach((t) => obs.observe(t.el));
 }
 
-// 5. Interactive Live WASM Sandboxes (0 backend servers!)
-function initSandboxes() {
-  // Sandbox A: Fuzzy Search & Address Verification
+// 5. Cross-page Cmd/Ctrl+K Search Modal
+function initSearchModal() {
+  const modal = document.getElementById("docs-search-modal");
+  const input = document.getElementById("docs-modal-input");
+  const resultsEl = document.getElementById("docs-modal-results");
+  const triggers = [...document.querySelectorAll("[data-open-docs-search]")];
+  if (!modal || !input || !resultsEl) return;
+
+  const indexUrl = document.body.dataset.searchIndex || "/assets/docs-search-index.json";
+  let items = [];
+  let selectedIdx = 0;
+
+  async function loadIndex() {
+    if (searchIndexCache) return searchIndexCache;
+    const res = await fetch(indexUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    searchIndexCache = await res.json();
+    return searchIndexCache;
+  }
+
+  function highlight(text, tokens) {
+    let out = escapeHtml(text);
+    for (const tok of tokens) {
+      if (tok.length < 2) continue;
+      const re = new RegExp(`(${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
+      out = out.replace(re, "<mark>$1</mark>");
+    }
+    return out;
+  }
+
+  function scoreRecord(rec, qLower, tokens) {
+    const title = (rec.title || "").toLowerCase();
+    const page = (rec.pageTitle || "").toLowerCase();
+    const group = (rec.group || "").toLowerCase();
+    const text = (rec.text || "").toLowerCase();
+    const isPageRoot = !rec.url.includes("#");
+
+    let score = 0;
+    if (title === qLower) score += 120;
+    else if (title.startsWith(qLower)) score += 75;
+    else if (title.includes(qLower)) score += 50;
+
+    if (page.includes(qLower)) score += 22;
+    if (text.includes(qLower)) score += 18;
+
+    for (const t of tokens) {
+      let matched = false;
+      if (title.includes(t)) {
+        score += 24;
+        matched = true;
+      }
+      if (page.includes(t)) {
+        score += 10;
+        matched = true;
+      }
+      if (group.includes(t)) {
+        score += 6;
+        matched = true;
+      }
+      if (text.includes(t)) {
+        score += 8;
+        matched = true;
+      }
+      if (!matched) return 0;
+    }
+
+    if (isPageRoot) score += 12;
+    return score;
+  }
+
+  function renderResults(query) {
+    const q = query.trim().toLowerCase();
+    const tokens = q.split(/\s+/).filter(Boolean);
+
+    let ranked;
+    if (!q) {
+      // Show top page-level cards when search box is empty
+      ranked = items.filter((r) => !r.url.includes("#")).slice(0, 10);
+    } else {
+      ranked = items
+        .map((rec) => ({ rec, s: scoreRecord(rec, q, tokens) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .slice(0, 14)
+        .map((x) => x.rec);
+    }
+
+    selectedIdx = 0;
+
+    if (!ranked.length) {
+      resultsEl.innerHTML = `<div class="docs-modal-empty">No matching docs for &ldquo;${escapeHtml(query)}&rdquo;.</div>`;
+      return;
+    }
+
+    resultsEl.innerHTML = ranked
+      .map((rec, i) => {
+        const sub = rec.url.includes("#")
+          ? `<div class="docs-modal-item-page">${escapeHtml(rec.pageTitle)}</div>`
+          : "";
+        const snippet = rec.text
+          ? `<div class="docs-modal-item-snippet">${highlight(rec.text, tokens)}</div>`
+          : "";
+        return `<a class="docs-modal-item${i === 0 ? " selected" : ""}" href="${escapeHtml(rec.url)}" data-idx="${i}">
+          <div class="docs-modal-item-top">
+            <span class="docs-modal-item-title">${highlight(rec.title, tokens)}</span>
+            <span class="docs-modal-item-group">${escapeHtml(rec.group)}</span>
+          </div>
+          ${sub}
+          ${snippet}
+        </a>`;
+      })
+      .join("");
+  }
+
+  function updateSelection(nextIdx) {
+    const links = [...resultsEl.querySelectorAll(".docs-modal-item")];
+    if (!links.length) return;
+    selectedIdx = ((nextIdx % links.length) + links.length) % links.length;
+    links.forEach((el, i) => el.classList.toggle("selected", i === selectedIdx));
+    links[selectedIdx].scrollIntoView({ block: "nearest" });
+  }
+
+  async function openModal() {
+    modal.hidden = false;
+    input.value = "";
+    input.focus();
+    if (!items.length) {
+      resultsEl.innerHTML = '<div class="docs-modal-empty">Loading search index&hellip;</div>';
+      try {
+        items = await loadIndex();
+      } catch (err) {
+        resultsEl.innerHTML = `<div class="docs-modal-empty">Failed to load search index (${escapeHtml(err.message)}).</div>`;
+        return;
+      }
+    }
+    renderResults("");
+  }
+
+  function closeModal() {
+    modal.hidden = true;
+  }
+
+  triggers.forEach((btn) => btn.addEventListener("click", openModal));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeModal();
+  });
+  resultsEl.addEventListener("click", (e) => {
+    if (e.target.closest(".docs-modal-item")) closeModal();
+  });
+
+  input.addEventListener("input", () => renderResults(input.value));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      updateSelection(selectedIdx + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      updateSelection(selectedIdx - 1);
+    } else if (e.key === "Enter") {
+      const sel = resultsEl.querySelector(".docs-modal-item.selected");
+      if (sel) {
+        e.preventDefault();
+        window.location.href = sel.getAttribute("href");
+        closeModal();
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeModal();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (modal.hidden) openModal();
+      else closeModal();
+    } else if (
+      e.key === "/" &&
+      modal.hidden &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") &&
+      !document.activeElement?.shadowRoot
+    ) {
+      e.preventDefault();
+      openModal();
+    } else if (e.key === "Escape" && !modal.hidden) {
+      closeModal();
+    }
+  });
+}
+
+// 6. Tailored Live Interactive Sandboxes (only hydrates what exists on the current page)
+async function initSandboxes() {
+  // Sandbox 1: Live Checkout Form (<texspace-address-input verify>)
+  const checkoutBox = document.getElementById("sb-checkout");
+  if (checkoutBox) {
+    const metaEl = document.getElementById("sb-checkout-meta");
+    const outEl = document.getElementById("sb-checkout-out");
+    const inputEl = document.getElementById("sb-checkout-input");
+    try {
+      await import("/sdk/element.js?v=24");
+      const syncTheme = () => {
+        const t = document.documentElement.getAttribute("data-theme") || "dark";
+        if (inputEl) inputEl.setAttribute("theme", t);
+      };
+      syncTheme();
+      window.addEventListener("texspace:themechange", syncTheme);
+
+      inputEl?.addEventListener("texspace:select", (e) => {
+        const d = e.detail || {};
+        metaEl.textContent = `${d.deliverable ? "Deliverable" : "Check address"} · ${d.status || d.matchLevel || "matched"}${d.conflictingTokens?.length ? ` · conflicts: ${d.conflictingTokens.join(", ")}` : ""}`;
+        outEl.textContent = JSON.stringify(d, null, 2);
+      });
+
+      checkoutBox.querySelectorAll("[data-sb-checkout]").forEach((chip) => {
+        chip.addEventListener("click", async () => {
+          const sample = chip.dataset.sbCheckout;
+          if (!inputEl) return;
+          metaEl.textContent = `Verifying "${sample}"…`;
+          inputEl.value = sample;
+          try {
+            const geo = await getClient();
+            const ver = await geo.verify(sample);
+            const top = ver.top_result || {};
+            const comp = top.components || {};
+            const form = document.getElementById("sb-checkout-form");
+            if (form) {
+              const setVal = (name, val) => {
+                const el = form.querySelector(`[name="${name}"]`);
+                if (el) el.value = val || "";
+              };
+              setVal("address2", ver.unit || "");
+              setVal("city", comp.locality || "");
+              setVal("state", comp.region || "");
+              setVal("zip", comp.postcode || top.postcode || "");
+              setVal("country", comp.country || "");
+            }
+            metaEl.textContent = `${ver.deliverable ? "Deliverable" : "Needs review"} · ${ver.status} · ${fmtStats(ver)}`;
+            outEl.textContent = JSON.stringify(ver, null, 2);
+          } catch (err) {
+            metaEl.textContent = "Error";
+            outEl.textContent = String(err?.message || err);
+          }
+        });
+      });
+    } catch (err) {
+      metaEl.textContent = `Could not load element SDK: ${err?.message || err}`;
+    }
+  }
+
+  // Sandbox 2: Fuzzy Search & Verification
   const searchInput = document.getElementById("sb-search-input");
   const searchMode = document.getElementById("sb-search-mode");
   const searchBtn = document.getElementById("sb-search-run");
@@ -208,7 +431,7 @@ function initSandboxes() {
     if (!q) return;
     const mode = searchMode.value;
     searchBtn.disabled = true;
-    searchMeta.textContent = "Fetching compressed TXG blocks via HTTP 206…";
+    searchMeta.textContent = "Searching…";
     try {
       const geo = await getClient();
       const res =
@@ -239,7 +462,7 @@ function initSandboxes() {
     });
   }
 
-  // Sandbox B: Live TXGL Spatial Join & Parallel enrich()
+  // Sandbox 3: Territory & Data Enrichment
   const enrLat = document.getElementById("sb-enr-lat");
   const enrLon = document.getElementById("sb-enr-lon");
   const enrBtn = document.getElementById("sb-enr-run");
@@ -251,13 +474,13 @@ function initSandboxes() {
     const lon = Number(enrLon.value);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
     enrBtn.disabled = true;
-    enrMeta.textContent = "Running parallel reverse + tz.txg + us_states.txg + world_countries.txg…";
+    enrMeta.textContent = "Enriching address, timezone, state & country…";
     try {
       const geo = await getClient();
       const res = await geo.enrich(lat, lon, {
         reverse: true,
         timezone: true,
-        spatial: true,
+        spatial: false,
         layers: ["layers/us_states.txg", "layers/world_countries.txg"],
       });
       enrMeta.textContent = fmtStats(res);
@@ -282,7 +505,7 @@ function initSandboxes() {
     });
   }
 
-  // Sandbox C: Live mountGeoJSON Private Overlay + Relational nearby()
+  // Sandbox 4: Private Overlays + Relational Nearby
   const nbInput = document.getElementById("sb-nb-input");
   const nbBtn = document.getElementById("sb-nb-run");
   const nbMeta = document.getElementById("sb-nb-meta");
@@ -292,7 +515,7 @@ function initSandboxes() {
     const q = nbInput.value.trim();
     if (!q) return;
     nbBtn.disabled = true;
-    nbMeta.textContent = "Mounting 3 private GeoJSON sites in RAM & scanning S2 Hilbert cells…";
+    nbMeta.textContent = "Searching nearby private sites & public places…";
     try {
       const geo = await getClient();
       if (!demoOverlayMounted) {
@@ -321,7 +544,7 @@ function initSandboxes() {
     });
   }
 
-  // Sandbox D: Zero-Network parseDirect() & encodeSpatial()
+  // Sandbox 5: Zero-Network Spatial Grid Converter
   const spInput = document.getElementById("sb-sp-input");
   const spBtn = document.getElementById("sb-sp-run");
   const spMeta = document.getElementById("sb-sp-meta");
@@ -357,6 +580,7 @@ function initSandboxes() {
 
 initCopyButtons();
 initCodeTabs();
-initSidebarSearch();
-initScrollSpy();
+initMobileDrawer();
+initTocScrollSpy();
+initSearchModal();
 initSandboxes();

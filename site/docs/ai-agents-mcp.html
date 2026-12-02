@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Agents &amp; MCP Tools — texspace Docs</title>
+  <meta name="description" content="Give Claude, Cursor, Windsurf, or custom LLM workflows fast, grounded address verification, proximity search, GeoIP, and timezone tools with compact JSON output." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/ai-agents-mcp" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/ai-agents-mcp" />
+  <meta property="og:title" content="AI Agents &amp; MCP Tools — texspace Docs" />
+  <meta property="og:description" content="Give Claude, Cursor, Windsurf, or custom LLM workflows fast, grounded address verification, proximity search, GeoIP, and timezone tools with compact JSON output." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/ai-agents-mcp" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link active" href="/docs/ai-agents-mcp" aria-current="page">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Use Cases</span></nav>
+        <div class="docs-eyebrow">Use Case · AI Agents &amp; Tool Use</div>
+        <h1>AI Agents &amp; MCP Tools</h1>
+<div class="docs-replaces"><strong>Replaces</strong> <span>External geocoding APIs, hallucinated LLM coordinates</span></div>
+<p>Language models are great at understanding messy user prompts (<em>&quot;Find hospitals within 3 km of SFO&quot;</em> or <em>&quot;Verify this customer&#x27;s shipping address before issuing a refund&quot;</em>), but terrible at remembering real-world coordinates, postal boundaries, or Daylight Saving Time rules. Calling standard GeoJSON APIs from an agent also wastes thousands of context tokens on deeply nested geometry wrappers.</p>
+<p><code>texspace</code> ships a native <strong>Model Context Protocol (MCP)</strong> server (<code>texspace mcp</code>) plus a compact REST mode (<code>?format=compact</code>) built specifically for AI agents. Every response strips boilerplate by ~70% and returns explicit <code>match_level</code>, <code>confidence</code>, and <code>conflicting_tokens</code> fields so your agent knows immediately whether to trust a coordinate or ask the user a clarifying question.</p>
+<h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
+<ul>
+<li><strong>Zero coordinate hallucination:</strong> Ground LLM answers in 450M+ verified rooftops, landmarks, transit stations, and boundaries running locally in milliseconds.</li>
+<li><strong>Plain-English proximity queries:</strong> Agents can pass natural questions like <code>&quot;hospitals within 2km of SFO&quot;</code> or <code>&quot;200m north of Market and Castro, SF&quot;</code> directly to <code>geocode_nearby</code>.</li>
+<li><strong>Self-checking address quality:</strong> Explicit <code>match_level</code>, <code>unmatched_tokens</code>, and <code>conflicting_tokens</code> let agents detect bad addresses (like a mismatched city and ZIP) and ask the user to confirm.</li>
+<li><strong>Automatic tool &amp; API discovery:</strong> Self-hosted servers expose <code>/llms.txt</code> and <code>/openapi.json</code> out of the box for autonomous agent integration.</li>
+</ul>
+<h2 id="setup-with-claude-desktop-cursor-or-windsurf">Setup with Claude Desktop, Cursor, or Windsurf<a class="heading-anchor" href="#setup-with-claude-desktop-cursor-or-windsurf" aria-label="Link to Setup with Claude Desktop, Cursor, or Windsurf">#</a></h2>
+<ol>
+<li>Install the CLI (<code>cargo install texspace</code>) and pull a regional shard or the full planet (<code>texspace pull us_ca --with-geoip --with-tz -o /path/to/texspace_data</code>).</li>
+<li>Add <code>texspace</code> to your MCP client configuration:</li>
+</ol>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;texspace&quot;: {
+      &quot;command&quot;: &quot;texspace&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;, &quot;--db&quot;, &quot;/path/to/texspace_data&quot;]
+    }
+  }
+}</code></pre></div>
+<p>You can also mount private overlay databases (for example, your company&#x27;s stores or customer sites) by passing <code>--overlay /path/to/depots.db</code> in <code>args</code>.</p>
+<h2 id="all-9-built-in-mcp-tools">All 9 Built-In MCP Tools<a class="heading-anchor" href="#all-9-built-in-mcp-tools" aria-label="Link to All 9 Built-In MCP Tools">#</a></h2>
+<p>Every tool is read-only and returns compact, structured JSON:</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Tool Name</th><th>When the Agent Calls It</th><th>Key Arguments</th></tr></thead><tbody><tr><td><code>geocode_search</code></td><td>Freeform addresses, landmarks, intersections, parcel APNs, typos</td><td><code>query</code>, <code>limit</code>, <code>profile</code>, <code>focus_lat</code>, <code>focus_lon</code></td></tr><tr><td><code>geocode_structured</code></td><td>Fielded forms where city, street, and ZIP are already split</td><td><code>housenumber</code>, <code>street</code>, <code>unit</code>, <code>locality</code>, <code>region</code>, <code>postalcode</code>, <code>apn</code></td></tr><tr><td><code>geocode_reverse</code></td><td>Turning <code>(lat, lon)</code> into a human-readable street address or landmark</td><td><code>lat</code>, <code>lon</code>, <code>limit</code>, <code>radius_m</code></td></tr><tr><td><code>geocode_autocomplete</code></td><td>Completing partial address prefixes</td><td><code>prefix</code>, <code>limit</code>, <code>focus_lat</code>, <code>focus_lon</code></td></tr><tr><td><code>geocode_nearby</code></td><td>Proximity &amp; directional queries (<code>&quot;within 2km of&quot;</code>, <code>&quot;200m north of&quot;</code>)</td><td><code>query</code> or (<code>what</code>, <code>anchor</code>/<code>lat</code>/<code>lon</code>, <code>radius_m</code>, <code>direction</code>)</td></tr><tr><td><code>geocode_batch</code></td><td>Geocoding multiple locations in a single tool turn</td><td><code>queries[]</code>, <code>limit</code>, <code>profile</code></td></tr><tr><td><code>geocode_geoip</code></td><td>Resolving an IPv4/IPv6 address to city, region, country &amp; ASN</td><td><code>ip</code></td></tr><tr><td><code>geocode_timezone</code></td><td>Checking local time, UTC offset &amp; Daylight Saving Time at <code>(lat, lon)</code></td><td><code>lat</code>, <code>lon</code>, <code>timestamp</code></td></tr><tr><td><code>index_info</code></td><td>Checking which regions, shards, and overlays are currently mounted</td><td><em>(none)</em></td></tr></tbody></table></div>
+<h2 id="compact-mode-for-custom-llm-pipelines-formatcompact">Compact Mode for Custom LLM Pipelines (<code>?format=compact</code>)<a class="heading-anchor" href="#compact-mode-for-custom-llm-pipelines-formatcompact" aria-label="Link to Compact Mode for Custom LLM Pipelines (?format=compact)">#</a></h2>
+<p>If your agent calls the HTTP API instead of stdio MCP, append <code>?format=compact</code> to any endpoint (<code>/v1/search</code>, <code>/v1/reverse</code>, <code>/v1/autocomplete</code>, <code>/v1/nearby</code>) to cut response size by ~70%:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl &quot;https://api.texspace.dev/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&amp;format=compact&quot;</code></pre></div>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>{
+  &quot;query&quot;: &quot;2750 Middlefield Rd, Palo Alto&quot;,
+  &quot;count&quot;: 1,
+  &quot;results&quot;: [
+    {
+      &quot;label&quot;: &quot;2750 Middlefield Road, Palo Alto, 94306, California&quot;,
+      &quot;lat&quot;: 37.4342,
+      &quot;lon&quot;: -122.1325,
+      &quot;match_level&quot;: &quot;rooftop&quot;,
+      &quot;confidence&quot;: 0.96,
+      &quot;conflicting_tokens&quot;: []
+    }
+  ]
+}</code></pre></div>
+<h2 id="go-deeper">Go Deeper<a class="heading-anchor" href="#go-deeper" aria-label="Link to Go Deeper">#</a></h2>
+<ul>
+<li><a href="/docs/reference/http-api">HTTP REST API Reference</a> — Every endpoint, ranking profile (<code>delivery</code>, <code>real_estate</code>, <code>emergency</code>), and <code>/llms.txt</code>.</li>
+<li><a href="/docs/reference/cli">CLI Reference</a> — Running <code>texspace mcp</code> and <code>texspace serve</code>.</li>
+<li><a href="/docs/address-search-and-typos">Address Search, Typo Handling &amp; Verification</a> — Understanding <code>match_level</code>, <code>confidence</code>, and <code>conflicting_tokens</code>.</li>
+</ul>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/batch-and-analytics"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Private Batch CSV &amp; SQL</span></a><a class="docs-pager-card docs-pager-next" href="/docs/offline-mobile"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">Offline Mobile Apps</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-this-solves">What this solves</a></li><li><a class="docs-toc-link" href="#setup-with-claude-desktop-cursor-or-windsurf">Setup with Claude Desktop, Cursor, or Windsurf</a></li><li><a class="docs-toc-link" href="#all-9-built-in-mcp-tools">All 9 Built-In MCP Tools</a></li><li><a class="docs-toc-link" href="#compact-mode-for-custom-llm-pipelines-formatcompact">Compact Mode for Custom LLM Pipelines (?format=compact)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/use-cases/ai-agents-mcp.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5-Minute Quickstart — texspace Docs</title>
+  <meta name="description" content="Install texspace and run your first address search, verification, territory enrichment, store locator, or self-hosted API in under 5 minutes." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/quickstart" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/quickstart" />
+  <meta property="og:title" content="5-Minute Quickstart — texspace Docs" />
+  <meta property="og:description" content="Install texspace and run your first address search, verification, territory enrichment, store locator, or self-hosted API in under 5 minutes." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/quickstart" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link active" href="/docs/quickstart" aria-current="page">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Overview</span></nav>
+        <div class="docs-eyebrow">Getting Started</div>
+        <h1>5-Minute Quickstart</h1>
+<p>Get global geocoding running in under 5 minutes — zero API keys, zero credit card, and zero servers required. Pick your stack below.</p>
+<h2 id="1-javascript--typescript-browser-workers-node-18-deno-bun">1. JavaScript / TypeScript (Browser, Workers, Node 18+, Deno, Bun)<a class="heading-anchor" href="#1-javascript--typescript-browser-workers-node-18-deno-bun" aria-label="Link to 1. JavaScript / TypeScript (Browser, Workers, Node 18+, Deno, Bun)">#</a></h2>
+<p>Install the zero-dependency package:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>npm install texspace</code></pre></div>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
+
+// Connects to the free public planet dataset (or your own S3/R2 bucket)
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;);
+
+// 1. Global search (automatically handles typos like &quot;4865 Mision St&quot;)
+const search = await geo.search(&quot;10 Downing Street, London, SW1A 2AA&quot;);
+console.log(search.results[0].label, search.results[0].lat, search.results[0].lon);
+
+// 2. Verify deliverability &amp; detect city/ZIP mismatches
+const verify = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Oakland&quot;);
+console.log(verify.deliverable, verify.status, verify.formatted_lines, verify.conflicting_tokens);
+
+// 3. Checkout autocomplete with highlight offsets
+const ac = await geo.autocomplete(&quot;2750 Mid&quot;, { focus: [37.4419, -122.1430], limit: 5 });
+console.log(ac.results[0].label, ac.results[0].highlights);
+
+// 4. Enrich a coordinate with address, local timezone, state &amp; country in parallel
+const enriched = await geo.enrich(37.72047, -122.43765, {
+  reverse: true,
+  timezone: true,
+  layers: [&quot;layers/us_states.txg&quot;, &quot;layers/world_countries.txg&quot;],
+});
+console.log(enriched.timezone?.tzid, enriched.layers?.us_states?.[0]?.id);
+
+// 5. Find nearby transit stations, parks, or your own mounted stores/warehouses
+const stations = await geo.nearby(&quot;stations within 2km of 10 Downing Street, London&quot;, { limit: 5 });
+console.log(stations.results.map((r) =&gt; `${r.name} (${r.distance_m}m)`));
+
+geo.free();</code></pre></div>
+<h2 id="2-drop-in-checkout-form-html-or-react">2. Drop-In Checkout Form (HTML or React)<a class="heading-anchor" href="#2-drop-in-checkout-form-html-or-react" aria-label="Link to 2. Drop-In Checkout Form (HTML or React)">#</a></h2>
+<div class="docs-tabs"><div class="docs-tab-bar" role="tablist"><button type="button" class="docs-tab-btn active" role="tab" aria-selected="true">Plain HTML</button><button type="button" class="docs-tab-btn" role="tab" aria-selected="false">React / Next.js</button></div><div class="docs-tab-panel" role="tabpanel"><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">html</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>&lt;script type=&quot;module&quot; src=&quot;https://cdn.jsdelivr.net/npm/texspace/element.js&quot;&gt;&lt;/script&gt;
+
+&lt;form&gt;
+  &lt;texspace-address-input name=&quot;street&quot; verify placeholder=&quot;Shipping address...&quot;&gt;&lt;/texspace-address-input&gt;
+  &lt;input name=&quot;apt&quot; autocomplete=&quot;address-line2&quot; placeholder=&quot;Apt / Suite&quot; /&gt;
+  &lt;input name=&quot;city&quot; autocomplete=&quot;address-level2&quot; placeholder=&quot;City&quot; /&gt;
+  &lt;input name=&quot;state&quot; autocomplete=&quot;address-level1&quot; placeholder=&quot;State / Region&quot; /&gt;
+  &lt;input name=&quot;zip&quot; autocomplete=&quot;postal-code&quot; placeholder=&quot;Postal code&quot; /&gt;
+  &lt;input name=&quot;country&quot; autocomplete=&quot;country-name&quot; placeholder=&quot;Country&quot; /&gt;
+&lt;/form&gt;</code></pre></div></div><div class="docs-tab-panel" role="tabpanel" hidden><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">tsx</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { TexspaceAddressInput, type TexspaceAddressDetail } from &quot;texspace/react&quot;;
+
+export function ShippingForm() {
+  return (
+    &lt;form&gt;
+      &lt;TexspaceAddressInput
+        verify
+        theme=&quot;auto&quot;
+        onSelect={(d: TexspaceAddressDetail) =&gt; console.log(d.addressLine1, d.city, d.deliverable)}
+      /&gt;
+      &lt;input name=&quot;city&quot; autoComplete=&quot;address-level2&quot; /&gt;
+      &lt;input name=&quot;state&quot; autoComplete=&quot;address-level1&quot; /&gt;
+      &lt;input name=&quot;zip&quot; autoComplete=&quot;postal-code&quot; /&gt;
+      &lt;input name=&quot;country&quot; autoComplete=&quot;country-name&quot; /&gt;
+    &lt;/form&gt;
+  );
+}</code></pre></div></div></div>
+<h2 id="3-command-line-zero-local-download">3. Command Line (Zero Local Download)<a class="heading-anchor" href="#3-command-line-zero-local-download" aria-label="Link to 3. Command Line (Zero Local Download)">#</a></h2>
+<p>Install via Cargo (<code>cargo install texspace</code>) or download a pre-built binary from <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">GitHub Releases</a>:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Search globally with zero local dataset download
+texspace txg --txg https://shards.texspace.dev/txg/v2 --mode search &quot;4865 Mision St, San Francisco, CA 94112&quot;
+
+# Enrich a coordinate with reverse address, timezone, state &amp; country
+texspace txg --txg https://shards.texspace.dev/txg/v2 --mode enrich \
+  --lat 37.72047 --lon -122.43765 --layers layers/us_states.txg,layers/world_countries.txg
+
+# Plain-English nearby search
+texspace txg --txg https://shards.texspace.dev/txg/v2 --mode nearby \
+  &quot;stations within 2km of 10 Downing Street, London&quot; --limit 5</code></pre></div>
+<h2 id="4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server<a class="heading-anchor" href="#4-self-hosted-sub-2ms-local-api-server" aria-label="Link to 4. Self-Hosted Sub-2ms Local API Server">#</a></h2>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull one region (or `planet --with-all`) and start the REST API
+texspace pull us_ca --with-buildings --with-parcels --with-geoip --with-tz --out data/us_ca
+texspace serve --db data/us_ca --port 4000
+
+curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&amp;format=compact&quot;</code></pre></div>
+<h2 id="public-hosted-data--live-endpoints">Public Hosted Data &amp; Live Endpoints<a class="heading-anchor" href="#public-hosted-data--live-endpoints" aria-label="Link to Public Hosted Data &amp; Live Endpoints">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Resource</th><th>URL / Path</th><th>Notes</th></tr></thead><tbody><tr><td>Global Planet Archive (450M+ rooftops)</td><td><code>https://shards.texspace.dev/txg/v2</code></td><td>Free public CDN, CORS <code>*</code>, immutable</td></tr><tr><td>IANA Timezones (444 zones + DST)</td><td><code>tz.txg</code></td><td>Relative to base URL</td></tr><tr><td>US States + DC + PR Boundary Layer</td><td><code>layers/us_states.txg</code></td><td>Ready-to-use <code>enrich()</code> / <code>lookupLayer()</code> layer</td></tr><tr><td>World Countries Boundary Layer</td><td><code>layers/world_countries.txg</code></td><td>172 countries ready for <code>enrich()</code> / <code>lookupLayer()</code></td></tr><tr><td>Hosted REST API &amp; GeoIP</td><td><code>https://api.texspace.dev</code></td><td><code>/v1/search</code>, <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/openapi.json</code>, <code>/llms.txt</code></td></tr></tbody></table></div>
+<h2 id="next-steps">Next Steps<a class="heading-anchor" href="#next-steps" aria-label="Link to Next Steps">#</a></h2>
+<ul>
+<li><a href="/docs/checkout-autocomplete">Checkout &amp; Address Verification</a></li>
+<li><a href="/docs/store-locators">Store Locators &amp; Nearby Search</a></li>
+<li><a href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li>
+<li><a href="/docs/reference/js-sdk">JavaScript &amp; TypeScript SDK Reference</a></li>
+</ul>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Documentation Home</span></a><a class="docs-pager-card docs-pager-next" href="/docs/checkout-autocomplete"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">Checkout &amp; Verification</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-javascript--typescript-browser-workers-node-18-deno-bun">1. JavaScript / TypeScript (Browser, Workers, Node 18+, Deno, Bun)</a></li><li><a class="docs-toc-link" href="#2-drop-in-checkout-form-html-or-react">2. Drop-In Checkout Form (HTML or React)</a></li><li><a class="docs-toc-link" href="#3-command-line-zero-local-download">3. Command Line (Zero Local Download)</a></li><li><a class="docs-toc-link" href="#4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server</a></li><li><a class="docs-toc-link" href="#public-hosted-data--live-endpoints">Public Hosted Data &amp; Live Endpoints</a></li><li><a class="docs-toc-link" href="#next-steps">Next Steps</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/quickstart.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

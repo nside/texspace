@@ -1,3 +1,11 @@
+---
+title: Embedded SDKs Reference
+description: Embed texspace natively in Rust, Python, DuckDB SQL, C/C++/Go/Swift/Kotlin via C ABI, and offline iOS & Android mobile apps.
+eyebrow: Technical Reference · Native & SQL
+section: reference
+order: 4
+---
+
 # Embedded SDKs Reference (Rust, Python, DuckDB, C ABI & Mobile)
 
 Beyond JavaScript/WASM and the HTTP server, `texspace` embeds directly inside native applications with zero external daemons.

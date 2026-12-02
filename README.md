@@ -60,18 +60,20 @@ texspace pack-overlay -i stores.csv --name stores -o stores.txg
 
 ## Developer Documentation
 
-| Guide / Reference | Covers |
+Full interactive docs & live sandboxes live at **[texspace.dev/docs](https://texspace.dev/docs)** (built directly from [`docs/`](docs/README.md)):
+
+| Product Use Case / Guide | Covers |
 |---|---|
-| **[Product Use Cases & Blueprints](docs/use-cases.md)** | Checkout verification, store locators, interactive maps, territory joins, private batch/DuckDB, AI MCP agents & offline mobile |
-| **[5-Minute Quickstart](docs/quickstart.md)** | Serverless JS/TS, Checkout UI, React, MapLibre, CLI & self-hosted server paths |
-| **[Checkout UI, React & MapLibre](docs/guides/checkout-and-ui.md)** | `<texspace-address-input>`, `<TexspaceAddressInput />`, `useTexspace()`, GeoIP, autofill & `TexspaceControl` |
-| **[Private Overlays & Nearby Search](docs/guides/private-overlays-and-nearby.md)** | Browser `mountGeoJSON()`, static `pack-overlay` (`TXGO`), fused search & `"within Xkm of"` queries |
-| **[Serverless Spatial Joins & `enrich()`](docs/guides/serverless-spatial-joins.md)** | Packing GeoJSON polygons (`pack-layer` / `TXGL`) + parallel reverse, timezone & territory joins |
-| **[Deployment & Self-Hosting](docs/guides/deployment-and-self-hosting.md)** | R2/S3 CORS & Range headers, Cloudflare Workers R2 binding, `texspace serve`, systemd, Docker & live OSM sync |
-| **[JS / TypeScript SDK Reference](docs/reference/js-sdk.md)** | Complete API contract & TypeScript schemas for all 4 entrypoints |
-| **[CLI, HTTP API & MCP Reference](docs/reference/cli-and-http-api.md)** | Every CLI subcommand, Pelias + compact REST endpoint, OpenAPI 3.1 & 9 MCP tools |
-| **[Embedded SDKs Reference](docs/reference/embedded-sdks.md)** | Rust (`texspace-txg`, `texspace-engine`), Python, DuckDB SQL, C ABI & iOS/Android mobile |
-| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy rescue, conflation & binary wire formats |
+| **[Checkout & Address Verification](docs/use-cases/checkout-autocomplete.md)** | `<texspace-address-input>`, `<TexspaceAddressInput />`, form autofill, GeoIP bias & deliverability checks |
+| **[Store Locators & Nearby Search](docs/use-cases/store-locators.md)** | Mount your own locations (`mountGeoJSON`, `pack-overlay`) + natural-language `"within Xkm of"` search |
+| **[Interactive Maps & Search](docs/use-cases/interactive-maps.md)** | Drop-in `TexspaceControl` for MapLibre GL JS + click-to-reverse + PMTiles |
+| **[Territory & Data Enrichment](docs/use-cases/territory-enrichment.md)** | Pack custom GeoJSON boundaries (`pack-layer`) + parallel reverse, timezone & point-in-polygon joins |
+| **[Private Batch CSV & Warehouse SQL](docs/use-cases/batch-and-analytics.md)** | Client-side browser CSV, DuckDB native SQL extension, Python & CLI bulk geocoding |
+| **[AI Agents & MCP Tools](docs/use-cases/ai-agents-mcp.md)** | Local pure-Rust MCP server (9 tools for Claude/Cursor), `/llms.txt` & `?format=compact` |
+| **[Offline Mobile & Air-Gapped Apps](docs/use-cases/offline-mobile.md)** | 51 global metro packs for iOS Swift, Android Kotlin & `.txw.zst` browser bundles |
+| **[5-Minute Quickstart](docs/quickstart.md)** & **[Guides](docs/README.md)** | [Address Search & Typos](docs/guides/address-search-and-typos.md) · [Coordinates & Spatial Grids](docs/guides/coordinates-and-grids.md) · [Hosting & Self-Hosting](docs/guides/deployment-and-self-hosting.md) |
+| **[Technical Reference](docs/README.md)** | [JS/TS SDK](docs/reference/js-sdk.md) · [CLI](docs/reference/cli.md) · [HTTP REST API](docs/reference/http-api.md) · [Embedded SDKs](docs/reference/embedded-sdks.md) |
+| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy typo rescue, Hilbert clustering & binary wire formats |
 
 ## Quickstart (Self-Hosted & Offline Mobile)
 

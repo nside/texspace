@@ -5,8 +5,9 @@ Serverless planet-scale geocoding, fuzzy typo-tolerant search, address verificat
 Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg` + `tz.txg` + custom `TXGL`/`TXGO` files) via HTTP `206 Partial Content` Range requests.
 
 - Full Developer Documentation & Live Interactive Sandboxes: **[texspace.dev/docs](https://texspace.dev/docs)**
-- Complete JS/TS API Reference: **[docs/reference/js-sdk.md](https://github.com/nside/texspace/blob/main/docs/reference/js-sdk.md)**
-- Checkout Playground: **[texspace.dev/checkout](https://texspace.dev/checkout)** · Serverless MapLibre Demo: **[nside.github.io/texspace](https://nside.github.io/texspace/)**
+- Use-Case Guides: **[Checkout](https://texspace.dev/docs/checkout-autocomplete)** · **[Store Locators](https://texspace.dev/docs/store-locators)** · **[Interactive Maps](https://texspace.dev/docs/interactive-maps)** · **[Territory Enrichment](https://texspace.dev/docs/territory-enrichment)**
+- Complete JS/TS API Reference: **[texspace.dev/docs/reference/js-sdk](https://texspace.dev/docs/reference/js-sdk)** · **[docs/reference/js-sdk.md](https://github.com/nside/texspace/blob/main/docs/reference/js-sdk.md)**
+- Live Playgrounds: **[texspace.dev/checkout](https://texspace.dev/checkout)** · **[texspace.dev/batch](https://texspace.dev/batch)** · **[nside.github.io/texspace](https://nside.github.io/texspace/)**
 
 ## Install
 
@@ -44,9 +45,9 @@ const enriched = await geo.enrich(37.72047, -122.43765, {
 console.log(enriched.timezone?.tzid, enriched.layers?.us_states?.[0]?.id, enriched.spatial?.h3_r9);
 ```
 
-## Serverless Spatial Joins (`TXGL` — "PMTiles for Point-in-Polygon")
+## Territory & Boundary Enrichment (`lookupLayer` & `enrich`)
 
-Pack any GeoJSON polygon file (`texspace pack-layer -i zones.geojson --name zones -o zones.txg`) and query exact point-in-polygon joins (including holes and arbitrary JSON properties) directly from S3/R2/CDN in 1–2 RTTs:
+Pack any GeoJSON polygon file (`texspace pack-layer -i zones.geojson --name zones -o zones.txg`) — delivery zones, sales territories, flood maps, Census tracts — and run exact point-in-polygon joins directly from S3/R2/CDN without running PostGIS:
 
 ```ts
 // Supports relative paths or cross-origin https:// URLs

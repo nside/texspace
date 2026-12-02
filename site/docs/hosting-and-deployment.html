@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hosting, Caching &amp; Self-Hosting — texspace Docs</title>
+  <meta name="description" content="Choose between the free public CDN, self-hosted S3/R2 buckets, zero-egress Cloudflare Workers, or a dedicated self-hosted server with Docker, systemd, and live OpenStreetMap sync." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/hosting-and-deployment" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/hosting-and-deployment" />
+  <meta property="og:title" content="Hosting, Caching &amp; Self-Hosting — texspace Docs" />
+  <meta property="og:description" content="Choose between the free public CDN, self-hosted S3/R2 buckets, zero-egress Cloudflare Workers, or a dedicated self-hosted server with Docker, systemd, and live OpenStreetMap sync." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/hosting-and-deployment" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link active" href="/docs/hosting-and-deployment" aria-current="page">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Guides</span></nav>
+        <div class="docs-eyebrow">Guide · Production Operations</div>
+        <h1>Hosting, Caching &amp; Self-Hosting</h1>
+<p>You can start shipping immediately against the free public CDN (<code>https://shards.texspace.dev/txg/v2</code>) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Deployment Model</th><th>Infrastructure Needed</th><th>Typical Latency</th><th style="text-align:right">Monthly Cost</th><th>Best For</th></tr></thead><tbody><tr><td><strong>1. Static Storage / CDN</strong></td><td>S3, Cloudflare R2, GCS, or GitHub Pages</td><td><code>40–150 ms</code> warm</td><td style="text-align:right"><strong>~$0–$2/mo</strong></td><td>Checkout forms, MapLibre maps, store locators, client-side CSV</td></tr><tr><td><strong>2. Edge API (Cloudflare Workers)</strong></td><td>Worker + R2 bucket binding</td><td><code>15–60 ms</code></td><td style="text-align:right"><strong>~$5/mo</strong></td><td>Zero-egress global REST geocoding API at the edge</td></tr><tr><td><strong>3. Self-Hosted Server (<code>texspace serve</code>)</strong></td><td>Single NVMe VPS (4–16 GB RAM)</td><td><strong><code>1–24 ms</code> p50</strong></td><td style="text-align:right"><strong>~$10–$35/mo</strong></td><td>High-throughput <code>/v1/batch</code>, offline GeoIP, AI MCP agents, strict VPCs</td></tr></tbody></table></div>
+<hr />
+<h2 id="1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)<a class="heading-anchor" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy" aria-label="Link to 1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)">#</a></h2>
+<p>All serverless data — the global planet archive, IANA timezones, custom territory layers (<code>pack-layer</code>), and private store catalogs (<code>pack-overlay</code>) — is just immutable static files served over standard HTTP Range requests.</p>
+<h3 id="packing-your-own-files">Packing Your Own Files<a class="heading-anchor" href="#packing-your-own-files" aria-label="Link to Packing Your Own Files">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Convert downloaded SQLite shards into static HTTP-Range files
+texspace pack-txg --from data/global --out data/txg_v2 --jobs 8
+texspace pack-tz-txg --from data/global/tz.db --out data/txg_v2/tz.txg
+
+# Pack custom territory boundaries and private store catalogs
+texspace pack-layer -i zones.geojson --name delivery_zones -o data/txg_v2/layers/delivery_zones.txg
+texspace pack-overlay -i stores.csv --name stores -o data/txg_v2/overlays/stores.txg</code></pre></div>
+<h3 id="required-bucket-cors--cache-headers">Required Bucket CORS &amp; Cache Headers<a class="heading-anchor" href="#required-bucket-cors--cache-headers" aria-label="Link to Required Bucket CORS &amp; Cache Headers">#</a></h3>
+<p>Browsers need <code>Range</code> in <code>AllowedHeaders</code> and <code>Content-Range</code>, <code>Content-Length</code>, <code>Accept-Ranges</code> in <code>ExposeHeaders</code>:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>[
+  {
+    &quot;AllowedOrigins&quot;: [&quot;*&quot;],
+    &quot;AllowedMethods&quot;: [&quot;GET&quot;, &quot;HEAD&quot;],
+    &quot;AllowedHeaders&quot;: [&quot;Range&quot;, &quot;If-None-Match&quot;, &quot;If-Modified-Since&quot;],
+    &quot;ExposeHeaders&quot;: [&quot;Content-Range&quot;, &quot;Content-Length&quot;, &quot;Accept-Ranges&quot;, &quot;ETag&quot;],
+    &quot;MaxAgeSeconds&quot;: 86400
+  }
+]</code></pre></div>
+<p>Upload all <code>.txg</code> files with <code>Content-Type: application/octet-stream</code> and <code>Cache-Control: public, max-age=31536000, immutable</code> (do not gzip-encode <code>.txg</code> files in transit — they are already block-compressed internally).</p>
+<h3 id="built-in-client-caching--pre-warming">Built-In Client Caching &amp; Pre-Warming<a class="heading-anchor" href="#built-in-client-caching--pre-warming" aria-label="Link to Built-In Client Caching &amp; Pre-Warming">#</a></h3>
+<p>By default (<code>cache: &quot;auto&quot;</code>), <code>Texspace.open()</code> caches downloaded byte ranges automatically using three layers:</p>
+<ol>
+<li><strong>In-flight deduplication:</strong> Concurrent queries requesting the same byte range share a single network fetch.</li>
+<li><strong>In-memory LRU (24 MB):</strong> Works everywhere, including Safari Private Mode and Node.js.</li>
+<li><strong>Browser / Worker Cache API (<code>caches.open(&quot;texspace-txg-v2&quot;)</code>):</strong> Survives page reloads so returning visitors skip cold boot entirely.</li>
+</ol>
+<p>Call <code>geo.prefetch(lat, lon)</code> on page load (or <code>geo.warm(...)</code> during idle time) so the first user keystroke responds immediately:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>await geo.prefetch(37.7749, -122.4194);
+
+// Non-blocking background pre-warmer (yields to active user input, respects Save-Data)
+geo.warm([&quot;10 Downing Street, London, SW1A 2AA&quot;, { type: &quot;timezone&quot;, lat: 37.7749, lon: -122.4194 }], {
+  delayMs: 40,
+});</code></pre></div>
+<hr />
+<h2 id="2-cloudflare-workers-zero-egress-r2-binding">2. Cloudflare Workers (Zero-Egress R2 Binding)<a class="heading-anchor" href="#2-cloudflare-workers-zero-egress-r2-binding" aria-label="Link to 2. Cloudflare Workers (Zero-Egress R2 Binding)">#</a></h2>
+<p>Bind your R2 bucket directly so range reads never leave Cloudflare&#x27;s network ($0 egress):</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace, r2BucketTransport } from &quot;texspace&quot;;
+import wasmModule from &quot;texspace/wasm/texspace_wasm_bg.wasm&quot;;
+
+let cachedGeo: Promise&lt;Texspace&gt; | null = null;
+
+function getGeo(env: Env) {
+  if (!cachedGeo) {
+    cachedGeo = Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+      wasm: wasmModule,
+      transport: r2BucketTransport(env.TXG_BUCKET, &quot;txg/v2&quot;),
+      cache: false,
+    });
+  }
+  return cachedGeo;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise&lt;Response&gt; {
+    const url = new URL(request.url);
+    const geo = await getGeo(env);
+    if (url.pathname === &quot;/v1/search&quot;) {
+      return Response.json(await geo.search(url.searchParams.get(&quot;text&quot;) || &quot;&quot;, { limit: 5 }));
+    }
+    if (url.pathname === &quot;/v1/enrich&quot;) {
+      return Response.json(
+        await geo.enrich(Number(url.searchParams.get(&quot;lat&quot;)), Number(url.searchParams.get(&quot;lon&quot;)), {
+          reverse: true,
+          timezone: true,
+          layers: [&quot;layers/us_states.txg&quot;, &quot;layers/world_countries.txg&quot;],
+        })
+      );
+    }
+    return new Response(&quot;Not Found&quot;, { status: 404 });
+  },
+};</code></pre></div>
+<p>See <a href="https://github.com/nside/texspace/tree/main/examples/cloudflare-worker" target="_blank" rel="noopener"><code>examples/cloudflare-worker/</code></a> for a complete Wrangler project.</p>
+<hr />
+<h2 id="3-dedicated-self-hosted-server-texspace-serve">3. Dedicated Self-Hosted Server (<code>texspace serve</code>)<a class="heading-anchor" href="#3-dedicated-self-hosted-server-texspace-serve" aria-label="Link to 3. Dedicated Self-Hosted Server (texspace serve)">#</a></h2>
+<h3 id="hardware-sizing">Hardware Sizing<a class="heading-anchor" href="#hardware-sizing" aria-label="Link to Hardware Sizing">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Coverage Scope</th><th style="text-align:right">Min RAM</th><th style="text-align:right">Disk (raw / compressed)</th><th>Recommended Machine</th></tr></thead><tbody><tr><td>Single state / metro (<code>us_ca</code>, <code>gb_lon</code>)</td><td style="text-align:right">256 MB</td><td style="text-align:right">0.2–1.0 GB</td><td>Any laptop or $4 VPS</td></tr><tr><td>Continent (<code>us</code> or <code>eu</code>)</td><td style="text-align:right">2 GB</td><td style="text-align:right">25–35 GB</td><td>4 vCPU NVMe VPS</td></tr><tr><td>Full planet (128 regions)</td><td style="text-align:right">4 GB (16 GB rec.)</td><td style="text-align:right">66.5 GB / 23.1 GB</td><td>8 vCPU / 16 GB NVMe</td></tr><tr><td>Full planet + buildings, parcels, GeoIP &amp; TZ (<code>--with-all</code>)</td><td style="text-align:right">4 GB (16 GB rec.)</td><td style="text-align:right">291 GB / 86.4 GB</td><td>8 vCPU / 16–32 GB NVMe</td></tr></tbody></table></div>
+<h3 id="running-with-docker-or-systemd">Running with Docker or systemd<a class="heading-anchor" href="#running-with-docker-or-systemd" aria-label="Link to Running with Docker or systemd">#</a></h3>
+<div class="docs-tabs"><div class="docs-tab-bar" role="tablist"><button type="button" class="docs-tab-btn active" role="tab" aria-selected="true">Docker</button><button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Linux systemd</button></div><div class="docs-tab-panel" role="tabpanel"><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>docker run -d \
+  --name texspace \
+  -p 4000:4000 \
+  -v texspace_data:/data \
+  -e TEXSPACE_PULL_PRESET=us_ca \
+  ghcr.io/nside/texspace:latest</code></pre></div></div><div class="docs-tab-panel" role="tabpanel" hidden><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ini</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>[Unit]
+Description=texspace Geocoding API
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000 --osm-sync minute
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target</code></pre></div></div></div>
+<h3 id="zero-downtime-monthly-upgrades--live-osm-updates">Zero-Downtime Monthly Upgrades &amp; Live OSM Updates<a class="heading-anchor" href="#zero-downtime-monthly-upgrades--live-osm-updates" aria-label="Link to Zero-Downtime Monthly Upgrades &amp; Live OSM Updates">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Preview and apply incremental SHA-256 upgrades without downtime
+texspace update --db /var/lib/texspace --check
+texspace update --db /var/lib/texspace --prune-delta
+systemctl reload texspace</code></pre></div>
+<p>Passing <code>--osm-sync minute</code> (or <code>hour</code> / <code>day</code>) continuously streams official OpenStreetMap updates and hot-reloads active readers with zero dropped requests.</p>
+<hr />
+<h2 id="4-troubleshooting">4. Troubleshooting<a class="heading-anchor" href="#4-troubleshooting" aria-label="Link to 4. Troubleshooting">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr></thead><tbody><tr><td>Browser <code>TypeError: Failed to fetch</code> on a custom bucket</td><td>Missing <code>Range</code> CORS header</td><td>Add <code>Range</code> to <code>AllowedHeaders</code> and <code>Content-Range</code> to <code>ExposeHeaders</code> in your bucket CORS settings.</td></tr><tr><td><code>HTTP Range ... returned short body</code></td><td>Static host ignores <code>Range:</code> or re-compresses <code>.txg</code> with gzip</td><td>Serve <code>.txg</code> as raw <code>application/octet-stream</code> with <code>Accept-Ranges: bytes</code> and no gzip <code>Content-Encoding</code>.</td></tr><tr><td>First browser query feels slow (300–500 ms)</td><td>Cold router + region boot</td><td>Call <code>geo.prefetch(lat, lon)</code> on page mount, or enable <code>geoip=&quot;auto&quot;</code> on <code>&lt;texspace-address-input&gt;</code>.</td></tr><tr><td><code>&lt;texspace-address-input&gt;</code> isn&#x27;t autofilling sibling fields</td><td>Inputs outside <code>&lt;form&gt;</code> or missing tokens</td><td>Place inputs in the same <code>&lt;form&gt;</code> and add standard <code>autocomplete=&quot;address-level2&quot;</code> or <code>data-texspace=&quot;city&quot;</code>.</td></tr></tbody></table></div>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/coordinates-and-grids"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Coordinates &amp; Spatial Grids</span></a><a class="docs-pager-card docs-pager-next" href="/docs/reference/js-sdk"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">JavaScript / TypeScript SDK</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)</a></li><li><a class="docs-toc-link depth-3" href="#packing-your-own-files">Packing Your Own Files</a></li><li><a class="docs-toc-link depth-3" href="#required-bucket-cors--cache-headers">Required Bucket CORS &amp; Cache Headers</a></li><li><a class="docs-toc-link depth-3" href="#built-in-client-caching--pre-warming">Built-In Client Caching &amp; Pre-Warming</a></li><li><a class="docs-toc-link" href="#2-cloudflare-workers-zero-egress-r2-binding">2. Cloudflare Workers (Zero-Egress R2 Binding)</a></li><li><a class="docs-toc-link" href="#3-dedicated-self-hosted-server-texspace-serve">3. Dedicated Self-Hosted Server (texspace serve)</a></li><li><a class="docs-toc-link depth-3" href="#hardware-sizing">Hardware Sizing</a></li><li><a class="docs-toc-link depth-3" href="#running-with-docker-or-systemd">Running with Docker or systemd</a></li><li><a class="docs-toc-link depth-3" href="#zero-downtime-monthly-upgrades--live-osm-updates">Zero-Downtime Monthly Upgrades &amp; Live OSM Updates</a></li><li><a class="docs-toc-link" href="#4-troubleshooting">4. Troubleshooting</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/deployment-and-self-hosting.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

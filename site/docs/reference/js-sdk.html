@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JavaScript &amp; TypeScript SDK Reference — texspace Docs</title>
+  <meta name="description" content="Complete API reference for the texspace npm package — Texspace, TexspaceOffline, transports, React components, Web Component, and MapLibre control." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/reference/js-sdk" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/reference/js-sdk" />
+  <meta property="og:title" content="JavaScript &amp; TypeScript SDK Reference — texspace Docs" />
+  <meta property="og:description" content="Complete API reference for the texspace npm package — Texspace, TexspaceOffline, transports, React components, Web Component, and MapLibre control." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/reference/js-sdk" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link active" href="/docs/reference/js-sdk" aria-current="page">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Reference</span></nav>
+        <div class="docs-eyebrow">Technical Reference · JavaScript &amp; TypeScript</div>
+        <h1>JavaScript &amp; TypeScript SDK Reference</h1>
+<p>Package: <strong><code>texspace</code></strong> (MIT, zero runtime dependencies, ESM + TypeScript <code>.d.ts</code> definitions included). Runs in Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun.</p>
+<h2 id="package-entrypoints">Package Entrypoints<a class="heading-anchor" href="#package-entrypoints" aria-label="Link to Package Entrypoints">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Import Path</th><th>Contents</th></tr></thead><tbody><tr><td><code>texspace</code></td><td><code>Texspace</code>, <code>TexspaceOffline</code>, <code>httpRangeTransport</code>, <code>cachedRangeTransport</code>, <code>r2BucketTransport</code></td></tr><tr><td><code>texspace/element</code></td><td><code>&lt;texspace-address-input&gt;</code> (<code>TexspaceAddressInputElement</code>), <code>defineTexspaceAddressInput</code>, <code>extractAddressDetail</code>, <code>autofillFormFields</code>, <code>resolveGeoipFocus</code>, <code>DEFAULT_TXG_URL</code>, <code>DEFAULT_GEOIP_URL</code></td></tr><tr><td><code>texspace/react</code></td><td><code>&lt;TexspaceAddressInput /&gt;</code>, <code>useTexspace()</code> hook (SSR-safe, optional <code>react</code> peer dep)</td></tr><tr><td><code>texspace/maplibre</code></td><td><code>TexspaceControl</code> drop-in MapLibre GL JS <code>IControl</code></td></tr><tr><td><code>texspace/wasm/texspace_wasm_bg.wasm</code></td><td>Direct <code>.wasm</code> binary asset (useful for Cloudflare Workers static module imports)</td></tr></tbody></table></div>
+<hr />
+<h2 id="texspace-serverless-http-range-client"><code>Texspace</code> (Serverless HTTP-Range Client)<a class="heading-anchor" href="#texspace-serverless-http-range-client" aria-label="Link to Texspace (Serverless HTTP-Range Client)">#</a></h2>
+<h3 id="factory-methods">Factory Methods<a class="heading-anchor" href="#factory-methods" aria-label="Link to Factory Methods">#</a></h3>
+<h4 id="texspaceopenbaseurl-options"><code>Texspace.open(baseUrl, options?)</code><a class="heading-anchor" href="#texspaceopenbaseurl-options" aria-label="Link to Texspace.open(baseUrl, options?)">#</a></h4>
+<p>Opens a routed multi-shard planet archive anchored at <code>router.txg</code>.</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+  routerPath: &quot;router.txg&quot;,     // default
+  cache: &quot;auto&quot;,                // &quot;auto&quot; | false | custom Cache API namespace
+  overlays: [],                 // static TXGO archive paths or absolute https:// URLs
+  headers: {},                  // extra HTTP headers on Range requests
+  fetch: globalThis.fetch,      // custom fetch implementation
+  transport: undefined,         // custom RangeTransport (overrides fetch)
+  wasm: undefined,              // WebAssembly.Module | URL | Uint8Array | ArrayBuffer
+  cf: undefined,                // optional Cloudflare Workers `fetch(..., { cf })`
+});</code></pre></div>
+<h4 id="texspaceopenshardshardurl-options"><code>Texspace.openShard(shardUrl, options?)</code><a class="heading-anchor" href="#texspaceopenshardshardurl-options" aria-label="Link to Texspace.openShard(shardUrl, options?)">#</a></h4>
+<p>Opens a standalone single <code>.txg</code> regional shard directly (e.g. <code>&quot;https://shards.texspace.dev/txg/v2/shards/us_ca.txg&quot;</code>), bypassing <code>router.txg</code>. Accepts the same <code>OpenOptions</code>.</p>
+<hr />
+<h3 id="core-geocoding-methods">Core Geocoding Methods<a class="heading-anchor" href="#core-geocoding-methods" aria-label="Link to Core Geocoding Methods">#</a></h3>
+<h4 id="geosearchquery-options---promisetxgsearchresponse"><code>geo.search(query, options?) -&gt; Promise&lt;TxgSearchResponse&gt;</code><a class="heading-anchor" href="#geosearchquery-options---promisetxgsearchresponse" aria-label="Link to geo.search(query, options?) -&gt; Promise&lt;TxgSearchResponse&gt;">#</a></h4>
+<p>Forward geocoding across streets, rooftops, parcels, intersections (<code>Market St &amp; 4th St, San Francisco</code>), postcodes, POIs, landmarks, IATA codes (<code>SFO</code>, <code>LHR</code>), direct spatial strings (<code>s2:</code>, <code>h3:</code>, Plus Codes, DMS, WKT, <code>geo:</code>, map URLs), fuzzy typos (<code>4865 Mision St</code>, <code>Califronia</code>, <code>Lnodon</code>), and mounted private overlays.</p>
+<ul>
+<li><code>options.limit?: number</code> (default <code>5</code>)</li>
+<li><code>options.focus?: [number, number]</code> — soft proximity bias <code>[lat, lon]</code></li>
+</ul>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>{
+  &quot;query&quot;: &quot;4865 Mision St, San Francisco, CA 94112&quot;,
+  &quot;count&quot;: 2,
+  &quot;elapsed_ms&quot;: 87.01,
+  &quot;results&quot;: [
+    {
+      &quot;label&quot;: &quot;4865 Mission Street, San Francisco, 94112, California&quot;,
+      &quot;name&quot;: &quot;4865 Mission Street&quot;,
+      &quot;lat&quot;: 37.72047,
+      &quot;lon&quot;: -122.43765,
+      &quot;layer&quot;: &quot;parcel&quot;,
+      &quot;match_level&quot;: &quot;parcel&quot;,
+      &quot;confidence&quot;: 0.99,
+      &quot;score&quot;: 11.42,
+      &quot;shard_id&quot;: &quot;us_ca&quot;,
+      &quot;housenumber&quot;: &quot;4865&quot;,
+      &quot;apn&quot;: &quot;6272-015B&quot;,
+      &quot;postcode&quot;: &quot;94112&quot;,
+      &quot;components&quot;: {
+        &quot;housenumber&quot;: &quot;4865&quot;,
+        &quot;street&quot;: &quot;Mission Street&quot;,
+        &quot;locality&quot;: &quot;San Francisco&quot;,
+        &quot;county&quot;: &quot;San Francisco&quot;,
+        &quot;region&quot;: &quot;California&quot;,
+        &quot;postcode&quot;: &quot;94112&quot;,
+        &quot;country&quot;: &quot;United States&quot;
+      }
+    }
+  ],
+  &quot;range_stats&quot;: { &quot;rtt_rounds&quot;: 5, &quot;range_requests&quot;: 14, &quot;cache_hits&quot;: 112, &quot;bytes_fetched&quot;: 261120 }
+}</code></pre></div>
+<h4 id="geoverifyquery-options---promisetxgverifyresponse"><code>geo.verify(query, options?) -&gt; Promise&lt;TxgVerifyResponse&gt;</code><a class="heading-anchor" href="#geoverifyquery-options---promisetxgverifyresponse" aria-label="Link to geo.verify(query, options?) -&gt; Promise&lt;TxgVerifyResponse&gt;">#</a></h4>
+<p>Verifies and standardizes an address, returning deliverability grade, unit extraction, formatted postal lines, machine-readable <code>corrections</code>, and <code>conflicting_tokens</code>.</p>
+<ul>
+<li><code>options.focus?: [number, number]</code></li>
+<li><code>status</code>: <code>&quot;verified_parcel&quot;</code> | <code>&quot;verified_rooftop&quot;</code> | <code>&quot;verified_interpolated&quot;</code> | <code>&quot;street_only&quot;</code> | <code>&quot;postcode_only&quot;</code> | <code>&quot;locality_only&quot;</code> | <code>&quot;unverified&quot;</code></li>
+<li><code>deliverable: boolean</code> — <code>true</code> for parcel, rooftop, and interpolated house-number hits.</li>
+</ul>
+<h4 id="geoautocompleteprefix-options---promisetxgsearchresponse"><code>geo.autocomplete(prefix, options?) -&gt; Promise&lt;TxgSearchResponse&gt;</code><a class="heading-anchor" href="#geoautocompleteprefix-options---promisetxgsearchresponse" aria-label="Link to geo.autocomplete(prefix, options?) -&gt; Promise&lt;TxgSearchResponse&gt;">#</a></h4>
+<p>Fast typeahead autocomplete returning UTF-8 character-offset <code>highlights: [start, end][]</code> and structured <code>components</code>. Global city/region prefixes resolve in 1 RTT via <code>router.txg</code> admin blocks; address prefixes route directly to the focused or matched metro shard.</p>
+<ul>
+<li><code>options.limit?: number</code> (default <code>5</code>)</li>
+<li><code>options.focus?: [number, number]</code></li>
+</ul>
+<h4 id="georeverselat-lon-options---promisetxgreverseresponse"><code>geo.reverse(lat, lon, options?) -&gt; Promise&lt;TxgReverseResponse&gt;</code><a class="heading-anchor" href="#georeverselat-lon-options---promisetxgreverseresponse" aria-label="Link to geo.reverse(lat, lon, options?) -&gt; Promise&lt;TxgReverseResponse&gt;">#</a></h4>
+<p>Boundary-respecting reverse geocoding (<code>Parcel -&gt; Rooftop -&gt; Overlay -&gt; POI -&gt; Street -&gt; Admin</code>) with exact <code>distance_m</code> and <code>components</code>.</p>
+<ul>
+<li><code>options.limit?: number</code> (default <code>5</code>)</li>
+</ul>
+<h4 id="geostructuredquery-options---promisetxgstructuredresponse"><code>geo.structured(query, options?) -&gt; Promise&lt;TxgStructuredResponse&gt;</code><a class="heading-anchor" href="#geostructuredquery-options---promisetxgstructuredresponse" aria-label="Link to geo.structured(query, options?) -&gt; Promise&lt;TxgStructuredResponse&gt;">#</a></h4>
+<p>Field-level structured geocoding with per-field concordance scoring, <code>field_matches: string[]</code>, and <code>field_conflicts: string[]</code>.</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const res = await geo.structured(
+  {
+    housenumber: &quot;2750&quot;,
+    street: &quot;Middlefield Rd&quot;,
+    locality: &quot;Palo Alto&quot;,
+    region: &quot;CA&quot;,
+    postcode: &quot;94306&quot;,
+  },
+  { limit: 3 }
+);</code></pre></div>
+<hr />
+<h3 id="timezone-spatial-joins-txgl--parallel-enrichment">Timezone, Spatial Joins (<code>TXGL</code>) &amp; Parallel Enrichment<a class="heading-anchor" href="#timezone-spatial-joins-txgl--parallel-enrichment" aria-label="Link to Timezone, Spatial Joins (TXGL) &amp; Parallel Enrichment">#</a></h3>
+<h4 id="geotimezonelat-lon-options---promisetxgtimezoneresponse"><code>geo.timezone(lat, lon, options?) -&gt; Promise&lt;TxgTimezoneResponse&gt;</code><a class="heading-anchor" href="#geotimezonelat-lon-options---promisetxgtimezoneresponse" aria-label="Link to geo.timezone(lat, lon, options?) -&gt; Promise&lt;TxgTimezoneResponse&gt;">#</a></h4>
+<p>Serverless IANA timezone + DST + local time lookup against static <code>tz.txg</code> (1–2 RTTs cold, 0–1 warm).</p>
+<ul>
+<li><code>options.tzPath?: string</code> (default <code>&quot;tz.txg&quot;</code>)</li>
+<li><code>options.timestamp?: number</code> — Unix epoch seconds (default <code>Math.floor(Date.now() / 1000)</code>)</li>
+</ul>
+<p>Returns <code>{ tzid, abbreviation, utc_offset_secs, raw_offset_secs, dst_offset_secs, utc_offset, is_dst, local_time, timestamp, lat, lon, range_stats }</code>.</p>
+<h4 id="geolookuplayerlayerpath-lat-lon-options---promisetxglayerresponse"><code>geo.lookupLayer(layerPath, lat, lon, options?) -&gt; Promise&lt;TxgLayerResponse&gt;</code><a class="heading-anchor" href="#geolookuplayerlayerpath-lat-lon-options---promisetxglayerresponse" aria-label="Link to geo.lookupLayer(layerPath, lat, lon, options?) -&gt; Promise&lt;TxgLayerResponse&gt;">#</a></h4>
+<p>Exact point-in-polygon lookup (exterior rings + interior holes) against any static <code>TXGL</code> archive (relative path or cross-origin <code>https://</code> URL).</p>
+<ul>
+<li><code>options.includeGeometry?: boolean</code> (default <code>false</code>) — return compact MapLibre-ready GeoJSON geometry</li>
+<li><code>options.maxMatches?: number</code> / <code>options.limit?: number</code> (default <code>16</code>)</li>
+</ul>
+<p>Returns <code>{ layer, description, lat, lon, count, matches: TxgLayerMatch[], range_stats }</code> where each <code>TxgLayerMatch</code> has <code>{ id, properties, bbox: [min_lat, min_lon, max_lat, max_lon], geometry? }</code>.</p>
+<h4 id="geoenrichlat-lon-options---promisetxgenrichresponse"><code>geo.enrich(lat, lon, options?) -&gt; Promise&lt;TxgEnrichResponse&gt;</code><a class="heading-anchor" href="#geoenrichlat-lon-options---promisetxgenrichresponse" aria-label="Link to geo.enrich(lat, lon, options?) -&gt; Promise&lt;TxgEnrichResponse&gt;">#</a></h4>
+<p>Parallel multi-source spatial enrichment coalescing reverse geocoding, <code>tz.txg</code>, spatial grid IDs, and arbitrary <code>TXGL</code> layers into shared <code>Promise.all</code> RTT batches:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>interface EnrichOptions {
+  reverse?: boolean;         // default: true
+  timezone?: boolean;        // default: true
+  spatial?: boolean;         // default: false
+  tzPath?: string;           // default: &quot;tz.txg&quot;
+  timestamp?: number;        // Unix epoch seconds
+  layers?: string[];         // relative paths or absolute https:// URLs
+  includeGeometry?: boolean; // default: false
+}</code></pre></div>
+<p>Returns <code>{ lat, lon, reverse?, timezone?, spatial?, layers?: Record&lt;string, TxgLayerMatch[]&gt;, range_stats, elapsed_ms }</code>.</p>
+<hr />
+<h3 id="private-overlays-txgo--in-memory--nearby-search">Private Overlays (<code>TXGO</code> + In-Memory) &amp; Nearby Search<a class="heading-anchor" href="#private-overlays-txgo--in-memory--nearby-search" aria-label="Link to Private Overlays (TXGO + In-Memory) &amp; Nearby Search">#</a></h3>
+<h4 id="geomountgeojsonname-geojson---number"><code>geo.mountGeoJSON(name, geojson) -&gt; number</code><a class="heading-anchor" href="#geomountgeojsonname-geojson---number" aria-label="Link to geo.mountGeoJSON(name, geojson) -&gt; number">#</a></h4>
+<p>Mounts a GeoJSON <code>FeatureCollection</code>, single <code>Feature</code>, or <code>.geojsonl</code> (object or string) directly into WASM RAM. Returns mounted site count. Replaces any previous overlay with the same <code>name</code>.</p>
+<h4 id="geomountoverlayname-sites---number"><code>geo.mountOverlay(name, sites) -&gt; number</code><a class="heading-anchor" href="#geomountoverlayname-sites---number" aria-label="Link to geo.mountOverlay(name, sites) -&gt; number">#</a></h4>
+<p>Mounts an array of <code>{ id?, name, category?, address?, lat, lon, properties? }</code> site objects directly into WASM RAM. Returns mounted site count.</p>
+<h4 id="geoaddoverlayoverlaypath---void--geoclearoverlays---void"><code>geo.addOverlay(overlayPath) -&gt; void</code> / <code>geo.clearOverlays() -&gt; void</code><a class="heading-anchor" href="#geoaddoverlayoverlaypath---void--geoclearoverlays---void" aria-label="Link to geo.addOverlay(overlayPath) -&gt; void / geo.clearOverlays() -&gt; void">#</a></h4>
+<p>Registers or clears static HTTP-Range <code>TXGO</code> archive paths or cross-origin <code>https://</code> URLs.</p>
+<h4 id="geounmountoverlayname---boolean"><code>geo.unmountOverlay(name) -&gt; boolean</code><a class="heading-anchor" href="#geounmountoverlayname---boolean" aria-label="Link to geo.unmountOverlay(name) -&gt; boolean">#</a></h4>
+<p>Unmounts an in-memory overlay by name or removes a matching static <code>TXGO</code> path.</p>
+<h4 id="geonearbyqueryoropts-options---promisetxgnearbyresponse"><code>geo.nearby(queryOrOpts, options?) -&gt; Promise&lt;TxgNearbyResponse&gt;</code><a class="heading-anchor" href="#geonearbyqueryoropts-options---promisetxgnearbyresponse" aria-label="Link to geo.nearby(queryOrOpts, options?) -&gt; Promise&lt;TxgNearbyResponse&gt;">#</a></h4>
+<p>Serverless S2 Hilbert proximity &amp; relational search across planet shards and mounted overlays.</p>
+<p>Accepts either a natural-language relational string (<code>&quot;stations within 2km of 10 Downing Street, London&quot;</code>) or an explicit options object:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>interface NearbyOptions {
+  query?: string;
+  category?: string;
+  lat?: number;
+  lon?: number;
+  radius_m?: number;         // default: 2000 (clamped 50..50000); aliases: radiusM, radius
+  limit?: number;            // default: 10
+  includePlanet?: boolean;   // default: true
+  includeOverlays?: boolean; // default: true
+  focus?: [number, number];  // optional focus for resolving textual anchor
+}</code></pre></div>
+<p>Returns <code>{ anchor_lat, anchor_lon, anchor_label?, radius_m, filter?, count, results: TxgNearbyHit[], range_stats }</code> where each <code>TxgNearbyHit</code> has <code>{ label, name, lat, lon, layer, category?, distance_m, bearing_deg, shard_id, id?, properties? }</code>.</p>
+<hr />
+<h3 id="zero-network-spatial-helpers-batching--cache-control">Zero-Network Spatial Helpers, Batching &amp; Cache Control<a class="heading-anchor" href="#zero-network-spatial-helpers-batching--cache-control" aria-label="Link to Zero-Network Spatial Helpers, Batching &amp; Cache Control">#</a></h3>
+<h4 id="geoencodespatiallat-lon--texspaceencodespatiallat-lon"><code>geo.encodeSpatial(lat, lon)</code> &amp; <code>Texspace.encodeSpatial(lat, lon)</code><a class="heading-anchor" href="#geoencodespatiallat-lon--texspaceencodespatiallat-lon" aria-label="Link to geo.encodeSpatial(lat, lon) &amp; Texspace.encodeSpatial(lat, lon)">#</a></h4>
+<p>Zero-network encoding into <code>{ s2_l10, s2_l13, s2_l16, s2_l13_hex, s2_l13_u64, h3_r5, h3_r7, h3_r9, geohash_6, geohash_8, plus_code, tile_z12, tile_z14, tile_z16, quadkey_12, dms, wkt, geo_uri }</code>.</p>
+<h4 id="geoparsedirectquery--texspaceparsedirectquery"><code>geo.parseDirect(query)</code> &amp; <code>Texspace.parseDirect(query)</code><a class="heading-anchor" href="#geoparsedirectquery--texspaceparsedirectquery" aria-label="Link to geo.parseDirect(query) &amp; Texspace.parseDirect(query)">#</a></h4>
+<p>Zero-network parser returning <code>{ lat, lon, kind, label, bbox?, polygon?, zoom? } | null</code> for decimal coords, DMS/DDM, WKT, <code>geo:</code> URIs, OpenStreetMap/Google map URLs, <code>s2:</code>, <code>h3:</code>, <code>z/x/y</code>, <code>qk:</code>, <code>gh:</code>, and Plus Codes.</p>
+<h4 id="geobatchqueries-options---promisebatchresponse"><code>geo.batch(queries, options?) -&gt; Promise&lt;BatchResponse&gt;</code><a class="heading-anchor" href="#geobatchqueries-options---promisebatchresponse" aria-label="Link to geo.batch(queries, options?) -&gt; Promise&lt;BatchResponse&gt;">#</a></h4>
+<p>Client-side deduplicated batch geocoding (zero rows uploaded to any server; shares warm TXG block cache).</p>
+<ul>
+<li><code>options.limit?</code>, <code>options.focus?</code>, <code>options.includeSpatial?</code>, <code>options.includeTimezone?</code>, <code>options.tzPath?</code>, <code>options.signal?: AbortSignal</code>, <code>options.onProgress?(progress)</code></li>
+</ul>
+<h4 id="geoprefetchlat-lon---promisetxgprefetchresponse"><code>geo.prefetch(lat?, lon?) -&gt; Promise&lt;TxgPrefetchResponse&gt;</code><a class="heading-anchor" href="#geoprefetchlat-lon---promisetxgprefetchresponse" aria-label="Link to geo.prefetch(lat?, lon?) -&gt; Promise&lt;TxgPrefetchResponse&gt;">#</a></h4>
+<p>Pre-warms <code>router.txg</code> root — and, when <code>(lat, lon)</code> are provided, the enclosing regional shard root and macro admin polygon block.</p>
+<h4 id="geowarmitems-options---promisewarmresponse"><code>geo.warm(items, options?) -&gt; Promise&lt;WarmResponse&gt;</code><a class="heading-anchor" href="#geowarmitems-options---promisewarmresponse" aria-label="Link to geo.warm(items, options?) -&gt; Promise&lt;WarmResponse&gt;">#</a></h4>
+<p>Non-blocking background pre-warmer using a short-lived sibling <code>TxgClient</code> sharing the transport cache. Automatically yields to interactive user queries and respects <code>navigator.connection.saveData</code>.</p>
+<ul>
+<li><code>items</code>: array of query strings or <code>{ type: &quot;search&quot; | &quot;reverse&quot; | &quot;timezone&quot; | &quot;prefetch&quot;, ... }</code></li>
+<li><code>options</code>: <code>{ signal?: AbortSignal, delayMs?: number, respectSaveData?: boolean }</code></li>
+</ul>
+<h4 id="geocachestats---cachestats--geofree---void"><code>geo.cacheStats() -&gt; CacheStats</code> / <code>geo.free() -&gt; void</code><a class="heading-anchor" href="#geocachestats---cachestats--geofree---void" aria-label="Link to geo.cacheStats() -&gt; CacheStats / geo.free() -&gt; void">#</a></h4>
+<p>Returns <code>{ cached_blocks, total_bytes_fetched, total_range_requests, total_cache_hits }</code>. Always call <code>geo.free()</code> when permanently disposing of an instance to release WASM linear memory.</p>
+<hr />
+<h2 id="transports">Transports<a class="heading-anchor" href="#transports" aria-label="Link to Transports">#</a></h2>
+<ul>
+<li><strong><code>httpRangeTransport(baseUrl, options?)</code></strong> — Standard <code>fetch()</code> HTTP <code>206 Partial Content</code> transport (automatically routes absolute <code>http(s)://</code> paths directly for cross-origin layers/overlays).</li>
+<li><strong><code>cachedRangeTransport(baseUrl, inner, cacheName?)</code></strong> — Wraps any transport with in-flight request coalescing, a 512-entry / 24 MB LRU RAM cache, and Web <code>Cache API</code> persistence.</li>
+<li><strong><code>r2BucketTransport(bucket, prefix?)</code></strong> — Zero-egress Cloudflare Workers R2 binding transport (<code>bucket.get(key, { range: { offset, length } })</code>).</li>
+</ul>
+<hr />
+<h2 id="texspaceoffline-100-offline-txwzst-city-packs"><code>TexspaceOffline</code> (100% Offline <code>.txw.zst</code> City Packs)<a class="heading-anchor" href="#texspaceoffline-100-offline-txwzst-city-packs" aria-label="Link to TexspaceOffline (100% Offline .txw.zst City Packs)">#</a></h2>
+<p>For air-gapped or zero-network browser apps (e.g. <code>sf_city.txw.zst</code>, <code>951 KB</code>):</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { TexspaceOffline } from &quot;texspace&quot;;
+
+const sf = await TexspaceOffline.fromZstdUrl(&quot;https://texspace.dev/wasm/sf_city.txw.zst&quot;);
+// or TexspaceOffline.fromZstdBytes(uint8Array)
+
+sf.search(&quot;4865 Mission St Apt 4B, San Francisco 94112&quot;, 5);
+sf.autocomplete(&quot;4865 Miss&quot;, 5);
+sf.reverse(37.72047, -122.43765, 3);
+sf.verify(&quot;4865 Mission St 94112&quot;);
+sf.stats();
+sf.free();</code></pre></div>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/hosting-and-deployment"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Hosting &amp; Self-Hosting</span></a><a class="docs-pager-card docs-pager-next" href="/docs/reference/cli"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">CLI Reference</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#package-entrypoints">Package Entrypoints</a></li><li><a class="docs-toc-link" href="#texspace-serverless-http-range-client">Texspace (Serverless HTTP-Range Client)</a></li><li><a class="docs-toc-link depth-3" href="#factory-methods">Factory Methods</a></li><li><a class="docs-toc-link depth-3" href="#core-geocoding-methods">Core Geocoding Methods</a></li><li><a class="docs-toc-link depth-3" href="#timezone-spatial-joins-txgl--parallel-enrichment">Timezone, Spatial Joins (TXGL) &amp; Parallel Enrichment</a></li><li><a class="docs-toc-link depth-3" href="#private-overlays-txgo--in-memory--nearby-search">Private Overlays (TXGO + In-Memory) &amp; Nearby Search</a></li><li><a class="docs-toc-link depth-3" href="#zero-network-spatial-helpers-batching--cache-control">Zero-Network Spatial Helpers, Batching &amp; Cache Control</a></li><li><a class="docs-toc-link" href="#transports">Transports</a></li><li><a class="docs-toc-link" href="#texspaceoffline-100-offline-txwzst-city-packs">TexspaceOffline (100% Offline .txw.zst City Packs)</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/reference/js-sdk.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

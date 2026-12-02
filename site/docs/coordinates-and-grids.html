@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coordinates &amp; Spatial Grids — texspace Docs</title>
+  <meta name="description" content="Parse and convert between decimal coordinates, DMS, Plus Codes, H3, S2, Slippy map tiles, Quadkeys, Geohashes, WKT, and map URLs instantaneously with zero network requests." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/coordinates-and-grids" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/coordinates-and-grids" />
+  <meta property="og:title" content="Coordinates &amp; Spatial Grids — texspace Docs" />
+  <meta property="og:description" content="Parse and convert between decimal coordinates, DMS, Plus Codes, H3, S2, Slippy map tiles, Quadkeys, Geohashes, WKT, and map URLs instantaneously with zero network requests." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/coordinates-and-grids" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link active" href="/docs/coordinates-and-grids" aria-current="page">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Guides</span></nav>
+        <div class="docs-eyebrow">Guide · Coordinates &amp; GIS Helpers</div>
+        <h1>Coordinates &amp; Spatial Grids</h1>
+<p>Operations, analytics, and GIS teams constantly exchange locations in different notations — decimal coordinates (<code>37.72047, -122.43765</code>), degrees-minutes-seconds (<code>37°46&#x27;29.6&quot;N</code>), Google Plus Codes (<code>849VQHFQ+5W</code>), Uber H3 hexagons, Google S2 cells, map tile coordinates (<code>14/2621/6331</code>), WKT points, or pasted Google Maps / OpenStreetMap URLs.</p>
+<p><code>texspace</code> understands all of these formats automatically inside <code>search()</code> and <code>autocomplete()</code> — and exposes two zero-network helpers (<code>parseDirect()</code> and <code>encodeSpatial()</code>) so you can parse and convert between every spatial notation instantaneously in the browser or server.</p>
+<h2 id="supported-input-formats">Supported Input Formats<a class="heading-anchor" href="#supported-input-formats" aria-label="Link to Supported Input Formats">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Format</th><th>Example Input</th></tr></thead><tbody><tr><td>Decimal coordinates</td><td><code>37.72047, -122.43765</code></td></tr><tr><td>Degrees-Minutes-Seconds (DMS / DDM)</td><td><code>37°46&#x27;29.6&quot;N 122°25&#x27;09.8&quot;W</code></td></tr><tr><td>Open Location Code (Plus Code)</td><td><code>849VQHFQ+5W</code></td></tr><tr><td>Uber H3 Hex Index</td><td><code>h3:89283082a73ffff</code></td></tr><tr><td>Google S2 Cell Token</td><td><code>s2:8085808c</code></td></tr><tr><td>Slippy Map Tile (<code>z/x/y</code>)</td><td><code>14/2621/6331</code></td></tr><tr><td>Bing Quadkey</td><td><code>qk:023010203330</code></td></tr><tr><td>Geohash</td><td><code>gh:9q8yyk8y</code></td></tr><tr><td>Well-Known Text (WKT)</td><td><code>POINT(-0.1274 51.5033)</code></td></tr><tr><td><code>geo:</code> URI</td><td><code>geo:37.7749,-122.4194</code></td></tr><tr><td>Map URLs</td><td>OpenStreetMap &amp; Google Maps coordinate links</td></tr></tbody></table></div>
+<h2 id="converting-in-javascript--typescript-zero-network">Converting in JavaScript / TypeScript (Zero Network)<a class="heading-anchor" href="#converting-in-javascript--typescript-zero-network" aria-label="Link to Converting in JavaScript / TypeScript (Zero Network)">#</a></h2>
+<p>You don&#x27;t even need to open an archive to use <code>Texspace.parseDirect()</code> or <code>Texspace.encodeSpatial()</code>:</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
+
+// Parse any direct spatial string into { lat, lon, kind, label, bbox?, polygon?, zoom? }
+const loc = await Texspace.parseDirect(&quot;849VQHFQ+5W&quot;);
+console.log(loc); // { lat: 37.5729375, lon: -122.4101875, kind: &quot;plus_code&quot;, ... }
+
+// Encode any (lat, lon) into every grid notation at once
+const cells = await Texspace.encodeSpatial(37.72047, -122.43765);
+console.log({
+  h3:        cells.h3_r9,        // &quot;89283082a73ffff&quot;
+  s2:        cells.s2_l13,       // S2 level-13 token
+  geohash:   cells.geohash_8,    // &quot;9q8yv1...&quot;
+  plusCode:  cells.plus_code,    // &quot;849VPHC6+5W&quot;
+  tileZ14:   cells.tile_z14,     // &quot;14/2620/6334&quot;
+  dms:       cells.dms,
+  wkt:       cells.wkt,          // &quot;POINT(-122.43765 37.72047)&quot;
+});</code></pre></div>
+<div class="docs-sandbox" id="sb-spatial">
+  <div class="sb-head">
+    <div class="sb-title">Try It Live: Zero-Network Coordinate &amp; Spatial Grid Converter</div>
+    <span class="sb-badge">0 NETWORK REQUESTS &middot; PURE WASM</span>
+  </div>
+  <p class="sb-desc">Paste decimal coordinates, DMS, Plus Codes, H3, S2, Geohash, slippy map tiles, WKT, or a map URL to decode and convert across every format in sub-millisecond local time.</p>
+  <div class="sb-chips">
+    <button type="button" class="sb-chip" data-sb-sp="849VQHFQ+5W">Plus Code: 849VQHFQ+5W</button>
+    <button type="button" class="sb-chip" data-sb-sp="h3:8928308280fffff">H3: 8928308280fffff</button>
+    <button type="button" class="sb-chip" data-sb-sp="s2:8085808c">S2: 8085808c</button>
+    <button type="button" class="sb-chip" data-sb-sp="37°46'29.6&quot;N 122°25'09.8&quot;W">DMS: 37°46'29.6"N ...</button>
+    <button type="button" class="sb-chip" data-sb-sp="14/2621/6331">Tile: 14/2621/6331</button>
+  </div>
+  <div class="sb-row">
+    <input id="sb-sp-input" class="sb-input" type="text" value="849VQHFQ+5W" aria-label="Coordinate or spatial code" />
+    <button type="button" id="sb-sp-run" class="btn btn-primary btn-sm">Convert</button>
+  </div>
+  <div id="sb-sp-meta" class="sb-meta">Ready &mdash; runs completely offline in your browser.</div>
+  <pre id="sb-sp-out" class="sb-out">// Decoded coordinates + S2 / H3 / Geohash / Plus Code / Tile / WKT output</pre>
+</div>
+<h2 id="go-deeper">Go Deeper<a class="heading-anchor" href="#go-deeper" aria-label="Link to Go Deeper">#</a></h2>
+<ul>
+<li><a href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a> — Pass <code>spatial: true</code> to <code>geo.enrich()</code> to include grid IDs alongside reverse address, timezone, and custom territories.</li>
+<li><a href="/docs/reference/js-sdk">JavaScript &amp; TypeScript SDK Reference</a> — Complete <code>SpatialEncoding</code> and <code>DirectLocation</code> field list.</li>
+</ul>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/address-search-and-typos"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Address Search &amp; Typos</span></a><a class="docs-pager-card docs-pager-next" href="/docs/hosting-and-deployment"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">Hosting &amp; Self-Hosting</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#supported-input-formats">Supported Input Formats</a></li><li><a class="docs-toc-link" href="#converting-in-javascript--typescript-zero-network">Converting in JavaScript / TypeScript (Zero Network)</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/coordinates-and-grids.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

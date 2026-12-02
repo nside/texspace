@@ -1,3 +1,11 @@
+---
+title: JavaScript & TypeScript SDK Reference
+description: Complete API reference for the texspace npm package — Texspace, TexspaceOffline, transports, React components, Web Component, and MapLibre control.
+eyebrow: Technical Reference · JavaScript & TypeScript
+section: reference
+order: 1
+---
+
 # JavaScript & TypeScript SDK Reference
 
 Package: **`texspace`** (MIT, zero runtime dependencies, ESM + TypeScript `.d.ts` definitions included). Runs in Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun.

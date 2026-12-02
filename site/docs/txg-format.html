@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TXG Binary Format Specification — texspace Docs</title>
+  <meta name="description" content="Byte-level wire specification for immutable Hilbert-clustered TXG v2 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/txg-format" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/txg-format" />
+  <meta property="og:title" content="TXG Binary Format Specification — texspace Docs" />
+  <meta property="og:description" content="Byte-level wire specification for immutable Hilbert-clustered TXG v2 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/txg-format" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/address-search-and-typos">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link active" href="/docs/txg-format" aria-current="page">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Internals</span></nav>
+        <div class="docs-eyebrow">Internals · Binary Specification</div>
+        <h1>TXG — TEXSPACE GeoArchive Specification (v2)</h1>
+<p><strong>Status:</strong> Stable v2 (<code>TXGR\x02</code> / <code>TXGS\x02</code>) + Sidecar Archives (<code>TXGZ\x01</code> / <code>TXGL\x01</code> / <code>TXGO\x01</code>) <strong>Goal:</strong> Cloud-native, immutable, HTTP-Range-queryable binary geocoding, timezone, spatial-join, and private-overlay archives that serve planet-scale forward geocoding, address verification, autocomplete, reverse geocoding, point-in-polygon spatial joins, and relational nearby search directly from static object storage (S3, Cloudflare R2, GCS, or local disk) with <strong>zero backend servers</strong>.</p>
+<hr />
+<h2 id="1-design-principles">1. Design Principles<a class="heading-anchor" href="#1-design-principles" aria-label="Link to 1. Design Principles">#</a></h2>
+<ol>
+<li><strong>Minimize HTTP round-trips (2–3 RTTs cold, 1–2 RTTs warm):</strong> Every lookup index uses a <strong>single-level in-memory fence-key directory</strong> embedded in the file&#x27;s Root Block (<code>bytes 0..root_end</code>, typically <code>32–128 KB</code>). A client fetches the Root Block once per archive, caches it in memory/IndexedDB, and resolves every subsequent key directly to a single compressed leaf block (<code>16–32 KB</code>) with <strong>zero intermediate B-tree hops</strong>.</li>
+<li><strong>Hilbert-clustered entity &amp; address layout:</strong><ul><li>All entities inside a shard are assigned dense sequential IDs (<code>hilbert_id: u32</code>) ordered by <code>S2CellId(lat, lon)</code> at level 30. Nearby streets, POIs, and addresses share the same <code>32 KB</code> block, enabling:</li><li>Single-range reverse geocoding (<code>s2_cell</code> -&gt; 1–2 <code>ENTS</code> blocks + <code>ADDR</code> block).</li><li>Single-range local fuzzy/typo rescue (fetch the S2 neighborhood&#x27;s <code>ENTS</code> block and run Levenshtein/Metaphone in RAM instead of fetching global trigram lists over HTTP).</li><li>High-ratio delta-coordinate compression (<code>~4–6 bytes/rooftop</code> compressed).</li></ul></li>
+<li><strong>Deterministic, immutable byte ranges for CDN caching:</strong> All leaf blocks have fixed byte offsets computed at build time. Every client querying <code>&quot;san francisco&quot;</code> or <code>&quot;london&quot;</code> requests the exact same <code>Range: bytes=start-end</code>, enabling high edge-cache hit ratios on Cloudflare / CloudFront / Fastly.</li>
+<li><strong>Sans-I/O execution model:</strong> Query planning and decoding are pure Rust (<code>no C/SQLite dependencies</code>, <code>wasm32-unknown-unknown</code> compatible). Callers supply any async or sync byte-range transport (<code>fetch()</code> in browsers/Workers, <code>reqwest</code>/HTTP in CLI, <code>pread</code>/<code>mmap</code> on disk).</li>
+</ol>
+<hr />
+<h2 id="2-primitives--framing">2. Primitives &amp; Framing<a class="heading-anchor" href="#2-primitives--framing" aria-label="Link to 2. Primitives &amp; Framing">#</a></h2>
+<ul>
+<li><strong>Endianness:</strong> Little-endian for all fixed-width integers (<code>u16</code>, <code>u32</code>, <code>u64</code>, <code>i32</code>).</li>
+<li><strong>Varints:</strong><ul><li><code>uvarint</code>: unsigned LEB128 (<code>u64</code>).</li><li><code>svarint</code>: ZigZag-encoded signed LEB128 (<code>i64</code>, <code>(v &lt;&lt; 1) ^ (v &gt;&gt; 63)</code>).</li></ul></li>
+<li><strong>Strings:</strong> <code>uvarint(byte_len)</code> followed by UTF-8 bytes.</li>
+<li><strong>Coordinates:</strong> Quantized WGS-84 degrees <code>lat_e7 = round(lat * 1e7) as i32</code>, <code>lon_e7 = round(lon * 1e7) as i32</code> (<code>~1.1 cm</code> precision).</li>
+<li><strong>Compression (<code>compression: u8</code>):</strong><ul><li><code>0</code>: Uncompressed raw bytes.</li><li><code>1</code>: Raw DEFLATE (RFC 1951).</li><li><code>2</code>: Zstandard (RFC 8878).</li></ul></li>
+<li><strong>Front-coded sorted strings:</strong> Within a sorted leaf block, each key is stored as: <code>uvarint(shared_prefix_bytes) | uvarint(suffix_bytes) | suffix_utf8</code> relative to the immediately preceding key (<code>shared_prefix_bytes = 0</code> for the first entry).</li>
+<li><strong>Block reference:</strong> <code>(offset: u64, comp_len: u32, raw_len: u32)</code> — absolute byte range <code>offset .. offset + comp_len</code> inside the archive.</li>
+</ul>
+<hr />
+<h2 id="3-archive-type-1-global-router-routertxg">3. Archive Type 1: Global Router (<code>router.txg</code>)<a class="heading-anchor" href="#3-archive-type-1-global-router-routertxg" aria-label="Link to 3. Archive Type 1: Global Router (router.txg)">#</a></h2>
+<p>Maps normalized attribute strings across up to 128 shards and embeds global admin places for zero-shard city/country autocomplete.</p>
+<h3 id="31-fixed-64-byte-header-bytes-064">3.1 Fixed 64-Byte Header (<code>bytes 0..64</code>)<a class="heading-anchor" href="#31-fixed-64-byte-header-bytes-064" aria-label="Link to 3.1 Fixed 64-Byte Header (bytes 0..64)">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th style="text-align:right">Offset</th><th style="text-align:right">Size</th><th>Field</th><th>Description</th></tr></thead><tbody><tr><td style="text-align:right"><code>0</code></td><td style="text-align:right">8</td><td><code>magic</code></td><td>ASCII <code>TXGR</code> + version <code>\x02\x00\x00\x00</code></td></tr><tr><td style="text-align:right"><code>8</code></td><td style="text-align:right">1</td><td><code>compression</code></td><td>Block compression codec (<code>0</code>, <code>1</code>, or <code>2</code>)</td></tr><tr><td style="text-align:right"><code>9</code></td><td style="text-align:right">1</td><td><code>flags</code></td><td>Bitmask (reserved, <code>0</code>)</td></tr><tr><td style="text-align:right"><code>10</code></td><td style="text-align:right">2</td><td><code>shard_count</code></td><td>Number of shards in catalog (<code>&lt;= 128</code>)</td></tr><tr><td style="text-align:right"><code>12</code></td><td style="text-align:right">4</td><td><code>reserved</code></td><td><code>0</code></td></tr><tr><td style="text-align:right"><code>16</code></td><td style="text-align:right">8</td><td><code>root_offset</code></td><td>Byte offset of Root Block (<code>64</code>)</td></tr><tr><td style="text-align:right"><code>24</code></td><td style="text-align:right">8</td><td><code>root_comp_len</code></td><td>Compressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>32</code></td><td style="text-align:right">8</td><td><code>root_raw_len</code></td><td>Uncompressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>40</code></td><td style="text-align:right">8</td><td><code>total_attrs</code></td><td>Total normalized routing attributes across all blocks</td></tr><tr><td style="text-align:right"><code>48</code></td><td style="text-align:right">8</td><td><code>total_admins</code></td><td>Total global admin entries across all blocks</td></tr><tr><td style="text-align:right"><code>56</code></td><td style="text-align:right">8</td><td><code>created_unix</code></td><td>Build timestamp (Unix seconds UTC)</td></tr></tbody></table></div>
+<h3 id="32-router-root-block-compressed">3.2 Router Root Block (compressed)<a class="heading-anchor" href="#32-router-root-block-compressed" aria-label="Link to 3.2 Router Root Block (compressed)">#</a></h3>
+<ol>
+<li><strong>Shard Catalog (<code>uvarint(shard_count)</code> entries):</strong><ul><li><code>shard_id: String</code> (e.g. <code>&quot;us_ca&quot;</code>)</li><li><code>rel_path: String</code> (e.g. <code>&quot;shards/us_ca.txg&quot;</code>)</li><li><code>min_lat_e7: i32, min_lon_e7: i32, max_lat_e7: i32, max_lon_e7: i32</code></li><li><code>entity_count: uvarint</code>, <code>address_count: uvarint</code></li><li><code>shard_root_end: uvarint</code> (exact byte length of shard header + root so clients fetch it in 1 Range read)</li></ul></li>
+<li><strong>Attribute-Shard Fence Directory (<code>uvarint(n_blocks)</code> entries):</strong><ul><li>Front-coded <code>first_key: String</code> (lexicographically smallest <code>attr_norm</code> in block)</li><li><code>offset_delta: uvarint</code> (delta from previous block&#x27;s <code>offset + comp_len</code>, base = <code>root_offset + root_comp_len</code>)</li><li><code>comp_len: uvarint</code>, <code>raw_len: uvarint</code></li></ul></li>
+<li><strong>Admin-Place Fence Directory (<code>uvarint(n_admin_blocks)</code> entries):</strong><ul><li>Same front-coded fence format for global admin/landmark blocks.</li></ul></li>
+</ol>
+<h3 id="33-attribute-shard-leaf-blocks-24-kb-compressed">3.3 Attribute-Shard Leaf Blocks (<code>~24 KB</code> compressed)<a class="heading-anchor" href="#33-attribute-shard-leaf-blocks-24-kb-compressed" aria-label="Link to 3.3 Attribute-Shard Leaf Blocks (~24 KB compressed)">#</a></h3>
+<ul>
+<li><code>uvarint(entry_count)</code></li>
+<li>Sorted front-coded entries:<ul><li><code>shared_prefix: uvarint</code>, <code>suffix: String</code></li><li><code>mask_tag: u8</code>:</li><li><code>1..=8</code>: sparse list of <code>mask_tag</code> shard indices (<code>u8</code> each)</li><li><code>0xFF</code>: dense 16-byte little-endian <code>u128</code> shard bitmask</li></ul></li>
+</ul>
+<h3 id="34-admin-place-leaf-blocks-20-kb-compressed">3.4 Admin-Place Leaf Blocks (<code>~20 KB</code> compressed)<a class="heading-anchor" href="#34-admin-place-leaf-blocks-20-kb-compressed" aria-label="Link to 3.4 Admin-Place Leaf Blocks (~20 KB compressed)">#</a></h3>
+<ul>
+<li><code>uvarint(entry_count)</code></li>
+<li>Sorted front-coded entries by <code>name_norm</code>:<ul><li><code>shared_prefix: uvarint</code>, <code>suffix: String</code> (normalized key)</li><li><code>display_name: String</code> (empty means reuse <code>name_norm</code>)</li><li><code>layer: u8</code>, <code>pop_q8: u8</code>, <code>shard_idx: u8</code></li><li><code>lat_e7: i32</code>, <code>lon_e7: i32</code></li></ul></li>
+</ul>
+<hr />
+<h2 id="4-archive-type-2-spatial-shard-shardtxg">4. Archive Type 2: Spatial Shard (<code>&lt;shard&gt;.txg</code>)<a class="heading-anchor" href="#4-archive-type-2-spatial-shard-shardtxg" aria-label="Link to 4. Archive Type 2: Spatial Shard (&lt;shard&gt;.txg)">#</a></h2>
+<p>Self-contained archive for one geographic shard (usable standalone or routed via <code>router.txg</code>).</p>
+<h3 id="41-fixed-64-byte-header-bytes-064">4.1 Fixed 64-Byte Header (<code>bytes 0..64</code>)<a class="heading-anchor" href="#41-fixed-64-byte-header-bytes-064" aria-label="Link to 4.1 Fixed 64-Byte Header (bytes 0..64)">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th style="text-align:right">Offset</th><th style="text-align:right">Size</th><th>Field</th><th>Description</th></tr></thead><tbody><tr><td style="text-align:right"><code>0</code></td><td style="text-align:right">8</td><td><code>magic</code></td><td>ASCII <code>TXGS</code> + version <code>\x02\x00\x00\x00</code></td></tr><tr><td style="text-align:right"><code>8</code></td><td style="text-align:right">1</td><td><code>compression</code></td><td>Block compression codec (<code>0</code>, <code>1</code>, or <code>2</code>)</td></tr><tr><td style="text-align:right"><code>9</code></td><td style="text-align:right">1</td><td><code>flags</code></td><td>Bitmask (reserved, <code>0</code>)</td></tr><tr><td style="text-align:right"><code>10</code></td><td style="text-align:right">2</td><td><code>reserved_u16</code></td><td><code>0</code></td></tr><tr><td style="text-align:right"><code>12</code></td><td style="text-align:right">4</td><td><code>entity_count</code></td><td>Total Hilbert-ordered entities in shard</td></tr><tr><td style="text-align:right"><code>16</code></td><td style="text-align:right">8</td><td><code>root_offset</code></td><td>Byte offset of Root Block (<code>64</code>)</td></tr><tr><td style="text-align:right"><code>24</code></td><td style="text-align:right">8</td><td><code>root_comp_len</code></td><td>Compressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>32</code></td><td style="text-align:right">8</td><td><code>root_raw_len</code></td><td>Uncompressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>40</code></td><td style="text-align:right">8</td><td><code>address_count</code></td><td>Total rooftop/parcel addresses in shard</td></tr><tr><td style="text-align:right"><code>48</code></td><td style="text-align:right">8</td><td><code>attr_count</code></td><td>Total normalized attributes in shard</td></tr><tr><td style="text-align:right"><code>56</code></td><td style="text-align:right">8</td><td><code>created_unix</code></td><td>Build timestamp (Unix seconds UTC)</td></tr></tbody></table></div>
+<h3 id="42-shard-root-block-compressed">4.2 Shard Root Block (compressed)<a class="heading-anchor" href="#42-shard-root-block-compressed" aria-label="Link to 4.2 Shard Root Block (compressed)">#</a></h3>
+<ol>
+<li><strong>Shard Metadata:</strong> <code>shard_id: String</code>, <code>min_lat_e7..max_lon_e7: 4×i32</code>, <code>macro_admin_ref: (offset, comp_len, raw_len)</code>.</li>
+<li><strong><code>ATTR</code> Fence Directory:</strong> front-coded <code>first_attr_norm</code> + block <code>(offset, comp_len, raw_len)</code>.</li>
+<li><strong><code>POST</code> Spill Block Directory:</strong> <code>(first_s2_cell: u64, last_s2_cell: u64, offset, comp_len, raw_len)</code> indexed by <code>u32</code> block ID.</li>
+<li><strong><code>ENTS</code> Hilbert Fence Directory:</strong> <code>(first_hilbert_id: u32, first_s2_cell: u64, last_s2_cell: u64, offset, comp_len, raw_len)</code>.</li>
+<li><strong><code>ADDR</code> Fence Directory:</strong> <code>(first_street_hilbert_id: u32, first_hn_key: u64, offset, comp_len, raw_len)</code>.</li>
+<li><strong><code>ADMIN</code> Local Fence Directory:</strong> <code>(first_s2_cell: u64, last_s2_cell: u64, offset, comp_len, raw_len)</code>.</li>
+</ol>
+<h3 id="43-section-1--attr-leaf-blocks-16-kb-compressed">4.3 Section 1 — <code>ATTR</code> Leaf Blocks (<code>~16 KB</code> compressed)<a class="heading-anchor" href="#43-section-1--attr-leaf-blocks-16-kb-compressed" aria-label="Link to 4.3 Section 1 — ATTR Leaf Blocks (~16 KB compressed)">#</a></h3>
+<p>Sorted by <code>attr_norm</code>. Each entry:</p>
+<ul>
+<li>Front-coded <code>attr_norm</code></li>
+<li><code>idf_q8: u8</code> (<code>round(idf * 10.0).clamp(0, 255)</code>)</li>
+<li><code>entity_count: uvarint</code></li>
+<li><code>footprint_cell_count: uvarint</code>, followed by sorted S2 CellUnion cell IDs encoded as <code>svarint</code> deltas (<code>first</code> raw <code>u64</code>, subsequent deltas)</li>
+<li><code>posting_mode: u8</code>:<ul><li><code>0</code> (inline, <code>entity_count &lt;= 24</code>): <code>uvarint(pair_count)</code> + sorted <code>(s2_cell_delta, hilbert_id)</code> pairs</li><li><code>1</code> (spilled into <code>POST</code>): <code>uvarint(first_post_block_idx)</code> + <code>uvarint(post_block_count)</code></li></ul></li>
+</ul>
+<h3 id="44-section-2--post-spill-blocks-16-kb-compressed">4.4 Section 2 — <code>POST</code> Spill Blocks (<code>~16 KB</code> compressed)<a class="heading-anchor" href="#44-section-2--post-spill-blocks-16-kb-compressed" aria-label="Link to 4.4 Section 2 — POST Spill Blocks (~16 KB compressed)">#</a></h3>
+<p>For high-frequency attributes (<code>entity_count &gt; 24</code>), postings are sorted by <code>(s2_cell_id, hilbert_id)</code> and split into <code>16 KB</code> blocks. The Root Block&#x27;s <code>POST</code> directory records <code>(first_s2_cell, last_s2_cell)</code> per chunk so clients skip chunks outside the query&#x27;s S2 focus.</p>
+<h3 id="45-section-3--ents-blocks-32-kb-compressed">4.5 Section 3 — <code>ENTS</code> Blocks (<code>~32 KB</code> compressed)<a class="heading-anchor" href="#45-section-3--ents-blocks-32-kb-compressed" aria-label="Link to 4.5 Section 3 — ENTS Blocks (~32 KB compressed)">#</a></h3>
+<p>Entities sorted by <code>(s2_cell_l30(lat, lon), layer, original_entity_id)</code>. Block <code>b</code> starts at <code>first_hilbert_id</code>. Each entry:</p>
+<ul>
+<li><code>s2_cell_delta: uvarint</code> (delta from previous entity&#x27;s <code>s2_cell_l30</code>)</li>
+<li><code>layer: u8</code>, <code>source: u8</code>, <code>pop_q8: u8</code>, <code>flags: u8</code><ul><li><code>flags &amp; 0x01</code> (<code>ENT_FLAG_HAS_ADDRS</code>): has rooftop/parcel addresses in <code>ADDR</code></li><li><code>flags &amp; 0x02</code> (<code>ENT_FLAG_HAS_POLYLINE</code>): has compact street polyline (for interpolation &amp; reverse snapping)</li><li><code>flags &amp; 0x04</code> (<code>ENT_FLAG_SAME_PARENTS</code>): inherits the immediately preceding entity&#x27;s <code>[country, region, county, locality]</code> <code>ADMIN_MACRO</code> indices in 0 bytes (~98% hit rate along the Hilbert curve)</li></ul></li>
+<li><code>lat_e7_delta: svarint</code>, <code>lon_e7_delta: svarint</code></li>
+<li><code>name: String</code></li>
+<li>If <code>flags &amp; 0x02</code>: <code>uvarint(vertex_count)</code> + delta-encoded <code>(dlat_e7, dlon_e7)</code> polyline vertices (max 32 simplified vertices).</li>
+<li>If <code>flags &amp; 0x04 == 0</code>: 4 × <code>uvarint</code> (<code>idx + 1</code>, with <code>0</code> encoding <code>NO_ADMIN</code>) giving precomputed full-resolution <code>[country, region, county, locality]</code> indices into <code>ADMIN_MACRO</code>.</li>
+</ul>
+<h3 id="46-section-4--addr-blocks-16-kb-compressed">4.6 Section 4 — <code>ADDR</code> Blocks (<code>~16 KB</code> compressed)<a class="heading-anchor" href="#46-section-4--addr-blocks-16-kb-compressed" aria-label="Link to 4.6 Section 4 — ADDR Blocks (~16 KB compressed)">#</a></h3>
+<p>Sorted by <code>(street_hilbert_id, hn_sort_key)</code> where <code>hn_sort_key = (numeric_prefix as u64) &lt;&lt; 16 | suffix_hash16</code>. Each block begins with a mini postcode dictionary (<code>uvarint(n_pcs)</code> + strings) followed by <code>uvarint(addr_count)</code> entries:</p>
+<ul>
+<li><code>street_hilbert_id_delta: uvarint</code></li>
+<li><code>housenumber: String</code></li>
+<li><code>dlat_e7: svarint</code>, <code>dlon_e7: svarint</code></li>
+<li><code>postcode_idx: uvarint</code> (<code>0</code> = empty, <code>1..=n_pcs</code> = dictionary index)</li>
+<li><code>addr_flags: u8</code>:<ul><li><code>addr_flags &amp; 0x01</code> (<code>ADDR_FLAG_IS_PARCEL</code>): cadastral parcel, followed by <code>apn: String</code></li><li><code>addr_flags &amp; 0x02</code> (<code>ADDR_FLAG_CUSTOM_LOCALITY</code>): cross-border arterial override, followed by <code>uvarint(locality_macro_idx + 1)</code> when a rooftop belongs to a different full-resolution <code>ADMIN_MACRO</code> locality than its parent street centroid (e.g. Mission St crossing San Francisco / Daly City)</li></ul></li>
+</ul>
+<h3 id="47-section-5--admin--admin_macro-blocks-2432-kb-compressed">4.7 Section 5 — <code>ADMIN</code> &amp; <code>ADMIN_MACRO</code> Blocks (<code>~24–32 KB</code> compressed)<a class="heading-anchor" href="#47-section-5--admin--admin_macro-blocks-2432-kb-compressed" aria-label="Link to 4.7 Section 5 — ADMIN &amp; ADMIN_MACRO Blocks (~24–32 KB compressed)">#</a></h3>
+<ul>
+<li><strong><code>ADMIN_MACRO</code></strong> (1 block per shard, cached once): all <code>Country</code>, <code>Region</code>, <code>County</code>, and <code>Locality</code> entities in the shard with simplified exterior polygon rings (<code>delta-e7</code> vertices). Referenced in O(1) at runtime via precomputed full-resolution <code>parent_admins</code> / <code>locality_override</code> indices computed once at pack time before polygon simplification.</li>
+<li><strong><code>ADMIN</code> Local Blocks</strong> (sorted by <code>s2_cell_l30</code>): <code>Macrohood</code>, <code>Neighbourhood</code>, and <code>PostalCode</code> entities with simplified exterior polygon rings (or point-only centroids) for fine-grained reverse geocoding and display label enrichment.</li>
+</ul>
+<hr />
+<h2 id="5-archive-type-3-timezone-archive-tztxg-magic-txgz">5. Archive Type 3: Timezone Archive (<code>tz.txg</code>, magic <code>TXGZ</code>)<a class="heading-anchor" href="#5-archive-type-3-timezone-archive-tztxg-magic-txgz" aria-label="Link to 5. Archive Type 3: Timezone Archive (tz.txg, magic TXGZ)">#</a></h2>
+<p>Packs all 444 IANA timezone polygon boundaries plus RFC 8536 TZif v2/v3 DST rule blobs into a single static HTTP-Range file (<code>~4.6 MB</code>).</p>
+<h3 id="51-fixed-32-byte-header-bytes-032">5.1 Fixed 32-Byte Header (<code>bytes 0..32</code>)<a class="heading-anchor" href="#51-fixed-32-byte-header-bytes-032" aria-label="Link to 5.1 Fixed 32-Byte Header (bytes 0..32)">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th style="text-align:right">Offset</th><th style="text-align:right">Size</th><th>Field</th><th>Description</th></tr></thead><tbody><tr><td style="text-align:right"><code>0</code></td><td style="text-align:right">8</td><td><code>magic</code></td><td>ASCII <code>TXGZ</code> + version <code>\x01\x00\x00\x00</code></td></tr><tr><td style="text-align:right"><code>8</code></td><td style="text-align:right">1</td><td><code>compression</code></td><td>Block compression codec (<code>1</code> = Deflate)</td></tr><tr><td style="text-align:right"><code>9</code></td><td style="text-align:right">3</td><td><code>reserved</code></td><td><code>0</code></td></tr><tr><td style="text-align:right"><code>12</code></td><td style="text-align:right">8</td><td><code>root_offset</code></td><td>Byte offset of Root Block (<code>32</code>)</td></tr><tr><td style="text-align:right"><code>20</code></td><td style="text-align:right">4</td><td><code>root_comp_len</code></td><td>Compressed byte length of Root Block (<code>~22 KB</code>)</td></tr><tr><td style="text-align:right"><code>24</code></td><td style="text-align:right">4</td><td><code>root_raw_len</code></td><td>Uncompressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>28</code></td><td style="text-align:right">4</td><td><code>reserved</code></td><td><code>0</code></td></tr></tbody></table></div>
+<h3 id="52-root--data-blocks">5.2 Root &amp; Data Blocks<a class="heading-anchor" href="#52-root--data-blocks" aria-label="Link to 5.2 Root &amp; Data Blocks">#</a></h3>
+<ul>
+<li><strong>Initial Probe (<code>64 KiB</code>):</strong> Fetches the header and complete Root Block in 1 RTT (<code>zones: Vec&lt;(tzid, tzif_block)&gt;</code> + <code>polys: Vec&lt;(zone_idx, bbox_e7, poly_block)&gt;</code>).</li>
+<li><strong>Polygon Blocks:</strong> Delta-E7 exterior ring + hole rings compressed with Deflate; only <code>1–2</code> bbox-overlapping polygons and their tiny TZif rule blobs are fetched in Round 2.</li>
+<li><strong>Ocean fallback:</strong> Coordinates matching zero polygons resolve in 0 extra RTTs to nautical <code>Etc/GMT±N</code>.</li>
+</ul>
+<hr />
+<h2 id="6-archive-type-4-polygon-spatial-join-layer-txg-magic-txgl">6. Archive Type 4: Polygon Spatial-Join Layer (<code>*.txg</code>, magic <code>TXGL</code>)<a class="heading-anchor" href="#6-archive-type-4-polygon-spatial-join-layer-txg-magic-txgl" aria-label="Link to 6. Archive Type 4: Polygon Spatial-Join Layer (*.txg, magic TXGL)">#</a></h2>
+<p>&quot;PMTiles for Point-in-Polygon&quot; — packs any GeoJSON <code>FeatureCollection</code> or <code>.geojsonl</code> of <code>Polygon</code> / <code>MultiPolygon</code> features with arbitrary JSON properties (<code>texspace pack-layer</code>) into a single immutable HTTP-Range file.</p>
+<h3 id="61-fixed-32-byte-header-bytes-032">6.1 Fixed 32-Byte Header (<code>bytes 0..32</code>)<a class="heading-anchor" href="#61-fixed-32-byte-header-bytes-032" aria-label="Link to 6.1 Fixed 32-Byte Header (bytes 0..32)">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th style="text-align:right">Offset</th><th style="text-align:right">Size</th><th>Field</th><th>Description</th></tr></thead><tbody><tr><td style="text-align:right"><code>0</code></td><td style="text-align:right">8</td><td><code>magic</code></td><td>ASCII <code>TXGL</code> + version <code>\x01\x00\x00\x00</code></td></tr><tr><td style="text-align:right"><code>8</code></td><td style="text-align:right">1</td><td><code>compression</code></td><td>Block compression codec (<code>1</code> = Deflate)</td></tr><tr><td style="text-align:right"><code>9</code></td><td style="text-align:right">3</td><td><code>reserved</code></td><td><code>0</code></td></tr><tr><td style="text-align:right"><code>12</code></td><td style="text-align:right">4</td><td><code>feature_count</code></td><td>Total polygon/multipolygon features</td></tr><tr><td style="text-align:right"><code>16</code></td><td style="text-align:right">4</td><td><code>root_comp_len</code></td><td>Compressed byte length of Root Block (at offset <code>32</code>)</td></tr><tr><td style="text-align:right"><code>20</code></td><td style="text-align:right">4</td><td><code>root_raw_len</code></td><td>Uncompressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>24</code></td><td style="text-align:right">8</td><td><code>created_unix</code></td><td>Build timestamp (Unix seconds UTC)</td></tr></tbody></table></div>
+<h3 id="62-root-directory--bundled-feature-blocks">6.2 Root Directory &amp; Bundled Feature Blocks<a class="heading-anchor" href="#62-root-directory--bundled-feature-blocks" aria-label="Link to 6.2 Root Directory &amp; Bundled Feature Blocks">#</a></h3>
+<ul>
+<li><strong>Root Block (<code>bytes 32 .. 32 + root_comp_len</code>, written via two-pass exact reservation):</strong><ul><li><code>layer_name: String</code>, <code>description: String</code>, <code>uvarint(feature_count)</code></li><li>Entries sorted <strong>smallest bbox area first</strong> (nested enclaves match ahead of enclosing zones):</li><li><code>id: String | 4×i32 (min_lat_e7..max_lon_e7) | BlockRef(offset, comp_len, raw_len)</code></li></ul></li>
+<li><strong>Feature Block (1 Range read fetches BOTH properties and geometry):</strong><ul><li><code>properties_json: String</code> (arbitrary JSON object preserved verbatim)</li><li><code>uvarint(polygon_count)</code> → for each polygon: delta-E7 <code>exterior_ring</code> + <code>uvarint(hole_count)</code> + delta-E7 <code>hole_rings</code></li></ul></li>
+<li><strong>Single-RTT small archives:</strong> Initial probe is <code>64 KiB</code> (<code>LAYER_INITIAL_PROBE_BYTES</code>); any <code>TXGL</code> archive <code>&lt;= 64 KiB</code> serves header, root, and all feature blocks from a single HTTP 206 read.</li>
+</ul>
+<hr />
+<h2 id="7-archive-type-5-private-overlay-archive-txg-magic-txgo">7. Archive Type 5: Private Overlay Archive (<code>*.txg</code>, magic <code>TXGO</code>)<a class="heading-anchor" href="#7-archive-type-5-private-overlay-archive-txg-magic-txgo" aria-label="Link to 7. Archive Type 5: Private Overlay Archive (*.txg, magic TXGO)">#</a></h2>
+<p>Packs private CSV, TSV, or GeoJSON site catalogs (stores, warehouses, EV chargers, hubs; <code>texspace pack-overlay</code>) into a single S2 Hilbert-clustered + term-indexed static HTTP-Range archive that fuses seamlessly into <code>search</code>, <code>autocomplete</code>, <code>reverse</code>, and <code>nearby</code>.</p>
+<h3 id="71-fixed-32-byte-header-bytes-032">7.1 Fixed 32-Byte Header (<code>bytes 0..32</code>)<a class="heading-anchor" href="#71-fixed-32-byte-header-bytes-032" aria-label="Link to 7.1 Fixed 32-Byte Header (bytes 0..32)">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th style="text-align:right">Offset</th><th style="text-align:right">Size</th><th>Field</th><th>Description</th></tr></thead><tbody><tr><td style="text-align:right"><code>0</code></td><td style="text-align:right">8</td><td><code>magic</code></td><td>ASCII <code>TXGO</code> + version <code>\x01\x00\x00\x00</code></td></tr><tr><td style="text-align:right"><code>8</code></td><td style="text-align:right">1</td><td><code>compression</code></td><td>Block compression codec (<code>1</code> = Deflate)</td></tr><tr><td style="text-align:right"><code>9</code></td><td style="text-align:right">3</td><td><code>reserved</code></td><td><code>0</code></td></tr><tr><td style="text-align:right"><code>12</code></td><td style="text-align:right">4</td><td><code>site_count</code></td><td>Total Hilbert-ordered private sites</td></tr><tr><td style="text-align:right"><code>16</code></td><td style="text-align:right">4</td><td><code>root_comp_len</code></td><td>Compressed byte length of Root Block (at offset <code>32</code>)</td></tr><tr><td style="text-align:right"><code>20</code></td><td style="text-align:right">4</td><td><code>root_raw_len</code></td><td>Uncompressed byte length of Root Block</td></tr><tr><td style="text-align:right"><code>24</code></td><td style="text-align:right">8</td><td><code>created_unix</code></td><td>Build timestamp (Unix seconds UTC)</td></tr></tbody></table></div>
+<h3 id="72-root-directory-site-blocks--term-blocks">7.2 Root Directory, Site Blocks &amp; Term Blocks<a class="heading-anchor" href="#72-root-directory-site-blocks--term-blocks" aria-label="Link to 7.2 Root Directory, Site Blocks &amp; Term Blocks">#</a></h3>
+<ul>
+<li><strong>Root Block:</strong> <code>name: String</code>, <code>description: String</code>, <code>bbox_e7: 4×i32</code>, <code>site_count: uvarint</code>,<ul><li><code>site_fences: Vec&lt;(first_site_idx, last_site_idx, first_s2, last_s2, BlockRef)&gt;</code> (128 S2-sorted sites/block — enables both O(1) ID lookup and S2 cap <code>nearby</code> scans)</li><li><code>term_fences: Vec&lt;StrFence&gt;</code> (256 alphabetically sorted terms/block — supports exact, prefix, and bounded Damerau-Levenshtein fuzzy lookup in RAM)</li></ul></li>
+<li><strong>Site Blocks:</strong> Delta <code>site_idx</code>, <code>s2_cell_l30: u64</code>, <code>lat_e7: i32</code>, <code>lon_e7: i32</code>, <code>id</code>, <code>name</code>, <code>category</code>, <code>address</code>, <code>properties_json</code>.</li>
+<li><strong>Term Blocks:</strong> Sorted <code>(term: String, delta_encoded site_indices: Vec&lt;u32&gt;)</code>.</li>
+</ul>
+<hr />
+<h2 id="8-query-execution--wire-budget">8. Query Execution &amp; Wire Budget<a class="heading-anchor" href="#8-query-execution--wire-budget" aria-label="Link to 8. Query Execution &amp; Wire Budget">#</a></h2>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Operation</th><th style="text-align:right">Typical RTTs (Cold / Warm)</th><th style="text-align:right">Typical Wire Transfer</th></tr></thead><tbody><tr><td>Boot (<code>router.txg</code> header + 262 KB root via <code>384 KiB</code> probe)</td><td style="text-align:right"><strong>1</strong> / 0 (cached)</td><td style="text-align:right"><code>~384 KB</code> once (cached across sessions)</td></tr><tr><td>Global Forward / Verify (440-query Third-Party Global Holdout)</td><td style="text-align:right">6–7 / <strong>4 p50</strong></td><td style="text-align:right"><strong>255 KB p50</strong> warm session (<code>12</code> ranges)</td></tr><tr><td>Global Reverse (<code>37.72047, -122.43765</code>)</td><td style="text-align:right">3 / 1–2</td><td style="text-align:right"><code>~64–110 KB</code> cold / <code>~32–64 KB</code> warm</td></tr><tr><td>Focused Autocomplete (<code>&quot;4865 Miss&quot;</code>)</td><td style="text-align:right">2–4 / 1</td><td style="text-align:right"><code>~32–80 KB</code></td></tr><tr><td>Timezone (<code>tz.txg</code>) or Spatial Join (<code>TXGL</code>)</td><td style="text-align:right"><strong>1–2</strong> / 0–1</td><td style="text-align:right"><code>~64 KB</code> probe (+ 1–2 feature blocks if <code>&gt; 64 KB</code>)</td></tr><tr><td>Parallel <code>enrich()</code> (Reverse + TZ + Spatial + 2 <code>TXGL</code> layers)</td><td style="text-align:right"><strong>4</strong> / 1–2</td><td style="text-align:right">Coalesced across all archives in parallel <code>Promise.all</code> rounds</td></tr><tr><td>Private Overlay (<code>TXGO</code> &lt;= 64 KB) / In-Memory <code>mountGeoJSON</code></td><td style="text-align:right"><strong>1</strong> / <strong>0</strong></td><td style="text-align:right"><code>&lt;= 64 KB</code> once (or <code>0 B</code> in RAM)</td></tr></tbody></table></div>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/architecture"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Architecture</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-design-principles">1. Design Principles</a></li><li><a class="docs-toc-link" href="#2-primitives--framing">2. Primitives &amp; Framing</a></li><li><a class="docs-toc-link" href="#3-archive-type-1-global-router-routertxg">3. Archive Type 1: Global Router (router.txg)</a></li><li><a class="docs-toc-link depth-3" href="#31-fixed-64-byte-header-bytes-064">3.1 Fixed 64-Byte Header (bytes 0..64)</a></li><li><a class="docs-toc-link depth-3" href="#32-router-root-block-compressed">3.2 Router Root Block (compressed)</a></li><li><a class="docs-toc-link depth-3" href="#33-attribute-shard-leaf-blocks-24-kb-compressed">3.3 Attribute-Shard Leaf Blocks (~24 KB compressed)</a></li><li><a class="docs-toc-link depth-3" href="#34-admin-place-leaf-blocks-20-kb-compressed">3.4 Admin-Place Leaf Blocks (~20 KB compressed)</a></li><li><a class="docs-toc-link" href="#4-archive-type-2-spatial-shard-shardtxg">4. Archive Type 2: Spatial Shard (&lt;shard&gt;.txg)</a></li><li><a class="docs-toc-link depth-3" href="#41-fixed-64-byte-header-bytes-064">4.1 Fixed 64-Byte Header (bytes 0..64)</a></li><li><a class="docs-toc-link depth-3" href="#42-shard-root-block-compressed">4.2 Shard Root Block (compressed)</a></li><li><a class="docs-toc-link depth-3" href="#43-section-1--attr-leaf-blocks-16-kb-compressed">4.3 Section 1 — ATTR Leaf Blocks (~16 KB compressed)</a></li><li><a class="docs-toc-link depth-3" href="#44-section-2--post-spill-blocks-16-kb-compressed">4.4 Section 2 — POST Spill Blocks (~16 KB compressed)</a></li><li><a class="docs-toc-link depth-3" href="#45-section-3--ents-blocks-32-kb-compressed">4.5 Section 3 — ENTS Blocks (~32 KB compressed)</a></li><li><a class="docs-toc-link depth-3" href="#46-section-4--addr-blocks-16-kb-compressed">4.6 Section 4 — ADDR Blocks (~16 KB compressed)</a></li><li><a class="docs-toc-link depth-3" href="#47-section-5--admin--admin_macro-blocks-2432-kb-compressed">4.7 Section 5 — ADMIN &amp; ADMIN_MACRO Blocks (~24–32 KB compressed)</a></li><li><a class="docs-toc-link" href="#5-archive-type-3-timezone-archive-tztxg-magic-txgz">5. Archive Type 3: Timezone Archive (tz.txg, magic TXGZ)</a></li><li><a class="docs-toc-link depth-3" href="#51-fixed-32-byte-header-bytes-032">5.1 Fixed 32-Byte Header (bytes 0..32)</a></li><li><a class="docs-toc-link depth-3" href="#52-root--data-blocks">5.2 Root &amp; Data Blocks</a></li><li><a class="docs-toc-link" href="#6-archive-type-4-polygon-spatial-join-layer-txg-magic-txgl">6. Archive Type 4: Polygon Spatial-Join Layer (*.txg, magic TXGL)</a></li><li><a class="docs-toc-link depth-3" href="#61-fixed-32-byte-header-bytes-032">6.1 Fixed 32-Byte Header (bytes 0..32)</a></li><li><a class="docs-toc-link depth-3" href="#62-root-directory--bundled-feature-blocks">6.2 Root Directory &amp; Bundled Feature Blocks</a></li><li><a class="docs-toc-link" href="#7-archive-type-5-private-overlay-archive-txg-magic-txgo">7. Archive Type 5: Private Overlay Archive (*.txg, magic TXGO)</a></li><li><a class="docs-toc-link depth-3" href="#71-fixed-32-byte-header-bytes-032">7.1 Fixed 32-Byte Header (bytes 0..32)</a></li><li><a class="docs-toc-link depth-3" href="#72-root-directory-site-blocks--term-blocks">7.2 Root Directory, Site Blocks &amp; Term Blocks</a></li><li><a class="docs-toc-link" href="#8-query-execution--wire-budget">8. Query Execution &amp; Wire Budget</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/TXG_SPEC.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>

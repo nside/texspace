@@ -1,3 +1,11 @@
+---
+title: Architecture & Spatial-First Geocoding
+description: How texspace achieves higher geocoding accuracy than parse-first geocoders while running purely from static Hilbert-clustered byte-range files in WebAssembly.
+eyebrow: Internals · Architecture
+section: internals
+order: 1
+---
+
 # Architecture & Spatial-First Geocoding
 
 This document explains **why** `texspace` achieves higher accuracy than parse-first geocoders while running purely from static byte-range files in WebAssembly. For the byte-level archive layouts (`TXGR`, `TXGS`, `TXGZ`, `TXGL`, `TXGO`), see [`TXG_SPEC.md`](../TXG_SPEC.md).

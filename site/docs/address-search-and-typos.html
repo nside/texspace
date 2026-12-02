@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Address Search, Typos &amp; Verification — texspace Docs</title>
+  <meta name="description" content="How texspace handles real-world spelling mistakes, apartment units, intersections, conflicting cities, and rooftop deliverability grading." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/docs/address-search-and-typos" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/docs/address-search-and-typos" />
+  <meta property="og:title" content="Address Search, Typos &amp; Verification — texspace Docs" />
+  <meta property="og:description" content="How texspace handles real-world spelling mistakes, apartment units, intersections, conflicting cities, and rooftop deliverability grading." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/docs.css?v=1" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+</head>
+<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=1">
+
+  <header class="site-header docs-header">
+    <div class="wrap header-inner docs-header-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px;">
+        <button type="button" id="docs-mobile-toggle" class="docs-mobile-menu-btn" aria-label="Open documentation menu" aria-expanded="false">Menu</button>
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">texspace</span>
+          <span class="brand-ver mono">docs</span>
+        </a>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/checkout">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
+          <span class="docs-search-btn-label">Search docs</span>
+          <kbd class="docs-kbd">&#8984;K</kbd>
+        </button>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="docs-drawer-backdrop" class="docs-drawer-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+      <button type="button" class="docs-search-btn docs-sidebar-search" data-open-docs-search>
+        <span class="docs-search-btn-label">Search all docs...</span>
+        <kbd class="docs-kbd">&#8984;K</kbd>
+      </button>
+      <nav id="docs-nav">
+        <div class="docs-nav-group"><div class="docs-nav-title">Overview</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs">Documentation Home</a></li><li><a class="docs-nav-link" href="/docs/quickstart">5-Minute Quickstart</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Use Cases</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/checkout-autocomplete">Checkout &amp; Verification</a></li><li><a class="docs-nav-link" href="/docs/store-locators">Store Locators &amp; Nearby</a></li><li><a class="docs-nav-link" href="/docs/interactive-maps">Interactive Maps</a></li><li><a class="docs-nav-link" href="/docs/territory-enrichment">Territory &amp; Data Enrichment</a></li><li><a class="docs-nav-link" href="/docs/batch-and-analytics">Private Batch CSV &amp; SQL</a></li><li><a class="docs-nav-link" href="/docs/ai-agents-mcp">AI Agents &amp; MCP Tools</a></li><li><a class="docs-nav-link" href="/docs/offline-mobile">Offline Mobile Apps</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Guides</div><ul class="docs-nav-list"><li><a class="docs-nav-link active" href="/docs/address-search-and-typos" aria-current="page">Address Search &amp; Typos</a></li><li><a class="docs-nav-link" href="/docs/coordinates-and-grids">Coordinates &amp; Spatial Grids</a></li><li><a class="docs-nav-link" href="/docs/hosting-and-deployment">Hosting &amp; Self-Hosting</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Reference</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/reference/js-sdk">JavaScript / TypeScript SDK</a></li><li><a class="docs-nav-link" href="/docs/reference/cli">CLI Reference</a></li><li><a class="docs-nav-link" href="/docs/reference/http-api">HTTP REST API</a></li><li><a class="docs-nav-link" href="/docs/reference/embedded">Embedded SDKs (Rust/Py/DuckDB)</a></li></ul></div>
+<div class="docs-nav-group"><div class="docs-nav-title">Internals</div><ul class="docs-nav-list"><li><a class="docs-nav-link" href="/docs/architecture">Architecture</a></li><li><a class="docs-nav-link" href="/docs/txg-format">TXG Binary Specification</a></li></ul></div>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="docs-article">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb"><a href="/docs">Docs</a><span aria-hidden="true">/</span><span>Guides</span></nav>
+        <div class="docs-eyebrow">Guide · Search &amp; Data Quality</div>
+        <h1>Address Search, Typos &amp; Verification</h1>
+<p>Real-world address inputs are messy. Users mistype street names (<code>4865 Mision St</code>, <code>10 Dwoning Street</code>), swap letters in city names (<code>Lnodon</code>, <code>Califronia</code>, <code>San Fransisco</code>), forget commas, append apartment numbers in arbitrary places, or type the wrong neighboring city next to a valid postal code.</p>
+<p><code>texspace</code> handles all of these automatically without requiring you to pre-clean or parse addresses yourself — and gives you structured signals (<code>match_level</code>, <code>deliverable</code>, <code>corrections</code>, <code>conflicting_tokens</code>) so your app can decide whether to accept an address automatically or ask the user to confirm.</p>
+<h2 id="what-works-out-of-the-box">What Works Out of the Box<a class="heading-anchor" href="#what-works-out-of-the-box" aria-label="Link to What Works Out of the Box">#</a></h2>
+<ul>
+<li><strong>Automatic typo correction:</strong> Recovers dropped letters, extra letters, wrong letters, and swapped adjacent letters across both street names and global cities/states — with zero performance penalty on cleanly spelled addresses.</li>
+<li><strong>Apartment &amp; unit extraction:</strong> Pulls out <code>Apt 4B</code>, <code>Suite 250</code>, <code>#12</code>, <code>Floor 10</code>, and international CJK floor/unit markers cleanly into <code>components.unit</code> without breaking street matching.</li>
+<li><strong>Wrong-city conflict detection:</strong> If a user enters <code>&quot;4865 Mission St Apt 4B 94112 Oakland&quot;</code>, <code>texspace</code> resolves the exact San Francisco parcel matching <code>4865 Mission St</code> + <code>94112</code> and flags <code>conflicting_tokens: [&quot;oakland&quot;]</code> and <code>corrections: [&quot;corrected_city&quot;]</code>.</li>
+<li><strong>Cross-street intersections:</strong> Queries like <code>&quot;Market St &amp; 4th St, San Francisco&quot;</code> or <code>&quot;Broadway &amp; W 42nd St, New York&quot;</code> snap to the exact corner (<code>match_level: &quot;intersection&quot;</code>).</li>
+<li><strong>International &amp; non-Latin addresses:</strong> Works across 128 global regions including CJK (<code>114臺北市內湖區瑞光路192號10樓</code>), German street compounds (<code>Friedrichstraße 43, Berlin</code>), UK/Canadian/Dutch fine postcodes (<code>SW1A 2AA</code>, <code>H3B 2Y5</code>), and automatic romanization.</li>
+</ul>
+<h2 id="verifying-deliverability-geoverify">Verifying Deliverability (<code>geo.verify()</code>)<a class="heading-anchor" href="#verifying-deliverability-geoverify" aria-label="Link to Verifying Deliverability (geo.verify())">#</a></h2>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
+
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;);
+
+const ver = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Oakland&quot;);
+console.log({
+  verified:           ver.verified,           // true
+  deliverable:        ver.deliverable,        // true
+  status:             ver.status,             // &quot;verified_parcel&quot;
+  apn:                ver.apn,                // &quot;6272-015B&quot;
+  formatted_lines:    ver.formatted_lines,    // [&quot;4865 Mission Street Apt 4B&quot;, &quot;San Francisco, CA 94112&quot;]
+  corrections:        ver.corrections,        // [&quot;corrected_city&quot;]
+  conflicting_tokens: ver.conflicting_tokens, // [&quot;oakland&quot;]
+});</code></pre></div>
+<h3 id="understanding-verification-statuses">Understanding Verification Statuses<a class="heading-anchor" href="#understanding-verification-statuses" aria-label="Link to Understanding Verification Statuses">#</a></h3>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th><code>status</code></th><th style="text-align:right"><code>deliverable</code></th><th>Meaning</th><th>Recommended UI Action</th></tr></thead><tbody><tr><td><code>verified_parcel</code></td><td style="text-align:right"><code>true</code></td><td>Matched an exact cadastral parcel (includes <code>apn</code> where available)</td><td>Accept automatically</td></tr><tr><td><code>verified_rooftop</code></td><td style="text-align:right"><code>true</code></td><td>Matched an exact rooftop address point</td><td>Accept automatically</td></tr><tr><td><code>verified_interpolated</code></td><td style="text-align:right"><code>true</code></td><td>Interpolated along the street segment between real neighbor numbers</td><td>Accept automatically (show subtle confirmation if <code>conflicting_tokens</code> is non-empty)</td></tr><tr><td><code>street_only</code></td><td style="text-align:right"><code>false</code></td><td>Street matched, but house number was missing or could not be verified</td><td>Prompt user to confirm house number</td></tr><tr><td><code>postcode_only</code></td><td style="text-align:right"><code>false</code></td><td>Only postal code matched</td><td>Prompt user for street address</td></tr><tr><td><code>locality_only</code></td><td style="text-align:right"><code>false</code></td><td>Only city or region matched</td><td>Prompt user for full address</td></tr><tr><td><code>unverified</code></td><td style="text-align:right"><code>false</code></td><td>No confident match found</td><td>Ask user to check input or pick from <code>alternatives</code></td></tr></tbody></table></div>
+<div class="docs-sandbox" id="sb-search">
+  <div class="sb-head">
+    <div class="sb-title">Try It Live: Typo-Tolerant Search &amp; Address Verification</div>
+    <span class="sb-badge">LIVE IN BROWSER &middot; 0 SERVERS</span>
+  </div>
+  <p class="sb-desc">Test spelling mistakes, swapped letters, wrong-city mismatches, and unit extraction directly against the global index.</p>
+  <div class="sb-chips">
+    <button type="button" class="sb-chip" data-sb-search="4865 Mision St, San Francisco, CA 94112" data-sb-mode="search">Typo: 4865 Mision St</button>
+    <button type="button" class="sb-chip" data-sb-search="10 Dwoning Street, London" data-sb-mode="search">Transposition: 10 Dwoning St</button>
+    <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Oakland" data-sb-mode="verify">Verify wrong city (Oakland)</button>
+    <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete">Autocomplete: 2750 Mid</button>
+  </div>
+  <div class="sb-row">
+    <select id="sb-search-mode" class="sb-select" aria-label="Query mode">
+      <option value="search">search()</option>
+      <option value="verify">verify()</option>
+      <option value="autocomplete">autocomplete()</option>
+    </select>
+    <input id="sb-search-input" class="sb-input" type="text" value="4865 Mision St, San Francisco, CA 94112" aria-label="Address query" />
+    <button type="button" id="sb-search-run" class="btn btn-primary btn-sm">Run</button>
+  </div>
+  <div id="sb-search-meta" class="sb-meta">Ready &mdash; click Run or pick a typo sample.</div>
+  <pre id="sb-search-out" class="sb-out">// Output appears here</pre>
+</div>
+<h2 id="structured-fielded-search-geostructured">Structured Fielded Search (<code>geo.structured()</code>)<a class="heading-anchor" href="#structured-fielded-search-geostructured" aria-label="Link to Structured Fielded Search (geo.structured())">#</a></h2>
+<p>When your data is already split into separate columns (<code>housenumber</code>, <code>street</code>, <code>locality</code>, <code>region</code>, <code>postcode</code>), use <code>geo.structured()</code> to get per-field agreement (<code>field_matches</code>) and discrepancy diagnostics (<code>field_conflicts</code>):</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const res = await geo.structured({
+  housenumber: &quot;2750&quot;,
+  street: &quot;Middlefield Rd&quot;,
+  locality: &quot;Palo Alto&quot;,
+  region: &quot;CA&quot;,
+  postcode: &quot;94306&quot;,
+});
+console.log(res.results[0].field_matches, res.results[0].field_conflicts);</code></pre></div>
+<h2 id="go-deeper">Go Deeper<a class="heading-anchor" href="#go-deeper" aria-label="Link to Go Deeper">#</a></h2>
+<ul>
+<li><a href="/docs/checkout-autocomplete">Checkout &amp; Address Verification</a> — Drop verification directly into a <code>&lt;form&gt;</code>.</li>
+<li><a href="/docs/reference/js-sdk">JavaScript &amp; TypeScript SDK Reference</a> — Full <code>TxgVerifyResponse</code> and <code>TxgStructuredResponse</code> schemas.</li>
+<li><a href="/docs/architecture">Architecture</a> — How spatial-first intersection and fuzzy typo rescue work under the hood.</li>
+</ul>
+        <nav class="docs-pager" aria-label="Page navigation"><a class="docs-pager-card" href="/docs/offline-mobile"><span class="docs-pager-label">&larr; Previous</span><span class="docs-pager-title">Offline Mobile Apps</span></a><a class="docs-pager-card docs-pager-next" href="/docs/coordinates-and-grids"><span class="docs-pager-label">Next &rarr;</span><span class="docs-pager-title">Coordinates &amp; Spatial Grids</span></a></nav>
+      </article>
+    </main>
+
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#what-works-out-of-the-box">What Works Out of the Box</a></li><li><a class="docs-toc-link" href="#verifying-deliverability-geoverify">Verifying Deliverability (geo.verify())</a></li><li><a class="docs-toc-link depth-3" href="#understanding-verification-statuses">Understanding Verification Statuses</a></li><li><a class="docs-toc-link" href="#structured-fielded-search-geostructured">Structured Fielded Search (geo.structured())</a></li><li><a class="docs-toc-link" href="#go-deeper">Go Deeper</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/address-search-and-typos.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout UI Playground &nearr;</a><a href="/batch">Private CSV Batch Tool &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/docs">/docs</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/docs/txg-format">txg-spec</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cross-Page Cmd+K Search Modal -->
+  <div id="docs-search-modal" class="docs-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="docs-modal">
+      <div class="docs-modal-input-row">
+        <input id="docs-modal-input" class="docs-modal-input" type="search" placeholder="Search checkout, store locator, enrich, DuckDB, CLI, API..." autocomplete="off" />
+        <kbd class="docs-kbd">ESC</kbd>
+      </div>
+      <div id="docs-modal-results" class="docs-modal-results"></div>
+      <div class="docs-modal-foot">
+        <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
+        <span>18 pages indexed</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js?v=1"></script>
+  <script type="module" src="/assets/docs.js?v=2"></script>
+</body>
+</html>
