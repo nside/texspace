@@ -20,8 +20,89 @@
 import { Texspace } from "./index.js";
 
 export const DEFAULT_TXG_URL = "https://shards.texspace.dev/txg/v2";
+export const DEFAULT_GEOIP_URL = "https://api.texspace.dev/v1/geoip";
 
 const clientPool = new Map();
+const geoipPool = new Map();
+const GEOIP_STORAGE_PREFIX = "texspace_geoip_v1:";
+const GEOIP_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Resolve city-level `[lat, lon]` focus via GeoIP (cached in memory + `sessionStorage` for 30 min).
+ * Never sends any address text; gracefully returns `null` if offline or blocked.
+ */
+export async function resolveGeoipFocus(url = DEFAULT_GEOIP_URL, fetchImpl = null) {
+  const endpoint = String(url || "").trim();
+  if (!endpoint) return null;
+
+  if (!fetchImpl && geoipPool.has(endpoint)) {
+    return geoipPool.get(endpoint);
+  }
+
+  const run = (async () => {
+    const storageKey = `${GEOIP_STORAGE_PREFIX}${endpoint}`;
+    if (!fetchImpl && typeof sessionStorage !== "undefined") {
+      try {
+        const raw = sessionStorage.getItem(storageKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          if (
+            cached &&
+            typeof cached.lat === "number" &&
+            typeof cached.lon === "number" &&
+            Date.now() - (cached.ts || 0) < GEOIP_TTL_MS
+          ) {
+            return cached;
+          }
+        }
+      } catch {
+        // Ignore restricted storage contexts
+      }
+    }
+
+    const fn = fetchImpl || (typeof globalThis.fetch === "function" ? globalThis.fetch : null);
+    if (!fn) return null;
+
+    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 2500) : null;
+    try {
+      const resp = await fn(endpoint, ac ? { signal: ac.signal } : undefined);
+      if (!resp.ok) return null;
+      const d = await resp.json();
+      if (!d || d.found === false || typeof d.lat !== "number" || typeof d.lon !== "number") {
+        return null;
+      }
+      const loc = {
+        lat: d.lat,
+        lon: d.lon,
+        city: d.city || "",
+        region: d.region || "",
+        countryCode: d.country_code || "",
+        countryName: d.country_name || "",
+        timezone: d.timezone || "",
+        label: d.label || [d.city, d.region, d.country_code].filter(Boolean).join(", "),
+        ts: Date.now(),
+      };
+      if (!fetchImpl && typeof sessionStorage !== "undefined") {
+        try {
+          sessionStorage.setItem(storageKey, JSON.stringify(loc));
+        } catch {
+          // Ignore quota / private browsing errors
+        }
+      }
+      return loc;
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+
+  if (!fetchImpl) {
+    geoipPool.set(endpoint, run);
+  }
+  return run;
+}
 
 function getSharedClient(src, openOptions) {
   const key = String(src || DEFAULT_TXG_URL).trim();
@@ -433,6 +514,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
       "required",
       "show-stats",
       "focus",
+      "geoip",
       "limit",
       "debounce",
       "min-length",
@@ -446,6 +528,9 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
   #clientPromise = null;
   #customClient = null;
   #openOptions = {};
+  #geoipPromise = null;
+  #geoipLocation = null;
+  #geoipPrefetched = false;
   #input = null;
   #clearBtn = null;
   #spinner = null;
@@ -604,6 +689,39 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     this.setAttribute("prefetch", v ? "true" : "false");
   }
 
+  /**
+   * Origin-IP proximity focus endpoint (`"auto"` -> `https://api.texspace.dev/v1/geoip`,
+   * a custom URL string, or `"off"` / `"false"` to disable). Ignored when explicit `focus="lat,lon"` is set.
+   */
+  get geoip() {
+    if (!this.hasAttribute("geoip")) return DEFAULT_GEOIP_URL;
+    const raw = (this.getAttribute("geoip") || "").trim();
+    const low = raw.toLowerCase();
+    if (low === "off" || low === "false" || low === "0" || low === "no") return false;
+    if (!raw || low === "true" || low === "auto" || low === "on") return DEFAULT_GEOIP_URL;
+    return raw;
+  }
+  set geoip(v) {
+    if (v === false || v === "off" || v === "false") {
+      this.setAttribute("geoip", "off");
+    } else if (v === true || v == null || v === "" || v === "auto") {
+      this.setAttribute("geoip", "auto");
+    } else {
+      this.setAttribute("geoip", String(v));
+    }
+  }
+
+  get geoipLocation() {
+    return this.#geoipLocation;
+  }
+
+  get resolvedFocus() {
+    const explicit = parseFocusAttr(this.getAttribute("focus"));
+    if (explicit) return explicit;
+    if (this.#geoipLocation) return [this.#geoipLocation.lat, this.#geoipLocation.lon];
+    return null;
+  }
+
   get disabled() {
     return this.hasAttribute("disabled");
   }
@@ -668,6 +786,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     if (this.prefetch) {
       this.#kickoffPrefetch();
     }
+    this.#kickoffGeoip();
   }
 
   disconnectedCallback() {
@@ -687,6 +806,12 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
   attributeChangedCallback(name) {
     if (name === "src" && !this.#customClient) {
       this.#clientPromise = null;
+    }
+    if (name === "geoip") {
+      this.#geoipPromise = null;
+      this.#geoipLocation = null;
+      this.#geoipPrefetched = false;
+      if (this.isConnected) this.#kickoffGeoip();
     }
     this.#syncAttributes();
     if (name === "theme") this.#applyTheme();
@@ -784,10 +909,46 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
   }
 
   #kickoffPrefetch() {
-    const f = parseFocusAttr(this.getAttribute("focus"));
+    const f = this.resolvedFocus;
     this.getClient()
       .then((geo) => (f ? geo.prefetch(f[0], f[1]) : geo.prefetch()))
       .catch(() => {});
+  }
+
+  #kickoffGeoip() {
+    if (parseFocusAttr(this.getAttribute("focus"))) return;
+    const url = this.geoip;
+    if (!url || this.#geoipPromise) return;
+    this.#geoipPromise = resolveGeoipFocus(url)
+      .then((loc) => {
+        if (!loc) return null;
+        this.#geoipLocation = loc;
+        this.dispatchEvent(
+          new CustomEvent("texspace:geoip", { bubbles: true, composed: true, detail: loc })
+        );
+        if (this.prefetch && !this.#geoipPrefetched && !parseFocusAttr(this.getAttribute("focus"))) {
+          this.#geoipPrefetched = true;
+          this.getClient()
+            .then((geo) => geo.prefetch(loc.lat, loc.lon))
+            .catch(() => {});
+        }
+        return loc;
+      })
+      .catch(() => null);
+  }
+
+  async #resolveFocusForQuery() {
+    const explicit = parseFocusAttr(this.getAttribute("focus"));
+    if (explicit) return explicit;
+    if (this.#geoipLocation) return [this.#geoipLocation.lat, this.#geoipLocation.lon];
+    if (!this.geoip) return undefined;
+    if (!this.#geoipPromise) this.#kickoffGeoip();
+    if (!this.#geoipPromise) return undefined;
+    const loc = await Promise.race([
+      this.#geoipPromise,
+      new Promise((resolve) => setTimeout(() => resolve(null), 200)),
+    ]);
+    return loc ? [loc.lat, loc.lon] : undefined;
   }
 
   #setLoading(flag) {
@@ -861,8 +1022,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     const seq = ++this.#reqSeq;
     this.#setLoading(true);
     try {
-      const geo = await this.getClient();
-      const focus = parseFocusAttr(this.getAttribute("focus"));
+      const [geo, focus] = await Promise.all([this.getClient(), this.#resolveFocusForQuery()]);
       const qOpts = { limit: this.limit, focus };
       let resp =
         mode === "autocomplete"
@@ -971,8 +1131,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     if (this.verify) {
       this.#setLoading(true);
       try {
-        const geo = await this.getClient();
-        const focus = parseFocusAttr(this.getAttribute("focus"));
+        const [geo, focus] = await Promise.all([this.getClient(), this.#resolveFocusForQuery()]);
         // If user submitted a full query with conflicts or unit, verify the original query first
         // so `corrections` (`corrected_city`, `extracted_unit`) and `conflicting_tokens` are preserved.
         const preferRaw =

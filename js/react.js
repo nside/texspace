@@ -17,12 +17,20 @@ import {
 } from "react";
 import { Texspace } from "./index.js";
 import {
+  DEFAULT_GEOIP_URL,
   DEFAULT_TXG_URL,
   defineTexspaceAddressInput,
   extractAddressDetail,
+  resolveGeoipFocus,
 } from "./element.js";
 
-export { DEFAULT_TXG_URL, defineTexspaceAddressInput, extractAddressDetail };
+export {
+  DEFAULT_GEOIP_URL,
+  DEFAULT_TXG_URL,
+  defineTexspaceAddressInput,
+  extractAddressDetail,
+  resolveGeoipFocus,
+};
 
 /**
  * Drop-in serverless checkout & address autocomplete component for React / Next.js.
@@ -46,6 +54,7 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     debounceMs = 120,
     minLength = 2,
     focus,
+    geoip = true,
     theme = "auto",
     autofill = true,
     verify = false,
@@ -56,14 +65,15 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     "aria-label": ariaLabel,
     onSelect,
     onResults,
+    onGeoip,
     onChange,
     onClear,
     onError,
   } = props;
 
   const innerRef = useRef(null);
-  const callbacksRef = useRef({ onSelect, onResults, onChange, onClear, onError });
-  callbacksRef.current = { onSelect, onResults, onChange, onClear, onError };
+  const callbacksRef = useRef({ onSelect, onResults, onGeoip, onChange, onClear, onError });
+  callbacksRef.current = { onSelect, onResults, onGeoip, onChange, onClear, onError };
 
   useImperativeHandle(forwardedRef, () => innerRef.current, []);
 
@@ -116,15 +126,20 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     const handleError = (ev) => {
       callbacksRef.current.onError?.(ev.detail);
     };
+    const handleGeoip = (ev) => {
+      callbacksRef.current.onGeoip?.(ev.detail);
+    };
 
     el.addEventListener("texspace:select", handleSelect);
     el.addEventListener("texspace:results", handleResults);
+    el.addEventListener("texspace:geoip", handleGeoip);
     el.addEventListener("input", handleInput);
     el.addEventListener("texspace:clear", handleClear);
     el.addEventListener("texspace:error", handleError);
     return () => {
       el.removeEventListener("texspace:select", handleSelect);
       el.removeEventListener("texspace:results", handleResults);
+      el.removeEventListener("texspace:geoip", handleGeoip);
       el.removeEventListener("input", handleInput);
       el.removeEventListener("texspace:clear", handleClear);
       el.removeEventListener("texspace:error", handleError);
@@ -135,6 +150,13 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     Array.isArray(focus) && focus.length === 2 && Number.isFinite(focus[0]) && Number.isFinite(focus[1])
       ? `${focus[0]},${focus[1]}`
       : undefined;
+
+  const geoipAttr =
+    geoip === false || geoip === "off"
+      ? "off"
+      : typeof geoip === "string" && geoip.trim().length > 0
+        ? geoip
+        : "auto";
 
   return createElement("texspace-address-input", {
     ref: innerRef,
@@ -150,6 +172,7 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     debounce: String(debounceMs),
     "min-length": String(minLength),
     focus: focusAttr,
+    geoip: geoipAttr,
     autofill: autofill ? "true" : "false",
     verify: verify ? "" : undefined,
     "show-stats": showStats ? "true" : "false",

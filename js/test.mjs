@@ -9,6 +9,7 @@ import {
   autofillFormFields,
   defineTexspaceAddressInput,
   extractAddressDetail,
+  resolveGeoipFocus,
 } from "./element.js";
 
 const planetDir = path.resolve("../data/txg_planet_v2");
@@ -182,7 +183,25 @@ try {
   assert.equal(mockFields[2].value, "Apt 4B");
   assert.equal(mockFields[3].value, "6272-015B");
   assert.deepEqual(mockFields[0].events, ["input", "change"]);
-  console.log("  [OK] Element API:", `${detail.addressLine1} ${detail.addressLine2}, ${detail.city} ${detail.postcode} (deliverable=${detail.deliverable}, filled=${filledCount})`);
+  const mockGeoip = await resolveGeoipFocus("https://api.texspace.dev/v1/geoip", async () => ({
+    ok: true,
+    json: async () => ({
+      found: true,
+      lat: 37.4419,
+      lon: -122.143,
+      city: "Palo Alto",
+      region: "California",
+      country_code: "US",
+    }),
+  }));
+  assert.equal(mockGeoip?.city, "Palo Alto");
+  assert.equal(mockGeoip?.lat, 37.4419);
+  const missGeoip = await resolveGeoipFocus("https://api.texspace.dev/v1/geoip", async () => ({
+    ok: true,
+    json: async () => ({ found: false }),
+  }));
+  assert.equal(missGeoip, null);
+  console.log("  [OK] Element API:", `${detail.addressLine1} ${detail.addressLine2}, ${detail.city} ${detail.postcode} (deliverable=${detail.deliverable}, filled=${filledCount}, geoip=${mockGeoip.city})`);
 
   console.log(`  Cache stats: ${JSON.stringify(geo.cacheStats())} | HTTP 206 total: ${totalReqs} reqs, ${(totalBytes/1024).toFixed(0)} KB`);
   geo.free();

@@ -3,11 +3,12 @@
  * `<texspace-address-input>` Web Component (`texspace/element`).
  */
 
-import "../sdk/element.js?v=21";
+import "../sdk/element.js?v=22";
 
 const addrEl = document.getElementById("addr-el");
 const form = document.getElementById("checkout-form");
 const samplesEl = document.getElementById("ck-samples");
+const telemetryEl = document.getElementById("ck-telemetry");
 const btnReset = document.getElementById("btn-reset");
 const verifyBox = document.getElementById("verify-box");
 const vBadge = document.getElementById("v-badge");
@@ -99,6 +100,17 @@ function renderVerification(detail) {
   };
   codePayload.textContent = JSON.stringify(displayPayload, null, 2);
 }
+
+function renderGeoipStatus(loc) {
+  if (!telemetryEl || !loc) return;
+  const place = [loc.city, loc.region || loc.countryCode].filter(Boolean).join(", ");
+  telemetryEl.textContent = place
+    ? `GeoIP focus: ${place} (local shard pre-warmed) · HTTP 206 Range`
+    : `GeoIP focus: ${loc.lat.toFixed(2)}, ${loc.lon.toFixed(2)} · HTTP 206 Range`;
+}
+
+addrEl.addEventListener("texspace:geoip", (ev) => renderGeoipStatus(ev.detail));
+if (addrEl.geoipLocation) renderGeoipStatus(addrEl.geoipLocation);
 
 addrEl.addEventListener("texspace:select", (ev) => {
   flashFilledFields();

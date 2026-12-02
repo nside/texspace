@@ -11,6 +11,25 @@ import type {
 } from "./index.js";
 
 export const DEFAULT_TXG_URL: string;
+export const DEFAULT_GEOIP_URL: string;
+
+export interface GeoipFocus {
+  lat: number;
+  lon: number;
+  city: string;
+  region: string;
+  countryCode: string;
+  countryName: string;
+  timezone: string;
+  label: string;
+  ts: number;
+}
+
+/** Resolve city-level `[lat, lon]` focus via GeoIP (cached in memory + `sessionStorage`). */
+export function resolveGeoipFocus(
+  url?: string,
+  fetchImpl?: typeof globalThis.fetch | null
+): Promise<GeoipFocus | null>;
 
 export interface TexspaceAddressDetail {
   label: string;
@@ -75,6 +94,10 @@ export class TexspaceAddressInputElement extends HTMLElement {
   verify: boolean;
   showStats: boolean;
   prefetch: boolean;
+  /** Origin-IP focus endpoint (`"auto"` -> `https://api.texspace.dev/v1/geoip`, custom URL, or `false`/`"off"`). */
+  geoip: string | false;
+  readonly geoipLocation: GeoipFocus | null;
+  readonly resolvedFocus: [number, number] | null;
   disabled: boolean;
   required: boolean;
   client: Texspace | Promise<Texspace> | null;

@@ -304,9 +304,10 @@
                     id="addr-el"
                     name="street"
                     theme="dark"
+                    geoip="/v1/geoip"
                     verify
                     autofill="true"
-                    placeholder="Type any global address (e.g. 4865 Mission St Apt 4B, SF)..."
+                    placeholder="Type any local or global address (e.g. 4865 Mission St Apt 4B)..."
                     aria-label="Street address"
                   ></texspace-address-input>
                 </div>
@@ -559,6 +560,6 @@ export function CheckoutForm() {
     </div>
   </footer>
 
-  <script type="module" src="./assets/checkout.js?v=1"></script>
+  <script type="module" src="./assets/checkout.js?v=2"></script>
 </body>
 </html>

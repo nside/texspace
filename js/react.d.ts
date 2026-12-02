@@ -17,10 +17,16 @@ import type {
   WarmOptions,
   WarmResponse,
 } from "./index.js";
-import type { TexspaceAddressDetail, TexspaceAddressInputElement } from "./element.js";
+import type { GeoipFocus, TexspaceAddressDetail, TexspaceAddressInputElement } from "./element.js";
 
-export type { TexspaceAddressDetail, TexspaceAddressInputElement };
-export { DEFAULT_TXG_URL, defineTexspaceAddressInput, extractAddressDetail } from "./element.js";
+export type { GeoipFocus, TexspaceAddressDetail, TexspaceAddressInputElement };
+export {
+  DEFAULT_GEOIP_URL,
+  DEFAULT_TXG_URL,
+  defineTexspaceAddressInput,
+  extractAddressDetail,
+  resolveGeoipFocus,
+} from "./element.js";
 
 export interface TexspaceAddressInputProps {
   /** Base TXG v2 archive URL or single `.txg` shard URL (default: `"https://shards.texspace.dev/txg/v2"`). */
@@ -46,8 +52,13 @@ export interface TexspaceAddressInputProps {
   debounceMs?: number;
   /** Minimum characters before querying (default: `2`). */
   minLength?: number;
-  /** Optional proximity bias `[lat, lon]`. */
+  /** Optional proximity bias `[lat, lon]` (overrides automatic GeoIP focus). */
   focus?: [number, number];
+  /**
+   * Automatic city-level origin-IP proximity bias + regional shard prefetching.
+   * Defaults to `true` (`https://api.texspace.dev/v1/geoip`). Pass a custom GeoIP URL, or `false`/`"off"` to disable.
+   */
+  geoip?: boolean | string;
   /** Visual theme: `"auto"`, `"light"`, or `"dark"`. */
   theme?: "auto" | "light" | "dark";
   /** Automatically fill sibling `<input>` / `<select>` elements in the enclosing `<form>` (default: `true`). */
@@ -65,6 +76,8 @@ export interface TexspaceAddressInputProps {
   onSelect?: (detail: TexspaceAddressDetail) => void;
   /** Fired whenever search/autocomplete results arrive. */
   onResults?: (response: TxgSearchResponse) => void;
+  /** Fired once origin-IP proximity focus resolves. */
+  onGeoip?: (location: GeoipFocus) => void;
   /** Fired as the input text changes. */
   onChange?: (value: string) => void;
   /** Fired when the user clicks the clear button. */
