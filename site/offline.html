@@ -20,8 +20,47 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "texspace Offline Mobile & Air-Gapped Geocoder",
+        "url": "https://texspace.dev/offline",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "iOS, Android, Web",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "100% offline rooftop geocoding for iOS Swift, Android Kotlin, and air-gapped web apps. 51 pre-built global metro packs (3.5-57 MB) running in ~10 MB RAM with zero internet connection."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How much memory and storage do offline mobile packs require?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Individual metro packs are 3.5-57 MB compressed (for example San Francisco city is 5.2 MB and Seattle is 10.5 MB) and mount directly from device storage in roughly 10 MB of dirty RAM with zero on-device router rebuild."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can we build a custom offline pack for our own city or service region?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Run texspace pack-mobile metro --bbox ... for native iOS/Android SQLite packs, or texspace pack-wasm --bbox ... to generate a single air-gapped .txw.zst bundle for browser WebAssembly."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <style>
     .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
@@ -107,6 +146,14 @@
       border-radius: 3px; padding: 3px 8px; cursor: pointer; white-space: nowrap;
     }
     .cat-copy:hover { border-color: var(--accent-line); color: var(--accent); }
+
+    .sdk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 960px) { .sdk-grid { grid-template-columns: 1fr; } }
+    .sdk-card {
+      background: var(--bg-elev); border: 1px solid var(--line);
+      border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .sdk-card h3 { font-size: 13.5px; font-weight: 650; margin: 0; color: var(--text); }
   </style>
 </head>
 <body>
@@ -218,6 +265,36 @@
             <tr><td colspan="6">Fetching live manifest from shards.texspace.dev/mobile/latest.json...</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section class="sdk-grid" aria-label="Offline SDK integration snippets">
+      <div class="sdk-card">
+        <h3>iOS Swift (<code>XCFramework</code>)</h3>
+        <pre class="off-pre"><code>let manager = try TexspacePackManager(packsDirectory: dir)
+let (engine, _) = try await manager.ensureEngine(
+  forLat: 37.7749, lon: -122.4194,
+  policy: .init(strategy: .preferCompact, includeWorldBase: true)
+)
+let hits = try engine.search("4865 Mission St, SF")</code></pre>
+      </div>
+      <div class="sdk-card">
+        <h3>Android Kotlin (JNI)</h3>
+        <pre class="off-pre"><code>val manager = TexspacePackManager(File(filesDir, "packs"))
+val (engine, _) = manager.ensureEngine(
+  lat = 37.7749, lon = -122.4194,
+  policy = SmartDownloadPolicy(maxInstalledMetros = 2)
+)
+engine.use { it.search("4865 Mission St, SF") }</code></pre>
+      </div>
+      <div class="sdk-card">
+        <h3>Air-Gapped Web (<code>TexspaceOffline</code>)</h3>
+        <pre class="off-pre"><code>import { TexspaceOffline } from "texspace";
+
+const sf = await TexspaceOffline.fromZstdUrl("/wasm/sf_city.txw.zst");
+// Zero network requests after load:
+sf.search("4865 Mission St Apt 4B, SF 94112");
+sf.reverse(37.72047, -122.43765);</code></pre>
       </div>
     </section>
   </main>

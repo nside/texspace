@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Territory &amp; Data Enrichment Prototype — texspace</title>
-  <meta name="description" content="Click anywhere on the map to run live point-in-polygon territory enrichment: reverse street address, local IANA timezone, US state and world country boundaries drawn directly on the map — zero PostGIS, zero backend servers." />
+  <title>Live Territory &amp; Data Enrichment Prototype (Zero PostGIS) — texspace</title>
+  <meta name="description" content="Click anywhere on the map to run live point-in-polygon territory enrichment: reverse street address, local IANA timezone, US state and world country boundaries drawn on the map, plus your own custom GeoJSON delivery zones — zero PostGIS, zero backend servers." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/enrich" />
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/enrich" />
-  <meta property="og:title" content="Live Territory &amp; Data Enrichment Prototype — texspace" />
+  <meta property="og:title" content="Live Territory &amp; Data Enrichment Prototype (Zero PostGIS) — texspace" />
   <meta property="og:description" content="Click anywhere on Earth to enrich coordinates with street address, local timezone, and real boundary polygons in one call — zero PostGIS." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
 
@@ -21,8 +21,47 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "texspace Serverless Territory & Point-in-Polygon Enrichment",
+        "url": "https://texspace.dev/enrich",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "Serverless point-in-polygon territory enrichment in WebAssembly. Enrich any coordinate with reverse address, IANA timezone, US states, world countries, and custom GeoJSON delivery zones with zero PostGIS databases."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does point-in-polygon enrichment work without PostGIS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Pack any GeoJSON Polygon or MultiPolygon file once with `texspace pack-layer` into a static `.txg` file on S3 or Cloudflare R2. Clients fetch only the compressed polygon block covering the coordinate via HTTP 206 Range requests and evaluate exact exterior rings and interior holes locally in WebAssembly."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can we keep custom properties like sales rep, SLA minutes, or flood risk tier?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Every JSON property on your GeoJSON features is preserved verbatim and returned alongside the reverse street address and local IANA timezone in a single parallel geo.enrich() call."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <style>
     .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
@@ -35,7 +74,7 @@
       border-radius: 999px; padding: 3px 10px; margin-bottom: 10px;
     }
     .proto-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 8px; }
-    .proto-lead { color: var(--text-2); max-width: 740px; font-size: 14.5px; line-height: 1.55; margin: 0; }
+    .proto-lead { color: var(--text-2); max-width: 760px; font-size: 14.5px; line-height: 1.55; margin: 0; }
     .proto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .btn-ghost { background: var(--bg-alt); color: var(--text); border: 1px solid var(--line); }
     .btn-ghost:hover { border-color: var(--line-hi); background: var(--surface); }
@@ -44,7 +83,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
       gap: 18px;
-      padding: 20px 0 40px;
+      padding: 20px 0 36px;
       align-items: start;
     }
     @media (max-width: 980px) { .enr-shell { grid-template-columns: 1fr; } }
@@ -70,7 +109,7 @@
     .chip:hover { border-color: var(--accent-line); color: var(--text); background: var(--surface); }
 
     .enr-map-wrap {
-      position: relative; height: 520px; border-radius: 8px;
+      position: relative; height: 500px; border-radius: 8px;
       border: 1px solid var(--line); overflow: hidden; background: var(--map-pane-bg);
     }
     #enr-map { width: 100%; height: 100%; }
@@ -80,6 +119,34 @@
       background: var(--ctrl-bg); border: 1px solid var(--line);
       border-radius: 4px; padding: 5px 9px; pointer-events: none;
     }
+    .map-legend {
+      position: absolute; bottom: 10px; left: 10px; z-index: 5;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
+      background: var(--ctrl-bg); border: 1px solid var(--line);
+      border-radius: 4px; padding: 5px 9px; pointer-events: none;
+    }
+    .leg-swatch {
+      display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle;
+    }
+
+    details.geojson-editor {
+      border: 1px solid var(--line); border-radius: 8px;
+      background: var(--bg-elev); overflow: hidden;
+    }
+    details.geojson-editor summary {
+      padding: 11px 14px; cursor: pointer; font-weight: 600; font-size: 13.5px;
+      background: var(--bg-alt); list-style: none; display: flex; justify-content: space-between; align-items: center;
+    }
+    details.geojson-editor summary::-webkit-details-marker { display: none; }
+    .editor-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); }
+    .editor-textarea {
+      width: 100%; min-height: 180px; padding: 10px 12px;
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.5;
+      background: var(--code-bg); color: var(--code-fg);
+      border: 1px solid var(--line); border-radius: 5px; resize: vertical;
+    }
+    .editor-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 
     .enr-card {
       background: var(--bg-elev); border: 1px solid var(--line);
@@ -109,8 +176,24 @@
       margin: 0; padding: 12px; border-radius: 6px;
       background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--line);
       font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5;
-      max-height: 250px; overflow: auto;
+      max-height: 240px; overflow: auto;
     }
+
+    .proto-info { padding: 34px 0 48px; border-top: 1px solid var(--line); }
+    .proto-info h2 { font-size: 1.3rem; letter-spacing: -0.02em; margin: 0 0 12px; }
+    .proto-info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 900px) { .proto-info-grid { grid-template-columns: 1fr; } }
+    .proto-code {
+      margin: 0; padding: 14px; border-radius: 6px; border: 1px solid var(--line);
+      background: var(--code-bg); color: var(--code-fg);
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.55; overflow-x: auto;
+    }
+    .cmp-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-elev); }
+    table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+    table.cmp-tbl th, table.cmp-tbl td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; }
+    table.cmp-tbl th { background: var(--table-head-bg); color: var(--text-2); }
+    table.cmp-tbl tr:last-child td { border-bottom: none; }
+    table.cmp-tbl td.win { color: var(--accent); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -142,11 +225,12 @@
         <div class="proto-eyebrow">Working Prototype &middot; Zero PostGIS &middot; Live Polygon Joins</div>
         <h1>Territory &amp; Data Enrichment</h1>
         <p class="proto-lead">
-          Click anywhere on the map — or search an address — to enrich that point in one parallel call: street address, local IANA timezone, US State &amp; World Country polygon boundaries (drawn live on the map), plus a sample Bay Area express delivery zone check.
+          Click anywhere on the map &mdash; or search an address &mdash; to enrich that point in one parallel call: street address, local IANA timezone, US State &amp; World Country boundaries (drawn live on the map), plus a live custom Delivery Zone polygon (with an interior exclusion hole) that you can edit below.
         </p>
       </div>
       <div class="proto-actions">
         <a href="/docs/territory-enrichment" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
+        <a href="/docs/migrating-and-trust" class="btn btn-ghost btn-sm">Comparisons &amp; Trust</a>
         <a href="/docs/reference/js-sdk#timezone-spatial-joins-txgl--parallel-enrichment" class="btn btn-primary btn-sm">SDK Reference</a>
       </div>
     </div>
@@ -161,18 +245,39 @@
         </div>
 
         <div class="chip-row">
+          <button type="button" class="chip" data-pt="37.43296,-122.12910">Palo Alto (Inside Zone)</button>
+          <button type="button" class="chip" data-pt="37.6190,-122.3750">SFO Airport (Exclusion Hole!)</button>
           <button type="button" class="chip" data-pt="37.72047,-122.43765">San Francisco, CA</button>
-          <button type="button" class="chip" data-pt="37.43296,-122.12910">Palo Alto, CA</button>
           <button type="button" class="chip" data-pt="40.7484,-73.9857">New York, NY</button>
           <button type="button" class="chip" data-pt="51.50334,-0.12740">London, UK</button>
           <button type="button" class="chip" data-pt="35.6762,139.6503">Tokyo, JP</button>
-          <button type="button" class="chip" data-pt="-33.8568,151.2153">Sydney, AU</button>
         </div>
 
         <div class="enr-map-wrap">
-          <div class="map-pill">Click anywhere on Earth to enrich &amp; highlight matched boundary polygon</div>
+          <div class="map-pill">Click inside or outside the amber delivery zone (or anywhere on Earth)</div>
           <div id="enr-map" aria-label="Interactive territory enrichment map"></div>
+          <div class="map-legend">
+            <span><i class="leg-swatch" style="background:var(--accent)"></i>Matched State / Country layer</span>
+            <span><i class="leg-swatch" style="background:var(--accent-amber)"></i>Custom Delivery Zone (w/ exclusion hole)</span>
+          </div>
         </div>
+
+        <details class="geojson-editor">
+          <summary>
+            <span>Test Your Own Custom GeoJSON Territory Polygon (Live Point-in-Polygon)</span>
+            <span class="mono muted" id="poly-count">2 zones mounted</span>
+          </summary>
+          <div class="editor-body">
+            <textarea id="poly-input" class="editor-textarea" spellcheck="false" aria-label="Custom GeoJSON territory polygons"></textarea>
+            <div class="editor-foot">
+              <span id="poly-status" class="mono muted" style="font-size:11.5px;">Supports Polygon, MultiPolygon &amp; interior exclusion holes. In production, pack with <code>texspace pack-layer</code>.</span>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="poly-reset" class="btn btn-ghost btn-sm">Reset Sample Zones</button>
+                <button type="button" id="poly-apply" class="btn btn-primary btn-sm">Draw &amp; Re-Test</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
 
       <section class="enr-card" aria-label="Enrichment results">
@@ -192,7 +297,7 @@
           </div>
 
           <div class="enr-kv">
-            <div class="enr-k">Delivery Eligibility (Sample Zone)</div>
+            <div class="enr-k">Custom Territory Match</div>
             <div class="enr-v" id="out-zone">—</div>
             <div class="enr-sub" id="out-sla">—</div>
           </div>
@@ -216,6 +321,42 @@
         </div>
       </section>
     </div>
+
+    <section class="proto-info">
+      <div class="proto-info-grid">
+        <div>
+          <h2>Ship custom territory joins in 2 steps</h2>
+          <pre class="proto-code"><code># 1. Pack any GeoJSON boundary file once &amp; upload to S3 / R2
+texspace pack-layer -i zones.geojson --name zones -o zones.txg
+
+# 2. Enrich address + timezone + custom territories in parallel
+const profile = await geo.enrich(lat, lon, {
+  reverse: true,
+  timezone: true,
+  layers: [
+    "layers/us_states.txg",
+    "https://cdn.example.com/zones.txg"
+  ],
+});</code></pre>
+        </div>
+        <div>
+          <h2>PostGIS PIP Server vs. Static Layer File</h2>
+          <div class="cmp-wrap">
+            <table class="cmp-tbl">
+              <thead>
+                <tr><th>Capability</th><th>Managed PostGIS + API</th><th>texspace Static Layers</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Infrastructure</td><td>RDS/PostGIS + API servers</td><td class="win">1 static file on S3 / R2</td></tr>
+                <tr><td>Monthly cost</td><td>$150&ndash;$1,200+/mo</td><td class="win">~$0.01/mo storage</td></tr>
+                <tr><td>Interior holes &amp; properties</td><td>Supported</td><td class="win">Exact rings + full JSON</td></tr>
+                <tr><td>Reverse + TZ + Polygons</td><td>3 separate services</td><td class="win">1 parallel enrich() call</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -224,6 +365,7 @@
       <div class="footer-links mono">
         <a href="/">home</a>
         <a href="/docs/territory-enrichment">guide</a>
+        <a href="/docs/migrating-and-trust">comparisons</a>
         <a href="/checkout">/checkout</a>
         <a href="/locator">/locator</a>
         <a href="/batch">/batch</a>
@@ -238,24 +380,113 @@
   <script type="module">
     import { Texspace } from "/sdk/index.js?v=24";
 
-    // Sample Bay Area Express Delivery Zone (demonstrates custom business polygon alongside hosted US States + World Countries)
-    const BAY_EXPRESS_BBOX = { minLat: 37.34, maxLat: 37.82, minLon: -122.52, maxLon: -122.05 };
+    // Sample custom GeoJSON territories: SF Peninsula Express (with an interior exclusion hole over SFO airport) + Silicon Valley Same-Day
+    const DEFAULT_CUSTOM_ZONES = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "SF-PENINSULA-EXPRESS",
+          properties: { zone_id: "SF-PENINSULA-EXPRESS", sla_mins: 45, sales_rep: "North Bay Team", note: "Excludes SFO Airport restricted zone" },
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [-122.52, 37.81], [-122.36, 37.81], [-122.32, 37.55], [-122.50, 37.55], [-122.52, 37.81]
+              ],
+              // Interior exclusion hole around SFO Airport (37.595..37.638, -122.405..-122.350)
+              [
+                [-122.405, 37.595], [-122.350, 37.595], [-122.350, 37.638], [-122.405, 37.638], [-122.405, 37.595]
+              ]
+            ]
+          }
+        },
+        {
+          type: "Feature",
+          id: "SILICON-VALLEY-EXPRESS",
+          properties: { zone_id: "SILICON-VALLEY-EXPRESS", sla_mins: 60, sales_rep: "Peninsula & South Bay Team", cold_chain: true },
+          geometry: {
+            type: "Polygon",
+            coordinates: [[
+              [-122.32, 37.55], [-122.02, 37.55], [-121.95, 37.33], [-122.25, 37.33], [-122.32, 37.55]
+            ]]
+          }
+        }
+      ]
+    };
 
+    let customZones = DEFAULT_CUSTOM_ZONES;
     let geo = null;
     let map = null;
     let pin = null;
     let lastPolyFeature = null;
+    let lastCoords = { lat: 37.43296, lon: -122.12910 };
 
     const qInput = document.getElementById("enr-q");
     const goBtn = document.getElementById("enr-go");
     const statsEl = document.getElementById("enr-stats");
     const jsonEl = document.getElementById("enr-json");
+    const polyInput = document.getElementById("poly-input");
+    const polyCount = document.getElementById("poly-count");
+    const polyStatus = document.getElementById("poly-status");
+    polyInput.value = JSON.stringify(DEFAULT_CUSTOM_ZONES, null, 2);
 
     function isLight() { return document.documentElement.getAttribute("data-theme") === "light"; }
     function mapStyle() { return isLight() ? "https://tiles.openfreemap.org/styles/liberty" : "https://tiles.openfreemap.org/styles/dark"; }
+    function accentHex() { return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2dd4a0"; }
+    function amberHex() { return getComputedStyle(document.documentElement).getPropertyValue("--accent-amber").trim() || "#fbbf24"; }
 
-    function accentHex() {
-      return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2dd4a0";
+    // Exact ray-casting point-in-polygon supporting interior exclusion holes & MultiPolygon
+    function pointInRing(lon, lat, ring) {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1];
+        const xj = ring[j][0], yj = ring[j][1];
+        const intersect = ((yi > lat) !== (yj > lat)) && (lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-15) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function pointInPolygonCoords(lon, lat, rings) {
+      if (!rings?.length || !pointInRing(lon, lat, rings[0])) return false;
+      for (let h = 1; h < rings.length; h++) {
+        if (pointInRing(lon, lat, rings[h])) return false;
+      }
+      return true;
+    }
+
+    function matchCustomZones(lat, lon) {
+      const feats = customZones?.type === "FeatureCollection"
+        ? (customZones.features || [])
+        : customZones?.type === "Feature" ? [customZones] : [];
+      const hits = [];
+      for (const f of feats) {
+        const g = f.geometry;
+        if (!g) continue;
+        let hit = false;
+        if (g.type === "Polygon") hit = pointInPolygonCoords(lon, lat, g.coordinates);
+        else if (g.type === "MultiPolygon") hit = g.coordinates.some((poly) => pointInPolygonCoords(lon, lat, poly));
+        if (hit) hits.push({ id: f.id || f.properties?.zone_id || f.properties?.name || "Zone", properties: f.properties || {} });
+      }
+      return hits;
+    }
+
+    function drawCustomZones() {
+      if (!map || !map.isStyleLoaded()) return;
+      const fc = customZones?.type === "FeatureCollection"
+        ? customZones
+        : { type: "FeatureCollection", features: customZones?.type === "Feature" ? [customZones] : [] };
+      const col = amberHex();
+      if (map.getSource("custom-zones")) {
+        map.getSource("custom-zones").setData(fc);
+        map.setPaintProperty("custom-zones-fill", "fill-color", col);
+        map.setPaintProperty("custom-zones-line", "line-color", col);
+      } else {
+        map.addSource("custom-zones", { type: "geojson", data: fc });
+        map.addLayer({ id: "custom-zones-fill", type: "fill", source: "custom-zones", paint: { "fill-color": col, "fill-opacity": 0.14 } });
+        map.addLayer({ id: "custom-zones-line", type: "line", source: "custom-zones", paint: { "line-color": col, "line-width": 2, "line-dasharray": [3, 2] } });
+      }
     }
 
     function drawPolygon(geometry) {
@@ -271,18 +502,8 @@
         map.setPaintProperty("matched-poly-line", "line-color", col);
       } else {
         map.addSource("matched-poly", { type: "geojson", data: fc });
-        map.addLayer({
-          id: "matched-poly-fill",
-          type: "fill",
-          source: "matched-poly",
-          paint: { "fill-color": col, "fill-opacity": 0.16 },
-        });
-        map.addLayer({
-          id: "matched-poly-line",
-          type: "line",
-          source: "matched-poly",
-          paint: { "line-color": col, "line-width": 2 },
-        });
+        map.addLayer({ id: "matched-poly-fill", type: "fill", source: "matched-poly", paint: { "fill-color": col, "fill-opacity": 0.14 } });
+        map.addLayer({ id: "matched-poly-line", type: "line", source: "matched-poly", paint: { "line-color": col, "line-width": 2 } });
       }
     }
 
@@ -293,12 +514,13 @@
         map = new window.maplibregl.Map({
           container: "enr-map",
           style: curStyle,
-          center: [-122.12910, 37.43296],
-          zoom: 7.5,
+          center: [-122.25, 37.58],
+          zoom: 8.6,
         });
         map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
         map.on("style.load", () => {
           if (lastPolyFeature) drawPolygon(lastPolyFeature);
+          drawCustomZones();
         });
         map.on("click", (e) => {
           enrichPoint(e.lngLat.lat, e.lngLat.lng, false);
@@ -321,7 +543,8 @@
     }
 
     async function enrichPoint(lat, lon, fly = true) {
-      statsEl.textContent = `Enriching ${lat.toFixed(5)}, ${lon.toFixed(5)} across reverse + timezone + state + country layers...`;
+      lastCoords = { lat, lon };
+      statsEl.textContent = `Enriching ${lat.toFixed(5)}, ${lon.toFixed(5)} across reverse + timezone + state + country + custom zones...`;
       try {
         const client = await ensureClient();
         const res = await client.enrich(lat, lon, {
@@ -355,28 +578,34 @@
           ? `Layer: ${countryHit.properties.layer || "country"} · ${countryHit.properties.source_id.slice(0, 18)}…`
           : "layers/world_countries.txg";
 
-        const inBay =
-          lat >= BAY_EXPRESS_BBOX.minLat && lat <= BAY_EXPRESS_BBOX.maxLat &&
-          lon >= BAY_EXPRESS_BBOX.minLon && lon <= BAY_EXPRESS_BBOX.maxLon;
+        const zoneHits = matchCustomZones(lat, lon);
         const zoneEl = document.getElementById("out-zone");
-        zoneEl.textContent = inBay ? "Eligible · SF-BAY-EXPRESS" : "Standard Shipping";
-        zoneEl.className = `enr-v ${inBay ? "badge-ok" : "badge-out"}`;
-        document.getElementById("out-sla").textContent = inBay ? "Same-day 2-hour delivery zone" : "Outside Bay Area express polygon";
+        if (zoneHits.length) {
+          const z = zoneHits[0];
+          zoneEl.textContent = `Inside · ${z.id}`;
+          zoneEl.className = "enr-v badge-ok";
+          const details = Object.entries(z.properties).filter(([k]) => k !== "zone_id").slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(" · ");
+          document.getElementById("out-sla").textContent = details || "Matched custom GeoJSON polygon";
+        } else {
+          zoneEl.textContent = "Outside Custom Zones";
+          zoneEl.className = "enr-v badge-out";
+          document.getElementById("out-sla").textContent = "Outside polygons (or inside interior exclusion hole)";
+        }
 
-        // Highlight matched state (preferred if in US) or country polygon on map
         const polyGeom = stateHit?.geometry || countryHit?.geometry || null;
         lastPolyFeature = polyGeom;
         drawPolygon(polyGeom);
+        drawCustomZones();
 
         if (pin) pin.remove();
         if (map) {
           pin = new window.maplibregl.Marker({ color: accentHex() }).setLngLat([lon, lat]).addTo(map);
           if (fly) {
-            map.flyTo({ center: [lon, lat], zoom: stateHit ? 5.5 : 4.5, duration: 600 });
+            const zoom = zoneHits.length || (Math.abs(lat - 37.619) < 0.05 && Math.abs(lon + 122.375) < 0.05) ? 9.4 : stateHit ? 5.5 : 4.5;
+            map.flyTo({ center: [lon, lat], zoom, duration: 550 });
           }
         }
 
-        // Strip bulky geometry arrays from displayed JSON preview for readability
         const preview = structuredClone(res);
         for (const k of Object.keys(preview.layers || {})) {
           preview.layers[k] = preview.layers[k].map((m) => ({
@@ -384,6 +613,7 @@
             geometry: m.geometry ? `[${m.geometry.type} drawn on map]` : undefined,
           }));
         }
+        preview.custom_territories = zoneHits;
         jsonEl.textContent = JSON.stringify(preview, null, 2);
       } catch (err) {
         statsEl.textContent = `Error: ${err?.message || err}`;
@@ -412,6 +642,29 @@
         goBtn.disabled = false;
       }
     }
+
+    document.getElementById("poly-apply").addEventListener("click", () => {
+      try {
+        const parsed = JSON.parse(polyInput.value);
+        customZones = parsed;
+        const count = parsed.type === "FeatureCollection" ? (parsed.features || []).length : 1;
+        polyCount.textContent = `${count} zone${count === 1 ? "" : "s"} mounted`;
+        polyStatus.textContent = "Updated custom territory polygons on map and re-tested coordinate.";
+        drawCustomZones();
+        enrichPoint(lastCoords.lat, lastCoords.lon, false);
+      } catch (err) {
+        polyStatus.textContent = `Invalid GeoJSON: ${err?.message || err}`;
+      }
+    });
+
+    document.getElementById("poly-reset").addEventListener("click", () => {
+      customZones = DEFAULT_CUSTOM_ZONES;
+      polyInput.value = JSON.stringify(DEFAULT_CUSTOM_ZONES, null, 2);
+      polyCount.textContent = "2 zones mounted";
+      polyStatus.textContent = "Reset to sample Bay Area zones (with SFO exclusion hole).";
+      drawCustomZones();
+      enrichPoint(lastCoords.lat, lastCoords.lon, false);
+    });
 
     goBtn.addEventListener("click", handleInput);
     qInput.addEventListener("keydown", (e) => e.key === "Enter" && handleInput());

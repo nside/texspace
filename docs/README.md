@@ -27,6 +27,7 @@ Ship checkout address autofill, store locators, interactive maps, territory poin
 ## Getting Started & Guides
 
 - [5-Minute Quickstart](quickstart.md) — Run your first search, verify, enrich, or local server in minutes.
+- [Migrating, Comparisons & Security/Licensing FAQ](guides/migrating-and-trust.md) — Compare against Google Maps, Mapbox, Pelias & Nominatim, copy 3-minute migration recipes, and review MIT/ODbL storage rights & HIPAA/GDPR privacy.
 - [Address Search, Typos & Verification](guides/address-search-and-typos.md) — Automatic spelling correction, unit extraction, and deliverability statuses.
 - [Coordinates & Spatial Grids](guides/coordinates-and-grids.md) — Zero-network conversion across decimal coords, DMS, Plus Codes, H3, S2, map tiles, and WKT.
 - [Hosting, Caching & Self-Hosting](guides/deployment-and-self-hosting.md) — Public CDN vs. your own S3/R2 bucket, Cloudflare Workers, Docker, systemd, and live OpenStreetMap updates.

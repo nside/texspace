@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=10" />
+  <link rel="stylesheet" href="./assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -255,16 +255,17 @@
         <span class="brand-ver mono">serverless batch</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="/">Overview</a>
         <a href="/docs">Docs</a>
-        <a href="/checkout">Checkout UI</a>
-        <a href="/batch" style="color:var(--accent-blue);">Batch CSV</a>
-        <a href="/demo">Map Demo</a>
-        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+        <a href="/checkout">Checkout</a>
+        <a href="/locator">Store Locator</a>
+        <a href="/enrich">Territory Enrich</a>
+        <a href="/batch" style="color:var(--accent);">Batch CSV</a>
+        <a href="/agents">AI Agents</a>
+        <a href="/offline">Offline</a>
       </nav>
       <div class="header-actions">
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
-        <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+        <a href="/docs/batch-and-analytics" class="btn btn-primary btn-sm">Read Guide &rarr;</a>
       </div>
     </div>
   </header>
@@ -483,12 +484,14 @@ console.log(out.results[0].hit); // { lat, lon, label, match_level, confidence, 
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/docs/batch-and-analytics">guide</a>
+        <a href="/docs/migrating-and-trust">legal &amp; privacy FAQ</a>
         <a href="/checkout">/checkout</a>
-        <a href="/batch">/batch</a>
+        <a href="/locator">/locator</a>
+        <a href="/enrich">/enrich</a>
+        <a href="/agents">/agents</a>
+        <a href="/offline">/offline</a>
         <a href="/demo">/demo</a>
-        <a href="/openapi.json">/openapi.json</a>
-        <a href="/llms.txt">/llms.txt</a>
-        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
     </div>
   </footer>

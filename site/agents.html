@@ -20,8 +20,47 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "texspace MCP Server & Compact AI Agent Geocoding API",
+        "url": "https://texspace.dev/agents",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Linux, Windows, Web",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "Local pure-Rust Model Context Protocol (MCP) geocoding server exposing 9 tools for Claude Desktop, Cursor, and Windsurf, plus ?format=compact JSON endpoints cutting LLM context overhead by ~70%."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does texspace prevent AI agents from hallucinating coordinates?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "texspace exposes 9 local MCP tools (geocode_search, geocode_verify, geocode_nearby, geocode_reverse, geocode_geoip, geocode_timezone, and more) returning explicit match_level, confidence, deliverable, and conflicting_tokens fields so the LLM knows when to trust a coordinate or ask the user for clarification."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How much context does ?format=compact save compared to standard GeoJSON?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Appending ?format=compact strips deeply nested GeoJSON FeatureCollection wrappers and cuts response payload size and token consumption by ~60-70%."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <style>
     .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
@@ -108,6 +147,11 @@
     .tok-k { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
     .tok-v { font-family: var(--font-mono); font-size: 16px; font-weight: 650; color: var(--text); margin-top: 3px; }
     .tok-v.accent { color: var(--accent); }
+
+    .proto-info { padding: 28px 0 12px; border-top: 1px solid var(--line); }
+    .proto-info h2 { font-size: 1.25rem; letter-spacing: -0.02em; margin: 0 0 10px; }
+    .proto-info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 900px) { .proto-info-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -144,7 +188,8 @@
       </div>
       <div class="proto-actions">
         <a href="/docs/ai-agents-mcp" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
-        <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">/llms.txt &nearr;</a>
+        <a href="/docs/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">/docs/llms.txt &nearr;</a>
+        <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">API /llms.txt &nearr;</a>
         <a href="/openapi.json" target="_blank" rel="noopener" class="btn btn-primary btn-sm">OpenAPI 3.1 &nearr;</a>
       </div>
     </div>
@@ -220,6 +265,29 @@
         <pre id="ag-res" class="ag-pre">// Live response appears here</pre>
       </section>
     </div>
+
+    <section class="proto-info">
+      <div class="proto-info-grid">
+        <div>
+          <h2>Add to Claude Desktop, Cursor, or Windsurf</h2>
+          <pre class="ag-pre"><code>{
+  "mcpServers": {
+    "texspace": {
+      "command": "texspace",
+      "args": ["mcp", "--db", "/path/to/texspace_data"]
+    }
+  }
+}</code></pre>
+        </div>
+        <div>
+          <h2>Or give coding agents our full docs index</h2>
+          <pre class="ag-pre"><code># Point Cursor, Claude Code, or any agent at:
+https://texspace.dev/docs/llms.txt   # Serverless SDK, 19 docs pages &amp; 7 prototypes
+https://texspace.dev/llms.txt        # Live REST API endpoints &amp; ranking profiles
+https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code></pre>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">

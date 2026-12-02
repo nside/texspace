@@ -33,11 +33,11 @@ GITHUB_BLOB_BASE = "https://github.com/nside/texspace/blob/main"
 GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
-CSS_STYLES_VER = "10"
+CSS_STYLES_VER = "11"
 CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "2"
-SEARCH_INDEX_VER = "2"
+SEARCH_INDEX_VER = "3"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -80,6 +80,7 @@ MANIFEST: List[PageSpec] = [
     PageSpec("docs/use-cases/offline-mobile.md", "/docs/offline-mobile", "site/docs/offline-mobile.html", "Use Cases", "Offline Mobile Apps"),
 
     # Guides
+    PageSpec("docs/guides/migrating-and-trust.md", "/docs/migrating-and-trust", "site/docs/migrating-and-trust.html", "Guides", "Migrating, Comparisons & Trust"),
     PageSpec("docs/guides/address-search-and-typos.md", "/docs/address-search-and-typos", "site/docs/address-search-and-typos.html", "Guides", "Address Search & Typos"),
     PageSpec("docs/guides/coordinates-and-grids.md", "/docs/coordinates-and-grids", "site/docs/coordinates-and-grids.html", "Guides", "Coordinates & Spatial Grids"),
     PageSpec("docs/guides/deployment-and-self-hosting.md", "/docs/hosting-and-deployment", "site/docs/hosting-and-deployment.html", "Guides", "Hosting & Self-Hosting"),
@@ -1124,6 +1125,7 @@ def render_page_html(
         <a href="/checkout">/checkout</a>
         <a href="/batch">/batch</a>
         <a href="/demo">/demo</a>
+        <a href="/docs/llms.txt">docs/llms.txt</a>
         <a href="/docs/txg-format">txg-spec</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
@@ -1140,7 +1142,7 @@ def render_page_html(
       <div id="docs-modal-results" class="docs-modal-results"></div>
       <div class="docs-modal-foot">
         <span>&#8593;&#8595; navigate &middot; &#8629; open</span>
-        <span>18 pages indexed</span>
+        <span>{len(MANIFEST)} pages indexed</span>
       </div>
     </div>
   </div>
@@ -1176,6 +1178,7 @@ def write_sitemap() -> None:
         (f"{SITE_ORIGIN}/agents", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/offline", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/demo", "weekly", "0.9"),
+        (f"{SITE_ORIGIN}/docs/llms.txt", "weekly", "0.7"),
         (f"{SITE_ORIGIN}/openapi.json", "monthly", "0.6"),
         (f"{SITE_ORIGIN}/llms.txt", "monthly", "0.6"),
     ])
@@ -1195,6 +1198,45 @@ def write_sitemap() -> None:
         ])
     lines.append("</urlset>\n")
     (SITE_DIR / "sitemap.xml").write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_docs_llms_txt() -> None:
+    """Emit a concise, LLM-friendly directory of all docs, serverless SDK entrypoints, and live prototypes."""
+    lines = [
+        "# texspace — Serverless Planet-Scale Geocoding (Docs & SDK Directory)",
+        "",
+        "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 450M+ global rooftops in 8.8 GB of static files.",
+        "> Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.",
+        "",
+        "## Quick Install & Serverless Entrypoints",
+        "- `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)",
+        "  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v2')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`",
+        "  - `texspace/element`: `<texspace-address-input verify>` drop-in checkout Web Component (auto-fills sibling `<form>` inputs)",
+        "  - `texspace/react`: `<TexspaceAddressInput />` & `useTexspace()` (SSR-safe)",
+        "  - `texspace/maplibre`: `TexspaceControl` drop-in MapLibre GL JS search & click-to-reverse control",
+        "- `cargo install texspace`: CLI (`txg`, `pack-layer`, `pack-overlay`, `pull`, `update`, `batch`, `serve`, `mcp`)",
+        "- Public static planet CDN: `https://shards.texspace.dev/txg/v2` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)",
+        "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
+        "",
+        "## Live Working Prototypes (Zero Servers)",
+        "- Checkout Autocomplete & Verification: https://texspace.dev/checkout",
+        "- Store Locators & Nearby Search (mountGeoJSON): https://texspace.dev/locator",
+        "- Interactive MapLibre GL + Vector Tiles: https://nside.github.io/texspace/ (and https://texspace.dev/demo)",
+        "- Territory & Data Enrichment (Zero PostGIS): https://texspace.dev/enrich",
+        "- Private Browser Batch CSV Geocoder (0 rows uploaded): https://texspace.dev/batch",
+        "- AI Agents & MCP Tool-Call Simulator: https://texspace.dev/agents",
+        "- 100% Air-Gapped Offline Geocoder + 51 Mobile Metro Packs: https://texspace.dev/offline",
+        "",
+        "## Documentation Pages",
+    ]
+    for spec in MANIFEST:
+        src_path = REPO_ROOT / spec.source
+        meta, _ = parse_frontmatter(src_path.read_text(encoding="utf-8"))
+        title = spec.title_override or meta.get("title") or spec.nav_label
+        desc = spec.description_override or meta.get("description") or ""
+        lines.append(f"- [{title}]({SITE_ORIGIN}{spec.url}): {desc}")
+    lines.append("")
+    (SITE_DIR / "docs" / "llms.txt").write_text("\n".join(lines), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -1316,6 +1358,8 @@ def run_checks() -> List[str]:
 
     # 2. Generated HTML integrity (nested <a>, internal /docs routes & anchors, required meta)
     valid_urls = {p.url for p in MANIFEST}
+    if (SITE_DIR / "docs" / "llms.txt").exists():
+        valid_urls.add("/docs/llms.txt")
     page_ids: Dict[str, set[str]] = {}
     parsed_pages: Dict[str, HtmlIntegrityChecker] = {}
 
@@ -1364,7 +1408,11 @@ def run_checks() -> List[str]:
         REPO_ROOT / "js" / "README.md",
         *DOCS_DIR.rglob("*.md"),
         *(SITE_DIR / "docs").rglob("*.html"),
+        SITE_DIR / "index.html",
         SITE_DIR / "docs.html",
+        SITE_DIR / "docs" / "llms.txt",
+        SITE_DIR / "checkout.html",
+        SITE_DIR / "batch.html",
         SITE_DIR / "locator.html",
         SITE_DIR / "enrich.html",
         SITE_DIR / "agents.html",
@@ -1401,6 +1449,26 @@ def run_checks() -> List[str]:
             proto_html = SITE_DIR / f"{d_url.lstrip('/')}.html"
             if not proto_html.exists():
                 errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
+
+    # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all 6 static prototype pages
+    for proto_name in ["checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
+        p_path = SITE_DIR / proto_name
+        if not p_path.exists():
+            errors.append(f"[Prototype SEO] Missing site/{proto_name}")
+            continue
+        txt = p_path.read_text(encoding="utf-8")
+        ld_blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', txt, flags=re.S)
+        if not ld_blocks:
+            errors.append(f"[Prototype SEO] site/{proto_name} missing JSON-LD structured data")
+        for idx_ld, blk in enumerate(ld_blocks):
+            try:
+                json.loads(blk)
+            except json.JSONDecodeError as exc:
+                errors.append(f"[Prototype SEO] site/{proto_name} JSON-LD #{idx_ld} invalid JSON: {exc}")
+        for m_st in re.finditer(r"<style>(.*?)</style>", txt, flags=re.S):
+            css_clean = re.sub(r"/\*.*?\*/", "", m_st.group(1), flags=re.S)
+            for m_hx in re.finditer(r"#[0-9a-fA-F]{3,8}\b", css_clean):
+                errors.append(f"[Prototype Theme] site/{proto_name} has hardcoded CSS hex color {m_hx.group(0)}")
 
     return errors
 
@@ -1462,6 +1530,7 @@ def build_all() -> int:
         encoding="utf-8",
     )
     write_sitemap()
+    write_docs_llms_txt()
     return len(search_index)
 
 
@@ -1480,7 +1549,7 @@ def main() -> int:
             for e in errors:
                 print(f"  - {e}", file=sys.stderr)
             return 1
-        print("All 6 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage).")
+        print("All 7 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage, Prototype JSON-LD/CSS).")
     return 0
 
 

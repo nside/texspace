@@ -1,0 +1,44 @@
+# texspace — Serverless Planet-Scale Geocoding (Docs & SDK Directory)
+
+> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 450M+ global rooftops in 8.8 GB of static files.
+> Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.
+
+## Quick Install & Serverless Entrypoints
+- `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)
+  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v2')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`
+  - `texspace/element`: `<texspace-address-input verify>` drop-in checkout Web Component (auto-fills sibling `<form>` inputs)
+  - `texspace/react`: `<TexspaceAddressInput />` & `useTexspace()` (SSR-safe)
+  - `texspace/maplibre`: `TexspaceControl` drop-in MapLibre GL JS search & click-to-reverse control
+- `cargo install texspace`: CLI (`txg`, `pack-layer`, `pack-overlay`, `pull`, `update`, `batch`, `serve`, `mcp`)
+- Public static planet CDN: `https://shards.texspace.dev/txg/v2` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)
+- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`
+
+## Live Working Prototypes (Zero Servers)
+- Checkout Autocomplete & Verification: https://texspace.dev/checkout
+- Store Locators & Nearby Search (mountGeoJSON): https://texspace.dev/locator
+- Interactive MapLibre GL + Vector Tiles: https://nside.github.io/texspace/ (and https://texspace.dev/demo)
+- Territory & Data Enrichment (Zero PostGIS): https://texspace.dev/enrich
+- Private Browser Batch CSV Geocoder (0 rows uploaded): https://texspace.dev/batch
+- AI Agents & MCP Tool-Call Simulator: https://texspace.dev/agents
+- 100% Air-Gapped Offline Geocoder + 51 Mobile Metro Packs: https://texspace.dev/offline
+
+## Documentation Pages
+- [Developer Documentation](https://texspace.dev/docs): Build checkout autocomplete, store locators, interactive maps, territory enrichment, private batch CSV geocoding, AI agent tools, and offline mobile search — without geocoding APIs or servers.
+- [5-Minute Quickstart](https://texspace.dev/docs/quickstart): Install texspace and run your first address search, verification, territory enrichment, store locator, or self-hosted API in under 5 minutes.
+- [Checkout & Address Verification](https://texspace.dev/docs/checkout-autocomplete): Drop-in address autocomplete, automatic form autofill, and rooftop deliverability checks for checkout flows — $0/mo, zero API keys, and zero customer PII uploaded.
+- [Store Locators & Nearby Search](https://texspace.dev/docs/store-locators): Add private stores, warehouses, EV chargers, or clinics to global search and answer plain-English proximity queries like "warehouses within 5km of an address" with zero backend servers.
+- [Interactive Maps & Location Search](https://texspace.dev/docs/interactive-maps): Add a global search bar, boundary highlighting, and click-to-reverse geocoding to any MapLibre GL JS map in 3 lines — hosted statically for $0/mo.
+- [Territory & Data Enrichment](https://texspace.dev/docs/territory-enrichment): Answer "which delivery zone, sales territory, flood zone, state, or timezone is this coordinate in?" directly in the browser or edge — without running PostGIS.
+- [Private Batch CSV & Warehouse SQL](https://texspace.dev/docs/batch-and-analytics): Geocode sensitive spreadsheets in the browser with zero rows uploaded, or run vectorized offline geocoding at scale inside DuckDB SQL, Python, and the CLI — MIT licensed with permanent storage allowed.
+- [AI Agents & MCP Tools](https://texspace.dev/docs/ai-agents-mcp): Give Claude, Cursor, Windsurf, or custom LLM workflows fast, grounded address verification, proximity search, GeoIP, and timezone tools with compact JSON output.
+- [Offline Mobile & Air-Gapped Apps](https://texspace.dev/docs/offline-mobile): Ship fast, private rooftop geocoding inside iOS Swift, Android Kotlin, or air-gapped web apps using compact downloadable metro packs (5–35 MB) with zero internet required.
+- [Migrating, Comparisons & Security/Licensing FAQ](https://texspace.dev/docs/migrating-and-trust): Side-by-side comparison against Google Maps, Mapbox, Pelias, and Nominatim, 3-minute migration recipes, MIT vs. ODbL permanent storage rules, HIPAA/GDPR privacy proof, and production SLA guidance.
+- [Address Search, Typos & Verification](https://texspace.dev/docs/address-search-and-typos): How texspace handles real-world spelling mistakes, apartment units, intersections, conflicting cities, and rooftop deliverability grading.
+- [Coordinates & Spatial Grids](https://texspace.dev/docs/coordinates-and-grids): Parse and convert between decimal coordinates, DMS, Plus Codes, H3, S2, Slippy map tiles, Quadkeys, Geohashes, WKT, and map URLs instantaneously with zero network requests.
+- [Hosting, Caching & Self-Hosting](https://texspace.dev/docs/hosting-and-deployment): Choose between the free public CDN, self-hosted S3/R2 buckets, zero-egress Cloudflare Workers, or a dedicated self-hosted server with Docker, systemd, and live OpenStreetMap sync.
+- [JavaScript & TypeScript SDK Reference](https://texspace.dev/docs/reference/js-sdk): Complete API reference for the texspace npm package — Texspace, TexspaceOffline, transports, React components, Web Component, and MapLibre control.
+- [CLI Reference](https://texspace.dev/docs/reference/cli): Complete command reference for the texspace CLI — serverless querying, packing custom boundaries and overlays, downloading shards, batch CSV, HTTP server, and MCP server.
+- [HTTP REST API Reference](https://texspace.dev/docs/reference/http-api): Pelias-compatible GeoJSON and compact JSON REST endpoints exposed by texspace serve — search, verify, autocomplete, reverse, nearby, batch, GeoIP, timezone, OpenAPI 3.1, and /llms.txt.
+- [Embedded SDKs Reference](https://texspace.dev/docs/reference/embedded): Embed texspace natively in Rust, Python, DuckDB SQL, C/C++/Go/Swift/Kotlin via C ABI, and offline iOS & Android mobile apps.
+- [Architecture & Spatial-First Geocoding](https://texspace.dev/docs/architecture): How texspace achieves higher geocoding accuracy than parse-first geocoders while running purely from static Hilbert-clustered byte-range files in WebAssembly.
+- [TXG Binary Format Specification](https://texspace.dev/docs/txg-format): Byte-level wire specification for immutable Hilbert-clustered TXG v2 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range.

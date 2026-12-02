@@ -71,7 +71,7 @@ Full interactive docs & live sandboxes live at **[texspace.dev/docs](https://tex
 | **[Private Batch CSV & Warehouse SQL](docs/use-cases/batch-and-analytics.md)** | Client-side browser CSV, DuckDB native SQL extension, Python & CLI bulk geocoding |
 | **[AI Agents & MCP Tools](docs/use-cases/ai-agents-mcp.md)** | Local pure-Rust MCP server (9 tools for Claude/Cursor), `/llms.txt` & `?format=compact` |
 | **[Offline Mobile & Air-Gapped Apps](docs/use-cases/offline-mobile.md)** | 51 global metro packs for iOS Swift, Android Kotlin & `.txw.zst` browser bundles |
-| **[5-Minute Quickstart](docs/quickstart.md)** & **[Guides](docs/README.md)** | [Address Search & Typos](docs/guides/address-search-and-typos.md) · [Coordinates & Spatial Grids](docs/guides/coordinates-and-grids.md) · [Hosting & Self-Hosting](docs/guides/deployment-and-self-hosting.md) |
+| **[5-Minute Quickstart](docs/quickstart.md)** & **[Guides](docs/README.md)** | [Migration, Comparisons & Security/Licensing](docs/guides/migrating-and-trust.md) · [Address Search & Typos](docs/guides/address-search-and-typos.md) · [Coordinates & Spatial Grids](docs/guides/coordinates-and-grids.md) · [Hosting & Self-Hosting](docs/guides/deployment-and-self-hosting.md) |
 | **[Technical Reference](docs/README.md)** | [JS/TS SDK](docs/reference/js-sdk.md) · [CLI](docs/reference/cli.md) · [HTTP REST API](docs/reference/http-api.md) · [Embedded SDKs](docs/reference/embedded-sdks.md) |
 | **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy typo rescue, Hilbert clustering & binary wire formats |
 

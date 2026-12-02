@@ -21,8 +21,47 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="/assets/styles.css?v=10" />
+  <link rel="stylesheet" href="/assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "texspace Serverless Store Locator & Nearby Search",
+        "url": "https://texspace.dev/locator",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "Zero-server store, warehouse, and EV charger locator running in WebAssembly. Mount private GeoJSON or static overlay archives alongside 450M global addresses with zero API fees."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Are our private store or warehouse locations uploaded to a third-party server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. You can mount up to ~10,000 GeoJSON sites directly into browser RAM with geo.mountGeoJSON(), or pack millions of locations into a static overlay file on your own S3/R2 bucket with texspace pack-overlay."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can users search by address, postal code, or plain-English proximity queries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Users can type any street address, city, ZIP/postal code, or natural-language query such as 'warehouses within 5km of 4865 Mission St, San Francisco' and get ranked matches with exact distance in meters and compass bearing."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <style>
     .proto-hero { padding: 28px 0 20px; border-bottom: 1px solid var(--line); }
@@ -203,6 +242,22 @@
       border: 1px solid var(--line); border-radius: 5px; resize: vertical;
     }
     .editor-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+
+    .proto-info { padding: 34px 0 48px; border-top: 1px solid var(--line); }
+    .proto-info h2 { font-size: 1.3rem; letter-spacing: -0.02em; margin: 0 0 12px; }
+    .proto-info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 900px) { .proto-info-grid { grid-template-columns: 1fr; } }
+    .proto-code {
+      margin: 0; padding: 14px; border-radius: 6px; border: 1px solid var(--line);
+      background: var(--code-bg); color: var(--code-fg);
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.55; overflow-x: auto;
+    }
+    .cmp-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-elev); }
+    table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+    table.cmp-tbl th, table.cmp-tbl td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; }
+    table.cmp-tbl th { background: var(--table-head-bg); color: var(--text-2); }
+    table.cmp-tbl tr:last-child td { border-bottom: none; }
+    table.cmp-tbl td.win { color: var(--accent); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -239,6 +294,7 @@
       </div>
       <div class="proto-actions">
         <a href="/docs/store-locators" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
+        <a href="/docs/migrating-and-trust" class="btn btn-ghost btn-sm">Comparisons &amp; Trust</a>
         <a href="/docs/reference/js-sdk#private-overlays-txgo--in-memory--nearby-search" class="btn btn-primary btn-sm">SDK Reference</a>
       </div>
     </div>
@@ -315,6 +371,38 @@
         </details>
       </div>
     </div>
+
+    <section class="proto-info">
+      <div class="proto-info-grid">
+        <div>
+          <h2>Mount private locations in 3 lines</h2>
+          <pre class="proto-code"><code>import { Texspace } from "texspace";
+
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+geo.mountGeoJSON("stores", myStoresGeoJSON);
+
+const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
+// Or pack 100k+ sites into static S3/R2 file:
+// texspace pack-overlay -i stores.csv --name stores -o stores.txg</code></pre>
+        </div>
+        <div>
+          <h2>Algolia Geo / PostGIS vs. texspace Locator</h2>
+          <div class="cmp-wrap">
+            <table class="cmp-tbl">
+              <thead>
+                <tr><th>Capability</th><th>Algolia Geo / PostGIS</th><th>texspace Locator</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Global address resolution</td><td>Separate geocoding API</td><td class="win">450M rooftops built-in</td></tr>
+                <tr><td>Private site privacy</td><td>Uploaded to vendor index</td><td class="win">Stays in RAM or your S3/R2</td></tr>
+                <tr><td>Server infrastructure</td><td>Managed index / DB cluster</td><td class="win">0 backend servers</td></tr>
+                <tr><td>Monthly cost (1M lookups)</td><td>$500&ndash;$5,000+/mo</td><td class="win">~$0 (MIT license)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">

@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=10" />
+  <link rel="stylesheet" href="./assets/styles.css?v=11" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
 <body>
@@ -37,7 +37,7 @@
 
       <nav class="nav" aria-label="Primary">
         <a href="/docs">Docs</a>
-        <a href="#architecture">Architecture</a>
+        <a href="#use-cases">Use Cases</a>
         <a href="#benchmarks">Benchmarks</a>
         <a href="/checkout">Checkout UI</a>
         <a href="/batch">Batch CSV</a>
@@ -113,11 +113,117 @@
       </div>
     </section>
 
-    <!-- 01 ARCHITECTURE -->
-    <section id="architecture" class="section">
+    <!-- 01 USE CASES & LIVE PROTOTYPES -->
+    <section id="use-cases" class="section">
       <div class="wrap">
         <div class="sec-head">
           <span class="sec-idx mono">01</span>
+          <div>
+            <h2>What you can build (with live working prototypes)</h2>
+            <p>
+              Replace billed geocoding APIs, PostGIS boundary servers, and online-only mobile SDKs with one open-source MIT engine. Every use case below runs live in your browser with zero API keys.
+            </p>
+          </div>
+        </div>
+
+        <div class="home-uc-grid">
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/checkout-autocomplete">
+              <span class="home-uc-tag">E-Commerce &amp; Forms</span>
+              <h3>Checkout &amp; Address Verification</h3>
+              <p>Drop-in HTML/React autocomplete with sibling form autofill, unit extraction, and rooftop deliverability checks.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Google Places, Smarty</span>
+              <a class="home-uc-proto" href="/checkout">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/store-locators">
+              <span class="home-uc-tag">Retail &amp; Logistics</span>
+              <h3>Store Locators &amp; Nearby Search</h3>
+              <p>Mount your own private stores, warehouses, or EV chargers in RAM or S3 and query distances without Algolia or PostGIS.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Algolia Geo, PostGIS</span>
+              <a class="home-uc-proto" href="/locator">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/interactive-maps">
+              <span class="home-uc-tag">Maps &amp; Visualization</span>
+              <h3>Interactive Maps &amp; Search</h3>
+              <p>Add a viewport-biased search bar and click-to-reverse geocoding to MapLibre GL JS in 3 lines for $0/mo.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Mapbox Search JS</span>
+              <a class="home-uc-proto" href="https://nside.github.io/texspace/" target="_blank" rel="noopener">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/territory-enrichment">
+              <span class="home-uc-tag">Territories &amp; Risk</span>
+              <h3>Territory &amp; Data Enrichment</h3>
+              <p>Check delivery zones, sales territories, flood maps, states, and IANA timezones in one call &mdash; zero PostGIS servers.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: PostGIS PIP, Carto</span>
+              <a class="home-uc-proto" href="/enrich">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/batch-and-analytics">
+              <span class="home-uc-tag">Data Engineering &amp; Privacy</span>
+              <h3>Private Batch CSV &amp; DuckDB SQL</h3>
+              <p>Geocode sensitive CSVs in-browser (0 rows uploaded) or run vectorized offline DuckDB SQL with permanent MIT storage.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: ToS-restricted batch APIs</span>
+              <a class="home-uc-proto" href="/batch">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/ai-agents-mcp">
+              <span class="home-uc-tag">AI &amp; Tool Use</span>
+              <h3>AI Agents &amp; MCP Tools</h3>
+              <p>Ground Claude, Cursor, or LLM workflows with 9 local MCP tools, conflict guardrails, and ~70% smaller compact JSON.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Hallucinated coords</span>
+              <a class="home-uc-proto" href="/agents">Live prototype &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card home-uc-wide">
+            <a class="home-uc-main" href="/docs/offline-mobile">
+              <span class="home-uc-tag">Mobile &amp; Air-Gapped Field Ops</span>
+              <h3>Offline Mobile Apps (iOS Swift, Android Kotlin &amp; 949 KB Air-Gapped Web)</h3>
+              <p>Ship 5&ndash;35 MB downloadable metro packs (~10 MB RAM) for delivery drivers, aviation, and offline apps &mdash; test 85,142 San Francisco rooftops completely offline right in your browser.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">51 global metro packs ready to download</span>
+              <a class="home-uc-proto" href="/offline">Try 100% Offline Prototype &nearr;</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-uc-trust-bar">
+          <span><strong>Evaluating for production or legal sign-off?</strong> Compare Google Maps, Mapbox, Pelias &amp; Nominatim, review MIT/ODbL permanent storage rules &amp; HIPAA/GDPR privacy proof, or copy 3-minute migration recipes.</span>
+          <a class="inline-link mono" href="/docs/migrating-and-trust">Migration, Comparisons &amp; Trust FAQ &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 ARCHITECTURE -->
+    <section id="architecture" class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-idx mono">02</span>
           <div>
             <h2>Spatial-first architecture</h2>
             <p>
@@ -166,11 +272,11 @@
       </div>
     </section>
 
-    <!-- 02 BENCHMARKS & FOOTPRINT -->
+    <!-- 03 BENCHMARKS & FOOTPRINT -->
     <section id="benchmarks" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <span class="sec-idx mono">02</span>
+          <span class="sec-idx mono">03</span>
           <div>
             <h2>Benchmarks &amp; resource footprint</h2>
             <p>
@@ -227,18 +333,18 @@
                   <td class="num muted">+0.2 pp (tie)</td>
                 </tr>
                 <tr class="row-hi">
-                  <td><strong>texspace TXG</strong> <span class="muted">(8.8 GB CDN, $0)</span></td>
+                  <td><strong>texspace TXG v2</strong> <span class="muted">(8.8 GB CDN, $0)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>93.9%</strong><span class="bar"><i style="width:93.9%"></i></span></div>
+                    <div class="bar-cell"><strong>94.1%</strong><span class="bar"><i style="width:94.1%"></i></span></div>
                   </td>
-                  <td class="num"><strong>95.9%</strong></td>
-                  <td class="num"><strong>14.6 m</strong></td>
+                  <td class="num"><strong>95.7%</strong></td>
+                  <td class="num"><strong>14.3 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>44.5%</strong><span class="bar"><i style="width:89.0%"></i></span></div>
+                    <div class="bar-cell"><strong>45.0%</strong><span class="bar"><i style="width:90.0%"></i></span></div>
                   </td>
                   <td class="num muted">&mdash;</td>
-                  <td class="num">70.5 ms <span class="muted">(NVMe)</span></td>
-                  <td class="num hi-text">0 servers</td>
+                  <td class="num"><strong>37.9 ms</strong> <span class="muted">(4 RTTs)</span></td>
+                  <td class="num hi-text">0 servers &middot; 255 KB</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -367,11 +473,11 @@
       </div>
     </section>
 
-    <!-- 03 PRE-BUILT SHARDS & MOBILE PACKS -->
+    <!-- 04 PRE-BUILT SHARDS & MOBILE PACKS -->
     <section id="shards" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <span class="sec-idx mono">03</span>
+          <span class="sec-idx mono">04</span>
           <div>
             <h2>Pre-built shards &amp; offline mobile packs</h2>
             <p>
@@ -428,9 +534,9 @@
               <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
             </div>
             <div class="mobile-links mono">
-              <a class="inline-link" href="https://shards.texspace.dev/mobile/latest.json" target="_blank" rel="noopener">mobile/latest.json</a>
+              <a class="inline-link" href="/offline">Live 100% Offline Prototype &amp; 51-Pack Explorer &nearr;</a>
               <span class="muted">&middot;</span>
-              <a class="inline-link" href="https://github.com/nside/texspace/tree/main/mobile" target="_blank" rel="noopener">mobile/ SDK docs</a>
+              <a class="inline-link" href="/docs/offline-mobile">Offline Mobile Guide</a>
               <span class="muted">&middot;</span>
               <a class="inline-link" href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">XCFramework &amp; JNI</a>
             </div>
@@ -439,11 +545,11 @@
       </div>
     </section>
 
-    <!-- 04 INTERFACES -->
+    <!-- 05 INTERFACES -->
     <section id="interfaces" class="section">
       <div class="wrap">
         <div class="sec-head">
-          <span class="sec-idx mono">04</span>
+          <span class="sec-idx mono">05</span>
           <div>
             <h2>Interfaces</h2>
             <p>
@@ -663,15 +769,16 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
         Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, GeoNames (CC-BY 4.0), DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
+        <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>
+        <a href="/locator">/locator</a>
+        <a href="/enrich">/enrich</a>
         <a href="/batch">/batch</a>
+        <a href="/agents">/agents</a>
+        <a href="/offline">/offline</a>
         <a href="/demo">/demo</a>
-        <a href="/openapi.json">/openapi.json</a>
-        <a href="/llms.txt">/llms.txt</a>
-        <a href="https://github.com/nside/texspace/blob/main/TXG_SPEC.md" target="_blank" rel="noopener">TXG_SPEC.md</a>
-        <a href="https://github.com/nside/texspace/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">attribution</a>
-        <a href="https://github.com/nside/texspace/blob/main/ROADMAP.md" target="_blank" rel="noopener">roadmap</a>
-        <a href="https://crates.io/crates/texspace" target="_blank" rel="noopener">crates.io</a>
+        <a href="/docs/migrating-and-trust">comparisons &amp; trust</a>
+        <a href="/docs/llms.txt">docs/llms.txt</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
     </div>
