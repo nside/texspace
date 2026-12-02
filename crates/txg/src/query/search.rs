@@ -3,11 +3,8 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use texspace_spatial::haversine_meters;
-use texspace_text::{
-    decode_full_plus_code, extract_sub_premise, normalize_attribute, parse_direct_coordinate,
-    tokenize,
-};
+use texspace_spatial::{haversine_meters, parse_direct_location};
+use texspace_text::{extract_sub_premise, normalize_attribute, tokenize};
 use texspace_text::query_parse::*;
 
 use crate::codec::NO_ADMIN;
@@ -37,18 +34,16 @@ pub fn step_search(
         }));
     }
 
-    // Fast-path 1: direct coordinates or Plus Codes (0 Range requests!).
-    if let Some((lat, lon)) = parse_direct_coordinate(trimmed)
-        .map(|(la, lo, _)| (la, lo))
-        .or_else(|| decode_full_plus_code(trimmed))
-    {
+    // Fast-path 1: direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
+    // DMS/DDM, WKT, `geo:` URIs, and map URLs (0 Range requests!).
+    if let Some(loc) = parse_direct_location(trimmed) {
         let hit = TxgHit {
-            label: format!("{lat:.6}, {lon:.6}"),
-            name: format!("{lat:.6}, {lon:.6}"),
-            lat,
-            lon,
-            layer: "address".to_string(),
-            match_level: "coordinate".to_string(),
+            label: loc.label,
+            name: trimmed.to_string(),
+            lat: loc.lat,
+            lon: loc.lon,
+            layer: loc.kind.to_string(),
+            match_level: loc.kind.to_string(),
             confidence: 0.99,
             score: 12.0,
             shard_id: "direct".to_string(),
@@ -60,6 +55,9 @@ pub fn step_search(
             matched_tokens: vec![trimmed.to_string()],
             conflicting_tokens: Vec::new(),
             components: None,
+            bbox: loc.bbox,
+            polygon: loc.polygon,
+            zoom: loc.zoom,
         };
         return Ok(Step::Done(TxgSearchResponse {
             query: query.to_string(),
@@ -464,6 +462,9 @@ pub fn step_search(
                                 matched_tokens: matched_toks.clone(),
                                 conflicting_tokens: conflicting_toks,
                                 components: Some(comps),
+                                bbox: None,
+                                polygon: None,
+                                zoom: None,
                             });
                             emitted_address = true;
                         }
@@ -477,6 +478,10 @@ pub fn step_search(
                     && tokens[0].len() == 3
                     && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
                 let query_is_ascii = tokens.iter().all(|t| t.is_ascii());
+                let is_standalone_bare_place = interp.amr_indices.len() == 1
+                    && unmapped_hns.is_empty()
+                    && !is_iata_query
+                    && !attr_has_street_suffix(&amrs[interp.amr_indices[0]].row.norm);
                 let mut scored_ents: Vec<(&TxgEntity, f64)> = Vec::new();
                 for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
                     let amr = &amrs[amr_idx];
@@ -508,6 +513,14 @@ pub fn step_search(
                             2.8
                         } else if same_script && amr.exact && en == *amr_norm {
                             1.8
+                        } else if is_standalone_bare_place
+                            && amr.exact
+                            && e.layer <= LAYER_LOCALITY
+                            && e.popularity() >= 0.75
+                        {
+                            // Major non-Latin world capitals/countries queried by English exonym
+                            // (e.g. "Tokyo" -> 東京都, "Beijing" -> 北京市, "Moscow" -> Москва).
+                            1.8
                         } else if same_script && en == *amr_norm {
                             1.1
                         } else if same_script && en.starts_with(amr_norm.as_str()) {
@@ -515,20 +528,42 @@ pub fn step_search(
                         } else {
                             0.0
                         };
-                        let spec = (layer_specificity_rank(e.layer) as f64) * 0.35;
                         let fine_pc_boost =
                             if e.layer == LAYER_POSTALCODE && is_fine_unit_postcode(amr_norm) {
                                 2.2
                             } else {
                                 0.0
                             };
-                        let anchor_b = anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0);
-                        let s = spec
-                            + fine_pc_boost
+                        let (layer_and_pop, anchor_b) = if is_standalone_bare_place {
+                            let lp = match e.layer {
+                                LAYER_COUNTRY..=LAYER_LOCALITY => 2.5 + e.popularity() * 3.8,
+                                LAYER_POSTALCODE => 2.8 + fine_pc_boost + e.popularity() * 1.0,
+                                LAYER_MACROHOOD | LAYER_NEIGHBOURHOOD | LAYER_MICROHOOD => {
+                                    2.1 + e.popularity() * 2.0
+                                }
+                                LAYER_LANDMARK | LAYER_CAMPUS | LAYER_VENUE => {
+                                    1.7 + e.popularity() * 2.4
+                                }
+                                LAYER_STREET => 1.0 + e.popularity() * 0.8,
+                                _ => (layer_specificity_rank(e.layer) as f64) * 0.35 + e.popularity() * 1.1,
+                            };
+                            (lp, anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0))
+                        } else {
+                            let spec = (layer_specificity_rank(e.layer) as f64) * 0.35;
+                            (
+                                spec + fine_pc_boost + e.popularity() * 1.1,
+                                anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0),
+                            )
+                        };
+                        let rarity_b = if is_standalone_bare_place {
+                            0.8
+                        } else {
+                            (amr_rarity / 8.0).min(1.6)
+                        };
+                        let s = layer_and_pop
                             + exact_name
-                            + (amr_rarity / 8.0).min(1.6)
+                            + rarity_b
                             + (amr.len as f64).min(4.0) * 0.35
-                            + e.popularity() * 1.1
                             + anchor_b;
                         scored_ents.push((e, s));
                     }
@@ -554,9 +589,31 @@ pub fn step_search(
                     enrich_components_from_matched(&mut comps, &all_matched_ents);
                     if primary.layer == LAYER_STREET {
                         comps.street = Some(primary.name.clone());
-                    } else if primary.layer == LAYER_LOCALITY && comps.locality.is_none() {
+                    } else if primary.layer == LAYER_COUNTRY {
+                        comps.country = Some(primary.name.clone());
+                        comps.region = None;
+                        comps.county = None;
+                        comps.locality = None;
+                        comps.postcode = None;
+                        comps.neighbourhood = None;
+                    } else if primary.layer == LAYER_REGION {
+                        comps.region = Some(primary.name.clone());
+                        comps.county = None;
+                        comps.locality = None;
+                        comps.postcode = None;
+                        comps.neighbourhood = None;
+                    } else if primary.layer == LAYER_COUNTY {
+                        comps.county = Some(primary.name.clone());
+                        comps.locality = None;
+                        comps.postcode = None;
+                        comps.neighbourhood = None;
+                    } else if primary.layer == LAYER_LOCALITY {
                         comps.locality = Some(primary.name.clone());
-                    } else if primary.layer == LAYER_POSTALCODE && comps.postcode.is_none() {
+                        comps.postcode = None;
+                        comps.neighbourhood = None;
+                    } else if primary.layer == LAYER_POSTALCODE {
+                        // Always use the matched postcode itself so a nearby spatial postcode
+                        // never duplicates into the label (e.g. "01310-200, São Paulo, 04858-144").
                         comps.postcode = Some(primary.name.clone());
                     }
                     let conflicting_toks =
@@ -564,10 +621,19 @@ pub fn step_search(
                     let coverage =
                         (interp.mask.count_ones() as f64).min(meaningful_count) / meaningful_count;
                     let label = format_address_label(&primary.name, &comps);
+                    let bbox = find_admin_bbox(macros, locals, primary);
                     let (score, confidence) = score_candidate(&ScoreInputs {
                         coverage,
-                        idf_sum: interp.idf_sum,
-                        compactness,
+                        idf_sum: if is_standalone_bare_place {
+                            8.0
+                        } else {
+                            interp.idf_sum
+                        },
+                        compactness: if is_standalone_bare_place {
+                            0.5
+                        } else {
+                            compactness
+                        },
                         entity_prior: ent_bonus * 0.45,
                         precision_boost: 0.0,
                         admin_agree: 0.0,
@@ -607,6 +673,110 @@ pub fn step_search(
                         matched_tokens: matched_toks.clone(),
                         conflicting_tokens: conflicting_toks,
                         components: Some(comps),
+                        bbox,
+                        polygon: None,
+                        zoom: None,
+                    });
+                }
+            }
+        }
+
+        // 2b. Standalone macro-admin fallback/elevation: for bare place queries (`"California"`,
+        //     `"France"`, `"Canada"`, `"United States"`, `"London"`), ensure exact-name macro admins
+        //     already loaded in `macros` are always considered with their exact polygon `bbox` even
+        //     when a spilled ATTR posting list only materialized the first 48 Hilbert-ordered streets!
+        if tokens.len() <= 4
+            && extract_unmapped_house_numbers(&tokens, unit_mask).is_empty()
+            && !attr_has_street_suffix(&normalize_attribute(trimmed))
+        {
+            let q_norm = normalize_attribute(trimmed);
+            let is_iata = tokens.len() == 1
+                && tokens[0].len() == 3
+                && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
+            if !is_iata && q_norm.len() >= 3 {
+                for admin in macros {
+                    if normalize_attribute(&admin.name) != q_norm {
+                        continue;
+                    }
+                    let mut comps = resolve_txg_admin_for_point(macros, locals, admin.lat, admin.lon);
+                    match admin.layer {
+                        LAYER_COUNTRY => {
+                            comps.country = Some(admin.name.clone());
+                            comps.region = None;
+                            comps.county = None;
+                            comps.locality = None;
+                            comps.postcode = None;
+                            comps.neighbourhood = None;
+                        }
+                        LAYER_REGION => {
+                            comps.region = Some(admin.name.clone());
+                            comps.county = None;
+                            comps.locality = None;
+                            comps.postcode = None;
+                            comps.neighbourhood = None;
+                        }
+                        LAYER_COUNTY => {
+                            comps.county = Some(admin.name.clone());
+                            comps.locality = None;
+                            comps.postcode = None;
+                            comps.neighbourhood = None;
+                        }
+                        LAYER_LOCALITY => {
+                            comps.locality = Some(admin.name.clone());
+                            comps.postcode = None;
+                            comps.neighbourhood = None;
+                        }
+                        _ => {}
+                    }
+                    let label = format_address_label(&admin.name, &comps);
+                    let bbox = admin.geometry.as_ref().and_then(admin_geom_bbox);
+                    let ent_bonus = 2.5 + admin.popularity() * 3.8 + 1.8 + 0.8 + (tokens.len() as f64).min(4.0) * 0.35;
+                    let (score, confidence) = score_candidate(&ScoreInputs {
+                        coverage: 1.0,
+                        idf_sum: 8.0,
+                        compactness: 0.5,
+                        entity_prior: ent_bonus * 0.45,
+                        precision_boost: 0.0,
+                        admin_agree: 0.0,
+                        anchor_bonus: 0.0,
+                        postcode_adj: 0.0,
+                        fine_unit_adj: 0.0,
+                        dir_adj: 0.0,
+                        avg_text_score: 1.0,
+                        min_text_score: 1.0,
+                        exact_amr_ratio: 1.0,
+                        focus_bias: focus_proximity_bias(focus_pt, admin.lat, admin.lon),
+                        dropped_zip_penalty: 0.0,
+                        conflicting_count: 0,
+                        match_level: layer_name(admin.layer),
+                        specificity: layer_specificity_weight(admin.layer),
+                        popularity: admin.popularity(),
+                        num_amrs: 1,
+                        is_rescued: false,
+                        is_overture: false,
+                        has_unmapped_hn: false,
+                    });
+                    candidates.push(TxgHit {
+                        label,
+                        name: admin.name.clone(),
+                        lat: admin.lat,
+                        lon: admin.lon,
+                        layer: layer_name(admin.layer).to_string(),
+                        match_level: layer_name(admin.layer).to_string(),
+                        confidence,
+                        score,
+                        shard_id: root.shard_id.clone(),
+                        housenumber: None,
+                        unit: None,
+                        apn: None,
+                        postcode: None,
+                        highlights: Vec::new(),
+                        matched_tokens: vec![q_norm.clone()],
+                        conflicting_tokens: Vec::new(),
+                        components: Some(comps),
+                        bbox,
+                        polygon: None,
+                        zoom: None,
                     });
                 }
             }
@@ -688,6 +858,9 @@ pub fn step_search(
                 matched_tokens: vec![normalize_attribute(&st.name)],
                 conflicting_tokens: Vec::new(),
                 components: Some(comps),
+                bbox: None,
+                polygon: None,
+                zoom: None,
             });
         }
     }

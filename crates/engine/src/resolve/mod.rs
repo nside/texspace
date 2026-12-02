@@ -28,7 +28,7 @@ use select::{
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use geo::Geometry;
+use geo::{BoundingRect, Geometry};
 use serde::{Deserialize, Serialize};
 use texspace_index::{EntityRecord, HouseMatchKind, HouseNumberResolution, IndexReader};
 use texspace_ingest::{Layer, Source};
@@ -89,6 +89,45 @@ pub struct SearchResult {
     pub conflicting_tokens: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank_features: Option<Vec<f32>>,
+    /// Optional bounding box `[min_lat, min_lon, max_lat, max_lon]` for region/cell camera framing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<[f64; 4]>,
+    /// Optional closed GeoJSON polygon ring `[[lon, lat], ...]` for spatial cell/tile overlays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<Vec<[f64; 2]>>,
+    /// Optional suggested MapLibre zoom level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
+}
+
+fn entity_container_bbox(ent: &EntityRecord) -> Option<[f64; 4]> {
+    if !matches!(
+        ent.layer,
+        Layer::Country
+            | Layer::Region
+            | Layer::County
+            | Layer::Locality
+            | Layer::Macrohood
+            | Layer::Neighbourhood
+            | Layer::PostalCode
+    ) {
+        return None;
+    }
+    let r = ent.geometry.as_ref()?.bounding_rect()?;
+    let (min_lat, min_lon, max_lat, max_lon) = (r.min().y, r.min().x, r.max().y, r.max().x);
+    if !min_lat.is_finite()
+        || !min_lon.is_finite()
+        || !max_lat.is_finite()
+        || !max_lon.is_finite()
+    {
+        return None;
+    }
+    let dlat = max_lat - min_lat;
+    let dlon = max_lon - min_lon;
+    if dlat < 0.0005 || dlon < 0.0005 || dlon >= 170.0 {
+        return None;
+    }
+    Some([min_lat, min_lon, max_lat, max_lon])
 }
 
 /// Resolve the top TEXSPACE interpretations against the SQLite entity/address tables,
@@ -471,6 +510,9 @@ pub fn resolve_and_rank_with_unit(
                         unmatched_tokens,
                         conflicting_tokens,
                         rank_features: include_features.then(|| feats.to_array().to_vec()),
+                        bbox: None,
+                        polygon: None,
+                        zoom: None,
                     });
                     if (covered_tokens / meaningful_token_count) >= 0.80 && dropped_zip_penalty == 0.0
                     {
@@ -1220,6 +1262,9 @@ pub fn resolve_and_rank_with_unit(
                 unmatched_tokens,
                 conflicting_tokens,
                 rank_features: include_features.then(|| feats.to_array().to_vec()),
+                bbox: None,
+                polygon: None,
+                zoom: None,
             });
             // If the hit spilled outside a matched compact Locality polygon (e.g. a neighboring
             // village sharing a rural postal code), still run focus-scoped street rescue centered
@@ -1463,6 +1508,9 @@ pub fn resolve_and_rank_with_unit(
             unmatched_tokens,
             conflicting_tokens,
             rank_features: include_features.then(|| feats.to_array().to_vec()),
+            bbox: entity_container_bbox(primary),
+            polygon: None,
+            zoom: None,
         });
         }
     }

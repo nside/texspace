@@ -1,9 +1,11 @@
 pub mod cover;
+pub mod direct;
 pub mod s2_footprint;
 pub mod wkb;
 pub mod wkt;
 
 pub use cover::{cover_geo_geometry, cover_linestring, cover_point, cover_polygon, cover_rect, PointKind};
+pub use direct::{parse_direct_location, DirectLocation};
 pub use s2_footprint::S2Footprint;
 pub use wkt::parse_wkt_polygon;
 

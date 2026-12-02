@@ -69,16 +69,17 @@
   <div class="chips" id="chips" aria-label="Sample global queries">
     <button class="chip" data-q="10 Downing Street, London, SW1A 2AA">London UK</button>
     <button class="chip" data-q="4865 Mission St Apt 4B, San Francisco, CA 94112">San Francisco</button>
-    <button class="chip" data-q="Königsallee 60, Düsseldorf">Düsseldorf DE</button>
-    <button class="chip" data-q="1735 Market St, Philadelphia PA 19103">Philly Parcel</button>
-    <button class="chip" data-q="11350 W Civic Center Dr, Avondale AZ 85323">Phoenix Parcel</button>
+    <button class="chip" data-q="California">California</button>
+    <button class="chip" data-q="YUL">YUL Airport</button>
+    <button class="chip" data-q="s2:80858014">S2 Cell</button>
+    <button class="chip" data-q="8928308280fffff">H3 Hex</button>
     <button class="chip" data-q="Avenida Paulista 1578, São Paulo 01310-200">São Paulo BR</button>
   </div>
 
   <div class="hud">
     <div>
       <div id="status">0 backend servers · 0 API keys · 450M rooftops (8.8 GB static TXG v2)</div>
-      <div class="hud-sub" id="sub">Open DevTools Network tab to watch HTTP 206 Range reads · Click anywhere to reverse geocode</div>
+      <div class="hud-sub" id="sub">Addresses, ZIPs, regions, IATA (YUL), lat,lng, DMS, s2:, h3:, z/x/y, WKT, map URLs · Click anywhere to reverse</div>
     </div>
     <div class="hud-links">
       <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
@@ -103,34 +104,39 @@
     const statusEl = document.getElementById("status");
     const subEl = document.getElementById("sub");
 
-    function moveCamera(lon, lat, layer) {
-      const zoom = layer === "locality" ? 11.5 : layer === "street" || layer === "postalcode" ? 14.5 : 16;
-      const cur = map.getCenter();
-      if (Math.abs(cur.lat - lat) < 0.5 && Math.abs(cur.lng - lon) < 0.5) {
-        map.easeTo({ center: [lon, lat], zoom, duration: 450, essential: true });
-      } else {
-        map.jumpTo({ center: [lon, lat], zoom });
-      }
-    }
-
     let lastStats = null;
+    let selectSeq = 0;
     const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v2", {
       maplibre: maplibregl,
-      flyTo: false,
+      placeholder: "Address, ZIP, region, YUL, lat,lng, s2:, h3:, z/x/y...",
+      flyTo: true,
       reverseOnClick: true,
       onResults: (resp) => {
         lastStats = resp?.range_stats ? { ...resp.range_stats, elapsed_ms: resp.elapsed_ms } : null;
       },
       onSelect: (hit) => {
-        moveCamera(hit.lon, hit.lat, hit.layer);
+        const seq = ++selectSeq;
         const apn = hit.apn ? ` · APN ${hit.apn}` : "";
         statusEl.textContent = `${hit.label}${apn}`;
         const io = lastStats
           ? ` · ${lastStats.rtt_rounds} RTTs · ${(lastStats.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(lastStats.elapsed_ms)} ms`
           : "";
         subEl.textContent = `${hit.match_level || hit.layer} · shard ${hit.shard_id || "txg"} · ${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}${io}`;
+
+        // Auto-reverse-enrich direct spatial inputs (S2/H3/tile/quadkey/geohash/Plus Code/DMS/coords/WKT/URL)
+        // so the HUD shows both the decoded spatial ID and the nearest real-world address/place.
+        if (hit.shard_id === "direct") {
+          ctrl.reverse(hit.lat, hit.lon, { limit: 1 }).then((rev) => {
+            if (seq !== selectSeq) return;
+            const rh = rev?.results?.[0];
+            if (rh && rh.label) {
+              statusEl.textContent = `${hit.label} — ${rh.label}`;
+            }
+          }).catch(() => {});
+        }
       },
       onReverse: (resp) => {
+        ++selectSeq;
         const hit = resp.results?.[0];
         const s = resp.range_stats;
         if (!hit) {

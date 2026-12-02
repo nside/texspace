@@ -101,7 +101,93 @@
     }
   }
 
-  function focusMap(lat, lon, zoom = 15.5, tzLabel = null, moveCamera = true) {
+  const HERO_OVERLAY_SRC = 'texspace-hero-overlay-src';
+  const HERO_OVERLAY_FILL = 'texspace-hero-overlay-fill';
+  const HERO_OVERLAY_LINE = 'texspace-hero-overlay-line';
+
+  function zoomForHit(hit, defaultZoom = 16.0) {
+    if (typeof hit?.zoom === 'number' && Number.isFinite(hit.zoom)) {
+      return hit.zoom;
+    }
+    const layer = hit?.layer || hit?.match_level;
+    switch (layer) {
+      case 'country': return Math.min(defaultZoom, 4.5);
+      case 'region':
+      case 'state':
+      case 'fallback_region': return Math.min(defaultZoom, 6.5);
+      case 'county':
+      case 'macrocounty': return Math.min(defaultZoom, 9.0);
+      case 'locality':
+      case 'city':
+      case 'fallback_locality': return Math.min(defaultZoom, 11.0);
+      case 'borough':
+      case 'macrohood':
+      case 'localadmin': return Math.min(defaultZoom, 12.0);
+      case 'neighbourhood':
+      case 'microhood':
+      case 'postalcode':
+      case 'fallback_postalcode':
+      case 'po_box': return Math.min(defaultZoom, 13.5);
+      case 'venue':
+      case 'landmark':
+      case 'campus':
+      case 'poi': return Math.min(defaultZoom, 14.5);
+      case 'street':
+      case 'intersection': return Math.min(defaultZoom, 15.2);
+      default: return defaultZoom;
+    }
+  }
+
+  function isValidBbox(bbox) {
+    return (
+      Array.isArray(bbox) &&
+      bbox.length === 4 &&
+      bbox.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+      bbox[2] > bbox[0] &&
+      bbox[3] > bbox[1] &&
+      bbox[3] - bbox[1] < 170
+    );
+  }
+
+  function setHeroPolygon(ring) {
+    if (!heroMap || typeof heroMap.getSource !== 'function') return;
+    const fc = Array.isArray(ring) && ring.length >= 4
+      ? {
+          type: 'FeatureCollection',
+          features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }],
+        }
+      : { type: 'FeatureCollection', features: [] };
+    const apply = () => {
+      try {
+        const src = heroMap.getSource(HERO_OVERLAY_SRC);
+        if (src && typeof src.setData === 'function') {
+          src.setData(fc);
+          return;
+        }
+        if (fc.features.length === 0) return;
+        heroMap.addSource(HERO_OVERLAY_SRC, { type: 'geojson', data: fc });
+        heroMap.addLayer({
+          id: HERO_OVERLAY_FILL,
+          type: 'fill',
+          source: HERO_OVERLAY_SRC,
+          paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.18 },
+        });
+        heroMap.addLayer({
+          id: HERO_OVERLAY_LINE,
+          type: 'line',
+          source: HERO_OVERLAY_SRC,
+          paint: { 'line-color': '#38bdf8', 'line-width': 2 },
+        });
+      } catch (_) {}
+    };
+    if (typeof heroMap.isStyleLoaded === 'function' && !heroMap.isStyleLoaded()) {
+      heroMap.once('load', apply);
+    } else {
+      apply();
+    }
+  }
+
+  function focusMap(lat, lon, zoom = 15.5, tzLabel = null, moveCamera = true, bbox = null, polygon = null) {
     const coordEl = document.getElementById('map-coord');
     const tzEl = document.getElementById('map-tz');
     if (coordEl && typeof lat === 'number' && typeof lon === 'number') {
@@ -111,6 +197,8 @@
       tzEl.textContent = tzLabel;
     }
     if (!heroMap || typeof lat !== 'number' || typeof lon !== 'number') return;
+
+    setHeroPolygon(polygon);
 
     if (!heroMarker) {
       const dot = document.createElement('div');
@@ -125,7 +213,15 @@
     const cur = heroMap.getCenter();
     const dLat = Math.abs(cur.lat - lat);
     const dLon = Math.abs(cur.lng - lon);
-    if (dLat < 0.5 && dLon < 0.5) {
+    const nearby = dLat < 0.5 && dLon < 0.5;
+    if (isValidBbox(bbox) && typeof heroMap.fitBounds === 'function') {
+      const [minLat, minLon, maxLat, maxLon] = bbox;
+      heroMap.fitBounds([[minLon, minLat], [maxLon, maxLat]], {
+        padding: 48,
+        maxZoom: 17,
+        duration: nearby ? 450 : 0,
+      });
+    } else if (nearby) {
       heroMap.easeTo({ center: [lon, lat], zoom, duration: 450, essential: true });
     } else {
       heroMap.jumpTo({ center: [lon, lat], zoom });
@@ -134,12 +230,13 @@
 
   const ENDPOINTS = {
     txg: {
-      placeholder: 'Any address or "lat, lon" on Earth (0 API calls — static HTTP 206 Range in browser)...',
+      placeholder: 'Address, ZIP, region, YUL, lat,lng, DMS, s2:, h3:, z/x/y, WKT (0 API calls)...',
       samples: [
         { label: '10 Downing St, UK', val: '10 Downing Street, London, SW1A 2AA' },
         { label: 'SF Border + Unit', val: '4865 Mission St Apt 4B 94112 Oakland' },
-        { label: 'Berlin DE', val: 'Friedrichstraße 43, Berlin' },
-        { label: 'Mountain View CA', val: '1600 Amphitheatre Pkwy, Mountain View' },
+        { label: 'California', val: 'California' },
+        { label: 'S2 Cell', val: 's2:80858014' },
+        { label: 'H3 Hex', val: '8928308280fffff' },
         { label: 'Reverse SF', val: '37.7485, -122.5020' },
       ],
       buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v2/router.txg → 128 shards · 0 API calls`,
@@ -147,24 +244,40 @@
       extractCoords: (d) => {
         const hit = d?.results?.[0];
         if (hit && typeof hit.lat === 'number') {
-          return { lat: hit.lat, lon: hit.lon, zoom: 16.0, tz: `${hit.shard_id || 'txg'} · HTTP 206 Range` };
+          return {
+            lat: hit.lat,
+            lon: hit.lon,
+            zoom: zoomForHit(hit, 16.0),
+            bbox: hit.bbox || null,
+            polygon: hit.polygon || null,
+            tz: `${hit.shard_id || 'txg'} · HTTP 206 Range`,
+          };
         }
         return null;
       },
     },
     search: {
-      placeholder: 'Address, intersection, Plus Code, or airport...',
+      placeholder: 'Address, region, ZIP, Plus Code, s2:, h3:, z/x/y, or IATA airport...',
       samples: [
         { label: '10 Downing St', val: '10 Downing Street, London' },
         { label: 'Mission St SF', val: '4865 Mission St Apt 4B, San Francisco, CA 94112' },
-        { label: 'Main Street (local)', val: 'Main Street' },
+        { label: 'California', val: 'California' },
+        { label: 'S2 Cell', val: 's2:80858014' },
         { label: 'Plus Code', val: '849VCWC8+R9' },
       ],
       buildUrl: (v) => `/v1/search?text=${encodeURIComponent(v)}&format=compact&size=2`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) => {
         const hit = d?.results?.[0];
-        return hit && typeof hit.lat === 'number' ? { lat: hit.lat, lon: hit.lon, zoom: 16.0 } : null;
+        return hit && typeof hit.lat === 'number'
+          ? {
+              lat: hit.lat,
+              lon: hit.lon,
+              zoom: zoomForHit(hit, 16.0),
+              bbox: hit.bbox || null,
+              polygon: hit.polygon || null,
+            }
+          : null;
       },
     },
     verify: {
@@ -178,15 +291,15 @@
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) =>
         typeof d?.coordinates?.lat === 'number'
-          ? { lat: d.coordinates.lat, lon: d.coordinates.lon, zoom: 16.2 }
+          ? { lat: d.coordinates.lat, lon: d.coordinates.lon, zoom: zoomForHit({ match_level: d.precision }, 16.2) }
           : null,
     },
     wasm: {
-      placeholder: 'San Francisco address, street, or landmark (100% offline in browser)...',
+      placeholder: 'San Francisco address, landmark, s2:, h3:, or lat,lng (100% offline)...',
       samples: [
         { label: '4865 Mission St', val: '4865 Mission St Apt 4B, San Francisco 94112' },
         { label: 'Golden Gate', val: 'Golden Gate Bridge' },
-        { label: '1 Market St', val: '1 Market St, San Francisco' },
+        { label: 'S2 Cell', val: 's2:80858014' },
         { label: 'Typeahead: 4865 Miss', val: '4865 Miss' },
       ],
       buildUrl: (v) => `WASM (0 network) · sf_city.txw.zst · search("${v}")`,
@@ -194,7 +307,14 @@
       extractCoords: (d) => {
         const hit = d?.results?.[0];
         return hit && typeof hit.lat === 'number'
-          ? { lat: hit.lat, lon: hit.lon, zoom: 15.8, tz: 'America/Los_Angeles (offline WASM)' }
+          ? {
+              lat: hit.lat,
+              lon: hit.lon,
+              zoom: zoomForHit(hit, 15.8),
+              bbox: hit.bbox || null,
+              polygon: hit.polygon || null,
+              tz: 'America/Los_Angeles (offline WASM)',
+            }
           : null;
       },
     },
@@ -332,8 +452,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=17', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=17', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=19', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=19', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -510,7 +630,7 @@
           if (coordMatch) {
             focusMap(clickLat, clickLon, undefined, pt?.tz || null, false);
           } else if (pt) {
-            focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+            focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
           }
           if (!visitorPrefetched && focus && typeof client.stepPrefetchJson === 'function') {
             visitorPrefetched = true;
@@ -537,7 +657,7 @@
           statusEl.textContent = `WASM offline · ${dt} ms · 0 API calls`;
           outEl.innerHTML = highlightJson(data);
           const pt = ep.extractCoords(data);
-          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
         } catch (err) {
           statusEl.textContent = 'wasm error';
           outEl.textContent = String(err);
@@ -558,7 +678,7 @@
         outEl.innerHTML = highlightJson(data);
         const pt = ep.extractCoords(data);
         if (pt) {
-          focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
           if (!pt.tz) fetchTzTag(pt.lat, pt.lon);
         }
       } catch (err) {

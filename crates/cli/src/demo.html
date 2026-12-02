@@ -508,6 +508,68 @@ function clearMarkers() {
   }
 }
 
+function zoomForHit(r) {
+  if (typeof r?.zoom === 'number' && Number.isFinite(r.zoom)) return r.zoom;
+  const lvl = r?.layer || r?.match_level;
+  switch (lvl) {
+    case 'country': return 4.5;
+    case 'region':
+    case 'state':
+    case 'fallback_region': return 6.5;
+    case 'county':
+    case 'macrocounty': return 9.0;
+    case 'locality':
+    case 'city':
+    case 'fallback_locality': return 11.0;
+    case 'borough':
+    case 'macrohood':
+    case 'localadmin': return 12.0;
+    case 'neighbourhood':
+    case 'microhood':
+    case 'postalcode':
+    case 'fallback_postalcode':
+    case 'po_box': return 13.5;
+    case 'venue':
+    case 'landmark':
+    case 'campus':
+    case 'poi': return 14.5;
+    case 'street':
+    case 'intersection': return 15.2;
+    default: return 16.5;
+  }
+}
+
+function drawPolygonOverlay(ring) {
+  if (!Array.isArray(ring) || ring.length < 4 || !map.isStyleLoaded()) return;
+  if (map.getLayer('parcel-fill')) map.removeLayer('parcel-fill');
+  if (map.getLayer('parcel-line')) map.removeLayer('parcel-line');
+  if (map.getSource('parcel-src')) map.removeSource('parcel-src');
+  map.addSource('parcel-src', {
+    type: 'geojson',
+    data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }
+  });
+  map.addLayer({ id: 'parcel-fill', type: 'fill', source: 'parcel-src', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.18 } });
+  map.addLayer({ id: 'parcel-line', type: 'line', source: 'parcel-src', paint: { 'line-color': '#38bdf8', 'line-width': 2 } });
+}
+
+function focusHitCamera(r) {
+  if (!r || typeof r.lat !== 'number' || typeof r.lon !== 'number') return;
+  if (Array.isArray(r.polygon) && r.polygon.length >= 4) drawPolygonOverlay(r.polygon);
+  const cur = map.getCenter();
+  const nearby = Math.abs(cur.lat - r.lat) < 0.5 && Math.abs(cur.lng - r.lon) < 0.5;
+  if (Array.isArray(r.bbox) && r.bbox.length === 4 && r.bbox[2] > r.bbox[0] && r.bbox[3] > r.bbox[1] && (r.bbox[3] - r.bbox[1]) < 170) {
+    const [minLat, minLon, maxLat, maxLon] = r.bbox;
+    map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 64, maxZoom: 17, duration: nearby ? 450 : 0 });
+    return;
+  }
+  const zoom = zoomForHit(r);
+  if (nearby) {
+    map.easeTo({ center: [r.lon, r.lat], zoom, duration: 450, essential: true });
+  } else {
+    map.jumpTo({ center: [r.lon, r.lat], zoom });
+  }
+}
+
 function levelColor(lvl) {
   if (!lvl) return '#94a3b8';
   if (lvl === 'parcel' || lvl === 'rooftop') return '#10b981';
@@ -628,7 +690,8 @@ function renderSearchCards(results, isReverse=false, containerId='search-results
       const r = results[Number(el.dataset.idx)];
       box.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
       el.classList.add('selected');
-      map.flyTo({ center: [r.lon, r.lat], zoom: r.match_level === 'locality' || r.match_level === 'region' ? 11 : 16, speed: 1.8 });
+      map.stop();
+      focusHitCamera(r);
     });
   });
 }
@@ -659,9 +722,7 @@ async function runSearch(qText) {
         `<strong>${esc(r.label)}</strong><br/><code>${esc(r.match_level)}</code>${r.unit ? ' · ' + esc(r.unit) : ''}<br/>conf ${(r.confidence*100).toFixed(0)}%`);
       if (i === 0) m.togglePopup();
     });
-    const zoom = ['parcel','rooftop','interpolated_building','interpolated'].includes(top.match_level) ? 16.5 :
-                 ['poi','street','po_box','postalcode'].includes(top.match_level) ? 13.5 : 10.5;
-    map.flyTo({ center: [top.lon, top.lat], zoom, speed: 1.8 });
+    focusHitCamera(top);
   }
 }
 

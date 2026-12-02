@@ -54,6 +54,15 @@ pub(super) fn build_query_spans(tokens: &[String], unit_mask: u64, paren_mask: u
             push_lk(format!("{} airport", sub.text), 1.0, true, true);
         }
 
+        // 1a2. Spaced Canadian (`"h3b 2y5"` -> `"h3b2y5"`) & Dutch (`"1012 js"` -> `"1012js"`)
+        // fine unit postcodes: emit compact form as exact co-emit before verbatim so both
+        // `router.txg` and the target shard resolve the exact unit postcode directly.
+        if sub.len == 2 {
+            if let Some(glued) = spaced_fine_postcode_glued(&sub.text) {
+                push_lk(glued, 1.0, true, true);
+            }
+        }
+
         // 1b. Verbatim exact subsequence.
         push_lk(sub.text.clone(), 1.0, true, false);
 
@@ -280,9 +289,13 @@ pub(super) fn route_query_shards(
 
         // Global admin prominence tiebreak from `router.txg` `ADMIN` rows (mirrors SQLite Router v3
         // `top_shards` prominence weighting): only fires when `pop_q8` genuinely differentiates shards
-        // (never on uniform country-wide ties like `"united states"` across 52 US shards).
+        // (never on uniform country-wide ties like `"united states"` inside a multi-token address).
+        // When the entire query IS a standalone country/region/city (`sc.len == tokens.len()`),
+        // always use admin prominence + centroid-shard selection so `"France"` / `"California"` /
+        // `"Canada"` route directly to their own shard instead of an alphabetical street collision.
         if shard_cnt > 1.0 && is_admin_prominence_span(sc) {
-            let mut best_by_shard: BTreeMap<usize, (u8, u8)> = BTreeMap::new();
+            let is_standalone_span = sc.len == tokens.len();
+            let mut best_by_shard: BTreeMap<usize, (u8, u8, f64, f64)> = BTreeMap::new();
             for f in router.find_admin_prefix_blocks(&sc.raw_norm, 2) {
                 if let Some(rows) = admin_block_map.get(&f.block.offset) {
                     for r in rows {
@@ -293,19 +306,19 @@ pub(super) fn route_query_shards(
                                     .entry(sid)
                                     .and_modify(|e| {
                                         if r.pop_q8 > e.0 || (r.pop_q8 == e.0 && r.layer < e.1) {
-                                            *e = (r.pop_q8, r.layer);
+                                            *e = (r.pop_q8, r.layer, r.lat, r.lon);
                                         }
                                     })
-                                    .or_insert((r.pop_q8, r.layer));
+                                    .or_insert((r.pop_q8, r.layer, r.lat, r.lon));
                             }
                         }
                     }
                 }
             }
             if !best_by_shard.is_empty() {
-                let mut top: Vec<(usize, u8, u8)> = best_by_shard
-                    .into_iter()
-                    .map(|(sid, (pop, lyr))| (sid, pop, lyr))
+                let mut top: Vec<(usize, u8, u8, f64, f64)> = best_by_shard
+                    .iter()
+                    .map(|(&sid, &(pop, lyr, la, lo))| (sid, pop, lyr, la, lo))
                     .collect();
                 top.sort_by(|a, b| {
                     b.1.cmp(&a.1)
@@ -313,20 +326,37 @@ pub(super) fn route_query_shards(
                         .then_with(|| a.0.cmp(&b.0))
                 });
                 let total_admin_shards = top.len();
-                top.truncate(6);
                 let top_pop = top[0].1;
+                let center_sid = if is_standalone_span && top[0].2 <= 3 {
+                    pick_shard_for_point(&router.shards, top[0].3, top[0].4)
+                        .and_then(|s| router.shards.iter().position(|x| x.rel_path == s.rel_path))
+                } else {
+                    None
+                };
+                top.truncate(6);
                 let low_pop = top.last().map(|t| t.1).unwrap_or(0);
-                let uniform_country_tie =
-                    total_admin_shards > 8 && top_pop <= low_pop.saturating_add(6);
-                let has_contrast = !uniform_country_tie
-                    && (shard_cnt <= 6.0
-                        || top_pop > low_pop.saturating_add(6)
-                        || total_admin_shards < shard_cnt as usize);
+                let uniform_country_tie = !is_standalone_span
+                    && total_admin_shards > 8
+                    && top_pop <= low_pop.saturating_add(6);
+                let has_contrast = is_standalone_span
+                    || (!uniform_country_tie
+                        && (shard_cnt <= 6.0
+                            || top_pop > low_pop.saturating_add(6)
+                            || total_admin_shards < shard_cnt as usize));
                 if has_contrast {
-                    for (sid, pop_u8, layer) in top {
+                    for (sid, pop_u8, layer, _, _) in top {
                         let p = (pop_u8 as f64) / 255.0;
-                        let layer_mult = if layer <= 3 { 1.0 } else { 0.45 };
+                        let layer_mult = if layer <= 3 {
+                            if is_standalone_span { 1.4 } else { 1.0 }
+                        } else {
+                            0.45
+                        };
                         shard_weight[sid] += p * p * 1.80 * layer_mult * subspan_factor;
+                    }
+                    if let Some(csid) = center_sid {
+                        if best_by_shard.contains_key(&csid) {
+                            shard_weight[csid] += 0.85;
+                        }
                     }
                 }
             }

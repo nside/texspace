@@ -21,7 +21,7 @@ use texspace_index::{
     ShardDescriptor, TimezoneMetadata, TimezoneResult,
 };
 use texspace_ingest::{Layer, Source};
-use texspace_text::parse_direct_coordinate;
+use texspace_spatial::parse_direct_location;
 
 use crate::{
     execute_autocomplete, execute_query, execute_reverse, QueryOptions, QueryTimingsMs,
@@ -623,14 +623,14 @@ impl TexspaceEngine {
     }
 
     pub fn query(&self, text: &str, opts: &QueryOptions) -> Result<SearchResponse> {
-        // Fast-path direct WGS84 coordinates (`"37.7749, -122.4194"`) & Plus Codes (`"8Q7XMQJ9+X7"`)
-        // across all partitioned shards & overlays via direct reverse enrichment (`< 1 ms`).
-        if let Some((lat, lon, kind)) = parse_direct_coordinate(text) {
+        // Fast-path direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
+        // DMS/DDM, WKT, `geo:` URIs, and map URLs across all shards via direct reverse enrichment (`< 1 ms`).
+        if let Some(loc) = parse_direct_location(text) {
             let t0 = Instant::now();
             let rev = self
                 .reverse(
-                    lat,
-                    lon,
+                    loc.lat,
+                    loc.lon,
                     &ReverseOptions {
                         limit: 1,
                         max_radius_m: 500.0,
@@ -638,13 +638,22 @@ impl TexspaceEngine {
                 )
                 .ok();
             let top_rev = rev.and_then(|r| r.results.into_iter().next());
+            let is_named_cell = matches!(
+                loc.kind,
+                "s2" | "h3" | "tile" | "quadkey" | "geohash" | "plus_code" | "wkt"
+            );
             let (label, apn, parcel_geometry) = match top_rev {
-                Some(r) => (
-                    format!("{} ({lat:.5}, {lon:.5})", r.label),
+                Some(r) if is_named_cell => (
+                    format!("{} — {}", loc.label, r.label),
                     r.apn,
                     r.parcel_geometry,
                 ),
-                None => (format!("{lat:.6}, {lon:.6}"), None, None),
+                Some(r) => (
+                    format!("{} ({:.5}, {:.5})", r.label, loc.lat, loc.lon),
+                    r.apn,
+                    r.parcel_geometry,
+                ),
+                None => (loc.label.clone(), None, None),
             };
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             return Ok(SearchResponse {
@@ -653,15 +662,15 @@ impl TexspaceEngine {
                     entity_id: 0,
                     source: Source::Osm,
                     layer: Layer::Address,
-                    source_id: format!("{kind}:{lat:.6}:{lon:.6}"),
+                    source_id: format!("{}:{:.6}:{:.6}", loc.kind, loc.lat, loc.lon),
                     name: text.trim().to_string(),
                     label,
-                    lat,
-                    lon,
+                    lat: loc.lat,
+                    lon: loc.lon,
                     score: 10.5,
                     confidence: 0.99,
-                    match_type: kind.to_string(),
-                    match_level: kind.to_string(),
+                    match_type: loc.kind.to_string(),
+                    match_level: loc.kind.to_string(),
                     housenumber: None,
                     unit: None,
                     apn,
@@ -671,6 +680,9 @@ impl TexspaceEngine {
                     unmatched_tokens: Vec::new(),
                     conflicting_tokens: Vec::new(),
                     rank_features: None,
+                    bbox: loc.bbox,
+                    polygon: loc.polygon,
+                    zoom: loc.zoom,
                 }],
                 timings: QueryTimingsMs {
                     subsequence_ms: 0.0,

@@ -106,6 +106,12 @@ pub struct TxgHit {
     pub conflicting_tokens: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub components: Option<TxgComponents>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<[f64; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<Vec<[f64; 2]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

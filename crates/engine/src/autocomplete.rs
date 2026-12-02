@@ -266,6 +266,9 @@ pub fn execute_autocomplete(
                         unmatched_tokens: Vec::new(),
                         conflicting_tokens: Vec::new(),
                         rank_features: None,
+                        bbox: None,
+                        polygon: None,
+                        zoom: None,
                     });
                 }
             }
@@ -320,6 +323,9 @@ pub fn execute_autocomplete(
                         unmatched_tokens: Vec::new(),
                         conflicting_tokens: Vec::new(),
                         rank_features: None,
+                        bbox: None,
+                        polygon: None,
+                        zoom: None,
                     });
                 }
             }
@@ -511,6 +517,9 @@ fn build_address_suggestion(
         unmatched_tokens: Vec::new(),
         conflicting_tokens: Vec::new(),
         rank_features: None,
+        bbox: None,
+        polygon: None,
+        zoom: None,
     }))
 }
 

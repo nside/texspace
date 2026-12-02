@@ -5,9 +5,9 @@ use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use texspace_spatial::parse_direct_location;
 use texspace_text::{
-    extract_sub_premise, normalize_attribute, normalize_housenumber, parse_direct_coordinate,
-    tokenize,
+    extract_sub_premise, normalize_attribute, normalize_housenumber, tokenize,
 };
 
 #[inline]
@@ -435,20 +435,30 @@ impl WasmIndex {
 
     pub fn search(&self, query: &str, limit: usize, focus: Option<(f64, f64)>) -> Value {
         let limit = limit.clamp(1, 25);
-        if let Some((lat, lon, kind)) = parse_direct_coordinate(query) {
+        if let Some(loc) = parse_direct_location(query) {
+            let mut hit = json!({
+                "label": loc.label,
+                "lat": (loc.lat * 1e6).round() / 1e6,
+                "lon": (loc.lon * 1e6).round() / 1e6,
+                "layer": loc.kind,
+                "match_level": loc.kind,
+                "verification_status": "verified_rooftop",
+                "deliverable": true,
+                "confidence": 0.99,
+            });
+            if let Some(bb) = loc.bbox {
+                hit["bbox"] = json!(bb);
+            }
+            if let Some(poly) = loc.polygon {
+                hit["polygon"] = json!(poly);
+            }
+            if let Some(z) = loc.zoom {
+                hit["zoom"] = json!(z);
+            }
             return json!({
                 "query": query,
                 "count": 1,
-                "results": [{
-                    "label": format!("{lat:.6}, {lon:.6}"),
-                    "lat": (lat * 1e6).round() / 1e6,
-                    "lon": (lon * 1e6).round() / 1e6,
-                    "layer": "coordinate",
-                    "match_level": kind,
-                    "verification_status": "verified_rooftop",
-                    "deliverable": true,
-                    "confidence": 0.99,
-                }],
+                "results": [hit],
             });
         }
 

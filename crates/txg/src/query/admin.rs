@@ -3,6 +3,7 @@
 
 use geo::{BoundingRect, Contains, Coord, Geometry, LineString, Point};
 use texspace_spatial::haversine_meters;
+use texspace_text::normalize_attribute;
 
 use crate::codec::NO_ADMIN;
 use crate::format::*;
@@ -209,6 +210,67 @@ pub(super) fn geom_bbox_area(geom: &Geometry<f64>) -> f64 {
     geom.bounding_rect()
         .map(|r| (r.max().x - r.min().x).abs() * (r.max().y - r.min().y).abs())
         .unwrap_or(f64::INFINITY)
+}
+
+/// Extract a valid MapLibre-friendly bounding box `[min_lat, min_lon, max_lat, max_lon]` from a
+/// geometry, skipping degenerate points and antimeridian-spanning polygons (`dlon >= 170°`).
+pub(super) fn admin_geom_bbox(geom: &Geometry<f64>) -> Option<[f64; 4]> {
+    let r = geom.bounding_rect()?;
+    let min_lat = r.min().y;
+    let min_lon = r.min().x;
+    let max_lat = r.max().y;
+    let max_lon = r.max().x;
+    if !min_lat.is_finite()
+        || !min_lon.is_finite()
+        || !max_lat.is_finite()
+        || !max_lon.is_finite()
+    {
+        return None;
+    }
+    let dlat = max_lat - min_lat;
+    let dlon = max_lon - min_lon;
+    if dlat < 0.0005 || dlon < 0.0005 || dlon >= 170.0 {
+        return None;
+    }
+    Some([min_lat, min_lon, max_lat, max_lon])
+}
+
+/// Find the precomputed polygon bounding box for an admin/container entity (`country`, `region`,
+/// `county`, `locality`, `macrohood`, `neighbourhood`, `postalcode`) from the already-loaded
+/// `macros` / `locals` admin tables.
+pub(super) fn find_admin_bbox(
+    macros: &[TxgAdmin],
+    locals: &[TxgAdmin],
+    primary: &TxgEntity,
+) -> Option<[f64; 4]> {
+    let pool = match primary.layer {
+        LAYER_COUNTRY..=LAYER_LOCALITY => macros,
+        LAYER_MACROHOOD | LAYER_NEIGHBOURHOOD | LAYER_POSTALCODE => locals,
+        _ => return None,
+    };
+    let p_norm = normalize_attribute(&primary.name);
+    // Fast-path: check precomputed parent slot for macro admins (`country..=locality`).
+    if (primary.layer as usize) < 4 {
+        let idx = primary.parent_admins[primary.layer as usize];
+        if idx != NO_ADMIN {
+            if let Some(a) = macros.get(idx as usize) {
+                if a.layer == primary.layer && normalize_attribute(&a.name) == p_norm {
+                    if let Some(bb) = a.geometry.as_ref().and_then(admin_geom_bbox) {
+                        return Some(bb);
+                    }
+                }
+            }
+        }
+    }
+    pool.iter()
+        .filter(|a| a.layer == primary.layer && normalize_attribute(&a.name) == p_norm)
+        .filter_map(|a| {
+            let bb = a.geometry.as_ref().and_then(admin_geom_bbox)?;
+            let d = haversine_meters(primary.lat, primary.lon, a.lat, a.lon);
+            Some((d, bb))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, bb)| bb)
 }
 
 pub(super) fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {

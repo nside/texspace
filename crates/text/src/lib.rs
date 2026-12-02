@@ -8,7 +8,7 @@ pub mod romanize;
 pub mod trigram;
 pub mod unit;
 
-pub use coords::{decode_full_plus_code, parse_direct_coordinate};
+pub use coords::{decode_full_plus_code, decode_full_plus_code_bounds, parse_direct_coordinate};
 pub use normalize::{
     canonicalize_token, contains_cjk, decompound_street_variants, enumerate_subsequences,
     fuzzy_canonicalize_ordinal, fuzzy_canonicalize_suffix_subseq, is_bare_street_affix,
@@ -28,7 +28,8 @@ pub use query_parse::{
     is_house_number_prefix, is_housenumber_modifier, is_likely_zip_token,
     is_polish_postcode_pl_tail, is_single_unit_letter, is_unit_designator, is_zip_plus4_extension,
     parse_adjacent_house_range, postcode_concordance, score_local_street_rescue,
-    should_skip_attr_span, street_coemit_aliases, try_hyphenated_zone_prefix, PostcodeConcordance,
+    should_skip_attr_span, spaced_fine_postcode_glued, street_coemit_aliases,
+    try_hyphenated_zone_prefix, PostcodeConcordance,
 };
 pub use ranker::{evaluate_gbdt, score_and_calibrate, GbdtNode, RankFeatures, NUM_RANK_FEATURES};
 pub use romanize::{has_non_latin_script, romanize_to_latin_variants};

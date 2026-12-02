@@ -80,6 +80,11 @@ fn parse_signed_deg(tok: &str) -> Option<(f64, Option<char>)> {
 /// Decode a full Open Location Code (Plus Code) such as `"849VQHF7+5W"` or `"8Q7XMQJ9+X7"`
 /// into its center `(lat, lon)`.
 pub fn decode_full_plus_code(raw: &str) -> Option<(f64, f64)> {
+    decode_full_plus_code_bounds(raw).map(|(lat, lon, _, _, _, _)| (lat, lon))
+}
+
+/// Decode a full Open Location Code (Plus Code) into `(lat, lon, min_lat, min_lon, max_lat, max_lon)`.
+pub fn decode_full_plus_code_bounds(raw: &str) -> Option<(f64, f64, f64, f64, f64, f64)> {
     let s = raw.trim().to_ascii_uppercase();
     let plus_pos = s.find('+')?;
     // Full OLC codes have 8 characters before `+` (padding `0` allowed in positions 2..8)
@@ -142,9 +147,13 @@ pub fn decode_full_plus_code(raw: &str) -> Option<(f64, f64)> {
         lon_lo += (col as f64) * lon_res;
     }
 
-    let lat = (lat_lo + lat_res * 0.5).clamp(-90.0, 90.0);
-    let lon = (lon_lo + lon_res * 0.5).clamp(-180.0, 180.0);
-    Some((lat, lon))
+    let min_lat = lat_lo.clamp(-90.0, 90.0);
+    let min_lon = lon_lo.clamp(-180.0, 180.0);
+    let max_lat = (lat_lo + lat_res).clamp(-90.0, 90.0);
+    let max_lon = (lon_lo + lon_res).clamp(-180.0, 180.0);
+    let lat = ((min_lat + max_lat) * 0.5).clamp(-90.0, 90.0);
+    let lon = ((min_lon + max_lon) * 0.5).clamp(-180.0, 180.0);
+    Some((lat, lon, min_lat, min_lon, max_lat, max_lon))
 }
 
 fn olc_digit(b: u8) -> Option<usize> {

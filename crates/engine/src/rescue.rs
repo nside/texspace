@@ -732,6 +732,9 @@ fn try_focus_scoped_street_rescue(
             unmatched_tokens,
             conflicting_tokens,
             rank_features: include_features.then(|| feats.to_array().to_vec()),
+            bbox: None,
+            polygon: None,
+            zoom: None,
         }));
     };
 
@@ -867,6 +870,9 @@ fn try_focus_scoped_street_rescue(
         unmatched_tokens,
         conflicting_tokens,
         rank_features: include_features.then(|| feats.to_array().to_vec()),
+        bbox: None,
+        polygon: None,
+        zoom: None,
     }))
 }
 
@@ -1623,6 +1629,9 @@ fn try_focus_scoped_poi_rescue(
         unmatched_tokens,
         conflicting_tokens,
         rank_features: include_features.then(|| feats.to_array().to_vec()),
+        bbox: None,
+        polygon: None,
+        zoom: None,
     }))
 }
 

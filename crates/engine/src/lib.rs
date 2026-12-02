@@ -18,10 +18,8 @@ use serde::{Deserialize, Serialize};
 use texspace_index::IndexReader;
 use texspace_ingest::parcels::normalize_apn;
 use texspace_ingest::{Layer, Source};
-use texspace_spatial::{cover_point, cover_rect, Footprint, S2Footprint};
-use texspace_text::{
-    extract_sub_premise, parse_direct_coordinate, tokenize,
-};
+use texspace_spatial::{cover_point, cover_rect, parse_direct_location, Footprint, S2Footprint};
+use texspace_text::{extract_sub_premise, tokenize};
 
 pub use texspace_index::{
     GeoIpAsnInput, GeoIpBlockInput, GeoIpBuilder, GeoIpMetadata, GeoIpReader, GeoIpResult,
@@ -159,13 +157,13 @@ pub fn execute_query(
     let t_total = Instant::now();
     let limit = if opts.limit == 0 { 5 } else { opts.limit };
 
-    // 0. Fast-path direct WGS84 coordinates (`"37.7749, -122.4194"`) & Open Location Codes
-    //    (Plus Codes like `"849VCWC8+R9"`, `"8Q7XMQJ9+X7"`), enriched with reverse context.
-    if let Some((lat, lon, kind)) = parse_direct_coordinate(query) {
+    // 0. Fast-path direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
+    //    DMS/DDM, WKT, `geo:` URIs, and map URLs, enriched with reverse context.
+    if let Some(loc) = parse_direct_location(query) {
         let rev = execute_reverse(
             reader,
-            lat,
-            lon,
+            loc.lat,
+            loc.lon,
             &ReverseOptions {
                 limit: 1,
                 max_radius_m: 500.0,
@@ -173,13 +171,22 @@ pub fn execute_query(
         )
         .ok();
         let top_rev = rev.and_then(|r| r.results.into_iter().next());
+        let is_named_cell = matches!(
+            loc.kind,
+            "s2" | "h3" | "tile" | "quadkey" | "geohash" | "plus_code" | "wkt"
+        );
         let (label, apn, parcel_geometry) = match top_rev {
-            Some(r) => (
-                format!("{} ({lat:.5}, {lon:.5})", r.label),
+            Some(r) if is_named_cell => (
+                format!("{} — {}", loc.label, r.label),
                 r.apn,
                 r.parcel_geometry,
             ),
-            None => (format!("{lat:.6}, {lon:.6}"), None, None),
+            Some(r) => (
+                format!("{} ({:.5}, {:.5})", r.label, loc.lat, loc.lon),
+                r.apn,
+                r.parcel_geometry,
+            ),
+            None => (loc.label.clone(), None, None),
         };
         let ms = t_total.elapsed().as_secs_f64() * 1000.0;
         return Ok(SearchResponse {
@@ -188,15 +195,15 @@ pub fn execute_query(
                 entity_id: 0,
                 source: Source::Osm,
                 layer: Layer::Address,
-                source_id: format!("{kind}:{lat:.6}:{lon:.6}"),
+                source_id: format!("{}:{:.6}:{:.6}", loc.kind, loc.lat, loc.lon),
                 name: query.trim().to_string(),
                 label,
-                lat,
-                lon,
+                lat: loc.lat,
+                lon: loc.lon,
                 score: 10.5,
                 confidence: 0.99,
-                match_type: kind.to_string(),
-                match_level: kind.to_string(),
+                match_type: loc.kind.to_string(),
+                match_level: loc.kind.to_string(),
                 housenumber: None,
                 unit: None,
                 apn,
@@ -206,6 +213,9 @@ pub fn execute_query(
                 unmatched_tokens: Vec::new(),
                 conflicting_tokens: Vec::new(),
                 rank_features: None,
+                bbox: loc.bbox,
+                polygon: loc.polygon,
+                zoom: loc.zoom,
             }],
             timings: QueryTimingsMs {
                 subsequence_ms: 0.0,
@@ -384,6 +394,15 @@ fn to_pelias_geojson_inner(resp: &SearchResponse, is_autocomplete: bool) -> serd
             if let Some(pg) = &r.parcel_geometry {
                 props["parcel_geometry"] = pg.clone();
             }
+            if let Some(bb) = r.bbox {
+                props["bbox"] = serde_json::json!(bb);
+            }
+            if let Some(poly) = &r.polygon {
+                props["polygon"] = serde_json::json!(poly);
+            }
+            if let Some(z) = r.zoom {
+                props["zoom"] = serde_json::json!(z);
+            }
             serde_json::json!({
                 "type": "Feature",
                 "geometry": {
@@ -447,6 +466,15 @@ fn to_compact_search_json_inner(resp: &SearchResponse, is_autocomplete: bool) ->
             }
             if let Some(apn) = &r.apn {
                 obj.insert("apn".into(), serde_json::json!(apn));
+            }
+            if let Some(bb) = r.bbox {
+                obj.insert("bbox".into(), serde_json::json!(bb));
+            }
+            if let Some(poly) = &r.polygon {
+                obj.insert("polygon".into(), serde_json::json!(poly));
+            }
+            if let Some(z) = r.zoom {
+                obj.insert("zoom".into(), serde_json::json!(z));
             }
             obj.insert("components".into(), serde_json::json!(ver.components));
             if is_autocomplete {
@@ -646,6 +674,9 @@ fn resolve_direct_apn_queries(
                 unmatched_tokens: Vec::new(),
                 conflicting_tokens: Vec::new(),
                 rank_features: None,
+                bbox: None,
+                polygon: None,
+                zoom: None,
             });
         }
     }

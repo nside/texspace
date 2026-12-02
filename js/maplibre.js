@@ -178,30 +178,68 @@ function renderHighlighted(label, highlights) {
   return out;
 }
 
-function zoomForLayer(layer, defaultZoom) {
+const OVERLAY_SRC_ID = "texspace-overlay-src";
+const OVERLAY_FILL_ID = "texspace-overlay-fill";
+const OVERLAY_LINE_ID = "texspace-overlay-line";
+
+function zoomForHit(hit, defaultZoom) {
+  if (typeof hit?.zoom === "number" && Number.isFinite(hit.zoom)) {
+    return hit.zoom;
+  }
+  const layer = hit?.layer || hit?.match_level;
   switch (layer) {
-    case "parcel":
-    case "address":
-      return defaultZoom;
+    case "country":
+      return Math.min(defaultZoom, 4.5);
+    case "region":
+    case "state":
+    case "fallback_region":
+      return Math.min(defaultZoom, 6.5);
+    case "county":
+    case "macrocounty":
+      return Math.min(defaultZoom, 9.0);
+    case "locality":
+    case "city":
+    case "fallback_locality":
+      return Math.min(defaultZoom, 11.0);
+    case "borough":
+    case "macrohood":
+    case "localadmin":
+      return Math.min(defaultZoom, 12.0);
+    case "neighbourhood":
+    case "microhood":
+    case "postalcode":
+    case "fallback_postalcode":
+    case "po_box":
+      return Math.min(defaultZoom, 13.5);
     case "venue":
     case "landmark":
     case "campus":
-      return Math.min(defaultZoom, 15.5);
-    case "street":
-    case "postalcode":
+    case "poi":
       return Math.min(defaultZoom, 14.5);
-    case "neighbourhood":
-    case "macrohood":
-      return Math.min(defaultZoom, 13);
-    case "locality":
-      return Math.min(defaultZoom, 11.5);
-    case "region":
-      return Math.min(defaultZoom, 7);
-    case "country":
-      return Math.min(defaultZoom, 5);
+    case "street":
+    case "intersection":
+      return Math.min(defaultZoom, 15.2);
+    case "parcel":
+    case "parcel_apn":
+    case "address":
+    case "rooftop":
+    case "interpolated":
+    case "interpolated_building":
+      return defaultZoom;
     default:
       return defaultZoom;
   }
+}
+
+function isValidBbox(bbox) {
+  return (
+    Array.isArray(bbox) &&
+    bbox.length === 4 &&
+    bbox.every((n) => typeof n === "number" && Number.isFinite(n)) &&
+    bbox[2] > bbox[0] &&
+    bbox[3] > bbox[1] &&
+    bbox[3] - bbox[1] < 170
+  );
 }
 
 export class TexspaceControl {
@@ -343,6 +381,7 @@ export class TexspaceControl {
       this.#map.off("click", this.#onMapClickBound);
     }
     this.#removeMarker();
+    this.#clearPolygon();
     if (this.#container && this.#container.parentNode) {
       this.#container.parentNode.removeChild(this.#container);
     }
@@ -360,6 +399,7 @@ export class TexspaceControl {
     this.#activeIdx = -1;
     this.#closeDropdown();
     this.#removeMarker();
+    this.#clearPolygon();
   }
 
   async query(text) {
@@ -368,6 +408,18 @@ export class TexspaceControl {
       this.#clearBtn?.classList.toggle("visible", this.#input.value.length > 0);
     }
     return this.#runQuery(String(text || ""), "search");
+  }
+
+  async reverse(lat, lon, options = {}) {
+    try {
+      const geo = await this.#getClient();
+      return await geo.reverse(lat, lon, { limit: options.limit ?? 1 });
+    } catch (err) {
+      if (typeof this.#opts.onError === "function") {
+        this.#opts.onError(err);
+      }
+      return null;
+    }
   }
 
   #onDocClick = (ev) => {
@@ -469,6 +521,7 @@ export class TexspaceControl {
     const lngLat = ev?.lngLat;
     if (!lngLat) return;
     // Place the pin immediately at the exact clicked location (do not jump to a distant entity centroid).
+    this.#clearPolygon();
     this.#placeMarker(lngLat.lng, lngLat.lat);
     try {
       const geo = await this.#getClient();
@@ -537,16 +590,32 @@ export class TexspaceControl {
       this.#clearBtn?.classList.add("visible");
     }
     this.#closeDropdown();
+    if (Array.isArray(hit.polygon) && hit.polygon.length >= 4) {
+      this.#setPolygon(hit.polygon);
+    } else {
+      this.#clearPolygon();
+    }
     if (this.#opts.flyTo && this.#map) {
-      const targetZoom = zoomForLayer(hit.layer, this.#opts.zoom);
       const cur = typeof this.#map.getCenter === "function" ? this.#map.getCenter() : null;
       const nearby = cur && Math.abs(cur.lat - hit.lat) < 0.5 && Math.abs(cur.lng - hit.lon) < 0.5;
-      if (nearby && typeof this.#map.easeTo === "function") {
-        this.#map.easeTo({ center: [hit.lon, hit.lat], zoom: targetZoom, duration: 450, essential: true });
-      } else if (typeof this.#map.jumpTo === "function") {
-        this.#map.jumpTo({ center: [hit.lon, hit.lat], zoom: targetZoom });
-      } else if (typeof this.#map.flyTo === "function") {
-        this.#map.flyTo({ center: [hit.lon, hit.lat], zoom: targetZoom, essential: true });
+      if (isValidBbox(hit.bbox) && typeof this.#map.fitBounds === "function") {
+        const [minLat, minLon, maxLat, maxLon] = hit.bbox;
+        this.#map.fitBounds(
+          [
+            [minLon, minLat],
+            [maxLon, maxLat],
+          ],
+          { padding: 64, maxZoom: 17, duration: nearby ? 450 : 0 }
+        );
+      } else {
+        const targetZoom = zoomForHit(hit, this.#opts.zoom);
+        if (nearby && typeof this.#map.easeTo === "function") {
+          this.#map.easeTo({ center: [hit.lon, hit.lat], zoom: targetZoom, duration: 450, essential: true });
+        } else if (typeof this.#map.jumpTo === "function") {
+          this.#map.jumpTo({ center: [hit.lon, hit.lat], zoom: targetZoom });
+        } else if (typeof this.#map.flyTo === "function") {
+          this.#map.flyTo({ center: [hit.lon, hit.lat], zoom: targetZoom, essential: true });
+        }
       }
     }
     this.#placeMarker(hit.lon, hit.lat);
@@ -556,6 +625,59 @@ export class TexspaceControl {
     this.#container?.dispatchEvent(
       new CustomEvent("texspace:select", { bubbles: true, detail: hit })
     );
+  }
+
+  #setPolygon(ring) {
+    const map = this.#map;
+    if (!map || typeof map.getSource !== "function") return;
+    const fc = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Polygon", coordinates: [ring] },
+          properties: {},
+        },
+      ],
+    };
+    const apply = () => {
+      try {
+        const src = map.getSource(OVERLAY_SRC_ID);
+        if (src && typeof src.setData === "function") {
+          src.setData(fc);
+          return;
+        }
+        map.addSource(OVERLAY_SRC_ID, { type: "geojson", data: fc });
+        map.addLayer({
+          id: OVERLAY_FILL_ID,
+          type: "fill",
+          source: OVERLAY_SRC_ID,
+          paint: { "fill-color": "#38bdf8", "fill-opacity": 0.18 },
+        });
+        map.addLayer({
+          id: OVERLAY_LINE_ID,
+          type: "line",
+          source: OVERLAY_SRC_ID,
+          paint: { "line-color": "#38bdf8", "line-width": 2 },
+        });
+      } catch (_) {}
+    };
+    if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
+      map.once?.("load", apply);
+    } else {
+      apply();
+    }
+  }
+
+  #clearPolygon() {
+    const map = this.#map;
+    if (!map || typeof map.getSource !== "function") return;
+    try {
+      const src = map.getSource(OVERLAY_SRC_ID);
+      if (src && typeof src.setData === "function") {
+        src.setData({ type: "FeatureCollection", features: [] });
+      }
+    } catch (_) {}
   }
 
   #placeMarker(lon, lat) {

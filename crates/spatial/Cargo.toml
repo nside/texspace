@@ -13,6 +13,8 @@ categories.workspace = true
 
 [dependencies]
 geo.workspace = true
+h3o.workspace = true
 s2rst.workspace = true
 serde.workspace = true
+texspace-text.workspace = true
 thiserror.workspace = true

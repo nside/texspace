@@ -39,6 +39,12 @@ export interface TxgHit {
   matched_tokens?: string[];
   conflicting_tokens?: string[];
   components?: TxgComponents;
+  /** Optional bounding box `[min_lat, min_lon, max_lat, max_lon]` for region/cell framing (`fitBounds`). */
+  bbox?: [number, number, number, number];
+  /** Optional closed GeoJSON polygon ring `[[lon, lat], ...]` for spatial cell/tile overlays. */
+  polygon?: [number, number][];
+  /** Optional suggested map zoom level. */
+  zoom?: number;
 }
 
 export interface TxgSearchResponse {

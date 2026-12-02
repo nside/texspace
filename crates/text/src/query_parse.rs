@@ -687,7 +687,50 @@ pub fn generate_compound_variants(sub: &Subsequence, exhaustive_word_splits: boo
             }
         }
     }
+    // Spaced Canadian (`h3b 2y5` -> `h3b2y5`) and Dutch (`1012 js` -> `1012js`) postcodes.
+    if let Some(glued) = spaced_fine_postcode_glued(&sub.text) {
+        if !out.contains(&glued) {
+            out.push(glued);
+        }
+    }
     out
+}
+
+/// If `norm` is a spaced 2-token Canadian (`"h3b 2y5"`) or Dutch (`"1012 js"`) unit postcode,
+/// return its compact glued form (`"h3b2y5"`, `"1012js"`). Excludes US/English street suffixes
+/// (`st`, `rd`, `dr`, `ln`, `ct`, `pl`, `av`, `ne`, `nw`, `se`, `sw`).
+pub fn spaced_fine_postcode_glued(norm: &str) -> Option<String> {
+    let (a, b) = norm.split_once(' ')?;
+    if b.contains(' ') {
+        return None;
+    }
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    // Canadian: A1A 1A1
+    if ab.len() == 3
+        && bb.len() == 3
+        && ab[0].is_ascii_alphabetic()
+        && ab[1].is_ascii_digit()
+        && ab[2].is_ascii_alphabetic()
+        && bb[0].is_ascii_digit()
+        && bb[1].is_ascii_alphabetic()
+        && bb[2].is_ascii_digit()
+    {
+        return Some(format!("{a}{b}"));
+    }
+    // Dutch: 1234 AB (guard against 4-digit house number + 2-letter street suffix/directional)
+    if ab.len() == 4
+        && bb.len() == 2
+        && ab.iter().all(|c| c.is_ascii_digit())
+        && bb.iter().all(|c| c.is_ascii_alphabetic())
+        && !matches!(
+            b,
+            "st" | "rd" | "dr" | "ln" | "ct" | "pl" | "av" | "ne" | "nw" | "se" | "sw"
+        )
+    {
+        return Some(format!("{a}{b}"));
+    }
+    None
 }
 
 pub fn is_unit_designator(tok: &str) -> bool {

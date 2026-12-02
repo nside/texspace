@@ -59,6 +59,7 @@ export class TexspaceControl {
   onRemove(): void;
   clear(): void;
   query(text: string): Promise<TxgSearchResponse | null>;
+  reverse(lat: number, lon: number, options?: { limit?: number }): Promise<TxgReverseResponse | null>;
 }
 
 export default TexspaceControl;

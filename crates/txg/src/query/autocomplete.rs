@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use s2rst::s2::CellId;
-use texspace_spatial::{Footprint, cover_point};
+use texspace_spatial::{Footprint, cover_point, parse_direct_location};
 use texspace_text::{
     compute_highlights, is_bare_street_affix, normalize_attribute, normalize_housenumber, tokenize,
 };
@@ -28,6 +28,38 @@ pub fn step_autocomplete(
 ) -> Result<Step<TxgSearchResponse>> {
     let limit = if opts.limit == 0 { 5 } else { opts.limit };
     let trimmed = prefix.trim();
+    // Fast-path: direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
+    // DMS/DDM, WKT, `geo:` URIs, and map URLs resolve in 0 Range requests right inside typeahead!
+    if let Some(loc) = parse_direct_location(trimmed) {
+        let hit = TxgHit {
+            label: loc.label,
+            name: trimmed.to_string(),
+            lat: loc.lat,
+            lon: loc.lon,
+            layer: loc.kind.to_string(),
+            match_level: loc.kind.to_string(),
+            confidence: 0.99,
+            score: 12.0,
+            shard_id: "direct".to_string(),
+            housenumber: None,
+            unit: None,
+            apn: None,
+            postcode: None,
+            highlights: Vec::new(),
+            matched_tokens: vec![trimmed.to_string()],
+            conflicting_tokens: Vec::new(),
+            components: None,
+            bbox: loc.bbox,
+            polygon: loc.polygon,
+            zoom: loc.zoom,
+        };
+        return Ok(Step::Done(TxgSearchResponse {
+            query: prefix.to_string(),
+            count: 1,
+            results: vec![hit],
+            range_stats: cache.take_query_stats(),
+        }));
+    }
     let tokens = tokenize(trimmed);
     if tokens.is_empty() {
         return Ok(Step::Done(TxgSearchResponse {
@@ -98,15 +130,33 @@ pub fn step_autocomplete(
                             matched_tokens: vec![norm_pref.clone()],
                             conflicting_tokens: Vec::new(),
                             components: None,
+                            bbox: None,
+                            polygon: None,
+                            zoom: None,
                         }
                     })
                     .collect();
                 results.sort_by(|a, b| b.score.total_cmp(&a.score));
-                results.truncate(limit);
+                // Deduplicate identical multi-shard countries/regions (e.g. "France", "California").
+                let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
+                for cand in results {
+                    let is_dup = deduped.iter().any(|e| {
+                        e.layer == cand.layer
+                            && e.label.eq_ignore_ascii_case(&cand.label)
+                            && (e.lat - cand.lat).abs() < 0.05
+                            && (e.lon - cand.lon).abs() < 0.05
+                    });
+                    if !is_dup {
+                        deduped.push(cand);
+                        if deduped.len() >= limit {
+                            break;
+                        }
+                    }
+                }
                 return Ok(Step::Done(TxgSearchResponse {
                     query: prefix.to_string(),
-                    count: results.len(),
-                    results,
+                    count: deduped.len(),
+                    results: deduped,
                     range_stats: cache.take_query_stats(),
                 }));
             }
@@ -442,6 +492,9 @@ pub fn step_autocomplete(
                 matched_tokens: vec![street_prefix.clone()],
                 conflicting_tokens: Vec::new(),
                 components: Some(comps),
+                bbox: None,
+                polygon: None,
+                zoom: None,
             });
         } else {
             let comps = resolve_txg_admin_for_entity(
@@ -455,6 +508,7 @@ pub fn step_autocomplete(
             let label = format_address_label(&e.name, &comps);
             let score = 4.0 + e.popularity() * 2.0 + focus_proximity_bias(focus_pt, e.lat, e.lon);
             let hl = compute_highlights(&label, trimmed);
+            let bbox = find_admin_bbox(&macros, &locals, e);
             results.push(TxgHit {
                 label,
                 name: e.name.clone(),
@@ -473,6 +527,9 @@ pub fn step_autocomplete(
                 matched_tokens: vec![street_prefix.clone()],
                 conflicting_tokens: Vec::new(),
                 components: Some(comps),
+                bbox,
+                polygon: None,
+                zoom: None,
             });
         }
     }

@@ -801,6 +801,9 @@ mod tests {
             unmatched_tokens: vec![],
             conflicting_tokens: vec![],
             rank_features: None,
+            bbox: None,
+            polygon: None,
+            zoom: None,
         }
     }
 
