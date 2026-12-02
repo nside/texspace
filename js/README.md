@@ -1,8 +1,12 @@
 # `texspace` — JavaScript / TypeScript SDK
 
-Serverless planet-scale geocoding, address verification, autocomplete, and reverse geocoding in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
+Serverless planet-scale geocoding, fuzzy typo-tolerant search, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
 
-Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg`) via HTTP `206 Partial Content` Range requests.
+Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg` + `tz.txg` + custom `TXGL`/`TXGO` files) via HTTP `206 Partial Content` Range requests.
+
+- Full Developer Documentation & Live Interactive Sandboxes: **[texspace.dev/docs](https://texspace.dev/docs)**
+- Complete JS/TS API Reference: **[docs/reference/js-sdk.md](https://github.com/nside/texspace/blob/main/docs/reference/js-sdk.md)**
+- Checkout Playground: **[texspace.dev/checkout](https://texspace.dev/checkout)** · Serverless MapLibre Demo: **[nside.github.io/texspace](https://nside.github.io/texspace/)**
 
 ## Install
 
@@ -15,30 +19,83 @@ npm install texspace
 ```ts
 import { Texspace } from "texspace";
 
-// Zero servers — fetches only the 16-32 KB compressed blocks needed via HTTP Range
+// Zero servers — fetches only the compressed blocks needed via HTTP 206 Range
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
-const hits = await geo.search("10 Downing Street, London, SW1A 2AA");
-console.log(hits.results[0], hits.range_stats);
+// Forward search (with pure-Rust bounded Damerau-Levenshtein typo tolerance)
+const hits = await geo.search("4865 Mision St, San Francisco, CA 94112");
+console.log(hits.results[0].label, hits.results[0].apn, hits.range_stats);
 
+// Address verification & deliverability grading
 const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
-console.log(ver.status, ver.formatted_lines, ver.corrections);
+console.log(ver.status, ver.formatted_lines, ver.corrections, ver.conflicting_tokens);
 
-const ac = await geo.autocomplete("4865 Miss", { focus: [37.72, -122.44], limit: 5 });
+// Checkout autocomplete with UTF-8 highlight spans
+const ac = await geo.autocomplete("2750 Mid", { focus: [37.4419, -122.1430], limit: 5 });
 console.log(ac.results[0].label, ac.results[0].highlights);
 
-const rev = await geo.reverse(37.7485, -122.5020);
-console.log(rev.results[0].label, rev.range_stats);
+// Reverse geocoding + IANA timezone + spatial cells + custom polygon layers in parallel!
+const enriched = await geo.enrich(37.72047, -122.43765, {
+  reverse: true,
+  timezone: true,
+  spatial: true,
+  layers: ["layers/us_states.txg", "layers/world_countries.txg"],
+});
+console.log(enriched.timezone?.tzid, enriched.layers?.us_states?.[0]?.id, enriched.spatial?.h3_r9);
 ```
 
-### Prefetching & Persistent Browser Cache
+## Serverless Spatial Joins (`TXGL` — "PMTiles for Point-in-Polygon")
 
-In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges in the Web `Cache API` (`caches.open("texspace-txg-v2")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
+Pack any GeoJSON polygon file (`texspace pack-layer -i zones.geojson --name zones -o zones.txg`) and query exact point-in-polygon joins (including holes and arbitrary JSON properties) directly from S3/R2/CDN in 1–2 RTTs:
 
-Call `geo.prefetch(lat, lon)` on page load or map mount to pre-warm `router.txg` and the user's regional shard in the background:
+```ts
+// Supports relative paths or cross-origin https:// URLs
+const res = await geo.lookupLayer("layers/world_countries.txg", 51.50334, -0.12740, {
+  includeGeometry: true,
+});
+console.log(res.matches[0].id, res.matches[0].properties); // "United Kingdom"
+```
+
+## Private Overlays (`mountGeoJSON` / `TXGO`) & Relational `nearby()`
+
+Fuse your own stores, warehouses, or EV chargers directly into planet `search()`, `autocomplete()`, `reverse()`, and `nearby()` — either zero-CLI in browser RAM (`mountGeoJSON`) or as static HTTP-Range `TXGO` archives (`overlays: ["https://cdn.example.com/stores.txg"]`):
+
+```ts
+geo.mountGeoJSON("acme", {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      id: "WH-01",
+      properties: { name: "Acme Mission Warehouse", category: "warehouse", dock_doors: 12 },
+      geometry: { type: "Point", coordinates: [-122.4371, 37.7209] },
+    },
+  ],
+});
+
+// Relational natural-language nearby across planet shards + mounted overlays
+const warehouses = await geo.nearby("warehouses within 2km of 4865 Mission St, San Francisco, CA 94112");
+const stations   = await geo.nearby("stations within 2km of 10 Downing Street, London", { limit: 5 });
+
+// Coordinate-anchored radius scan (overlay-only skips planet reads entirely!)
+const nearby = await geo.nearby({
+  lat: 37.72047,
+  lon: -122.43765,
+  radius_m: 1500,
+  category: "warehouse",
+  includePlanet: false,
+});
+```
+
+### Prefetching, Background `warm()` & Persistent Browser Cache
+
+In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v2")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
 
 ```ts
 await geo.prefetch(37.7749, -122.4194); // warms router.txg + us_ca.txg root & macro polygons
+
+// Non-blocking background pre-warmer (yields to interactive user queries; respects Save-Data)
+geo.warm(["10 Downing Street, London, SW1A 2AA", { type: "timezone", lat: 37.7749, lon: -122.4194 }]);
 ```
 
 ## Checkout Address Autocomplete Web Component (`texspace/element`)

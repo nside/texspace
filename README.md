@@ -4,10 +4,9 @@
 
 Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
 
-- Live serverless demo (hosted on GitHub Pages, 0 servers): [nside.github.io/texspace](https://nside.github.io/texspace/) · Full workbench: [texspace.dev](https://texspace.dev)
-- JavaScript / TypeScript SDK: [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`)
-- Rust CLI & crates: [crates.io/crates/texspace](https://crates.io/crates/texspace)
-- Pre-built binaries (7 platforms + DuckDB + iOS/Android + WASM): [GitHub Releases](https://github.com/nside/texspace/releases)
+- **Developer Documentation & Interactive Sandboxes:** [texspace.dev/docs](https://texspace.dev/docs) · In-repo docs: [`docs/README.md`](docs/README.md)
+- **Live Serverless Demos (0 servers):** [nside.github.io/texspace](https://nside.github.io/texspace/) (MapLibre) · [texspace.dev/checkout](https://texspace.dev/checkout) (`<texspace-address-input>`) · [texspace.dev/batch](https://texspace.dev/batch) (Private CSV)
+- **Packages & Releases:** [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`) · [crates.io/crates/texspace](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
 
 ## Quickstart (Serverless — Zero Servers, Zero Download)
 
@@ -21,26 +20,57 @@ import { Texspace } from "texspace";
 // Queries 450M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
-const uk  = await geo.search("10 Downing Street, London, SW1A 2AA");
-const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
-const ac  = await geo.autocomplete("4865 Mission St San F", { focus: [37.7749, -122.4194] });
-const rev = await geo.reverse(37.7485, -122.5020);
+const uk   = await geo.search("10 Dwoning Street, London"); // typo-tolerant!
+const ver  = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+const ac   = await geo.autocomplete("2750 Mid", { focus: [37.4419, -122.1430] });
+const near = await geo.nearby("stations within 2km of 10 Downing Street, London");
+
+// Parallel reverse + IANA timezone + custom static polygon layers (TXGL) in one call
+const enr  = await geo.enrich(37.72047, -122.43765, {
+  reverse: true,
+  timezone: true,
+  spatial: true,
+  layers: ["layers/us_states.txg", "layers/world_countries.txg"],
+});
 ```
 
-Or drop a 100% serverless geocoder onto any **MapLibre GL + PMTiles** map in 3 lines (see [`examples/maplibre-pmtiles/`](examples/maplibre-pmtiles/)):
+Or drop a zero-API-fee checkout input (`<texspace-address-input>` / `<TexspaceAddressInput />`) or **MapLibre GL + PMTiles** control onto any page:
+
+```html
+<!-- Plain HTML / Shopify / Rails (auto-fills sibling <form> fields + GeoIP proximity) -->
+<script type="module" src="https://cdn.jsdelivr.net/npm/texspace/element.js"></script>
+<texspace-address-input name="street" verify placeholder="Start typing your address..."></texspace-address-input>
+```
 
 ```js
+// MapLibre GL JS drop-in geocoder (see examples/maplibre-pmtiles/)
 import { TexspaceControl } from "texspace/maplibre";
 map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v2", { reverseOnClick: true }), "top-left");
 ```
 
-Or query from the Rust CLI with zero local download:
+Or query, pack custom polygon layers (`TXGL`), or pack private overlays (`TXGO`) from the Rust CLI:
 
 ```bash
-texspace txg --txg https://shards.texspace.dev/txg/v2 "10 Downing Street, London, SW1A 2AA"
+texspace txg --txg https://shards.texspace.dev/txg/v2 "4865 Mision St, San Francisco, CA 94112"
+texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg
+texspace pack-overlay -i stores.csv --name stores -o stores.txg
 ```
 
-> **Verified Serverless Benchmarks (8.80 GB `.txg` v2, 0 servers):** **93.9% Top-1 / 95.9% Top-3** (`14.6 m` median, `100.0% <2.5 km`) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **71.8% GH6** on MESSY STREETS Table 4 (`45.6 m` median, `158 QPS`) — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
+> **Verified Serverless Benchmarks (8.80 GB `.txg` v2, 0 servers):** **94.1% Top-1 / 95.7% Top-3** (`14.3 m` median, `0.0%` misses, p50 `255 KB` / `4 RTTs` warm) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **71.8% GH6** on MESSY STREETS Table 4 — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
+
+## Developer Documentation
+
+| Guide / Reference | Covers |
+|---|---|
+| **[Quickstart](docs/quickstart.md)** | 5-minute serverless JS/TS, Checkout UI, React, MapLibre, CLI & self-hosted paths |
+| **[Serverless Spatial Joins (`TXGL` & `enrich`)](docs/guides/serverless-spatial-joins.md)** | Packing GeoJSON polygons into static `.txg` files + parallel `lookupLayer()` / `enrich()` |
+| **[Private Overlays (`TXGO`) & Nearby](docs/guides/private-overlays-and-nearby.md)** | Browser `mountGeoJSON()`, static `pack-overlay`, fused search & `"within Xkm of"` queries |
+| **[Checkout UI, React & MapLibre](docs/guides/checkout-and-ui.md)** | `<texspace-address-input>`, `<TexspaceAddressInput />`, `useTexspace()`, GeoIP, autofill & `TexspaceControl` |
+| **[Deployment & Self-Hosting](docs/guides/deployment-and-self-hosting.md)** | R2/S3 CORS & Range headers, Cloudflare Workers R2 binding, `texspace serve`, systemd, Docker & live OSM sync |
+| **[JS / TypeScript SDK Reference](docs/reference/js-sdk.md)** | Complete API contract & TypeScript schemas for all 4 entrypoints |
+| **[CLI, HTTP API & MCP Reference](docs/reference/cli-and-http-api.md)** | Every CLI subcommand, Pelias + compact REST endpoint, OpenAPI 3.1 & 9 MCP tools |
+| **[Embedded SDKs Reference](docs/reference/embedded-sdks.md)** | Rust (`texspace-txg`, `texspace-engine`), Python, DuckDB SQL, C ABI & iOS/Android mobile |
+| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy rescue, conflation & binary specs (`TXGR`/`TXGS`/`TXGZ`/`TXGL`/`TXGO`) |
 
 ## Quickstart (Self-Hosted & Offline Mobile)
 

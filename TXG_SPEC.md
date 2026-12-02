@@ -1,7 +1,7 @@
 # TXG — TEXSPACE GeoArchive Specification (v2)
 
-**Status:** Stable v2 (`TXGR\x02` / `TXGS\x02`)  
-**Goal:** Cloud-native, immutable, HTTP-Range-queryable binary geocoding archives that serve planet-scale forward geocoding, address verification, autocomplete, and reverse geocoding directly from static object storage (S3, Cloudflare R2, GCS, or local disk) with **zero backend servers**.
+**Status:** Stable v2 (`TXGR\x02` / `TXGS\x02`) + Sidecar Archives (`TXGZ\x01` / `TXGL\x01` / `TXGO\x01`)  
+**Goal:** Cloud-native, immutable, HTTP-Range-queryable binary geocoding, timezone, spatial-join, and private-overlay archives that serve planet-scale forward geocoding, address verification, autocomplete, reverse geocoding, point-in-polygon spatial joins, and relational nearby search directly from static object storage (S3, Cloudflare R2, GCS, or local disk) with **zero backend servers**.
 
 ---
 
@@ -171,11 +171,93 @@ Each block begins with a mini postcode dictionary (`uvarint(n_pcs)` + strings) f
 
 ---
 
-## 5. Query Execution & Wire Budget
+## 5. Archive Type 3: Timezone Archive (`tz.txg`, magic `TXGZ`)
+
+Packs all 444 IANA timezone polygon boundaries plus RFC 8536 TZif v2/v3 DST rule blobs into a single static HTTP-Range file (`~4.6 MB`).
+
+### 5.1 Fixed 32-Byte Header (`bytes 0..32`)
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| `0` | 8 | `magic` | ASCII `TXGZ` + version `\x01\x00\x00\x00` |
+| `8` | 1 | `compression` | Block compression codec (`1` = Deflate) |
+| `9` | 3 | `reserved` | `0` |
+| `12` | 8 | `root_offset` | Byte offset of Root Block (`32`) |
+| `20` | 4 | `root_comp_len` | Compressed byte length of Root Block (`~22 KB`) |
+| `24` | 4 | `root_raw_len` | Uncompressed byte length of Root Block |
+| `28` | 4 | `reserved` | `0` |
+
+### 5.2 Root & Data Blocks
+
+- **Initial Probe (`64 KiB`):** Fetches the header and complete Root Block in 1 RTT (`zones: Vec<(tzid, tzif_block)>` + `polys: Vec<(zone_idx, bbox_e7, poly_block)>`).
+- **Polygon Blocks:** Delta-E7 exterior ring + hole rings compressed with Deflate; only `1–2` bbox-overlapping polygons and their tiny TZif rule blobs are fetched in Round 2.
+- **Ocean fallback:** Coordinates matching zero polygons resolve in 0 extra RTTs to nautical `Etc/GMT±N`.
+
+---
+
+## 6. Archive Type 4: Polygon Spatial-Join Layer (`*.txg`, magic `TXGL`)
+
+"PMTiles for Point-in-Polygon" — packs any GeoJSON `FeatureCollection` or `.geojsonl` of `Polygon` / `MultiPolygon` features with arbitrary JSON properties (`texspace pack-layer`) into a single immutable HTTP-Range file.
+
+### 6.1 Fixed 32-Byte Header (`bytes 0..32`)
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| `0` | 8 | `magic` | ASCII `TXGL` + version `\x01\x00\x00\x00` |
+| `8` | 1 | `compression` | Block compression codec (`1` = Deflate) |
+| `9` | 3 | `reserved` | `0` |
+| `12` | 4 | `feature_count` | Total polygon/multipolygon features |
+| `16` | 4 | `root_comp_len` | Compressed byte length of Root Block (at offset `32`) |
+| `20` | 4 | `root_raw_len` | Uncompressed byte length of Root Block |
+| `24` | 8 | `created_unix` | Build timestamp (Unix seconds UTC) |
+
+### 6.2 Root Directory & Bundled Feature Blocks
+
+- **Root Block (`bytes 32 .. 32 + root_comp_len`, written via two-pass exact reservation):**
+  - `layer_name: String`, `description: String`, `uvarint(feature_count)`
+  - Entries sorted **smallest bbox area first** (nested enclaves match ahead of enclosing zones):
+    `id: String | 4×i32 (min_lat_e7..max_lon_e7) | BlockRef(offset, comp_len, raw_len)`
+- **Feature Block (1 Range read fetches BOTH properties and geometry):**
+  - `properties_json: String` (arbitrary JSON object preserved verbatim)
+  - `uvarint(polygon_count)` → for each polygon: delta-E7 `exterior_ring` + `uvarint(hole_count)` + delta-E7 `hole_rings`
+- **Single-RTT small archives:** Initial probe is `64 KiB` (`LAYER_INITIAL_PROBE_BYTES`); any `TXGL` archive `<= 64 KiB` serves header, root, and all feature blocks from a single HTTP 206 read.
+
+---
+
+## 7. Archive Type 5: Private Overlay Archive (`*.txg`, magic `TXGO`)
+
+Packs private CSV, TSV, or GeoJSON site catalogs (stores, warehouses, EV chargers, hubs; `texspace pack-overlay`) into a single S2 Hilbert-clustered + term-indexed static HTTP-Range archive that fuses seamlessly into `search`, `autocomplete`, `reverse`, and `nearby`.
+
+### 7.1 Fixed 32-Byte Header (`bytes 0..32`)
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| `0` | 8 | `magic` | ASCII `TXGO` + version `\x01\x00\x00\x00` |
+| `8` | 1 | `compression` | Block compression codec (`1` = Deflate) |
+| `9` | 3 | `reserved` | `0` |
+| `12` | 4 | `site_count` | Total Hilbert-ordered private sites |
+| `16` | 4 | `root_comp_len` | Compressed byte length of Root Block (at offset `32`) |
+| `20` | 4 | `root_raw_len` | Uncompressed byte length of Root Block |
+| `24` | 8 | `created_unix` | Build timestamp (Unix seconds UTC) |
+
+### 7.2 Root Directory, Site Blocks & Term Blocks
+
+- **Root Block:** `name: String`, `description: String`, `bbox_e7: 4×i32`, `site_count: uvarint`,
+  - `site_fences: Vec<(first_site_idx, last_site_idx, first_s2, last_s2, BlockRef)>` (128 S2-sorted sites/block — enables both O(1) ID lookup and S2 cap `nearby` scans)
+  - `term_fences: Vec<StrFence>` (256 alphabetically sorted terms/block — supports exact, prefix, and bounded Damerau-Levenshtein fuzzy lookup in RAM)
+- **Site Blocks:** Delta `site_idx`, `s2_cell_l30: u64`, `lat_e7: i32`, `lon_e7: i32`, `id`, `name`, `category`, `address`, `properties_json`.
+- **Term Blocks:** Sorted `(term: String, delta_encoded site_indices: Vec<u32>)`.
+
+---
+
+## 8. Query Execution & Wire Budget
 
 | Operation | Typical RTTs (Cold / Warm) | Typical Wire Transfer |
 |---|---:|---:|
-| Boot (`router.txg` header + root) | 1 / 0 (cached) | ~48–128 KB once |
-| Global Forward / Verify (`"4865 Mission St, SF 94112"`) | 3 / 1–2 | ~90–160 KB cold / ~32–64 KB warm |
-| Global Reverse (`37.72047, -122.43765`) | 2 / 1 | ~64–110 KB cold / ~32–64 KB warm |
-| Focused Autocomplete (`"4865 Miss"`) | 2 / 1–2 | ~32–80 KB |
+| Boot (`router.txg` header + 262 KB root via `384 KiB` probe) | **1** / 0 (cached) | `~384 KB` once (cached across sessions) |
+| Global Forward / Verify (440-query Third-Party Global Holdout) | 6–7 / **4 p50** | **255 KB p50** warm session (`12` ranges) |
+| Global Reverse (`37.72047, -122.43765`) | 3 / 1–2 | `~64–110 KB` cold / `~32–64 KB` warm |
+| Focused Autocomplete (`"4865 Miss"`) | 2–4 / 1 | `~32–80 KB` |
+| Timezone (`tz.txg`) or Spatial Join (`TXGL`) | **1–2** / 0–1 | `~64 KB` probe (+ 1–2 feature blocks if `> 64 KB`) |
+| Parallel `enrich()` (Reverse + TZ + Spatial + 2 `TXGL` layers) | **4** / 1–2 | Coalesced across all archives in parallel `Promise.all` rounds |
+| Private Overlay (`TXGO` <= 64 KB) / In-Memory `mountGeoJSON` | **1** / **0** | `<= 64 KB` once (or `0 B` in RAM) |
