@@ -22,7 +22,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=9" />
+  <link rel="stylesheet" href="./assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
 <body>
 
@@ -43,7 +44,10 @@
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
 
-      <a href="/demo" class="btn btn-primary btn-sm">Full Map Demo &rarr;</a>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+        <a href="/demo" class="btn btn-primary btn-sm">Full Map Demo &rarr;</a>
+      </div>
     </div>
   </header>
 
@@ -673,9 +677,10 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     </div>
   </footer>
 
+  <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=6"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=21"></script>
+  <script src="./assets/app.js?v=22"></script>
 </body>
 </html>

@@ -69,15 +69,27 @@
   // ---------------------------------------------------------------------------
   let heroMap = null;
   let heroMarker = null;
+  let lastHeroPolygon = null;
+
+  function isLightTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light';
+  }
+
+  function heroStyleForTheme() {
+    return isLightTheme()
+      ? 'https://tiles.openfreemap.org/styles/liberty'
+      : 'https://tiles.openfreemap.org/styles/dark';
+  }
 
   function initHeroMap(onMapClick) {
     const el = document.getElementById('hero-map');
     if (!el || typeof window.maplibregl === 'undefined') return;
 
     try {
+      let currentStyle = heroStyleForTheme();
       heroMap = new window.maplibregl.Map({
         container: 'hero-map',
-        style: 'https://tiles.openfreemap.org/styles/dark',
+        style: currentStyle,
         center: [-0.12764, 51.503396],
         zoom: 15.6,
         scrollZoom: false,
@@ -87,7 +99,18 @@
       heroMap.on('error', () => {
         if (!triedFallback) {
           triedFallback = true;
-          heroMap.setStyle('https://tiles.openfreemap.org/styles/fiord');
+          heroMap.setStyle(isLightTheme() ? 'https://tiles.openfreemap.org/styles/positron' : 'https://tiles.openfreemap.org/styles/fiord');
+        }
+      });
+      heroMap.on('style.load', () => {
+        if (lastHeroPolygon) setHeroPolygon(lastHeroPolygon);
+      });
+      window.addEventListener('texspace:themechange', () => {
+        const nextStyle = heroStyleForTheme();
+        if (heroMap && nextStyle !== currentStyle) {
+          currentStyle = nextStyle;
+          triedFallback = false;
+          heroMap.setStyle(nextStyle);
         }
       });
       heroMap.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
@@ -150,6 +173,7 @@
   }
 
   function setHeroPolygon(geomOrRing) {
+    lastHeroPolygon = geomOrRing || null;
     if (!heroMap || typeof heroMap.getSource !== 'function') return;
     const geometry = Array.isArray(geomOrRing) && geomOrRing.length >= 4
       ? { type: 'Polygon', coordinates: [geomOrRing] }
@@ -980,6 +1004,7 @@
     }
 
     function render() {
+      const light = isLightTheme();
       ctx.clearRect(0, 0, W, H);
       ctx.beginPath();
       for (let lat = -90; lat <= 90; lat += 3) {
@@ -991,9 +1016,9 @@
         ctx.lineTo(x, y);
       }
       ctx.closePath();
-      ctx.fillStyle = '#0b0e13';
+      ctx.fillStyle = light ? '#ffffff' : '#0b0e13';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.strokeStyle = light ? 'rgba(15, 23, 42, 0.18)' : 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -1007,7 +1032,7 @@
           const [x, y] = project(lon, lat);
           if (lat === -90) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+        ctx.strokeStyle = light ? 'rgba(15, 23, 42, 0.06)' : 'rgba(148, 163, 184, 0.07)';
         ctx.stroke();
       }
       [-60, -30, 0, 30, 60].forEach((lat) => {
@@ -1016,16 +1041,18 @@
           const [x, y] = project(lon, lat);
           if (lon === -180) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = lat === 0 ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.07)';
+        ctx.strokeStyle = lat === 0
+          ? (light ? 'rgba(15, 23, 42, 0.15)' : 'rgba(148, 163, 184, 0.16)')
+          : (light ? 'rgba(15, 23, 42, 0.06)' : 'rgba(148, 163, 184, 0.07)');
         ctx.stroke();
       });
 
       for (let i = 0; i < dots.length; i += 3) {
         const [x, y] = project(dots[i] / 10, dots[i + 1] / 10);
         const tier = dots[i + 2];
-        ctx.fillStyle = tier >= 3
-          ? 'rgba(226, 232, 240, 0.72)'
-          : tier === 2 ? 'rgba(148, 163, 184, 0.44)' : 'rgba(148, 163, 184, 0.20)';
+        ctx.fillStyle = light
+          ? (tier >= 3 ? 'rgba(15, 23, 42, 0.68)' : tier === 2 ? 'rgba(51, 65, 85, 0.42)' : 'rgba(100, 116, 139, 0.22)')
+          : (tier >= 3 ? 'rgba(226, 232, 240, 0.72)' : tier === 2 ? 'rgba(148, 163, 184, 0.44)' : 'rgba(148, 163, 184, 0.20)');
         const sz = tier >= 3 ? 2 : 1.3;
         ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
       }
@@ -1041,20 +1068,20 @@
         ctx.closePath();
 
         if (isHover) {
-          ctx.fillStyle = 'rgba(45, 212, 160, 0.28)';
-          ctx.strokeStyle = '#2dd4a0';
+          ctx.fillStyle = light ? 'rgba(5, 150, 105, 0.24)' : 'rgba(45, 212, 160, 0.28)';
+          ctx.strokeStyle = light ? '#059669' : '#2dd4a0';
           ctx.lineWidth = 1.6;
         } else if (isPreset) {
           ctx.fillStyle = activePreset === 'planet' && !selectedShard
-            ? 'rgba(45, 212, 160, 0.05)'
-            : 'rgba(45, 212, 160, 0.16)';
+            ? (light ? 'rgba(5, 150, 105, 0.06)' : 'rgba(45, 212, 160, 0.05)')
+            : (light ? 'rgba(5, 150, 105, 0.16)' : 'rgba(45, 212, 160, 0.16)');
           ctx.strokeStyle = activePreset === 'planet' && !selectedShard
-            ? 'rgba(45, 212, 160, 0.30)'
-            : 'rgba(45, 212, 160, 0.85)';
+            ? (light ? 'rgba(5, 150, 105, 0.36)' : 'rgba(45, 212, 160, 0.30)')
+            : (light ? 'rgba(5, 150, 105, 0.85)' : 'rgba(45, 212, 160, 0.85)');
           ctx.lineWidth = activePreset === 'planet' && !selectedShard ? 0.75 : 1.25;
         } else {
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.015)';
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+          ctx.fillStyle = light ? 'rgba(15, 23, 42, 0.015)' : 'rgba(148, 163, 184, 0.015)';
+          ctx.strokeStyle = light ? 'rgba(15, 23, 42, 0.12)' : 'rgba(148, 163, 184, 0.11)';
           ctx.lineWidth = 0.5;
         }
         ctx.fill();
@@ -1090,9 +1117,9 @@
         tooltip.style.left = `${Math.min(rectW - 255, Math.max(10, relX + 12))}px`;
         tooltip.style.top = `${Math.max(10, relY - 10)}px`;
         tooltip.innerHTML = `
-          <div style="color:#2dd4a0;font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
+          <div style="color:var(--accent);font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
           <div>${best.entities.toLocaleString()} entities &middot; ~${compMb} MB zstd</div>
-          <div style="color:#6c7684;font-size:10.5px;">click to select</div>
+          <div style="color:var(--muted);font-size:10.5px;">click to select</div>
         `;
       } else if (tooltip) {
         tooltip.style.display = 'none';
@@ -1129,6 +1156,7 @@
       });
     });
 
+    window.addEventListener('texspace:themechange', () => render());
     updateSummary();
     render();
   }

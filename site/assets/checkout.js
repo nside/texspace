@@ -70,7 +70,7 @@ function renderVerification(detail) {
     metaParts.push(`<span>Corrections: <strong>${detail.corrections.join(", ")}</strong></span>`);
   }
   if (detail.conflictingTokens?.length) {
-    metaParts.push(`<span style="color:#fbbf24;">Rescued conflict: <strong>${detail.conflictingTokens.join(", ")}</strong></span>`);
+    metaParts.push(`<span style="color:var(--accent-amber);">Rescued conflict: <strong>${detail.conflictingTokens.join(", ")}</strong></span>`);
   }
   vMeta.innerHTML = metaParts.join("");
 
@@ -108,6 +108,15 @@ function renderGeoipStatus(loc) {
     ? `GeoIP focus: ${place} (local shard pre-warmed) · HTTP 206 Range`
     : `GeoIP focus: ${loc.lat.toFixed(2)}, ${loc.lon.toFixed(2)} · HTTP 206 Range`;
 }
+
+function syncElementTheme() {
+  const t = document.documentElement.getAttribute("data-theme");
+  if (addrEl && (t === "light" || t === "dark")) {
+    addrEl.theme = t;
+  }
+}
+syncElementTheme();
+window.addEventListener("texspace:themechange", syncElementTheme);
 
 addrEl.addEventListener("texspace:geoip", (ev) => renderGeoipStatus(ev.detail));
 if (addrEl.geoipLocation) renderGeoipStatus(addrEl.geoipLocation);

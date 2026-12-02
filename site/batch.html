@@ -22,7 +22,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=9" />
+  <link rel="stylesheet" href="./assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
   {
@@ -106,10 +107,10 @@
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 4px 10px; border-radius: 999px; font-size: 12px;
-      border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--fg);
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
     }
-    .pill-green { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.09); color: #34d399; }
-    .pill-blue { border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.09); color: #38bdf8; }
+    .pill-green { border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green); }
+    .pill-blue { border-color: color-mix(in srgb, var(--accent-blue) 40%, transparent); background: color-mix(in srgb, var(--accent-blue) 10%, transparent); color: var(--accent-blue); }
 
     .batch-grid {
       display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px;
@@ -118,28 +119,28 @@
     @media (max-width: 980px) { .batch-grid { grid-template-columns: 1fr; } }
 
     .panel {
-      background: var(--bg-elev, #11151c); border: 1px solid var(--border);
+      background: var(--bg-elev); border: 1px solid var(--border);
       border-radius: 12px; padding: 16px;
     }
     .dropzone {
-      border: 1.5px dashed rgba(56, 189, 248, 0.4); border-radius: 10px;
+      border: 1.5px dashed color-mix(in srgb, var(--accent-blue) 45%, transparent); border-radius: 10px;
       padding: 18px 14px; text-align: center; cursor: pointer;
-      background: rgba(56, 189, 248, 0.04); transition: border-color 0.15s, background 0.15s;
+      background: color-mix(in srgb, var(--accent-blue) 5%, transparent); transition: border-color 0.15s, background 0.15s;
       margin-bottom: 12px;
     }
     .dropzone:hover, .dropzone.dragover {
-      border-color: #38bdf8; background: rgba(56, 189, 248, 0.11);
+      border-color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 12%, transparent);
     }
-    .dropzone strong { color: #f8fafc; }
+    .dropzone strong { color: var(--text); }
     .dropzone .dz-sub { display: block; margin-top: 4px; font-size: 12px; color: var(--fg-muted); }
 
     .batch-textarea {
       width: 100%; min-height: 150px; resize: vertical;
-      background: #0a0d12; color: #e2e8f0; border: 1px solid var(--border);
+      background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45;
       box-sizing: border-box;
     }
-    .batch-textarea:focus { outline: none; border-color: #38bdf8; }
+    .batch-textarea:focus { outline: none; border-color: var(--accent-blue); }
 
     .controls-row {
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -153,22 +154,22 @@
     }
     .col-picker.visible { display: flex; flex-wrap: wrap; }
     .col-picker select {
-      background: #0a0d12; color: #f8fafc; border: 1px solid var(--border);
+      background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 6px; padding: 4px 8px; font-size: 12px;
     }
 
     .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .btn-ghost {
-      background: rgba(255,255,255,0.04); color: #e2e8f0; border: 1px solid var(--border);
+      background: var(--bg-alt); color: var(--text-2); border: 1px solid var(--border);
       border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer; font-weight: 500;
     }
-    .btn-ghost:hover:not(:disabled) { border-color: #38bdf8; color: #fff; }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--accent-blue); color: var(--text); }
     .btn-ghost:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-danger { border-color: rgba(244,63,94,0.45); color: #fb7185; }
+    .btn-danger { border-color: color-mix(in srgb, var(--accent-rose) 45%, transparent); color: var(--accent-rose); }
 
     .prog-wrap { margin-top: 12px; }
-    .prog-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
-    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #10b981); transition: width 0.12s; }
+    .prog-track { height: 6px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
+    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-blue), var(--accent-green)); transition: width 0.12s; }
     .prog-meta {
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
       margin-top: 7px; font-size: 11.5px; color: var(--fg-muted);
@@ -176,72 +177,72 @@
 
     .map-box {
       position: relative; height: 420px; border-radius: 10px; overflow: hidden;
-      border: 1px solid var(--border); background: #0b111b;
+      border: 1px solid var(--border); background: var(--map-pane-bg);
     }
     #batch-map { width: 100%; height: 100%; }
     .map-legend {
       position: absolute; bottom: 10px; left: 10px; z-index: 2;
-      background: rgba(10, 14, 22, 0.88); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
-      padding: 6px 10px; font-size: 11px; color: #cbd5e1;
+      background: var(--overlay-bg); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; color: var(--text-2);
       display: flex; flex-wrap: wrap; gap: 10px;
     }
     .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
 
     .inspector-bar {
       margin-top: 10px; padding: 10px 12px; border-radius: 8px;
-      border: 1px solid var(--border); background: #0a0d12;
+      border: 1px solid var(--border); background: var(--bg-alt);
       font-size: 11.5px; display: none;
     }
     .inspector-bar.visible { display: block; }
     .inspector-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .ichip {
-      padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(56,189,248,0.28);
-      background: rgba(56,189,248,0.08); color: #e2e8f0; cursor: pointer;
+      padding: 3px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--accent-blue) 32%, transparent);
+      background: color-mix(in srgb, var(--accent-blue) 8%, transparent); color: var(--text); cursor: pointer;
       font-size: 11px;
     }
-    .ichip:hover { border-color: #38bdf8; background: rgba(56,189,248,0.2); }
-    .ichip b { color: #38bdf8; font-weight: 600; margin-right: 4px; }
+    .ichip:hover { border-color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 18%, transparent); }
+    .ichip b { color: var(--accent-blue); font-weight: 600; margin-right: 4px; }
 
     .table-wrap {
       margin-top: 18px; border: 1px solid var(--border); border-radius: 10px;
-      overflow: auto; max-height: 440px; background: #0b0f16;
+      overflow: auto; max-height: 440px; background: var(--bg-elev);
     }
     table.batch-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
     table.batch-tbl th {
-      position: sticky; top: 0; background: #111722; color: #94a3b8; text-align: left;
+      position: sticky; top: 0; background: var(--table-head-bg); color: var(--text-2); text-align: left;
       padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
     }
     table.batch-tbl td {
-      padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: #e2e8f0;
+      padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text);
       vertical-align: top;
     }
     table.batch-tbl tr { cursor: pointer; }
-    table.batch-tbl tbody tr:hover, table.batch-tbl tbody tr.active { background: rgba(56,189,248,0.09); }
+    table.batch-tbl tbody tr:hover, table.batch-tbl tbody tr.active { background: color-mix(in srgb, var(--accent-blue) 10%, transparent); }
     .lvl-badge {
       display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600;
     }
-    .lvl-hi { background: rgba(16,185,129,0.16); color: #34d399; }
-    .lvl-mid { background: rgba(56,189,248,0.16); color: #38bdf8; }
-    .lvl-lo { background: rgba(245,158,11,0.16); color: #fbbf24; }
-    .lvl-miss { background: rgba(244,63,94,0.16); color: #fb7185; }
+    .lvl-hi { background: color-mix(in srgb, var(--accent-green) 16%, transparent); color: var(--accent-green); }
+    .lvl-mid { background: color-mix(in srgb, var(--accent-blue) 16%, transparent); color: var(--accent-blue); }
+    .lvl-lo { background: color-mix(in srgb, var(--accent-amber) 16%, transparent); color: var(--accent-amber); }
+    .lvl-miss { background: color-mix(in srgb, var(--accent-rose) 16%, transparent); color: var(--accent-rose); }
 
     .seo-section { padding: 44px 0; border-top: 1px solid var(--border); }
     .seo-section h2 { font-size: 1.5rem; letter-spacing: -0.02em; margin: 0 0 12px; }
     .seo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
-    .seo-card { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .seo-card h3 { margin: 0 0 6px; font-size: 1rem; color: #f8fafc; }
+    .seo-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .seo-card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--text); }
     .seo-card p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.5; }
 
-    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; }
+    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); }
     table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
     table.cmp-tbl th, table.cmp-tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
-    table.cmp-tbl th { background: #111722; color: #cbd5e1; }
-    table.cmp-tbl td.win { color: #34d399; font-weight: 600; }
+    table.cmp-tbl th { background: var(--table-head-bg); color: var(--text-2); }
+    table.cmp-tbl td.win { color: var(--accent-green); font-weight: 600; }
 
     .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
-    .faq-item { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: #f8fafc; }
+    .faq-item { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: var(--text); }
     .faq-item p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.55; }
   </style>
 </head>
@@ -256,12 +257,15 @@
       <nav class="nav" aria-label="Primary">
         <a href="/">Overview</a>
         <a href="/checkout">Checkout UI</a>
-        <a href="/batch" style="color:#38bdf8;">Batch CSV</a>
+        <a href="/batch" style="color:var(--accent-blue);">Batch CSV</a>
         <a href="/demo">Map Demo</a>
         <a href="/#benchmarks">Benchmarks</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+        <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+      </div>
     </div>
   </header>
 
@@ -333,7 +337,7 @@
               </div>
             </div>
             <div class="inspector-bar mono" id="inspector-bar">
-              <div id="inspector-title" style="color:#f8fafc; font-weight:600;"></div>
+              <div id="inspector-title" style="color:var(--text); font-weight:600;"></div>
               <div class="inspector-chips" id="inspector-chips"></div>
             </div>
           </div>
@@ -436,7 +440,7 @@
       <div class="wrap">
         <h2>Automate Batch Geocoding in JavaScript or CLI</h2>
         <p style="color:var(--fg-muted); margin: 0 0 14px;">Need to geocode 50,000+ rows in Node.js, Cloudflare Workers, or a local CI pipeline? Use the exact same serverless engine via npm or the native Rust CLI:</p>
-<pre class="mono" style="background:#0a0d12; border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto; font-size:12.5px; line-height:1.55; color:#e2e8f0;">import { Texspace } from "texspace";
+<pre class="mono" style="background:var(--code-bg); border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto; font-size:12.5px; line-height:1.55; color:var(--code-fg);">import { Texspace } from "texspace";
 
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 const out = await geo.batch(
@@ -489,7 +493,8 @@ console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9,
     </div>
   </footer>
 
+  <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="./assets/batch.js?v=21"></script>
+  <script type="module" src="./assets/batch.js?v=22"></script>
 </body>
 </html>

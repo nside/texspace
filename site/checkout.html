@@ -22,7 +22,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/styles.css?v=9" />
+  <link rel="stylesheet" href="./assets/styles.css?v=10" />
+  <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
   {
@@ -90,16 +91,16 @@
     .ck-pill {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 4px 10px; border-radius: 999px; font-size: 12px;
-      background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--fg-muted);
+      background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
     }
-    .ck-pill-green { border-color: rgba(16,185,129,0.4); color: #34d399; background: rgba(16,185,129,0.09); }
-    .ck-pill-blue { border-color: rgba(56,189,248,0.4); color: #38bdf8; background: rgba(56,189,248,0.09); }
+    .ck-pill-green { border-color: var(--accent-line); color: var(--accent-green); background: var(--accent-dim); }
+    .ck-pill-blue { border-color: color-mix(in srgb, var(--accent-blue) 40%, transparent); color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 10%, transparent); }
 
     .ck-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 20px; align-items: start; margin-top: 22px; }
     @media (max-width: 960px) { .ck-grid { grid-template-columns: 1fr; } }
 
     .ck-card {
-      background: var(--bg-elev, #11151c);
+      background: var(--bg-elev);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 20px;
@@ -108,46 +109,46 @@
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }
-    .ck-card-title { font-size: 15px; font-weight: 600; color: #f8fafc; margin: 0; }
+    .ck-card-title { font-size: 15px; font-weight: 600; color: var(--text); margin: 0; }
     .ck-card-sub { font-size: 11.5px; color: var(--fg-muted); }
 
     .sample-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; align-items: center; }
     .sample-lbl { font-size: 11px; color: var(--fg-muted); margin-right: 2px; }
     .sample-btn {
-      border: 1px solid var(--border); background: #0c1017; color: #cbd5e1;
+      border: 1px solid var(--border); background: var(--bg-alt); color: var(--text-2);
       padding: 4px 10px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
       transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
-    .sample-btn:hover, .sample-btn.active { border-color: #38bdf8; color: #fff; background: rgba(56,189,248,0.12); }
+    .sample-btn:hover, .sample-btn.active { border-color: var(--accent-blue); color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 11%, transparent); }
 
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .form-full { grid-column: 1 / -1; }
     @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
 
     .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 11.5px; color: #94a3b8; font-weight: 500; display: flex; justify-content: space-between; }
-    .field label code { font-size: 10.5px; color: #64748b; }
+    .field label { font-size: 11.5px; color: var(--text-2); font-weight: 500; display: flex; justify-content: space-between; }
+    .field label code { font-size: 10.5px; color: var(--muted); }
     .field input {
       width: 100%; box-sizing: border-box;
-      background: #0b0f17; color: #f1f5f9;
+      background: var(--input-bg); color: var(--text);
       border: 1px solid var(--border); border-radius: 8px;
       padding: 10px 12px; font-size: 13.5px; font-family: inherit;
       outline: none; transition: border-color 0.18s, box-shadow 0.18s, background 0.25s;
     }
-    .field input:focus { border-color: #38bdf8; }
+    .field input:focus { border-color: var(--accent-blue); }
     .field input.flash {
-      border-color: rgba(16, 185, 129, 0.75);
-      background: rgba(16, 185, 129, 0.08);
+      border-color: var(--accent-green);
+      background: var(--accent-dim);
     }
 
     texspace-address-input {
-      --tx-bg: #0b0f17;
-      --tx-bg-hover: #172133;
-      --tx-border: #263244;
-      --tx-border-focus: #38bdf8;
-      --tx-fg: #f1f5f9;
-      --tx-muted: #94a3b8;
-      --tx-accent: #38bdf8;
+      --tx-bg: var(--input-bg);
+      --tx-bg-hover: var(--surface);
+      --tx-border: var(--line);
+      --tx-border-focus: var(--accent-blue);
+      --tx-fg: var(--text);
+      --tx-muted: var(--muted);
+      --tx-accent: var(--accent-blue);
       --tx-radius: 8px;
       --tx-height: 42px;
     }
@@ -157,28 +158,28 @@
       padding: 12px 14px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: #0b0f17;
+      background: var(--bg-alt);
       display: flex;
       flex-direction: column;
       gap: 8px;
       font-size: 12.5px;
     }
-    .verify-box.ok { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.06); }
-    .verify-box.warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.06); }
+    .verify-box.ok { border-color: var(--accent-line); background: var(--accent-dim); }
+    .verify-box.warn { border-color: color-mix(in srgb, var(--accent-amber) 45%, transparent); background: color-mix(in srgb, var(--accent-amber) 8%, transparent); }
     .verify-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
     .v-badge {
       display: inline-flex; align-items: center; gap: 6px;
       font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 6px;
     }
-    .v-badge.ok { background: rgba(16,185,129,0.18); color: #34d399; }
-    .v-badge.warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
-    .v-badge.idle { background: rgba(148,163,184,0.14); color: #94a3b8; }
-    .verify-meta { display: flex; flex-wrap: wrap; gap: 10px; color: #94a3b8; font-size: 11.5px; }
-    .verify-meta strong { color: #e2e8f0; font-weight: 500; }
+    .v-badge.ok { background: color-mix(in srgb, var(--accent-green) 16%, transparent); color: var(--accent-green); }
+    .v-badge.warn { background: color-mix(in srgb, var(--accent-amber) 16%, transparent); color: var(--accent-amber); }
+    .v-badge.idle { background: var(--surface); color: var(--muted); }
+    .verify-meta { display: flex; flex-wrap: wrap; gap: 10px; color: var(--text-2); font-size: 11.5px; }
+    .verify-meta strong { color: var(--text); font-weight: 600; }
     .verify-lines {
       margin: 0; padding: 8px 10px; border-radius: 6px;
-      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
-      color: #cbd5e1; font-size: 12px; line-height: 1.5; white-space: pre-line;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); font-size: 12px; line-height: 1.5; white-space: pre-line;
     }
 
     .form-actions {
@@ -186,59 +187,59 @@
       margin-top: 14px; flex-wrap: wrap;
     }
     .btn-ghost {
-      background: transparent; color: #cbd5e1; border: 1px solid var(--border);
+      background: var(--bg-alt); color: var(--text-2); border: 1px solid var(--border);
       padding: 7px 12px; border-radius: 7px; font-size: 12.5px; cursor: pointer;
     }
-    .btn-ghost:hover { border-color: #38bdf8; color: #fff; }
+    .btn-ghost:hover { border-color: var(--accent-blue); color: var(--text); }
 
     .snippet-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
     .snip-tab {
-      border: 1px solid var(--border); background: #0c1017; color: #94a3b8;
+      border: 1px solid var(--border); background: var(--bg-alt); color: var(--text-2);
       padding: 6px 11px; border-radius: 7px; font-size: 12px; cursor: pointer;
     }
-    .snip-tab.active { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,0.1); }
+    .snip-tab.active { border-color: var(--accent-blue); color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 10%, transparent); }
     .snip-pane { display: none; position: relative; }
     .snip-pane.active { display: block; }
     .snip-pre {
       margin: 0; padding: 14px; border-radius: 8px;
-      background: #080b11; border: 1px solid var(--border);
-      color: #e2e8f0; font-size: 12px; line-height: 1.55;
+      background: var(--code-bg); border: 1px solid var(--border);
+      color: var(--code-fg); font-size: 12px; line-height: 1.55;
       overflow-x: auto; max-height: 310px;
     }
     .snip-copy {
       position: absolute; top: 8px; right: 8px;
-      border: 1px solid var(--border); background: #111722; color: #cbd5e1;
+      border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-2);
       padding: 4px 9px; border-radius: 6px; font-size: 11px; cursor: pointer;
     }
-    .snip-copy:hover { border-color: #38bdf8; color: #fff; }
+    .snip-copy:hover { border-color: var(--accent-blue); color: var(--text); }
 
     .calc-box {
       margin-top: 16px; padding: 16px; border-radius: 10px;
-      background: #0b0f17; border: 1px solid var(--border);
+      background: var(--bg-alt); border: 1px solid var(--border);
     }
     .calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
-    .calc-head h3 { margin: 0; font-size: 13.5px; color: #f8fafc; }
-    .calc-vol { font-size: 13px; color: #38bdf8; font-weight: 600; }
-    .calc-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .calc-head h3 { margin: 0; font-size: 13.5px; color: var(--text); }
+    .calc-vol { font-size: 13px; color: var(--accent-blue); font-weight: 600; }
+    .calc-slider { width: 100%; accent-color: var(--accent-blue); cursor: pointer; }
     .calc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
     @media (max-width: 560px) { .calc-grid { grid-template-columns: 1fr; } }
-    .calc-item { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #11151c; }
-    .calc-item.win { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.07); }
-    .calc-vendor { font-size: 11px; color: #94a3b8; margin-bottom: 3px; }
-    .calc-price { font-size: 17px; font-weight: 700; color: #f8fafc; }
-    .calc-item.win .calc-price { color: #34d399; }
-    .calc-note { font-size: 10.5px; color: #64748b; margin-top: 3px; line-height: 1.35; }
+    .calc-item { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elev); }
+    .calc-item.win { border-color: var(--accent-line); background: var(--accent-dim); }
+    .calc-vendor { font-size: 11px; color: var(--text-2); margin-bottom: 3px; }
+    .calc-price { font-size: 17px; font-weight: 700; color: var(--text); }
+    .calc-item.win .calc-price { color: var(--accent-green); }
+    .calc-note { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
 
     .seo-section { padding: 44px 0; border-bottom: 1px solid var(--border); }
     .seo-section h2 { font-size: 1.45rem; letter-spacing: -0.02em; margin: 0 0 12px; }
-    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; }
+    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); }
     table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
     table.cmp-tbl th, table.cmp-tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
-    table.cmp-tbl th { background: #111722; color: #cbd5e1; }
-    table.cmp-tbl td.win { color: #34d399; font-weight: 600; }
+    table.cmp-tbl th { background: var(--table-head-bg); color: var(--text-2); }
+    table.cmp-tbl td.win { color: var(--accent-green); font-weight: 600; }
     .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
-    .faq-item { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: #f8fafc; }
+    .faq-item { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: var(--text); }
     .faq-item p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.55; }
   </style>
 </head>
@@ -252,12 +253,15 @@
       </a>
       <nav class="nav" aria-label="Primary">
         <a href="/">Overview</a>
-        <a href="/checkout" style="color:#38bdf8;">Checkout UI</a>
+        <a href="/checkout" style="color:var(--accent-blue);">Checkout UI</a>
         <a href="/batch">Batch CSV</a>
         <a href="/demo">Map Demo</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+        <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+      </div>
     </div>
   </header>
 
@@ -303,7 +307,6 @@
                   <texspace-address-input
                     id="addr-el"
                     name="street"
-                    theme="dark"
                     geoip="/v1/geoip"
                     verify
                     autofill="true"
@@ -356,7 +359,7 @@
               <div class="verify-box" id="verify-box" aria-live="polite">
                 <div class="verify-top">
                   <span class="v-badge idle mono" id="v-badge">Waiting for address selection</span>
-                  <span class="mono" id="v-stats" style="font-size:11px;color:#94a3b8;">0 API calls &middot; 0 PII uploaded</span>
+                  <span class="mono" id="v-stats" style="font-size:11px;color:var(--muted);">0 API calls &middot; 0 PII uploaded</span>
                 </div>
                 <div class="verify-meta mono" id="v-meta">
                   Type an address or click a sample pill above to test instant autofill &amp; deliverability verification.
@@ -365,7 +368,7 @@
               </div>
 
               <div class="form-actions">
-                <span class="mono" style="font-size:11.5px;color:#64748b;" id="form-note">Autofills standard HTML autocomplete inputs + fires <code style="color:#94a3b8;">texspace:select</code></span>
+                <span class="mono" style="font-size:11.5px;color:var(--muted);" id="form-note">Autofills standard HTML autocomplete inputs + fires <code>texspace:select</code></span>
                 <button type="button" class="btn-ghost" id="btn-reset">Reset Form</button>
               </div>
             </form>
@@ -535,7 +538,7 @@ export function CheckoutForm() {
           <div class="faq-item">
             <h3>Need to geocode an existing CSV of addresses too?</h3>
             <p>
-              Try the zero-upload <a href="/batch" style="color:#38bdf8;">Browser Batch CSV Geocoder</a> on <code>texspace.dev/batch</code> to enrich spreadsheets with coordinates, S2/H3 cells, GeoJSON boundaries, and IANA timezones locally in RAM.
+              Try the zero-upload <a href="/batch" style="color:var(--accent-blue);">Browser Batch CSV Geocoder</a> on <code>texspace.dev/batch</code> to enrich spreadsheets with coordinates, S2/H3 cells, GeoJSON boundaries, and IANA timezones locally in RAM.
             </p>
           </div>
         </div>
@@ -560,6 +563,7 @@ export function CheckoutForm() {
     </div>
   </footer>
 
-  <script type="module" src="./assets/checkout.js?v=2"></script>
+  <script src="./assets/theme.js?v=1"></script>
+  <script type="module" src="./assets/checkout.js?v=3"></script>
 </body>
 </html>

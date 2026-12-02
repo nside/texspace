@@ -304,9 +304,22 @@ const OVERLAY_SRC = "batch-overlay-src";
 const OVERLAY_FILL = "batch-overlay-fill";
 const OVERLAY_LINE = "batch-overlay-line";
 
+function isLightTheme() {
+  return document.documentElement.getAttribute("data-theme") === "light";
+}
+
+function mapStyleForTheme() {
+  return isLightTheme()
+    ? "https://tiles.openfreemap.org/styles/liberty"
+    : "https://tiles.openfreemap.org/styles/dark";
+}
+
+let currentMapStyle = mapStyleForTheme();
+let lastOverlayGeometry = null;
+
 const map = new window.maplibregl.Map({
   container: "batch-map",
-  style: "https://tiles.openfreemap.org/styles/dark",
+  style: currentMapStyle,
   center: [-40, 32],
   zoom: 1.6,
   attributionControl: false,
@@ -315,7 +328,18 @@ let triedFallback = false;
 map.on("error", () => {
   if (!triedFallback) {
     triedFallback = true;
-    map.setStyle("https://tiles.openfreemap.org/styles/fiord");
+    map.setStyle(isLightTheme() ? "https://tiles.openfreemap.org/styles/positron" : "https://tiles.openfreemap.org/styles/fiord");
+  }
+});
+map.on("style.load", () => {
+  if (lastOverlayGeometry) setMapOverlay(lastOverlayGeometry);
+});
+window.addEventListener("texspace:themechange", () => {
+  const nextStyle = mapStyleForTheme();
+  if (nextStyle !== currentMapStyle) {
+    currentMapStyle = nextStyle;
+    triedFallback = false;
+    map.setStyle(nextStyle);
   }
 });
 map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -329,6 +353,7 @@ function clearMapObjects() {
 }
 
 function setMapOverlay(geometry) {
+  lastOverlayGeometry = geometry || null;
   if (!map || typeof map.getSource !== "function") return;
   const fc = geometry && geometry.type
     ? { type: "FeatureCollection", features: [{ type: "Feature", geometry, properties: {} }] }
@@ -599,12 +624,12 @@ async function runBatch() {
       tr.innerHTML = `
         <td class="mono">${i + 1}</td>
         <td>${esc(q)}</td>
-        <td>${hit ? esc(hit.label) : '<span style="color:#fb7185">no match</span>'}</td>
+        <td>${hit ? esc(hit.label) : '<span style="color:var(--accent-rose)">no match</span>'}</td>
         <td><span class="lvl-badge ${tier.cls} mono">${esc(hit ? (hit.match_level || hit.layer) : "miss")}</span></td>
         <td class="mono">${hit ? `${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}` : "—"}</td>
         <td class="mono">${hit ? `${Math.round((hit.confidence || 0) * 100)}%` : "—"}</td>
-        <td class="mono">${spatial ? `${esc(spatial.h3_r9)}<br/><span style="color:#94a3b8">s2:${esc(spatial.s2_l13)}</span>` : "—"}</td>
-        <td class="mono">${tz ? `${esc(tz.tzid)}<br/><span style="color:#94a3b8">${esc(tz.abbreviation)} ${esc(tz.utc_offset)}</span>` : "—"}</td>
+        <td class="mono">${spatial ? `${esc(spatial.h3_r9)}<br/><span style="color:var(--muted)">s2:${esc(spatial.s2_l13)}</span>` : "—"}</td>
+        <td class="mono">${tz ? `${esc(tz.tzid)}<br/><span style="color:var(--muted)">${esc(tz.abbreviation)} ${esc(tz.utc_offset)}</span>` : "—"}</td>
       `;
       tr.addEventListener("click", () => {
         tbody.querySelectorAll("tr").forEach((r) => r.classList.remove("active"));

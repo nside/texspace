@@ -1,19 +1,90 @@
 :root {
+  color-scheme: dark;
   --bg: #0a0c0f;
   --bg-alt: #0f1217;
+  --bg-elev: #11151c;
   --surface: #14181f;
   --surface-hi: #1a2029;
+  --input-bg: #0b0f17;
+  --code-bg: #080b11;
+  --code-fg: #d6dde7;
+  --table-head-bg: #111722;
   --line: #222730;
   --line-hi: #343c49;
+  --border: #222730;
   --text: #eef1f5;
+  --fg: #eef1f5;
   --text-2: #a5afbc;
+  --fg-muted: #94a3b8;
   --muted: #6c7684;
   --accent: #2dd4a0;
+  --accent-hover: #42e0ae;
+  --accent-btn-fg: #06130e;
   --accent-dim: rgba(45, 212, 160, 0.10);
   --accent-line: rgba(45, 212, 160, 0.36);
+  --accent-blue: #38bdf8;
+  --accent-green: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-rose: #fb7185;
+  --overlay-bg: rgba(10, 12, 15, 0.88);
+  --ctrl-bg: rgba(15, 18, 23, 0.92);
+  --bar-track: #1d232c;
+  --bar-dim: #556173;
+  --atlas-bg: #080a0d;
+  --tooltip-bg: rgba(10, 12, 15, 0.96);
+  --map-pane-bg: #0d1117;
+  --map-grid-line: rgba(255, 255, 255, 0.025);
+  --tok-c: #6c7684;
+  --tok-s: #86efac;
+  --tok-k: #93c5fd;
+  --tok-f: #fbbf24;
+  --tok-b: #c4b5fd;
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --max-w: 1240px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-alt: #f8fafc;
+  --bg-elev: #ffffff;
+  --surface: #f1f5f9;
+  --surface-hi: #e2e8f0;
+  --input-bg: #ffffff;
+  --code-bg: #f8fafc;
+  --code-fg: #1e293b;
+  --table-head-bg: #f1f5f9;
+  --line: #e2e8f0;
+  --line-hi: #cbd5e1;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --fg: #0f172a;
+  --text-2: #475569;
+  --fg-muted: #475569;
+  --muted: #64748b;
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-btn-fg: #ffffff;
+  --accent-dim: rgba(5, 150, 105, 0.08);
+  --accent-line: rgba(5, 150, 105, 0.35);
+  --accent-blue: #0284c7;
+  --accent-green: #059669;
+  --accent-amber: #b45309;
+  --accent-rose: #e11d48;
+  --overlay-bg: rgba(255, 255, 255, 0.92);
+  --ctrl-bg: rgba(255, 255, 255, 0.94);
+  --bar-track: #e2e8f0;
+  --bar-dim: #94a3b8;
+  --atlas-bg: #f1f5f9;
+  --tooltip-bg: rgba(255, 255, 255, 0.97);
+  --map-pane-bg: #eef2f6;
+  --map-grid-line: rgba(15, 23, 42, 0.04);
+  --tok-c: #64748b;
+  --tok-s: #047857;
+  --tok-k: #0369a1;
+  --tok-f: #b45309;
+  --tok-b: #6d28d9;
 }
 
 *, *::before, *::after {
@@ -149,6 +220,36 @@ pre code, .cmd-bar code {
   color: var(--text);
 }
 
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--bg-alt);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.theme-toggle:hover {
+  color: var(--text);
+  border-color: var(--line-hi);
+  background: var(--surface);
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -168,10 +269,10 @@ pre code, .cmd-bar code {
 
 .btn-primary {
   background: var(--accent);
-  color: #06130e;
+  color: var(--accent-btn-fg);
 }
 .btn-primary:hover {
-  background: #42e0ae;
+  background: var(--accent-hover);
 }
 
 .btn-sm {
@@ -392,22 +493,22 @@ pre code, .cmd-bar code {
   min-height: 225px;
   max-height: 280px;
   overflow: auto;
-  color: #d6dde7;
+  color: var(--code-fg);
 }
 
-.jk { color: #93c5fd; }
-.js { color: #86efac; }
-.jn { color: #fbbf24; }
-.jb { color: #c4b5fd; }
+.jk { color: var(--tok-k); }
+.js { color: var(--tok-s); }
+.jn { color: var(--tok-f); }
+.jb { color: var(--tok-b); }
 
 /* Live Map Pane */
 .hero-map-pane {
   position: relative;
   min-height: 560px;
   background:
-    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    #0d1117;
+    linear-gradient(var(--map-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--map-grid-line) 1px, transparent 1px),
+    var(--map-pane-bg);
   background-size: 48px 48px;
   overflow: hidden;
 }
@@ -426,7 +527,7 @@ pre code, .cmd-bar code {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: rgba(10, 12, 15, 0.88);
+  background: var(--overlay-bg);
   border: 1px solid var(--line);
   border-radius: 3px;
   padding: 6px 10px;
@@ -463,12 +564,12 @@ pre code, .cmd-bar code {
   height: 14px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #0a0c0f;
-  box-shadow: 0 0 0 4px rgba(45, 212, 160, 0.25);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 4px var(--accent-line);
 }
 
 .hero-map .maplibregl-ctrl-group {
-  background: rgba(15, 18, 23, 0.92);
+  background: var(--ctrl-bg);
   border: 1px solid var(--line);
   border-radius: 3px;
   box-shadow: none;
@@ -480,8 +581,11 @@ pre code, .cmd-bar code {
 .hero-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(0.85);
 }
+:root[data-theme="light"] .hero-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: none;
+}
 .hero-map .maplibregl-ctrl-attrib {
-  background: rgba(10, 12, 15, 0.85);
+  background: var(--overlay-bg);
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -641,7 +745,7 @@ pre code, .cmd-bar code {
 .bar {
   width: 56px;
   height: 5px;
-  background: #1d232c;
+  background: var(--bar-track);
   border-radius: 2px;
   overflow: hidden;
   display: inline-block;
@@ -652,7 +756,7 @@ pre code, .cmd-bar code {
   background: var(--accent);
 }
 .bar.dim i {
-  background: #556173;
+  background: var(--bar-dim);
 }
 
 .table-foot {
@@ -709,7 +813,7 @@ pre code, .cmd-bar code {
 .preset-pill.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #06130e;
+  color: var(--accent-btn-fg);
   font-weight: 600;
 }
 
@@ -721,7 +825,7 @@ pre code, .cmd-bar code {
 .atlas-canvas-wrap {
   position: relative;
   width: 100%;
-  background: #080a0d;
+  background: var(--atlas-bg);
 }
 
 #atlas-canvas {
@@ -735,7 +839,7 @@ pre code, .cmd-bar code {
   display: none;
   position: absolute;
   pointer-events: none;
-  background: rgba(10, 12, 15, 0.96);
+  background: var(--tooltip-bg);
   border: 1px solid var(--line-hi);
   border-radius: 3px;
   padding: 8px 10px;
@@ -879,10 +983,10 @@ pre code, .cmd-bar code {
   padding-right: 64px;
 }
 
-.tok-c { color: #6c7684; }
-.tok-s { color: #86efac; }
-.tok-k { color: #93c5fd; }
-.tok-f { color: #fbbf24; }
+.tok-c { color: var(--tok-c); }
+.tok-s { color: var(--tok-s); }
+.tok-k { color: var(--tok-k); }
+.tok-f { color: var(--tok-f); }
 
 /* Footer */
 .site-footer {
