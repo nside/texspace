@@ -23,11 +23,7 @@ Quebec City Airport,YQB
 San Francisco Airport,SFO
 California State,California
 France Country,France
-Montreal City,Montreal
-S2 Cell SF,s2:80858014
-H3 Hex SF,8928308280fffff
-Slippy Tile SF,14/2620/6331
-Plus Code Googleplex,849VCWC8+R9`;
+Montreal City,Montreal`;
 
 // ---------------------------------------------------------------------------
 // WASM + Cached HTTP 206 Range Engine
@@ -557,6 +553,10 @@ async function runBatch() {
     const client = await ensureClient();
     const doSpatial = optSpatial.checked;
     const doTz = optTz.checked;
+    const thSpatial = document.getElementById("th-spatial");
+    const thTz = document.getElementById("th-tz");
+    if (thSpatial) thSpatial.style.display = doSpatial ? "" : "none";
+    if (thTz) thTz.style.display = doTz ? "" : "none";
     const total = parsedTable.rows.length;
     const before = JSON.parse(client.cacheStatsJson());
     const memo = new Map();
@@ -628,8 +628,8 @@ async function runBatch() {
         <td><span class="lvl-badge ${tier.cls} mono">${esc(hit ? (hit.match_level || hit.layer) : "miss")}</span></td>
         <td class="mono">${hit ? `${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}` : "—"}</td>
         <td class="mono">${hit ? `${Math.round((hit.confidence || 0) * 100)}%` : "—"}</td>
-        <td class="mono">${spatial ? `${esc(spatial.h3_r9)}<br/><span style="color:var(--muted)">s2:${esc(spatial.s2_l13)}</span>` : "—"}</td>
-        <td class="mono">${tz ? `${esc(tz.tzid)}<br/><span style="color:var(--muted)">${esc(tz.abbreviation)} ${esc(tz.utc_offset)}</span>` : "—"}</td>
+        ${doSpatial ? `<td class="mono">${spatial ? `${esc(spatial.h3_r9)}<br/><span style="color:var(--muted)">s2:${esc(spatial.s2_l13)}</span>` : "—"}</td>` : ""}
+        ${doTz ? `<td class="mono">${tz ? `${esc(tz.tzid)}<br/><span style="color:var(--muted)">${esc(tz.abbreviation)} ${esc(tz.utc_offset)}</span>` : "—"}</td>` : ""}
       `;
       tr.addEventListener("click", () => {
         tbody.querySelectorAll("tr").forEach((r) => r.classList.remove("active"));
@@ -770,7 +770,7 @@ btnGeoJson.addEventListener("click", () => {
 
 btnSample.addEventListener("click", () => {
   addrInput.value = SAMPLE_CSV;
-  refreshParsedPreview("20_global_samples.csv");
+  refreshParsedPreview("16_global_samples.csv");
   runBatch();
 });
 

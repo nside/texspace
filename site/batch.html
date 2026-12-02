@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Free Private CSV Batch Geocoder (Zero Upload, Unlimited) — texspace</title>
-  <meta name="description" content="Batch geocode CSV, TSV, and address lists to latitude, longitude, GeoJSON, S2 cells, H3 hexagons, and IANA timezones directly in your browser. Zero server uploads (HIPAA &amp; GDPR private), no API key, no daily cap — powered by serverless HTTP 206 Range requests." />
+  <meta name="description" content="Batch geocode CSV, TSV, and address lists to latitude, longitude, standardized addresses, IANA timezones, and GeoJSON directly in your browser. Zero server uploads (HIPAA &amp; GDPR private), no API key, no daily cap — powered by serverless HTTP 206 Range requests." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/batch" />
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/batch" />
   <meta property="og:title" content="Free Private CSV Batch Geocoder (Zero Upload, Unlimited) — texspace" />
-  <meta property="og:description" content="Convert CSV address lists to lat/lon, GeoJSON, S2, H3, and IANA timezones 100% inside your browser. Your addresses never leave your device." />
+  <meta property="og:description" content="Convert CSV address lists to lat/lon, normalized addresses, IANA timezones, and GeoJSON 100% inside your browser. Your addresses never leave your device." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -41,13 +41,13 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Zero-upload serverless planet-scale CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, airports, S2/H3 cells, and intersections into coordinates, GeoJSON, S2, H3, Geohash, Plus Codes, and IANA timezones directly in the browser.",
+        "description": "Zero-upload serverless planet-scale CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, cities, and airports into rooftop coordinates, standardized labels, IANA timezones, and GeoJSON directly in the browser.",
         "featureList": [
           "Zero server uploads — customer addresses stay strictly in local browser memory (HIPAA and GDPR friendly)",
           "Global 450M rooftop and 20.9M cadastral parcel coverage across 128 static shards",
-          "No API key, no signup, no 2,500/day free-tier cap",
-          "Enriches CSV and GeoJSON exports with S2 tokens, H3 hexagons, Geohash, Plus Codes, Parcel APNs, and IANA timezones",
-          "Interactive MapLibre GL visualization with real region, city, and spatial cell boundary overlays"
+          "No API key, no signup, no 2,500/day free-tier cap, and permanent MIT storage rights",
+          "Enriches CSV and GeoJSON exports with coordinates, precision grades, Parcel APNs, IANA timezones, and optional GIS grid IDs",
+          "Interactive MapLibre GL visualization with real region, city, and boundary overlays"
         ]
       },
       {
@@ -82,15 +82,15 @@
             "name": "What CSV formats and address inputs are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Upload any UTF-8 CSV, TSV, or plain newline-separated TXT file. The tool automatically detects either a single full-address column or separate street, city, state/region, postal code, and country columns. It also geocodes global postal codes (US ZIP, Canadian H3B 2Y5, UK SW1A 2AA, Dutch 1012 JS, Brazilian CEP, Japanese), street intersections, IATA airport codes, Plus Codes, S2 cells, H3 hexagons, Slippy tiles, DMS, WKT, and map URLs."
+              "text": "Upload any UTF-8 CSV, TSV, or plain newline-separated TXT file. The tool automatically detects either a single full-address column or separate street, city, state/region, postal code, and country columns. It geocodes global street addresses, international postal codes (US ZIP, Canadian H3B 2Y5, UK SW1A 2AA, Dutch 1012 JS, Brazilian CEP, Japanese), street intersections, cities, regions, and IATA airport codes."
             }
           },
           {
             "@type": "Question",
-            "name": "What spatial columns can I export?",
+            "name": "Can I store the geocoded coordinates permanently in my database?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Export enriched CSV (preserving all original columns) or GeoJSON FeatureCollection with latitude, longitude, standardized label, match precision (parcel, rooftop, interpolated, intersection, postalcode, locality, region), confidence score, parcel APN, S2 cell token, H3 hex index, Geohash, Plus Code, and IANA timezone + UTC offset."
+              "text": "Yes. Unlike Google Maps and Mapbox Geocoding APIs which restrict caching or storing geocoded coordinates under their Terms of Service, texspace is MIT-licensed and built on open civic and Overture/OSM data so you can export and store coordinates, normalized addresses, parcel APNs, and timezones permanently."
             }
           }
         ]
@@ -279,7 +279,7 @@
         </div>
         <h1>Free Private CSV Batch Geocoder</h1>
         <p class="batch-lead">
-          Convert CSV, TSV, or pasted address lists into latitude, longitude, GeoJSON, S2 cells, H3 hexagons, and IANA timezones <strong>100% inside your browser</strong>. Your file never leaves your computer &mdash; WebAssembly queries static byte ranges over HTTP 206.
+          Convert CSV, TSV, or pasted address lists into latitude, longitude, standardized addresses, IANA timezones, and GeoJSON <strong>100% inside your browser</strong>. Your file never leaves your computer &mdash; WebAssembly queries static byte ranges over HTTP 206.
         </p>
 
         <div class="batch-grid">
@@ -296,15 +296,15 @@
               <span class="mono" id="file-info"></span>
             </div>
 
-            <textarea id="addr-input" class="batch-textarea mono" placeholder="Paste one address per line, or paste CSV with headers (street, city, state, zip)...&#10;Examples:&#10;10 Downing Street, London, SW1A 2AA&#10;4865 Mission St Apt 4B, San Francisco, CA 94112&#10;H3B 2Y5&#10;YUL&#10;s2:80858014"></textarea>
+            <textarea id="addr-input" class="batch-textarea mono" placeholder="Paste one address per line, or paste CSV with headers (street, city, state, zip)...&#10;Examples:&#10;10 Downing Street, London, SW1A 2AA&#10;4865 Mission St Apt 4B, San Francisco, CA 94112&#10;2750 Middlefield Rd, Palo Alto, CA 94306&#10;H3B 2Y5"></textarea>
 
             <div class="controls-row">
               <div class="toggles">
-                <label><input type="checkbox" id="opt-spatial" checked /> S2 / H3 / Geohash / Plus Code</label>
-                <label><input type="checkbox" id="opt-tz" checked /> IANA Timezone (<code class="mono">tz.txg</code>)</label>
+                <label><input type="checkbox" id="opt-tz" checked /> IANA Timezone</label>
+                <label><input type="checkbox" id="opt-spatial" /> Spatial cell IDs (H3 / S2)</label>
               </div>
               <div class="btn-row">
-                <button class="btn-ghost" id="btn-sample" type="button">Load 20 Global Samples</button>
+                <button class="btn-ghost" id="btn-sample" type="button">Load 16 Global Samples</button>
                 <button class="btn btn-primary btn-sm" id="btn-run" type="button">Geocode in Browser</button>
                 <button class="btn-ghost btn-danger" id="btn-stop" type="button" style="display:none;">Stop</button>
               </div>
@@ -332,7 +332,7 @@
               <div id="batch-map"></div>
               <div class="map-legend mono">
                 <span><i class="leg-dot" style="background:#10b981"></i>parcel/rooftop</span>
-                <span><i class="leg-dot" style="background:#38bdf8"></i>interp/intersection/cell</span>
+                <span><i class="leg-dot" style="background:#38bdf8"></i>interpolated/intersection</span>
                 <span><i class="leg-dot" style="background:#f59e0b"></i>postcode/city/region</span>
               </div>
             </div>
@@ -353,8 +353,8 @@
                 <th>Precision</th>
                 <th>Lat, Lon</th>
                 <th>Conf</th>
-                <th class="col-spatial">H3 R9 / S2 L13</th>
-                <th class="col-tz">Timezone</th>
+                <th class="col-spatial" id="th-spatial" style="display:none;">H3 / S2</th>
+                <th class="col-tz" id="th-tz">Timezone</th>
               </tr>
             </thead>
             <tbody id="results-tbody"></tbody>
@@ -376,12 +376,12 @@
             <p>Once the first address in a city warms its static shard blocks in RAM and browser Cache API, subsequent addresses in the same metro resolve in 1&ndash;15 ms with near-zero extra bandwidth.</p>
           </div>
           <div class="seo-card">
-            <h3>Rich GIS &amp; Timezone Enrichment</h3>
-            <p>Every geocoded row can be enriched locally in 0.05 ms with S2 cell tokens, Uber H3 hexagons, Geohashes, Plus Codes, Parcel APNs, and serverless IANA timezones + DST offsets.</p>
+            <h3>Rooftop Accuracy, Parcels &amp; Timezones</h3>
+            <p>Resolves 450M global rooftops and 20.9M cadastral parcels with confidence scores, Parcel APNs, serverless IANA timezones + DST offsets, and optional GIS grid IDs.</p>
           </div>
           <div class="seo-card">
-            <h3>Global Multi-Modal Inputs</h3>
-            <p>Handles messy international addresses, spaced postcodes (<code class="mono">H3B 2Y5</code>, <code class="mono">1012 JS</code>, <code class="mono">SW1A 2AA</code>), street intersections, IATA airports, S2/H3 IDs, DMS, WKT, and map URLs.</p>
+            <h3>Global Addresses &amp; Postcodes</h3>
+            <p>Handles messy international addresses, unit extraction, spaced postcodes (<code class="mono">H3B 2Y5</code>, <code class="mono">1012 JS</code>, <code class="mono">SW1A 2AA</code>), street intersections, cities, regions, and IATA airport codes.</p>
           </div>
         </div>
       </div>
@@ -398,7 +398,7 @@
                 <th>Price &amp; Daily Limit</th>
                 <th>Address Privacy (Upload)</th>
                 <th>Global Coverage</th>
-                <th>S2 / H3 / Timezone / GeoJSON</th>
+                <th>Exports &amp; Storage Rights</th>
               </tr>
             </thead>
             <tbody>
@@ -407,21 +407,21 @@
                 <td class="win">Free &middot; No daily cap</td>
                 <td class="win">Zero upload (in-browser)</td>
                 <td class="win">450M global rooftops (128 shards)</td>
-                <td class="win">Built-in CSV + GeoJSON + S2/H3/TZ</td>
+                <td class="win">CSV + GeoJSON + Timezones &middot; MIT permanent storage</td>
               </tr>
               <tr>
                 <td>Geocodio</td>
                 <td>2,500/day free, then $0.50/1k</td>
                 <td>Uploaded to third-party servers</td>
                 <td>US &amp; Canada only</td>
-                <td>Timezone extra field; no S2/H3</td>
+                <td>CSV; timezone billed as extra field</td>
               </tr>
               <tr>
                 <td>Google Maps Geocoding API</td>
-                <td>$5 / 1,000 requests (no permanent storage)</td>
+                <td>$5 / 1,000 requests</td>
                 <td>Sent to Google API</td>
                 <td>Global</td>
-                <td>No S2/H3; separate Time Zone API ($5/1k)</td>
+                <td>ToS prohibits storing lat/lon; Timezone extra ($5/1k)</td>
               </tr>
               <tr>
                 <td>US Census Geocoder</td>
@@ -445,9 +445,9 @@
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 const out = await geo.batch(
   ["10 Downing Street, London, SW1A 2AA", "4865 Mission St, San Francisco 94112", "H3B 2Y5"],
-  { includeSpatial: true, includeTimezone: true }
+  { includeTimezone: true }
 );
-console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9, ... }, timezone: { tzid, utc_offset } }</pre>
+console.log(out.results[0].hit); // { lat, lon, label, match_level, confidence, timezone: { tzid, utc_offset } }</pre>
       </div>
     </section>
 
@@ -457,7 +457,7 @@ console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9,
         <div class="faq-grid">
           <div class="faq-item">
             <h3>Are my CSV addresses uploaded to a server?</h3>
-            <p>No. Parsing, geocoding, spatial indexing, and CSV/GeoJSON export execute entirely in your browser via WebAssembly. Only anonymous byte ranges of public geographic archives are fetched over HTTP 206.</p>
+            <p>No. Parsing, geocoding, timezone enrichment, and CSV/GeoJSON export execute entirely in your browser via WebAssembly. Only anonymous byte ranges of public geographic archives are fetched over HTTP 206.</p>
           </div>
           <div class="faq-item">
             <h3>Is there a row limit or API key required?</h3>
@@ -468,8 +468,8 @@ console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9,
             <p>Both single-column (<code class="mono">address</code>, <code class="mono">full_address</code>, <code class="mono">location</code>, <code class="mono">query</code>) and multi-column (<code class="mono">street</code>, <code class="mono">city</code>, <code class="mono">state</code>/<code class="mono">region</code>, <code class="mono">zip</code>/<code class="mono">postcode</code>, <code class="mono">country</code>) CSVs are auto-detected, and you can override the column choice anytime.</p>
           </div>
           <div class="faq-item">
-            <h3>Can I also batch-decode S2, H3, Plus Codes, or ZIPs?</h3>
-            <p>Yes &mdash; mix street addresses, international postcodes, IATA airports (<code class="mono">YUL</code>, <code class="mono">SFO</code>), S2 tokens (<code class="mono">s2:80858014</code>), H3 hexagons (<code class="mono">8928308280fffff</code>), Slippy tiles (<code class="mono">14/2620/6331</code>), DMS, WKT, and Google Maps URLs in the same file.</p>
+            <h3>Can I store the geocoded coordinates in my database?</h3>
+            <p>Yes. Unlike Google Maps and Mapbox APIs whose Terms of Service restrict storing geocoded coordinates, <code class="mono">texspace</code> is MIT-licensed on open civic &amp; Overture/OSM data &mdash; you own your exported CSV and GeoJSON permanently.</p>
           </div>
         </div>
       </div>
@@ -495,6 +495,6 @@ console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9,
 
   <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="./assets/batch.js?v=23"></script>
+  <script type="module" src="./assets/batch.js?v=24"></script>
 </body>
 </html>
