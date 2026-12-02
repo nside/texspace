@@ -4,7 +4,7 @@
 
 Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
 
-- Live serverless demo: [texspace.dev](https://texspace.dev) / [texspace.dev/demo](https://texspace.dev/demo)
+- Live serverless demo (hosted on GitHub Pages, 0 servers): [nside.github.io/texspace](https://nside.github.io/texspace/) · Full workbench: [texspace.dev](https://texspace.dev)
 - JavaScript / TypeScript SDK: [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`)
 - Rust CLI & crates: [crates.io/crates/texspace](https://crates.io/crates/texspace)
 - Pre-built binaries (7 platforms + DuckDB + iOS/Android + WASM): [GitHub Releases](https://github.com/nside/texspace/releases)

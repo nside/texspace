@@ -3,33 +3,95 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace + MapLibre GL — 100% Serverless Map & Planet Geocoder</title>
+  <title>texspace + MapLibre GL — 100% Serverless Planet-Scale Geocoding</title>
+  <meta name="description" content="Live serverless planet-scale geocoder hosted on GitHub Pages. Queries 450M global rooftops directly from 8.8 GB of static TXG v2 files via HTTP 206 Range requests — zero servers, zero API keys." />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
-    .badge {
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; }
+    .chips {
+      position: fixed;
+      top: 10px;
+      left: 342px;
+      right: 52px;
+      z-index: 1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .chip {
+      pointer-events: auto;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(8px);
+      color: #e2e8f0;
+      font: 11.5px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .chip:hover { background: rgba(30, 41, 59, 0.96); border-color: #38bdf8; color: #fff; }
+    @media (max-width: 720px) {
+      .chips { top: auto; left: 12px; right: 12px; bottom: 86px; }
+    }
+    .hud {
       position: fixed;
       bottom: 12px;
       left: 12px;
+      right: 12px;
+      max-width: 680px;
       z-index: 10;
-      padding: 6px 10px;
-      border-radius: 6px;
-      background: rgba(17, 22, 31, 0.88);
-      color: #e5e7eb;
-      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-      pointer-events: none;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+      color: #e2e8f0;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
     }
+    .hud-links { display: flex; gap: 10px; flex-shrink: 0; }
+    .hud a { color: #38bdf8; text-decoration: none; }
+    .hud a:hover { text-decoration: underline; }
+    .hud-sub { color: #94a3b8; font-size: 11px; }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="badge" class="badge">0 API keys · 0 backend servers · Click map to reverse geocode</div>
+
+  <div class="chips" id="chips" aria-label="Sample global queries">
+    <button class="chip" data-q="10 Downing Street, London, SW1A 2AA">London UK</button>
+    <button class="chip" data-q="4865 Mission St Apt 4B, San Francisco, CA 94112">San Francisco</button>
+    <button class="chip" data-q="Königsallee 60, Düsseldorf">Düsseldorf DE</button>
+    <button class="chip" data-q="1735 Market St, Philadelphia PA 19103">Philly Parcel</button>
+    <button class="chip" data-q="11350 W Civic Center Dr, Avondale AZ 85323">Phoenix Parcel</button>
+    <button class="chip" data-q="Avenida Paulista 1578, São Paulo 01310-200">São Paulo BR</button>
+  </div>
+
+  <div class="hud">
+    <div>
+      <div id="status">0 backend servers · 0 API keys · 450M rooftops (8.8 GB static TXG v2)</div>
+      <div class="hud-sub" id="sub">Open DevTools Network tab to watch HTTP 206 Range reads · Click anywhere to reverse geocode</div>
+    </div>
+    <div class="hud-links">
+      <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://texspace.dev" target="_blank" rel="noopener">texspace.dev</a>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
     import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.6.0/maplibre.js";
 
-    // 100% serverless stack: static vector tiles + static 8.5 GB TXG geocoder over HTTP 206 Range.
+    // 100% serverless stack: static OpenFreeMap vector tiles + static 8.8 GB TXG v2 archive
+    // queried directly from the browser over HTTP 206 Partial Content Range requests.
     const map = new maplibregl.Map({
       container: "map",
       style: "https://tiles.openfreemap.org/styles/liberty",
@@ -38,23 +100,61 @@
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-    const badge = document.getElementById("badge");
-    map.addControl(
-      new TexspaceControl("https://shards.texspace.dev/txg/v2", {
-        reverseOnClick: true,
-        onSelect: (hit) => {
-          badge.textContent = `${hit.label} (${hit.match_level} · ${hit.shard_id})`;
-        },
-        onReverse: (resp) => {
-          const hit = resp.results[0];
-          const s = resp.range_stats;
-          badge.textContent = hit
-            ? `${hit.label} · ${s.rtt_rounds} RTTs · ${(s.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(resp.elapsed_ms)} ms`
-            : "No match";
-        },
-      }),
-      "top-left"
-    );
+    const statusEl = document.getElementById("status");
+    const subEl = document.getElementById("sub");
+
+    function moveCamera(lon, lat, layer) {
+      const zoom = layer === "locality" ? 11.5 : layer === "street" || layer === "postalcode" ? 14.5 : 16;
+      const cur = map.getCenter();
+      if (Math.abs(cur.lat - lat) < 0.5 && Math.abs(cur.lng - lon) < 0.5) {
+        map.easeTo({ center: [lon, lat], zoom, duration: 450, essential: true });
+      } else {
+        map.jumpTo({ center: [lon, lat], zoom });
+      }
+    }
+
+    let lastStats = null;
+    const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+      maplibre: maplibregl,
+      flyTo: false,
+      reverseOnClick: true,
+      onResults: (resp) => {
+        lastStats = resp?.range_stats ? { ...resp.range_stats, elapsed_ms: resp.elapsed_ms } : null;
+      },
+      onSelect: (hit) => {
+        moveCamera(hit.lon, hit.lat, hit.layer);
+        const apn = hit.apn ? ` · APN ${hit.apn}` : "";
+        statusEl.textContent = `${hit.label}${apn}`;
+        const io = lastStats
+          ? ` · ${lastStats.rtt_rounds} RTTs · ${(lastStats.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(lastStats.elapsed_ms)} ms`
+          : "";
+        subEl.textContent = `${hit.match_level || hit.layer} · shard ${hit.shard_id || "txg"} · ${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}${io}`;
+      },
+      onReverse: (resp) => {
+        const hit = resp.results?.[0];
+        const s = resp.range_stats;
+        if (!hit) {
+          statusEl.textContent = "No reverse match at this coordinate";
+          return;
+        }
+        const apn = hit.apn ? ` · APN ${hit.apn}` : "";
+        statusEl.textContent = `${hit.label}${apn}`;
+        subEl.textContent = `reverse (${hit.match_level || hit.layer}) · ${s.rtt_rounds} RTTs · ${(s.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(resp.elapsed_ms)} ms`;
+      },
+    });
+    map.addControl(ctrl, "top-left");
+
+    // Wire one-click sample chips directly into TexspaceControl (fresh search, zero duplicate autocomplete).
+    document.getElementById("chips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      ctrl.clear();
+      const input = document.querySelector(".tx-input");
+      if (!input) return;
+      input.value = btn.dataset.q;
+      statusEl.textContent = `Searching "${btn.dataset.q}" via HTTP 206 Range...`;
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
   </script>
 </body>
 </html>
