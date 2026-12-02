@@ -42,7 +42,19 @@ pub(super) fn build_query_spans(tokens: &[String], unit_mask: u64, paren_mask: u
             }
         };
 
-        // 1. Verbatim exact subsequence.
+        // 1a. Standalone 3-letter ASCII IATA airport code priority (`"lhr"` -> `"lhr airport"`):
+        // checked before the bare 3-letter token so `router.txg` routes directly to the exact
+        // airport shard (avoiding Arabic/street transliteration collisions), while non-airport
+        // 3-letter codes like `"nyc"` fall straight through to the verbatim token.
+        if tokens.len() == 1
+            && sub.len == 1
+            && sub.text.len() == 3
+            && sub.text.bytes().all(|b| b.is_ascii_alphabetic())
+        {
+            push_lk(format!("{} airport", sub.text), 1.0, true, true);
+        }
+
+        // 1b. Verbatim exact subsequence.
         push_lk(sub.text.clone(), 1.0, true, false);
 
         // 2. Co-emitted structural street aliases (directional swaps, Romance article drops,

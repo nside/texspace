@@ -473,6 +473,10 @@ pub fn step_search(
 
             // 2. Non-address / POI / station / street / admin candidate emission.
             if !emitted_address {
+                let is_iata_query = tokens.len() == 1
+                    && tokens[0].len() == 3
+                    && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
+                let query_is_ascii = tokens.iter().all(|t| t.is_ascii());
                 let mut scored_ents: Vec<(&TxgEntity, f64)> = Vec::new();
                 for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
                     let amr = &amrs[amr_idx];
@@ -480,11 +484,33 @@ pub fn step_search(
                     let amr_rarity = amr.row.idf();
                     for &e in group {
                         let en = normalize_attribute(&e.name);
-                        let exact_name = if amr.exact && en == *amr_norm {
+                        let name_has_non_latin = e.name.chars().any(|c| {
+                            !c.is_ascii()
+                                && !('\u{00C0}'..='\u{024F}').contains(&c)
+                                && !('\u{1E00}'..='\u{1EFF}').contains(&c)
+                        });
+                        let same_script = !(query_is_ascii && name_has_non_latin);
+                        let is_airport = e.layer == LAYER_LANDMARK && {
+                            let nl = e.name.to_lowercase();
+                            nl.contains("airport")
+                                || nl.contains("aéroport")
+                                || nl.contains("aeroport")
+                                || nl.contains("aeropuerto")
+                                || nl.contains("aeroporto")
+                                || nl.contains("flughafen")
+                                || nl.contains("luchthaven")
+                                || nl.contains("аэропорт")
+                                || nl.contains("공항")
+                                || nl.contains("空港")
+                                || nl.contains("机场")
+                        };
+                        let exact_name = if is_iata_query && amr.exact && is_airport {
+                            2.8
+                        } else if same_script && amr.exact && en == *amr_norm {
                             1.8
-                        } else if en == *amr_norm {
+                        } else if same_script && en == *amr_norm {
                             1.1
-                        } else if en.starts_with(amr_norm.as_str()) {
+                        } else if same_script && en.starts_with(amr_norm.as_str()) {
                             0.8
                         } else {
                             0.0

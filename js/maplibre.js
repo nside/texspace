@@ -385,8 +385,10 @@ export class TexspaceControl {
       this.#closeDropdown();
       return;
     }
+    const trimmed = val.trim();
+    const isIataCode = /^[a-zA-Z]{3}$/.test(trimmed);
     this.#debounceTimer = setTimeout(() => {
-      this.#runQuery(val, "autocomplete");
+      this.#runQuery(val, isIataCode ? "search" : "autocomplete");
     }, this.#opts.debounceMs);
   }
 
@@ -441,13 +443,15 @@ export class TexspaceControl {
           ? await geo.autocomplete(text, qOpts)
           : await geo.search(text, qOpts);
       if (seq !== this.#reqSeq) return null;
-      // Fallback to full search if autocomplete returned 0 hits for a complete multi-word address.
-      if (mode === "autocomplete" && (!resp.results || resp.results.length === 0) && text.trim().includes(" ")) {
+      // Fallback to global routed search if viewport-local autocomplete returned 0 hits.
+      if (mode === "autocomplete" && (!resp.results || resp.results.length === 0) && text.trim().length >= 3) {
         resp = await geo.search(text, qOpts);
         if (seq !== this.#reqSeq) return null;
       }
       this.#results = resp.results || [];
-      this.#activeIdx = this.#results.length > 0 ? 0 : -1;
+      // Keep activeIdx = -1 until the user presses ArrowDown/ArrowUp so pressing Enter always runs
+      // full global search instead of accepting an unrelated viewport-local prefix match.
+      this.#activeIdx = -1;
       this.#renderResults(resp);
       if (typeof this.#opts.onResults === "function") {
         this.#opts.onResults(resp);
