@@ -226,20 +226,28 @@ pub fn step_autocomplete(
     let attr_fences = find_str_prefix_fences(&root.attr_fences, &street_prefix, 4);
     let focus_fp = focus_pt.map(|(la, lo)| cover_point(la, lo, 30_000.0, 12));
     let mut matching_attrs: Vec<AttrRow> = Vec::new();
+    let mut fallback_attrs: Vec<AttrRow> = Vec::new();
     for f in attr_fences {
         if let Some(rows) = cache.get_shard_attr_block(&shard_path, root.compression, f.block, &mut missing)?
         {
             for r in rows {
                 if r.norm.starts_with(&street_prefix) {
-                    if let Some(ref ffp) = focus_fp
-                        && !r.footprint.overlaps(ffp)
-                    {
-                        continue;
+                    if let Some(ref ffp) = focus_fp {
+                        if r.footprint.overlaps(ffp) {
+                            matching_attrs.push(r);
+                        } else if fallback_attrs.len() < 32 {
+                            fallback_attrs.push(r);
+                        }
+                    } else {
+                        matching_attrs.push(r);
                     }
-                    matching_attrs.push(r);
                 }
             }
         }
+    }
+    let used_fallback = matching_attrs.is_empty() && !fallback_attrs.is_empty();
+    if used_fallback {
+        matching_attrs = fallback_attrs;
     }
     matching_attrs.sort_by(|a, b| {
         a.norm
@@ -256,7 +264,12 @@ pub fn step_autocomplete(
     }
 
     // Gather entity IDs from matched prefix attributes (preferring ones near `focus_pt`).
-    let focus_ranges = focus_fp.as_ref().map(footprint_to_ranges);
+    // If nothing matched within 30 km, widen to shard-wide postings and let proximity bias rank them.
+    let focus_ranges = if used_fallback {
+        None
+    } else {
+        focus_fp.as_ref().map(footprint_to_ranges)
+    };
     let mut cand_hids: Vec<u32> = Vec::new();
     for a in &matching_attrs {
         match &a.postings {

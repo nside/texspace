@@ -101,7 +101,7 @@
     }
   }
 
-  function focusMap(lat, lon, zoom = 15.5, tzLabel = null) {
+  function focusMap(lat, lon, zoom = 15.5, tzLabel = null, moveCamera = true) {
     const coordEl = document.getElementById('map-coord');
     const tzEl = document.getElementById('map-tz');
     if (coordEl && typeof lat === 'number' && typeof lon === 'number') {
@@ -121,6 +121,7 @@
     } else {
       heroMarker.setLngLat([lon, lat]);
     }
+    if (!moveCamera) return;
     const cur = heroMap.getCenter();
     const dLat = Math.abs(cur.lat - lat);
     const dLon = Math.abs(cur.lng - lon);
@@ -331,8 +332,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=15', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=15', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=16', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=16', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -492,9 +493,12 @@
           const focusLon = focus ? focus.lon : NaN;
           const t0 = performance.now();
           const coordMatch = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(val);
+          const clickLat = coordMatch ? parseFloat(coordMatch[1]) : NaN;
+          const clickLon = coordMatch ? parseFloat(coordMatch[2]) : NaN;
+          if (coordMatch) focusMap(clickLat, clickLon, undefined, null, false);
           const data = coordMatch
             ? await runTxgQuery(client, () =>
-                client.stepReverseJson(parseFloat(coordMatch[1]), parseFloat(coordMatch[2]), 3)
+                client.stepReverseJson(clickLat, clickLon, 3)
               )
             : await runTxgQuery(client, () => client.stepSearchJson(val, 3, focusLat, focusLon));
           const dt = Math.round(performance.now() - t0);
@@ -503,7 +507,11 @@
           statusEl.textContent = `206 Range · 0 API calls · ${rs.rtt_rounds || 0} RTTs · ${rs.range_requests || 0} reqs · ${kb} KB · ${dt} ms`;
           outEl.innerHTML = highlightJson(data);
           const pt = ep.extractCoords(data);
-          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          if (coordMatch) {
+            focusMap(clickLat, clickLon, undefined, pt?.tz || null, false);
+          } else if (pt) {
+            focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null);
+          }
           if (!visitorPrefetched && focus && typeof client.stepPrefetchJson === 'function') {
             visitorPrefetched = true;
             runTxgQuery(client, () => client.stepPrefetchJson(focus.lat, focus.lon), false).catch(() => {});

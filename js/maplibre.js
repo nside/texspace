@@ -464,16 +464,15 @@ export class TexspaceControl {
   async #handleMapClick(ev) {
     const lngLat = ev?.lngLat;
     if (!lngLat) return;
+    // Place the pin immediately at the exact clicked location (do not jump to a distant entity centroid).
+    this.#placeMarker(lngLat.lng, lngLat.lat);
     try {
       const geo = await this.#getClient();
       const resp = await geo.reverse(lngLat.lat, lngLat.lng, { limit: 1 });
       const hit = resp.results?.[0];
-      if (hit) {
-        if (this.#input) {
-          this.#input.value = hit.label;
-          this.#clearBtn?.classList.add("visible");
-        }
-        this.#placeMarker(hit.lon, hit.lat);
+      if (hit && this.#input) {
+        this.#input.value = hit.label;
+        this.#clearBtn?.classList.add("visible");
       }
       if (typeof this.#opts.onReverse === "function") {
         this.#opts.onReverse(resp);
@@ -534,12 +533,17 @@ export class TexspaceControl {
       this.#clearBtn?.classList.add("visible");
     }
     this.#closeDropdown();
-    if (this.#opts.flyTo && this.#map && typeof this.#map.flyTo === "function") {
-      this.#map.flyTo({
-        center: [hit.lon, hit.lat],
-        zoom: zoomForLayer(hit.layer, this.#opts.zoom),
-        essential: true,
-      });
+    if (this.#opts.flyTo && this.#map) {
+      const targetZoom = zoomForLayer(hit.layer, this.#opts.zoom);
+      const cur = typeof this.#map.getCenter === "function" ? this.#map.getCenter() : null;
+      const nearby = cur && Math.abs(cur.lat - hit.lat) < 0.5 && Math.abs(cur.lng - hit.lon) < 0.5;
+      if (nearby && typeof this.#map.easeTo === "function") {
+        this.#map.easeTo({ center: [hit.lon, hit.lat], zoom: targetZoom, duration: 450, essential: true });
+      } else if (typeof this.#map.jumpTo === "function") {
+        this.#map.jumpTo({ center: [hit.lon, hit.lat], zoom: targetZoom });
+      } else if (typeof this.#map.flyTo === "function") {
+        this.#map.flyTo({ center: [hit.lon, hit.lat], zoom: targetZoom, essential: true });
+      }
     }
     this.#placeMarker(hit.lon, hit.lat);
     if (typeof this.#opts.onSelect === "function") {
