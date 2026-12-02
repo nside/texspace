@@ -1,60 +1,43 @@
 # texspace Developer Documentation
 
-**Serverless planet-scale geocoding.** Query **450M+ global rooftops**, **IANA timezones**, **arbitrary polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** directly from static files over HTTP `206 Partial Content` Range requests — in browsers, Cloudflare Workers, Node/Deno/Bun, offline iOS/Android, or self-hosted Rust/Python/DuckDB — with **zero backend servers and zero per-request API fees**.
+**Build location features without geocoding APIs or servers.** Drop in address autocomplete, rooftop verification, store locators, territory point-in-polygon enrichment, private batch CSV geocoding, AI agent tools, or offline mobile search — all MIT-licensed with permanent storage rights and zero per-request fees.
 
-> **Interactive Docs Portal:** Browse these guides with live in-browser WASM "Run Live" examples at [texspace.dev/docs](https://texspace.dev/docs).
-
----
-
-## Choose Your Path
-
-| If you want to… | Start here |
-|---|---|
-| Geocode in 5 minutes from JS/TS, React, MapLibre, or CLI (0 servers) | [Quickstart](quickstart.md) |
-| Drop a zero-API-fee address autocomplete into a checkout `<form>` | [Checkout UI, React & MapLibre Guide](guides/checkout-and-ui.md) |
-| Run serverless Point-in-Polygon joins & `enrich()` (Census, FEMA, zones) | [Serverless Spatial Joins (`TXGL` & `enrich`)](guides/serverless-spatial-joins.md) |
-| Search your own private stores/warehouses & run `"within Xkm of"` queries | [Private Overlays (`TXGO`) & Nearby Search](guides/private-overlays-and-nearby.md) |
-| Host static `.txg` archives on R2/S3, deploy a Worker, or run `texspace serve` | [Deployment & Self-Hosting Guide](guides/deployment-and-self-hosting.md) |
-| Look up exact JS/TS SDK methods, types, and response schemas | [JavaScript & TypeScript SDK Reference](reference/js-sdk.md) |
-| Look up every CLI subcommand, REST endpoint, and MCP tool | [CLI, HTTP API & MCP Reference](reference/cli-and-http-api.md) |
-| Embed offline in Rust, Python, DuckDB SQL, C ABI, iOS Swift, or Android Kotlin | [Embedded SDKs (Rust, Python, DuckDB, Mobile)](reference/embedded-sdks.md) |
-| Understand how spatial-first S2 intersection, fuzzy rescue & conflation work | [Architecture & Ranking Deep Dive](architecture.md) |
-| Read the byte-level binary specification for `TXGR`, `TXGS`, `TXGZ`, `TXGL`, `TXGO` | [TXG Binary Specification](../TXG_SPEC.md) |
+> **Interactive Docs & Live Sandboxes:** Browse and run live in-browser examples at **[texspace.dev/docs](https://texspace.dev/docs)**.
 
 ---
 
-## Documentation Map (Diátaxis Structure)
+## What Are You Building?
 
-### Tutorials (Learn by Doing)
-- [Quickstart](quickstart.md) — First serverless search, checkout form, MapLibre map, CLI query, and self-hosted server in 5 minutes.
-
-### How-To Guides (Solve a Real Task)
-- [Serverless Spatial Joins (`TXGL` & `enrich()`)](guides/serverless-spatial-joins.md) — Pack any GeoJSON polygon layer into a static `.txg` file and join it in parallel with reverse geocoding, IANA timezones, and spatial grid IDs.
-- [Private Overlays (`TXGO`, `mountGeoJSON`) & Serverless Nearby Search](guides/private-overlays-and-nearby.md) — Fuse private stores, warehouses, or EV chargers into planet search, autocomplete, reverse, and natural-language `"within 2km of ..."` queries.
-- [Checkout Autocomplete, React & MapLibre UI](guides/checkout-and-ui.md) — `<texspace-address-input>`, `<TexspaceAddressInput />`, `useTexspace()`, automatic GeoIP proximity, form autofill, deliverability verification, and `TexspaceControl`.
-- [Deployment, Caching & Self-Hosting](guides/deployment-and-self-hosting.md) — Cloudflare R2 / AWS S3 CORS config, zero-egress Workers, `warm()` pre-warming, `texspace serve` + systemd + Caddy + Docker, `texspace update`, and live `--osm-sync minute`.
-
-### Reference (Exact Contracts)
-- [JavaScript & TypeScript SDK Reference](reference/js-sdk.md) — `texspace`, `texspace/element`, `texspace/react`, `texspace/maplibre`, transports, and full TypeScript schemas.
-- [CLI, HTTP API & MCP Server Reference](reference/cli-and-http-api.md) — All CLI commands, Pelias-compatible + compact REST endpoints, OpenAPI 3.1, `/llms.txt`, and 9 stdio MCP tools.
-- [Embedded SDKs Reference](reference/embedded-sdks.md) — Rust (`texspace-txg`, `texspace-engine`), Python (`ctypes`), DuckDB C-API SQL extension, C ABI (`texspace.h`), and iOS/Android offline packs.
-- [TXG Binary Format Specification](../TXG_SPEC.md) — Wire layout for `TXGR`, `TXGS`, `TXGZ`, `TXGL`, and `TXGO`.
-
-### Explanation (How & Why It Works)
-- [Architecture & Spatial-First Geocoding](architecture.md) — S2 CellUnion intersection, Hilbert clustering, 4-tier address conflation, bounded Damerau-Levenshtein fuzzy tolerance, non-Latin romanization, GBDT + Platt calibration, and direct spatial formats.
-- [Benchmarks & Evaluation Reports](../eval/third_party_global_holdout_report.md) — Blind 440-query 5-continent third-party civic holdout and MESSY STREETS web-address evaluations.
-
----
-
-## Live Public Endpoints & Assets
-
-| Resource | URL | Notes |
+| Product Use Case | What You Ship | Start Here |
 |---|---|---|
-| Planet TXG v2 Archive (128 shards, 8.80 GB) | `https://shards.texspace.dev/txg/v2` | Static HTTP `206 Partial Content`, CORS `*`, immutable edge-cached |
-| IANA Timezone Archive (`4.6 MB`) | `https://shards.texspace.dev/txg/v2/tz.txg` | All 444 IANA zones + embedded TZif v2/v3 DST rules |
-| US States Polygon Layer (`283 KB`) | `https://shards.texspace.dev/txg/v2/layers/us_states.txg` | Live `TXGL` spatial-join demo layer (52 features, 6,290 polygons) |
-| World Countries Polygon Layer (`2.7 MB`) | `https://shards.texspace.dev/txg/v2/layers/world_countries.txg` | Live `TXGL` spatial-join demo layer (172 features, 67,813 polygons) |
-| Hosted API & GeoIP | `https://api.texspace.dev` | `/v1/search`, `/v1/verify`, `/v1/geoip`, `/openapi.json`, `/llms.txt` |
-| Interactive Checkout Demo | `https://texspace.dev/checkout` | `<texspace-address-input>` with GeoIP focus & form autofill |
-| Private Zero-Upload Batch CSV | `https://texspace.dev/batch` | Client-side browser WASM CSV geocoder |
-| Serverless MapLibre + PMTiles Demo | `https://nside.github.io/texspace/` | Hosted on GitHub Pages, 0 servers |
+| **Checkout & Address Verification** | Drop-in `<texspace-address-input>` / React `<TexspaceAddressInput />` replacing Google Places ($0/mo, auto-fills `<form>`, zero PII uploaded) | [Use Cases: Checkout](use-cases.md#1-e-commerce-checkout--shipping-verification) · [UI Guide](guides/checkout-and-ui.md) |
+| **Store Locators & Dispatch** | Fuse your own stores, warehouses, or EV chargers into global search & `"warehouses within 5km of <address>"` queries | [Use Cases: Store Locators](use-cases.md#2-store-locators-logistics--delivery-dispatch) · [Overlays & Nearby Guide](guides/private-overlays-and-nearby.md) |
+| **Interactive Maps & Search** | Global MapLibre GL + PMTiles map + 450M-rooftop search bar hosted statically on GitHub Pages / Vercel ($0/mo) | [Use Cases: Maps](use-cases.md#3-interactive-maps--location-search) · [MapLibre Guide](guides/checkout-and-ui.md#3-maplibre-gl-drop-in-control-texspacemaplibre) |
+| **Territory & Data Enrichment** | Serverless point-in-polygon joins (delivery zones, Census tracts, FEMA flood zones, sales regions) + reverse address + IANA timezone in parallel | [Use Cases: Enrichment](use-cases.md#4-territory-assignment-risk-scoring--point-in-polygon-enrichment) · [Spatial Joins Guide](guides/serverless-spatial-joins.md) |
+| **Private Batch CSV & Analytics** | Geocode sensitive spreadsheets in the browser (0 rows uploaded) or vectorized at scale inside DuckDB SQL & Python | [Use Cases: Batch & SQL](use-cases.md#5-private-batch-geocoding--warehouse-analytics-browser-csv-duckdb-python) · [Embedded SDKs](reference/embedded-sdks.md) |
+| **AI Agents & MCP Tools** | Give Claude, Cursor, or LLM pipelines 9 sub-2ms local geocoding, proximity, GeoIP, and timezone tools | [Use Cases: AI & MCP](use-cases.md#6-ai-agents--location-aware-workflows-mcp--compact-json) · [MCP Reference](reference/cli-and-http-api.md#3-model-context-protocol-mcp-server-texspace-mcp) |
+| **Offline Mobile & Edge APIs** | Air-gapped iOS/Android metro packs (`5–35 MB`), zero-egress Cloudflare Workers, or self-hosted `texspace serve` | [Use Cases: Offline Mobile](use-cases.md#7-offline-mobile-field-apps--air-gapped-environments) · [Deployment Guide](guides/deployment-and-self-hosting.md) |
+
+---
+
+## Documentation Map
+
+### Start Here
+- [Product Use Cases & Solution Blueprints](use-cases.md) — End-to-end recipes for the 7 most common production use cases.
+- [5-Minute Quickstart](quickstart.md) — Install and run your first query in JS/TS, HTML Checkout, React, MapLibre, CLI, or Self-Hosted API.
+
+### How-To Guides
+- [Checkout Autocomplete, React & MapLibre UI](guides/checkout-and-ui.md) — `<texspace-address-input>`, `<TexspaceAddressInput />`, `useTexspace()`, form autofill, GeoIP proximity, theming, and `TexspaceControl`.
+- [Private Overlays & Serverless Nearby Search](guides/private-overlays-and-nearby.md) — Mount private GeoJSON in browser RAM (`mountGeoJSON`) or pack CSV/GeoJSON into static `TXGO` files (`pack-overlay`) and run relational `"within Xkm of"` queries.
+- [Serverless Spatial Joins & Parallel `enrich()`](guides/serverless-spatial-joins.md) — Pack any GeoJSON polygons (`pack-layer`) into static `TXGL` files and join them with reverse geocoding, IANA timezones, and spatial grid IDs.
+- [Deployment, Caching & Self-Hosting](guides/deployment-and-self-hosting.md) — Cloudflare R2 / S3 CORS setup, zero-egress Cloudflare Workers, `warm()` pre-warming, `texspace serve` + systemd + Docker, `texspace update`, and live `--osm-sync minute`.
+
+### API & Technical Reference
+- [JavaScript & TypeScript SDK Reference](reference/js-sdk.md) — Complete API contract, transports, and TypeScript schemas across `texspace`, `texspace/element`, `texspace/react`, and `texspace/maplibre`.
+- [CLI, HTTP REST API & MCP Server Reference](reference/cli-and-http-api.md) — Every CLI subcommand, Pelias + `?format=compact` REST endpoint, OpenAPI 3.1, `/llms.txt`, and all 9 stdio MCP tools.
+- [Embedded SDKs Reference](reference/embedded-sdks.md) — Rust (`texspace-txg`, `texspace-engine`), Python, DuckDB SQL extension (6 functions), C ABI (`texspace.h`), and iOS/Android mobile packs.
+
+### Architecture & Specifications
+- [Architecture & Spatial-First Geocoding](architecture.md) — How S2 footprint intersection, Hilbert clustering, 4-tier conflation, fuzzy typo rescue, romanization, and GBDT ranking work under the hood.
+- [TXG Binary Format Specification](../TXG_SPEC.md) — Byte-level wire formats (`TXGR`, `TXGS`, `TXGZ`, `TXGL`, `TXGO`) and wire budgets.
+- [Independent Benchmark Reports](../eval/third_party_global_holdout_report.md) — Blind 440-query 5-continent third-party holdout & MESSY STREETS evaluations.

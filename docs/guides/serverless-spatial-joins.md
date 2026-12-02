@@ -53,7 +53,7 @@ texspace pack-layer \
 
 Upload the `.txg` file to Cloudflare R2, S3, GCS, or any static CDN with `Cache-Control: public, max-age=31536000, immutable` and standard Range CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges`).
 
-See the [Deployment & Self-Hosting Guide](deployment-and-self-hosting.md#cors-and-range-headers-for-r2-s3-cdn) for exact copy-paste R2/S3 CORS JSON.
+See the [Deployment & Self-Hosting Guide](deployment-and-self-hosting.md#cors-and-range-headers-for-r2--s3--cdn) for exact copy-paste R2/S3 CORS JSON.
 
 ---
 

@@ -62,15 +62,16 @@ texspace pack-overlay -i stores.csv --name stores -o stores.txg
 
 | Guide / Reference | Covers |
 |---|---|
-| **[Quickstart](docs/quickstart.md)** | 5-minute serverless JS/TS, Checkout UI, React, MapLibre, CLI & self-hosted paths |
-| **[Serverless Spatial Joins (`TXGL` & `enrich`)](docs/guides/serverless-spatial-joins.md)** | Packing GeoJSON polygons into static `.txg` files + parallel `lookupLayer()` / `enrich()` |
-| **[Private Overlays (`TXGO`) & Nearby](docs/guides/private-overlays-and-nearby.md)** | Browser `mountGeoJSON()`, static `pack-overlay`, fused search & `"within Xkm of"` queries |
+| **[Product Use Cases & Blueprints](docs/use-cases.md)** | Checkout verification, store locators, interactive maps, territory joins, private batch/DuckDB, AI MCP agents & offline mobile |
+| **[5-Minute Quickstart](docs/quickstart.md)** | Serverless JS/TS, Checkout UI, React, MapLibre, CLI & self-hosted server paths |
 | **[Checkout UI, React & MapLibre](docs/guides/checkout-and-ui.md)** | `<texspace-address-input>`, `<TexspaceAddressInput />`, `useTexspace()`, GeoIP, autofill & `TexspaceControl` |
+| **[Private Overlays & Nearby Search](docs/guides/private-overlays-and-nearby.md)** | Browser `mountGeoJSON()`, static `pack-overlay` (`TXGO`), fused search & `"within Xkm of"` queries |
+| **[Serverless Spatial Joins & `enrich()`](docs/guides/serverless-spatial-joins.md)** | Packing GeoJSON polygons (`pack-layer` / `TXGL`) + parallel reverse, timezone & territory joins |
 | **[Deployment & Self-Hosting](docs/guides/deployment-and-self-hosting.md)** | R2/S3 CORS & Range headers, Cloudflare Workers R2 binding, `texspace serve`, systemd, Docker & live OSM sync |
 | **[JS / TypeScript SDK Reference](docs/reference/js-sdk.md)** | Complete API contract & TypeScript schemas for all 4 entrypoints |
 | **[CLI, HTTP API & MCP Reference](docs/reference/cli-and-http-api.md)** | Every CLI subcommand, Pelias + compact REST endpoint, OpenAPI 3.1 & 9 MCP tools |
 | **[Embedded SDKs Reference](docs/reference/embedded-sdks.md)** | Rust (`texspace-txg`, `texspace-engine`), Python, DuckDB SQL, C ABI & iOS/Android mobile |
-| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy rescue, conflation & binary specs (`TXGR`/`TXGS`/`TXGZ`/`TXGL`/`TXGO`) |
+| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy rescue, conflation & binary wire formats |
 
 ## Quickstart (Self-Hosted & Offline Mobile)
 

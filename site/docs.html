@@ -616,78 +616,207 @@
 
       <nav id="docs-nav" class="docs-nav">
         <div class="docs-nav-group">
+          <div class="docs-nav-title">Use Cases</div>
+          <a href="#use-cases" data-keywords="use cases product solutions checkout store locator maps enrichment batch ai offline">What You Can Build</a>
+          <a href="#checkout-ui" data-keywords="checkout ecommerce shipping form autofill google places web component react nextjs geoip">Checkout &amp; Verification</a>
+          <a href="#overlays-nearby" data-keywords="store locator logistics warehouse dispatch charger private overlay nearby">Store Locators &amp; Dispatch</a>
+          <a href="#spatial-joins" data-keywords="territory delivery zone census fema flood polygon enrich timezone pip">Territory &amp; Data Enrichment</a>
+          <a href="#mcp-ref" data-keywords="ai agent mcp claude cursor llm tools">AI Agents (MCP)</a>
+          <a href="#embedded-ref" data-keywords="batch csv duckdb sql python rust ios android offline mobile">Batch SQL &amp; Offline Mobile</a>
+        </div>
+
+        <div class="docs-nav-group">
           <div class="docs-nav-title">Getting Started</div>
-          <a href="#overview" data-keywords="intro start serverless planet">Overview</a>
-          <a href="#quickstart" data-keywords="install npm cargo quickstart tutorial">5-Minute Quickstart</a>
-          <a href="#public-assets" data-keywords="cdn r2 shards tz us_states world_countries">Public CDN &amp; Layers</a>
+          <a href="#quickstart" data-keywords="install npm cargo quickstart tutorial 5 minute">5-Minute Quickstart</a>
+          <a href="#public-assets" data-keywords="cdn r2 shards tz us_states world_countries live endpoints">Public CDN &amp; Layers</a>
         </div>
 
         <div class="docs-nav-group">
-          <div class="docs-nav-title">Serverless Guides</div>
-          <a href="#fuzzy-and-verify" data-keywords="typo damerau levenshtein verify deliverability apn">Search, Typos &amp; Verify</a>
-          <a href="#spatial-joins" data-keywords="txgl pip polygon pack-layer enrich lookupLayer census fema">Spatial Joins (TXGL &amp; enrich)</a>
-          <a href="#overlays-nearby" data-keywords="txgo private overlay mountGeoJSON pack-overlay nearby relational radius">Private Overlays &amp; Nearby</a>
-          <a href="#checkout-ui" data-keywords="web component element react nextjs form autofill geoip maplibre">Checkout UI, React &amp; MapLibre</a>
+          <div class="docs-nav-title">Deep-Dive Guides</div>
+          <a href="#fuzzy-and-verify" data-keywords="typo damerau levenshtein verify deliverability apn search">Fuzzy Search &amp; Verify</a>
           <a href="#direct-spatial" data-keywords="s2 h3 geohash plus code tile quadkey dms wkt encodeSpatial parseDirect">Spatial Grids &amp; Direct Parse</a>
-          <a href="#deployment" data-keywords="r2 s3 cors cloudflare worker self-host docker systemd osm sync cache warm">Deployment &amp; Caching</a>
+          <a href="#deployment" data-keywords="r2 s3 cors cloudflare worker self-host docker systemd osm sync cache warm">Deployment &amp; Self-Hosting</a>
         </div>
 
         <div class="docs-nav-group">
-          <div class="docs-nav-title">Reference</div>
+          <div class="docs-nav-title">API &amp; Technical Reference</div>
           <a href="#js-sdk-ref" data-keywords="javascript typescript sdk api methods types transport">JS / TS SDK Reference</a>
           <a href="#cli-ref" data-keywords="cli command pack-layer pack-overlay txg pull update serve">CLI Subcommands</a>
           <a href="#http-api-ref" data-keywords="rest api pelias compact openapi llms.txt geoip timezone batch">HTTP REST API</a>
-          <a href="#mcp-ref" data-keywords="mcp model context protocol claude cursor agent tools">MCP Server (9 Tools)</a>
-          <a href="#embedded-ref" data-keywords="rust python duckdb sql c ffi ios swift android kotlin mobile">Rust, Python, DuckDB &amp; Mobile</a>
-          <a href="#binary-spec" data-keywords="txg txgr txgs txgz txgl txgo binary format architecture">Architecture &amp; TXG Format</a>
+          <a href="#binary-spec" data-keywords="txg txgr txgs txgz txgl txgo binary format architecture">Architecture &amp; TXG Spec</a>
         </div>
       </nav>
     </aside>
 
     <!-- MAIN CONTENT -->
     <main class="docs-main">
-      <div class="docs-hero">
+      <div class="docs-hero" id="overview">
         <div class="docs-eyebrow">Developer Documentation &middot; MIT License</div>
-        <h1>Serverless planet-scale geocoding.</h1>
+        <h1>Build location features without geocoding APIs or servers.</h1>
         <p>
-          Query <strong>450M+ global rooftops</strong>, <strong>IANA timezones</strong>, <strong>custom polygon spatial joins (<code>TXGL</code>)</strong>, <strong>private overlays (<code>TXGO</code> / <code>mountGeoJSON</code>)</strong>, and <strong>relational nearby search</strong> directly from static files over HTTP <code>206 Partial Content</code> Range requests — with zero backend servers and zero per-request fees.
+          Ship checkout address autofill, store locators, interactive maps, territory point-in-polygon enrichment, private batch CSV geocoding, AI agent tools, and offline mobile search — backed by <strong>450M+ global rooftops</strong> with zero API keys, zero customer PII uploaded, and permanent data-storage rights.
         </p>
         <div class="docs-badges">
-          <span class="docs-badge"><strong>94.1% Top-1</strong> serverless holdout (vs Google 93.6%)</span>
-          <span class="docs-badge"><strong>p50 255 KB / 4 RTTs</strong> warm session</span>
-          <span class="docs-badge"><strong>0 runtime deps</strong> (pure-Rust WASM)</span>
-          <span class="docs-badge"><strong>MIT</strong> permanent storage allowed</span>
+          <span class="docs-badge"><strong>$0 / 1M requests</strong> (zero per-call fees)</span>
+          <span class="docs-badge"><strong>Zero PII uploaded</strong> (runs in browser / edge / VPC)</span>
+          <span class="docs-badge"><strong>94.1% Top-1</strong> blind global holdout (vs Google 93.6%)</span>
+          <span class="docs-badge"><strong>MIT License</strong> (cache &amp; store permanently)</span>
         </div>
       </div>
 
-      <!-- OVERVIEW -->
-      <section id="overview" class="docs-section">
-        <h2>Overview</h2>
+      <!-- PRODUCT USE CASES -->
+      <section id="use-cases" class="docs-section">
+        <h2>What Are You Building?</h2>
         <p>
-          <code>texspace</code> runs identically as a <strong>zero-server WebAssembly engine</strong> reading static <code>.txg</code> files over HTTP Range (in browsers, Cloudflare Workers, Node 18+, Deno, Bun) or as a <strong>sub-2ms local mmap SQLite engine</strong> (Rust, CLI, HTTP REST server, stdio MCP server, Python, DuckDB SQL, iOS/Android).
+          Pick your product use case to jump straight to working code, live demos, and deployment guides — whether you want a 3-line frontend drop-in or an embedded sub-2ms backend.
         </p>
 
         <div class="docs-grid">
-          <a href="#quickstart" class="docs-card">
-            <div class="docs-card-k">Tutorial</div>
-            <h4>5-Minute Quickstart</h4>
-            <p>Install <code>npm install texspace</code> and run your first serverless search, verify, enrich, and nearby query.</p>
-          </a>
-          <a href="#spatial-joins" class="docs-card">
-            <div class="docs-card-k">TXGL &middot; PMTiles for PIP</div>
-            <h4>Serverless Spatial Joins</h4>
-            <p>Pack any GeoJSON polygons (Census, FEMA, territories) into one static <code>.txg</code> and join via <code>enrich()</code>.</p>
+          <a href="#checkout-ui" class="docs-card">
+            <div class="docs-card-k">Replaces Google Places &amp; Smarty</div>
+            <h4>E-Commerce Checkout &amp; Address Verification</h4>
+            <p>Drop-in <code>&lt;texspace-address-input&gt;</code> &amp; React component with automatic <code>&lt;form&gt;</code> autofill, rooftop deliverability grading, typo tolerance, and GeoIP proximity.</p>
           </a>
           <a href="#overlays-nearby" class="docs-card">
-            <div class="docs-card-k">TXGO &amp; S2 Hilbert</div>
-            <h4>Private Overlays &amp; Nearby</h4>
-            <p>Mount GeoJSON in RAM or pack CSV stores into <code>TXGO</code>; run <code>"warehouses within 2km of ..."</code>.</p>
+            <div class="docs-card-k">Replaces Algolia GeoSearch &amp; Custom Backends</div>
+            <h4>Store Locators, Logistics &amp; Dispatch</h4>
+            <p>Keep your private stores, warehouses, or EV chargers in browser RAM or your own bucket, and answer <code>"warehouses within 5km of &lt;address&gt;"</code> client-side.</p>
           </a>
           <a href="#checkout-ui" class="docs-card">
-            <div class="docs-card-k">Drop-in UI</div>
-            <h4>Checkout &amp; MapLibre</h4>
-            <p><code>&lt;texspace-address-input&gt;</code>, React <code>&lt;TexspaceAddressInput /&gt;</code>, GeoIP focus &amp; MapLibre control.</p>
+            <div class="docs-card-k">Replaces Mapbox Search &amp; Google Maps JS</div>
+            <h4>Interactive Maps &amp; Location Search</h4>
+            <p>Add a global 450M-rooftop search bar + click-to-reverse to any MapLibre GL + PMTiles map in 3 lines and host it statically for $0/mo.</p>
           </a>
+          <a href="#spatial-joins" class="docs-card">
+            <div class="docs-card-k">Replaces Managed PostGIS PIP APIs</div>
+            <h4>Territory Assignment &amp; Data Enrichment</h4>
+            <p>Enrich coordinates with reverse address, IANA timezone, and custom polygon territories (delivery zones, sales regions, Census tracts, FEMA flood zones) in parallel.</p>
+          </a>
+          <a href="#embedded-ref" class="docs-card">
+            <div class="docs-card-k">Replaces Paid Bulk CSV &amp; ToS-Restricted APIs</div>
+            <h4>Private Batch CSV &amp; Warehouse Analytics</h4>
+            <p>Geocode sensitive customer or healthcare spreadsheets privately in the browser (<code>texspace.dev/batch</code>) or vectorized at scale inside DuckDB SQL &amp; Python.</p>
+          </a>
+          <a href="#mcp-ref" class="docs-card">
+            <div class="docs-card-k">Built for Claude, Cursor &amp; Field Apps</div>
+            <h4>AI Agents (MCP) &amp; Offline Mobile</h4>
+            <p>Expose 9 sub-2ms local spatial tools over stdio MCP with compact JSON, or bundle compact <code>5–35 MB</code> offline metro packs inside iOS &amp; Android apps.</p>
+          </a>
+        </div>
+
+        <h3>End-to-End Use-Case Recipes</h3>
+        <div class="docs-tabs">
+          <div class="docs-tab-bar" role="tablist">
+            <button type="button" class="docs-tab-btn active" role="tab" aria-selected="true">Checkout Form</button>
+            <button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Store Locator</button>
+            <button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Territory Enrich</button>
+            <button type="button" class="docs-tab-btn" role="tab" aria-selected="false">MapLibre Map</button>
+            <button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Batch / DuckDB</button>
+            <button type="button" class="docs-tab-btn" role="tab" aria-selected="false">AI Agent (MCP)</button>
+          </div>
+
+          <div class="docs-tab-panel">
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>Checkout Autocomplete + Verification (Plain HTML or React · Live Demo: /checkout)</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>&lt;script type="module" src="https://cdn.jsdelivr.net/npm/texspace/element.js"&gt;&lt;/script&gt;
+
+&lt;form id="shipping"&gt;
+  &lt;!-- Automatically biases to visitor's city via GeoIP, verifies rooftop deliverability,
+       catches wrong cities/typos, and autofills all sibling inputs below --&gt;
+  &lt;texspace-address-input name="street" verify placeholder="Shipping address..."&gt;&lt;/texspace-address-input&gt;
+  &lt;input name="apt" autocomplete="shipping address-line2" placeholder="Apt / Suite" /&gt;
+  &lt;input name="city" autocomplete="shipping address-level2" placeholder="City" /&gt;
+  &lt;input name="state" autocomplete="shipping address-level1" placeholder="State / Region" /&gt;
+  &lt;input name="zip" autocomplete="shipping postal-code" placeholder="Postal code" /&gt;
+  &lt;input name="country" autocomplete="shipping country-name" placeholder="Country" /&gt;
+&lt;/form&gt;</pre>
+            </div>
+          </div>
+
+          <div class="docs-tab-panel" hidden>
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>Store Locator &amp; Nearest Warehouse Dispatch (Zero Backend Servers)</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>import { Texspace } from "texspace";
+
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+
+// Mount your private stores/warehouses in RAM (or pass `overlays: ["https://cdn.../stores.txg"]`)
+geo.mountGeoJSON("acme", myWarehousesGeoJSON);
+
+// Customer enters any address (even misspelled) -&gt; nearest depots with distance &amp; bearing
+const res = await geo.nearby("warehouses within 5km of 4865 Mision St, San Francisco, CA 94112", {
+  limit: 5,
+});
+console.log(res.results[0]); // { name, distance_m, bearing_deg, properties: { dock_doors: 12 } }</pre>
+            </div>
+          </div>
+
+          <div class="docs-tab-panel" hidden>
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>Territory Assignment, Timezone &amp; Flood/Census Enrichment in One Parallel Call</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>import { Texspace } from "texspace";
+
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+
+// Pack any GeoJSON polygons once: `texspace pack-layer -i territories.geojson --name territories -o territories.txg`
+const profile = await geo.enrich(37.72047, -122.43765, {
+  reverse: true,
+  timezone: true,
+  spatial: true,
+  layers: ["layers/us_states.txg", "layers/world_countries.txg", "https://cdn.example.com/territories.txg"],
+});
+// -&gt; { reverse, timezone: "America/Los_Angeles", layers: { us_states: ["California"], territories: [...] } }</pre>
+            </div>
+          </div>
+
+          <div class="docs-tab-panel" hidden>
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>Global MapLibre GL + PMTiles Map with Click-to-Reverse ($0 Hosting)</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>import maplibregl from "maplibre-gl";
+import { TexspaceControl } from "texspace/maplibre";
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [-122.4194, 37.7749],
+  zoom: 12,
+});
+map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+  maplibre: maplibregl,
+  reverseOnClick: true,
+}), "top-left");</pre>
+            </div>
+          </div>
+
+          <div class="docs-tab-panel" hidden>
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>Private Browser Batch CSV (/batch) or Vectorized DuckDB SQL Analytics</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>-- DuckDB SQL: geocode millions of rows locally across all CPU cores (MIT — store permanently)
+LOAD 'texspace.duckdb_extension';
+
+SELECT id, address, g.label, g.lat, g.lon, g.match_level, g.confidence, g.apn
+FROM (
+  SELECT id, address, texspace_geocode('data/global', address) AS g
+  FROM read_csv('customers.csv')
+);</pre>
+            </div>
+          </div>
+
+          <div class="docs-tab-panel" hidden>
+            <div class="docs-code-block">
+              <div class="docs-code-hdr"><span>AI Agents via Native Stdio MCP Server (9 Read-Only Spatial Tools)</span><button type="button" class="docs-copy-btn">Copy</button></div>
+<pre>{
+  "mcpServers": {
+    "texspace": {
+      "command": "texspace",
+      "args": ["mcp", "--db", "/path/to/texspace_data"]
+    }
+  }
+}
+// Exposes geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete,
+// geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, and index_info.</pre>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1302,25 +1431,26 @@ texspace pull --mobile --near 37.7749,-122.4194 --out data/mobile
     <aside class="docs-toc" aria-label="On this page">
       <div class="docs-toc-title">On this page</div>
       <nav id="docs-toc">
-        <a href="#overview">Overview</a>
+        <a href="#use-cases">What You Can Build</a>
         <a href="#quickstart">5-Minute Quickstart</a>
         <a href="#public-assets">Public CDN &amp; Layers</a>
-        <a href="#fuzzy-and-verify">Search, Typos &amp; Verify</a>
-        <a href="#spatial-joins">Spatial Joins (TXGL)</a>
-        <a href="#overlays-nearby">Private Overlays &amp; Nearby</a>
+        <a href="#fuzzy-and-verify">Fuzzy Search &amp; Verify</a>
+        <a href="#spatial-joins">Territory &amp; Spatial Joins</a>
+        <a href="#overlays-nearby">Store Locators &amp; Nearby</a>
         <a href="#checkout-ui">Checkout UI &amp; MapLibre</a>
         <a href="#direct-spatial">Spatial Grids &amp; Direct Parse</a>
-        <a href="#deployment">Deployment &amp; Caching</a>
+        <a href="#deployment">Deployment &amp; Self-Hosting</a>
         <a href="#js-sdk-ref">JS / TS SDK Reference</a>
         <a href="#cli-ref">CLI Subcommands</a>
         <a href="#http-api-ref">HTTP REST API</a>
         <a href="#mcp-ref">MCP Server</a>
-        <a href="#embedded-ref">Embedded SDKs</a>
+        <a href="#embedded-ref">Batch, DuckDB &amp; Mobile</a>
         <a href="#binary-spec">Architecture &amp; TXG Spec</a>
       </nav>
 
       <div class="docs-toc-links">
         <div class="docs-toc-title">Resources</div>
+        <a href="https://github.com/nside/texspace/blob/main/docs/use-cases.md" target="_blank" rel="noopener">Use-Case Blueprints</a>
         <a href="https://github.com/nside/texspace/tree/main/docs" target="_blank" rel="noopener">Markdown Docs (GitHub)</a>
         <a href="https://github.com/nside/texspace/blob/main/TXG_SPEC.md" target="_blank" rel="noopener">TXG v2 Binary Spec</a>
         <a href="https://api.texspace.dev/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1 JSON</a>
