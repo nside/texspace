@@ -4,6 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import { Texspace, TexspaceOffline } from "./index.js";
 import { TexspaceControl } from "./maplibre.js";
+import {
+  TexspaceAddressInputElement,
+  autofillFormFields,
+  defineTexspaceAddressInput,
+  extractAddressDetail,
+} from "./element.js";
 
 const planetDir = path.resolve("../data/txg_planet_v2");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
@@ -139,6 +145,44 @@ try {
   assert.equal(warmAborted.warmed, 0);
   assert.equal(warmAborted.skipped, 1);
   console.log("  [OK] Warm API   :", warmedQc.results[0].label, `(${warmedQc.elapsed_ms} ms, 0 extra HTTP reqs after warm)`);
+
+  // Verify `<texspace-address-input>` Web Component SSR safety + structured checkout autofill extraction
+  assert.equal(typeof TexspaceAddressInputElement, "function");
+  assert.equal(defineTexspaceAddressInput(), false); // No DOM in Node -> SSR safe
+  const sfSearch = await geo.search("4865 Mission St Apt 4B, San Francisco, CA 94112", { limit: 1 });
+  const detail = extractAddressDetail(sfSearch.results[0], ver);
+  assert.equal(detail.addressLine1, "4865 Mission Street");
+  assert.equal(detail.addressLine2, "Apt 4B");
+  assert.equal(detail.city, "San Francisco");
+  assert.equal(detail.region, "California");
+  assert.equal(detail.postcode, "94112");
+  assert.equal(detail.country, "United States");
+  assert.equal(detail.apn, "6272-015B");
+  assert.equal(detail.deliverable, true);
+  assert.equal(detail.verified, true);
+  // Verify autofillFormFields populates mock form controls and emits input + change events
+  const mockFields = [
+    { attr: { autocomplete: "shipping address-level2" }, value: "", events: [] },
+    { attr: { autocomplete: "postal-code" }, value: "", events: [] },
+    { attr: { "data-texspace": "address-line2" }, value: "", events: [] },
+    { attr: { "data-texspace": "apn" }, value: "", events: [] },
+  ].map((f) => ({
+    tagName: "INPUT",
+    disabled: false,
+    readOnly: false,
+    value: "",
+    events: f.events,
+    getAttribute: (k) => f.attr[k] || null,
+    dispatchEvent: (ev) => f.events.push(ev.type),
+  }));
+  const filledCount = autofillFormFields({ querySelectorAll: () => mockFields }, detail);
+  assert.equal(filledCount, 4);
+  assert.equal(mockFields[0].value, "San Francisco");
+  assert.equal(mockFields[1].value, "94112");
+  assert.equal(mockFields[2].value, "Apt 4B");
+  assert.equal(mockFields[3].value, "6272-015B");
+  assert.deepEqual(mockFields[0].events, ["input", "change"]);
+  console.log("  [OK] Element API:", `${detail.addressLine1} ${detail.addressLine2}, ${detail.city} ${detail.postcode} (deliverable=${detail.deliverable}, filled=${filledCount})`);
 
   console.log(`  Cache stats: ${JSON.stringify(geo.cacheStats())} | HTTP 206 total: ${totalReqs} reqs, ${(totalBytes/1024).toFixed(0)} KB`);
   geo.free();

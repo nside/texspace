@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free Serverless Address Autocomplete (Web Component &amp; React) — texspace</title>
+  <meta name="description" content="Drop-in Google Places Autocomplete alternative for checkout forms. Native &lt;texspace-address-input&gt; Web Component and React wrapper powered by 450M global rooftops in WebAssembly — $0/mo, zero API keys, zero customer PII uploaded." />
+  <meta name="keywords" content="google places autocomplete alternative, free address autocomplete react, address autocomplete web component, checkout address autofill, private address verification, serverless geocoder, open source places autocomplete" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/checkout" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/checkout" />
+  <meta property="og:title" content="Free Serverless Address Autocomplete — Web Component &amp; React ($0/mo)" />
+  <meta property="og:description" content="Replace Google Places Autocomplete in 3 lines of HTML or React. 450M global rooftops queried directly in the browser via HTTP 206 Range requests — $0/mo, 0 servers, 0 PII sent to third parties." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css?v=9" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "texspace Address Autocomplete (<texspace-address-input> & React)",
+    "url": "https://texspace.dev/checkout",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Web",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "description": "Zero-dependency Web Component and React wrapper for global checkout address autocomplete, automatic form autofill, and rooftop deliverability verification powered by pure-Rust WebAssembly and HTTP 206 Range requests."
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How does texspace address autocomplete cost $0 with no API key?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Instead of calling a billed Places API server on every keystroke, <texspace-address-input> runs a pure-Rust WebAssembly engine directly in the browser and fetches compact 16-32 KB compressed index blocks from static .txg files on CDN/R2 via HTTP 206 Partial Content Range requests."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does it work with React, Next.js, Vue, Svelte, and plain HTML?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. texspace/element ships a standard zero-dependency Custom Element (<texspace-address-input>) that works in plain HTML, Vue, Svelte, Astro, Shopify, Webflow, Rails, and Django. texspace/react adds a thin SSR-safe typed React wrapper (<TexspaceAddressInput />) and useTexspace() hook."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Are we allowed to store the geocoded lat/lon and address in our own database?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Unlike Google Maps Platform and Mapbox Search ToS which restrict storing or caching geocoded coordinates, texspace is MIT-licensed and built on open civic and OSM/Overture datasets so you can store normalized addresses, coordinates, and parcel APNs permanently."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is customer address PII sent to any third-party geocoding server?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Your customer's typed street address is tokenized and matched locally inside browser WebAssembly RAM. The network layer only fetches anonymous static shard byte ranges from CDN."
+        }
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    .ck-hero { padding: 40px 0 28px; border-bottom: 1px solid var(--border); }
+    .ck-hero h1 { font-size: clamp(1.8rem, 3.2vw, 2.5rem); line-height: 1.12; letter-spacing: -0.03em; margin: 0 0 12px; }
+    .ck-lead { color: var(--fg-muted); max-width: 780px; font-size: 1.02rem; line-height: 1.55; margin: 0 0 18px; }
+    .ck-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .ck-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--fg-muted);
+    }
+    .ck-pill-green { border-color: rgba(16,185,129,0.4); color: #34d399; background: rgba(16,185,129,0.09); }
+    .ck-pill-blue { border-color: rgba(56,189,248,0.4); color: #38bdf8; background: rgba(56,189,248,0.09); }
+
+    .ck-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 20px; align-items: start; margin-top: 22px; }
+    @media (max-width: 960px) { .ck-grid { grid-template-columns: 1fr; } }
+
+    .ck-card {
+      background: var(--bg-elev, #11151c);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .ck-card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .ck-card-title { font-size: 15px; font-weight: 600; color: #f8fafc; margin: 0; }
+    .ck-card-sub { font-size: 11.5px; color: var(--fg-muted); }
+
+    .sample-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; align-items: center; }
+    .sample-lbl { font-size: 11px; color: var(--fg-muted); margin-right: 2px; }
+    .sample-btn {
+      border: 1px solid var(--border); background: #0c1017; color: #cbd5e1;
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .sample-btn:hover, .sample-btn.active { border-color: #38bdf8; color: #fff; background: rgba(56,189,248,0.12); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-full { grid-column: 1 / -1; }
+    @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
+
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11.5px; color: #94a3b8; font-weight: 500; display: flex; justify-content: space-between; }
+    .field label code { font-size: 10.5px; color: #64748b; }
+    .field input {
+      width: 100%; box-sizing: border-box;
+      background: #0b0f17; color: #f1f5f9;
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 13.5px; font-family: inherit;
+      outline: none; transition: border-color 0.18s, box-shadow 0.18s, background 0.25s;
+    }
+    .field input:focus { border-color: #38bdf8; }
+    .field input.flash {
+      border-color: rgba(16, 185, 129, 0.75);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    texspace-address-input {
+      --tx-bg: #0b0f17;
+      --tx-bg-hover: #172133;
+      --tx-border: #263244;
+      --tx-border-focus: #38bdf8;
+      --tx-fg: #f1f5f9;
+      --tx-muted: #94a3b8;
+      --tx-accent: #38bdf8;
+      --tx-radius: 8px;
+      --tx-height: 42px;
+    }
+
+    .verify-box {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0f17;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .verify-box.ok { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.06); }
+    .verify-box.warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.06); }
+    .verify-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .v-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 6px;
+    }
+    .v-badge.ok { background: rgba(16,185,129,0.18); color: #34d399; }
+    .v-badge.warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .v-badge.idle { background: rgba(148,163,184,0.14); color: #94a3b8; }
+    .verify-meta { display: flex; flex-wrap: wrap; gap: 10px; color: #94a3b8; font-size: 11.5px; }
+    .verify-meta strong { color: #e2e8f0; font-weight: 500; }
+    .verify-lines {
+      margin: 0; padding: 8px 10px; border-radius: 6px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      color: #cbd5e1; font-size: 12px; line-height: 1.5; white-space: pre-line;
+    }
+
+    .form-actions {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-top: 14px; flex-wrap: wrap;
+    }
+    .btn-ghost {
+      background: transparent; color: #cbd5e1; border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 7px; font-size: 12.5px; cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: #38bdf8; color: #fff; }
+
+    .snippet-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .snip-tab {
+      border: 1px solid var(--border); background: #0c1017; color: #94a3b8;
+      padding: 6px 11px; border-radius: 7px; font-size: 12px; cursor: pointer;
+    }
+    .snip-tab.active { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,0.1); }
+    .snip-pane { display: none; position: relative; }
+    .snip-pane.active { display: block; }
+    .snip-pre {
+      margin: 0; padding: 14px; border-radius: 8px;
+      background: #080b11; border: 1px solid var(--border);
+      color: #e2e8f0; font-size: 12px; line-height: 1.55;
+      overflow-x: auto; max-height: 310px;
+    }
+    .snip-copy {
+      position: absolute; top: 8px; right: 8px;
+      border: 1px solid var(--border); background: #111722; color: #cbd5e1;
+      padding: 4px 9px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    }
+    .snip-copy:hover { border-color: #38bdf8; color: #fff; }
+
+    .calc-box {
+      margin-top: 16px; padding: 16px; border-radius: 10px;
+      background: #0b0f17; border: 1px solid var(--border);
+    }
+    .calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+    .calc-head h3 { margin: 0; font-size: 13.5px; color: #f8fafc; }
+    .calc-vol { font-size: 13px; color: #38bdf8; font-weight: 600; }
+    .calc-slider { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .calc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    @media (max-width: 560px) { .calc-grid { grid-template-columns: 1fr; } }
+    .calc-item { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #11151c; }
+    .calc-item.win { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.07); }
+    .calc-vendor { font-size: 11px; color: #94a3b8; margin-bottom: 3px; }
+    .calc-price { font-size: 17px; font-weight: 700; color: #f8fafc; }
+    .calc-item.win .calc-price { color: #34d399; }
+    .calc-note { font-size: 10.5px; color: #64748b; margin-top: 3px; line-height: 1.35; }
+
+    .seo-section { padding: 44px 0; border-bottom: 1px solid var(--border); }
+    .seo-section h2 { font-size: 1.45rem; letter-spacing: -0.02em; margin: 0 0 12px; }
+    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; }
+    table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.cmp-tbl th, table.cmp-tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    table.cmp-tbl th { background: #111722; color: #cbd5e1; }
+    table.cmp-tbl td.win { color: #34d399; font-weight: 600; }
+    .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
+    .faq-item { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: #f8fafc; }
+    .faq-item p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">texspace</span>
+        <span class="brand-ver mono">checkout ui</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/">Overview</a>
+        <a href="/checkout" style="color:#38bdf8;">Checkout UI</a>
+        <a href="/batch">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="ck-hero">
+      <div class="wrap">
+        <div class="ck-pills mono">
+          <span class="ck-pill ck-pill-green">&#10003; $0 / Month &middot; 0 API Keys</span>
+          <span class="ck-pill ck-pill-blue">&lt;texspace-address-input&gt; + React</span>
+          <span class="ck-pill">0 Customer PII Uploaded &middot; MIT Permanent Storage</span>
+        </div>
+        <h1>Serverless Checkout Address Autocomplete</h1>
+        <p class="ck-lead">
+          Drop-in replacement for Google Places Autocomplete. One zero-dependency Web Component (or React wrapper) queries <strong>450M global rooftops</strong> directly inside the browser over static HTTP 206 Range requests &mdash; auto-filling shipping fields, extracting apartment units, and verifying deliverability with zero backend servers.
+        </p>
+
+        <div class="ck-grid">
+          <!-- LEFT: LIVE INTERACTIVE CHECKOUT FORM -->
+          <div class="ck-card">
+            <div class="ck-card-head">
+              <div>
+                <h2 class="ck-card-title">Live Shipping Address Form</h2>
+                <div class="ck-card-sub mono" id="ck-telemetry">Powered by real &lt;texspace-address-input verify autofill&gt; &middot; Open DevTools Network tab</div>
+              </div>
+            </div>
+
+            <div class="sample-row" id="ck-samples" aria-label="Try pre-warmed checkout examples">
+              <span class="sample-lbl mono">Try:</span>
+              <button type="button" class="sample-btn" data-q="4865 Mission St Apt 4B, San Francisco, CA 94112">SF Parcel + Apt 4B</button>
+              <button type="button" class="sample-btn" data-q="4865 Mission St Apt 4B 94112 Oakland">Wrong City Rescue</button>
+              <button type="button" class="sample-btn" data-q="10 Downing Street, London, SW1A 2AA">London UK</button>
+              <button type="button" class="sample-btn" data-q="2750 Middlefield Rd, Palo Alto, CA 94306">Palo Alto US</button>
+              <button type="button" class="sample-btn" data-q="H3B 2Y5">Postcode Warning</button>
+            </div>
+
+            <form id="checkout-form" autocomplete="on" novalidate>
+              <div class="form-grid">
+                <div class="field form-full">
+                  <label for="addr-el">
+                    <span>Street Address</span>
+                    <code class="mono">&lt;texspace-address-input verify autofill&gt;</code>
+                  </label>
+                  <texspace-address-input
+                    id="addr-el"
+                    name="street"
+                    theme="dark"
+                    verify
+                    autofill="true"
+                    placeholder="Type any global address (e.g. 4865 Mission St Apt 4B, SF)..."
+                    aria-label="Street address"
+                  ></texspace-address-input>
+                </div>
+
+                <div class="field form-full">
+                  <label for="f-unit">
+                    <span>Apartment, Suite, Unit</span>
+                    <code class="mono">autocomplete="address-line2"</code>
+                  </label>
+                  <input id="f-unit" name="unit" type="text" autocomplete="shipping address-line2" placeholder="Apt 4B (auto-extracted)" />
+                </div>
+
+                <div class="field">
+                  <label for="f-city">
+                    <span>City</span>
+                    <code class="mono">address-level2</code>
+                  </label>
+                  <input id="f-city" name="city" type="text" autocomplete="shipping address-level2" placeholder="San Francisco" />
+                </div>
+
+                <div class="field">
+                  <label for="f-region">
+                    <span>State / Region</span>
+                    <code class="mono">address-level1</code>
+                  </label>
+                  <input id="f-region" name="region" type="text" autocomplete="shipping address-level1" placeholder="California" />
+                </div>
+
+                <div class="field">
+                  <label for="f-zip">
+                    <span>Postal Code</span>
+                    <code class="mono">postal-code</code>
+                  </label>
+                  <input id="f-zip" name="postcode" type="text" autocomplete="shipping postal-code" placeholder="94112" />
+                </div>
+
+                <div class="field">
+                  <label for="f-country">
+                    <span>Country</span>
+                    <code class="mono">country-name</code>
+                  </label>
+                  <input id="f-country" name="country" type="text" autocomplete="shipping country-name" placeholder="United States" />
+                </div>
+              </div>
+
+              <div class="verify-box" id="verify-box" aria-live="polite">
+                <div class="verify-top">
+                  <span class="v-badge idle mono" id="v-badge">Waiting for address selection</span>
+                  <span class="mono" id="v-stats" style="font-size:11px;color:#94a3b8;">0 API calls &middot; 0 PII uploaded</span>
+                </div>
+                <div class="verify-meta mono" id="v-meta">
+                  Type an address or click a sample pill above to test instant autofill &amp; deliverability verification.
+                </div>
+                <pre class="verify-lines mono" id="v-lines" style="display:none;"></pre>
+              </div>
+
+              <div class="form-actions">
+                <span class="mono" style="font-size:11.5px;color:#64748b;" id="form-note">Autofills standard HTML autocomplete inputs + fires <code style="color:#94a3b8;">texspace:select</code></span>
+                <button type="button" class="btn-ghost" id="btn-reset">Reset Form</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- RIGHT: DROP-IN CODE + LIVE COST CALCULATOR -->
+          <div class="ck-card">
+            <div class="ck-card-head">
+              <div>
+                <h2 class="ck-card-title">3-Line Drop-In Integration</h2>
+                <div class="ck-card-sub mono">Zero backend &middot; Zero bundler required &middot; SSR-safe</div>
+              </div>
+            </div>
+
+            <div class="snippet-tabs" role="tablist">
+              <button type="button" class="snip-tab active" data-snip="html">HTML Web Component</button>
+              <button type="button" class="snip-tab" data-snip="react">React / Next.js</button>
+              <button type="button" class="snip-tab" data-snip="payload">Live Event JSON</button>
+            </div>
+
+            <div class="snip-pane active" id="snip-html">
+              <button type="button" class="snip-copy" data-copy-target="code-html">Copy</button>
+<pre class="snip-pre mono" id="code-html">&lt;!-- Works in plain HTML, Shopify, Webflow, Rails, Vue, Svelte --&gt;
+&lt;script type="module" src="https://cdn.jsdelivr.net/npm/texspace/element.js"&gt;&lt;/script&gt;
+
+&lt;form&gt;
+  &lt;texspace-address-input name="street" verify autofill&gt;&lt;/texspace-address-input&gt;
+  &lt;input name="unit"    autocomplete="address-line2" /&gt;
+  &lt;input name="city"    autocomplete="address-level2" /&gt;
+  &lt;input name="state"   autocomplete="address-level1" /&gt;
+  &lt;input name="zip"     autocomplete="postal-code" /&gt;
+  &lt;input name="country" autocomplete="country-name" /&gt;
+&lt;/form&gt;</pre>
+            </div>
+
+            <div class="snip-pane" id="snip-react">
+              <button type="button" class="snip-copy" data-copy-target="code-react">Copy</button>
+<pre class="snip-pre mono" id="code-react">// npm install texspace
+import { TexspaceAddressInput, type TexspaceAddressDetail } from "texspace/react";
+
+export function CheckoutForm() {
+  const onSelect = (addr: TexspaceAddressDetail) =&gt; {
+    console.log(addr.addressLine1, addr.city, addr.postcode, addr.deliverable);
+  };
+
+  return (
+    &lt;form&gt;
+      &lt;TexspaceAddressInput verify onSelect={onSelect} placeholder="Shipping address..." /&gt;
+      &lt;input name="unit"    autoComplete="address-line2" /&gt;
+      &lt;input name="city"    autoComplete="address-level2" /&gt;
+      &lt;input name="state"   autoComplete="address-level1" /&gt;
+      &lt;input name="zip"     autoComplete="postal-code" /&gt;
+      &lt;input name="country" autoComplete="country-name" /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+            </div>
+
+            <div class="snip-pane" id="snip-payload">
+              <button type="button" class="snip-copy" data-copy-target="code-payload">Copy</button>
+<pre class="snip-pre mono" id="code-payload">// Select an address in the form on the left to inspect `event.detail`...</pre>
+            </div>
+
+            <!-- INTERACTIVE COST & TOS SAVINGS CALCULATOR -->
+            <div class="calc-box">
+              <div class="calc-head">
+                <h3>Monthly Checkout Cost Comparison</h3>
+                <span class="calc-vol mono" id="calc-vol">100,000 checkouts / mo</span>
+              </div>
+              <input id="calc-slider" class="calc-slider" type="range" min="0" max="6" step="1" value="3" aria-label="Monthly checkout sessions" />
+              <div class="calc-grid">
+                <div class="calc-item win">
+                  <div class="calc-vendor mono">texspace (MIT)</div>
+                  <div class="calc-price mono" id="p-tex">$0 / mo</div>
+                  <div class="calc-note">0 API keys &middot; store lat/lon forever &middot; 0 PII sent</div>
+                </div>
+                <div class="calc-item">
+                  <div class="calc-vendor mono">Google Places</div>
+                  <div class="calc-price mono" id="p-google">$1,700 / mo</div>
+                  <div class="calc-note">$17 / 1k sessions &middot; ToS bans storing lat/lon</div>
+                </div>
+                <div class="calc-item">
+                  <div class="calc-vendor mono">Mapbox Autofill</div>
+                  <div class="calc-price mono" id="p-mapbox">$500 / mo</div>
+                  <div class="calc-note">$5 / 1k permanent &middot; API key exposed client-side</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEO COMPARISON & FAQ -->
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Why developers switch from Google Places Autocomplete</h2>
+        <div class="cmp-wrap">
+          <table class="cmp-tbl">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>texspace (&lt;texspace-address-input&gt;)</th>
+                <th>Google Places Autocomplete</th>
+                <th>Mapbox Autofill</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Monthly price (100k checkouts)</td>
+                <td class="win">$0 / month (MIT, self-hostable on S3/R2)</td>
+                <td>~$1,700 / month ($17 / 1k sessions)</td>
+                <td>~$500 / month (permanent)</td>
+              </tr>
+              <tr>
+                <td>Store coordinates in your DB</td>
+                <td class="win">Yes &mdash; permanently allowed</td>
+                <td>Prohibited by Terms of Service</td>
+                <td>Restricted unless paying permanent tier</td>
+              </tr>
+              <tr>
+                <td>Customer PII sent to 3rd party</td>
+                <td class="win">Zero (matched inside browser WASM)</td>
+                <td>Every keystroke sent to Google</td>
+                <td>Every keystroke sent to Mapbox</td>
+              </tr>
+              <tr>
+                <td>Framework compatibility</td>
+                <td class="win">Native Web Component + React wrapper</td>
+                <td>Custom JS loader + API key billing</td>
+                <td>React / JS SDK + access token</td>
+              </tr>
+              <tr>
+                <td>Deliverability &amp; wrong-city rescue</td>
+                <td class="win">Built-in (S2 spatial join + parcel APNs)</td>
+                <td>Separate Address Validation API ($17/1k)</td>
+                <td>Basic match confidence</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Frequently asked questions</h2>
+        <div class="faq-grid">
+          <div class="faq-item">
+            <h3>How does it run with zero backend servers?</h3>
+            <p>
+              <code>&lt;texspace-address-input&gt;</code> compiles our pure-Rust spatial geocoder to WebAssembly and fetches only the 16&ndash;32 KB compressed index blocks needed from static <code>.txg</code> files via HTTP <code>206 Partial Content</code> Range requests &mdash; the same pattern as PMTiles.
+            </p>
+          </div>
+          <div class="faq-item">
+            <h3>Can I self-host the static index on my own S3 or R2 bucket?</h3>
+            <p>
+              Yes. Point <code>src="https://your-cdn.example.com/txg/v2"</code> (or a single regional shard like <code>us_ca.txg</code>) to any static bucket that supports HTTP Range requests and CORS. Zero compute required.
+            </p>
+          </div>
+          <div class="faq-item">
+            <h3>Does autofill work with React Hook Form, Formik, and Vue?</h3>
+            <p>
+              Yes. <code>autofillFormFields()</code> uses the native HTML input value setter and dispatches bubbling <code>input</code> and <code>change</code> events, plus <code>texspace/react</code> delivers the full structured object directly to your <code>onSelect</code> callback.
+            </p>
+          </div>
+          <div class="faq-item">
+            <h3>Need to geocode an existing CSV of addresses too?</h3>
+            <p>
+              Try the zero-upload <a href="/batch" style="color:#38bdf8;">Browser Batch CSV Geocoder</a> on <code>texspace.dev/batch</code> to enrich spreadsheets with coordinates, S2/H3 cells, GeoJSON boundaries, and IANA timezones locally in RAM.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; MIT License &middot; Serverless checkout address autocomplete powered by pure-Rust WebAssembly + static TXG v2 HTTP 206 Range requests.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/checkout">/checkout</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="/openapi.json">/openapi.json</a>
+        <a href="/llms.txt">/llms.txt</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./assets/checkout.js?v=1"></script>
+</body>
+</html>

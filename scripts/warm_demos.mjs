@@ -26,11 +26,12 @@ const MODE = args.get("mode") || "full";
 const INCLUDE_API = args.get("include-api") === "true";
 const STRICT = args.get("strict") !== "false";
 
-// Interactive demo chips from `https://nside.github.io/texspace/` & `https://texspace.dev/`
+// Interactive demo chips from `https://nside.github.io/texspace/`, `https://texspace.dev/`, & `https://texspace.dev/checkout`
 const QUICK_SEARCH_DEMOS = [
   { q: "10 Downing Street, London, SW1A 2AA", expect: "london" },
   { q: "4865 Mission St Apt 4B, San Francisco, CA 94112", expect: "san francisco" },
   { q: "4865 Mission St Apt 4B 94112 Oakland", expect: "san francisco" },
+  { q: "2750 Middlefield Rd, Palo Alto, CA 94306", expect: "palo alto" },
   { q: "California", expect: "california" },
   { q: "France", expect: "france" },
   { q: "YUL", expect: "trudeau" },
@@ -39,7 +40,6 @@ const QUICK_SEARCH_DEMOS = [
 
 // Additional sample CSV rows from `https://texspace.dev/batch`
 const BATCH_SEARCH_DEMOS = [
-  { q: "2750 Middlefield Rd, Palo Alto, CA 94306", expect: "palo alto" },
   { q: "1735 Market St, Philadelphia, PA 19103", expect: "market" },
   { q: "11350 W Civic Center Dr, Avondale, AZ 85323", expect: "avondale" },
   { q: "1012 JS", expect: "1012js" },

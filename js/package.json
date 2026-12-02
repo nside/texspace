@@ -16,13 +16,33 @@
       "types": "./maplibre.d.ts",
       "import": "./maplibre.js"
     },
+    "./element": {
+      "types": "./element.d.ts",
+      "import": "./element.js"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "import": "./react.js"
+    },
     "./wasm/*": "./wasm/*"
+  },
+  "peerDependencies": {
+    "react": ">=17.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "files": [
     "index.js",
     "index.d.ts",
     "maplibre.js",
     "maplibre.d.ts",
+    "element.js",
+    "element.d.ts",
+    "react.js",
+    "react.d.ts",
     "README.md",
     "wasm/texspace_wasm.js",
     "wasm/texspace_wasm.d.ts",

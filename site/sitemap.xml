@@ -7,6 +7,12 @@
     <priority>1.0</priority>
   </url>
   <url>
+    <loc>https://texspace.dev/checkout</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
     <loc>https://texspace.dev/batch</loc>
     <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>

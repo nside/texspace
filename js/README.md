@@ -41,6 +41,53 @@ Call `geo.prefetch(lat, lon)` on page load or map mount to pre-warm `router.txg`
 await geo.prefetch(37.7749, -122.4194); // warms router.txg + us_ca.txg root & macro polygons
 ```
 
+## Checkout Address Autocomplete Web Component (`texspace/element`)
+
+Zero-dependency `<texspace-address-input>` Custom Element — drop-in replacement for Google Places Autocomplete ($0/mo, 0 API keys, 0 customer PII uploaded). Automatically fills sibling `<input autocomplete="address-level2" | "address-level1" | "postal-code" | "country-name">` fields in any `<form>`:
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/texspace/element.js"></script>
+
+<form>
+  <texspace-address-input name="street" verify placeholder="Start typing your address..."></texspace-address-input>
+  <input name="apt" autocomplete="address-line2" placeholder="Apt / Suite" />
+  <input name="city" autocomplete="address-level2" placeholder="City" />
+  <input name="state" autocomplete="address-level1" placeholder="State / Region" />
+  <input name="zip" autocomplete="postal-code" placeholder="Postal code" />
+  <input name="country" autocomplete="country-name" placeholder="Country" />
+</form>
+
+<script>
+  document.querySelector("texspace-address-input").addEventListener("texspace:select", (e) => {
+    console.log(e.detail); // { addressLine1, addressLine2, city, region, postcode, country, lat, lon, deliverable, apn }
+  });
+</script>
+```
+
+## React / Next.js Component & Hook (`texspace/react`)
+
+SSR-safe typed wrapper around `<texspace-address-input>` + `useTexspace()` hook (optional `react` peer dep, zero runtime overhead):
+
+```tsx
+import { TexspaceAddressInput, type TexspaceAddressDetail } from "texspace/react";
+
+export function ShippingForm() {
+  const handleSelect = (addr: TexspaceAddressDetail) => {
+    console.log(addr.addressLine1, addr.city, addr.postcode, addr.deliverable, addr.lat, addr.lon);
+  };
+
+  return (
+    <form>
+      <TexspaceAddressInput verify onSelect={handleSelect} placeholder="Shipping address..." />
+      <input name="city" autoComplete="address-level2" />
+      <input name="state" autoComplete="address-level1" />
+      <input name="zip" autoComplete="postal-code" />
+      <input name="country" autoComplete="country-name" />
+    </form>
+  );
+}
+```
+
 ## MapLibre GL + PMTiles Drop-in Control (`texspace/maplibre`)
 
 100% serverless global vector map + 427M-rooftop geocoder in 3 lines (zero API keys, zero backend servers, zero external CSS):

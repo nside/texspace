@@ -1,0 +1,727 @@
+/**
+ * `texspace` — Serverless planet-scale geocoding SDK for Browsers, Cloudflare Workers, Node, Deno, and Bun.
+ *
+ * Zero runtime npm dependencies. Powered by pure-Rust WebAssembly (`texspace_wasm_bg.wasm`)
+ * querying static `.txg` archives over HTTP `206 Partial Content` Range requests (or offline `.txw.zst` packs).
+ */
+
+import initWasm, {
+  TexspaceWasm,
+  TxgClient,
+  encodeSpatialJson,
+  parseDirectLocationJson,
+} from "./wasm/texspace_wasm.js";
+
+let wasmInitPromise = null;
+
+async function ensureWasmInitialized(wasmSource) {
+  if (!wasmInitPromise) {
+    wasmInitPromise = (async () => {
+      if (wasmSource !== undefined) {
+        await initWasm({ module_or_path: wasmSource });
+        return;
+      }
+      // In Node.js, `fetch(file://...)` is not supported for local `.wasm` files; load via `fs` cleanly.
+      if (typeof process !== "undefined" && process.versions?.node && typeof window === "undefined") {
+        const [{ readFileSync }, { fileURLToPath }] = await Promise.all([
+          import("node:fs"),
+          import("node:url"),
+        ]);
+        const wasmPath = fileURLToPath(new URL("./wasm/texspace_wasm_bg.wasm", import.meta.url));
+        await initWasm({ module_or_path: readFileSync(wasmPath) });
+        return;
+      }
+      await initWasm();
+    })();
+  }
+  return wasmInitPromise;
+}
+
+/**
+ * Create an HTTP `206 Partial Content` byte-range transport rooted at `baseUrl`.
+ */
+export function httpRangeTransport(baseUrl, options = {}) {
+  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+  const isSingleFile = cleanBase.endsWith(".txg");
+  const fetchImpl = options.fetch || globalThis.fetch;
+  if (typeof fetchImpl !== "function") {
+    throw new Error("No `fetch` implementation available; pass `options.fetch` or `options.transport`.");
+  }
+  const extraHeaders = options.headers || {};
+
+  return async (req) => {
+    const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
+    const end = req.offset + req.len - 1;
+    const init = {
+      headers: {
+        ...extraHeaders,
+        Range: `bytes=${req.offset}-${end}`,
+      },
+    };
+    if (options.cf) {
+      init.cf = options.cf;
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetchImpl(url, init);
+        if (resp.status !== 206 && resp.status !== 200) {
+          throw new Error(`TXG Range request failed: HTTP ${resp.status} for ${url} (bytes=${req.offset}-${end})`);
+        }
+        return new Uint8Array(await resp.arrayBuffer());
+      } catch (err) {
+        if (attempt === 1) throw err;
+      }
+    }
+  };
+}
+
+/**
+ * Wrap any `RangeTransport` with:
+ *   1. In-flight request coalescing (concurrent queries / background warmers share one HTTP 206 fetch)
+ *   2. Bounded in-memory LRU byte-range cache (works even in Safari Private Mode / non-HTTPS / Node)
+ *   3. Persistent browser / Edge Cache API storage (`caches.open`) across page reloads
+ *
+ * Because immutable `.txg` byte ranges never change for a given release URL, returning visitors
+ * get 0-RTT router boot and instant sub-50ms repeat or pre-warmed queries.
+ */
+export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v2") {
+  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+  const isSingleFile = cleanBase.endsWith(".txg");
+  const MAX_MEM_ENTRIES = 512;
+  const MAX_MEM_BYTES = 24 * 1024 * 1024;
+  const memCache = new Map();
+  let memBytes = 0;
+  const inflight = new Map();
+  let cachePromise = null;
+
+  function memGet(key) {
+    const val = memCache.get(key);
+    if (!val) return null;
+    memCache.delete(key);
+    memCache.set(key, val);
+    return val;
+  }
+
+  function memSet(key, bytes) {
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_MEM_BYTES / 2) return;
+    const prev = memCache.get(key);
+    if (prev) {
+      memBytes -= prev.byteLength;
+      memCache.delete(key);
+    }
+    memCache.set(key, bytes);
+    memBytes += bytes.byteLength;
+    while (memCache.size > MAX_MEM_ENTRIES || memBytes > MAX_MEM_BYTES) {
+      const oldestKey = memCache.keys().next().value;
+      const oldest = memCache.get(oldestKey);
+      memCache.delete(oldestKey);
+      if (oldest) memBytes -= oldest.byteLength;
+    }
+  }
+
+  function getCache() {
+    if (cachePromise !== null) return cachePromise;
+    if (typeof globalThis.caches === "undefined" || typeof Response === "undefined") {
+      cachePromise = Promise.resolve(null);
+      return cachePromise;
+    }
+    try {
+      cachePromise =
+        typeof globalThis.caches.open === "function"
+          ? globalThis.caches.open(cacheName).catch(() => null)
+          : Promise.resolve(globalThis.caches.default || null);
+    } catch {
+      cachePromise = Promise.resolve(null);
+    }
+    return cachePromise;
+  }
+
+  return async (req) => {
+    const url = isSingleFile ? cleanBase : `${cleanBase}/${req.path}`;
+    const end = req.offset + req.len - 1;
+    const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range=${req.offset}-${end}`;
+
+    const memHit = memGet(cacheKey);
+    if (memHit) {
+      return memHit;
+    }
+
+    const pending = inflight.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+
+    const promise = (async () => {
+      const cache = await getCache();
+      if (cache) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            const buf = new Uint8Array(await hit.arrayBuffer());
+            memSet(cacheKey, buf);
+            return buf;
+          }
+        } catch {
+          // Ignore Cache API read errors (e.g. private mode / quota).
+        }
+      }
+
+      const bytes = await inner(req);
+      memSet(cacheKey, bytes);
+      if (cache && bytes.byteLength > 0) {
+        try {
+          const resp = new Response(bytes.slice().buffer, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Cache-Control": "public, max-age=31536000, immutable",
+            },
+          });
+          cache.put(cacheKey, resp).catch(() => {});
+        } catch {
+          // Ignore Cache API write errors.
+        }
+      }
+      return bytes;
+    })();
+
+    inflight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      inflight.delete(cacheKey);
+    }
+  };
+}
+
+function buildTransport(baseUrl, options) {
+  if (options.transport) {
+    return options.transport;
+  }
+  const raw = httpRangeTransport(baseUrl, options);
+  const cacheOpt = options.cache ?? "auto";
+  if (cacheOpt === false) {
+    return raw;
+  }
+  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v2";
+  return cachedRangeTransport(baseUrl, raw, name);
+}
+
+/**
+ * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
+ */
+export function r2BucketTransport(bucket, prefix = "txg/v2") {
+  const cleanPrefix = String(prefix || "").replace(/^\/+|\/+$/g, "");
+  return async (req) => {
+    const key = cleanPrefix ? `${cleanPrefix}/${req.path}` : req.path;
+    const obj = await bucket.get(key, {
+      range: { offset: req.offset, length: req.len },
+    });
+    if (!obj) {
+      throw new Error(`Missing TXG object in R2 bucket: ${key}`);
+    }
+    return new Uint8Array(await obj.arrayBuffer());
+  };
+}
+
+function nowMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function isSaveDataConnection() {
+  const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
+}
+
+function normalizeWarmItem(item) {
+  if (typeof item === "string") {
+    const q = item.trim();
+    return q ? { type: "search", query: q, limit: 3 } : null;
+  }
+  if (!item || typeof item !== "object") return null;
+  const type = item.type || "search";
+  if (type === "search") {
+    const q = String(item.query || "").trim();
+    return q ? { type: "search", query: q, limit: item.limit ?? 3, focus: item.focus } : null;
+  }
+  if (type === "reverse") {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? { type: "reverse", lat, lon, limit: item.limit ?? 1 }
+      : null;
+  }
+  if (type === "timezone") {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? { type: "timezone", lat, lon, tzPath: item.tzPath || "tz.txg", timestamp: item.timestamp }
+      : null;
+  }
+  if (type === "prefetch") {
+    return {
+      type: "prefetch",
+      lat: item.lat !== undefined && item.lat !== null ? Number(item.lat) : NaN,
+      lon: item.lon !== undefined && item.lon !== null ? Number(item.lon) : NaN,
+    };
+  }
+  return null;
+}
+
+function warmItemKey(norm) {
+  if (norm.type === "search") {
+    const f = Array.isArray(norm.focus) ? `@${norm.focus[0].toFixed(2)},${norm.focus[1].toFixed(2)}` : "";
+    return `s:${norm.query.toLowerCase()}${f}`;
+  }
+  if (norm.type === "reverse") {
+    return `r:${norm.lat.toFixed(4)},${norm.lon.toFixed(4)}`;
+  }
+  if (norm.type === "timezone") {
+    return `tz:${norm.tzPath}:${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}`;
+  }
+  return `pf:${Number.isFinite(norm.lat) ? norm.lat.toFixed(2) : ""},${Number.isFinite(norm.lon) ? norm.lon.toFixed(2) : ""}`;
+}
+
+export class Texspace {
+  #client;
+  #transport;
+  #initInfo;
+  #queue;
+  #activeQueries;
+  #idleWaiters;
+  #warmedKeys;
+  #warmingKeys;
+
+  constructor(client, transport, initInfo = { kind: "routed", path: "router.txg" }) {
+    this.#client = client;
+    this.#transport = transport;
+    this.#initInfo = initInfo;
+    // Serialize calls against the single WASM `TxgClient` instance (shares in-memory block cache safely).
+    this.#queue = Promise.resolve();
+    this.#activeQueries = 0;
+    this.#idleWaiters = [];
+    this.#warmedKeys = new Set();
+    this.#warmingKeys = new Set();
+  }
+
+  /**
+   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v2"`).
+   */
+  static async open(baseUrl, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    const transport = buildTransport(baseUrl, options);
+    const routerPath = options.routerPath || "router.txg";
+    const client = TxgClient.routed(routerPath);
+    return new Texspace(client, transport, { kind: "routed", path: routerPath });
+  }
+
+  /**
+   * Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v2/shards/us_ca.txg"`).
+   */
+  static async openShard(shardUrl, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    const transport = buildTransport(shardUrl, options);
+    const fileName = String(shardUrl).split("/").pop() || "shard.txg";
+    const client = TxgClient.singleShard(fileName);
+    return new Texspace(client, transport, { kind: "single", path: fileName });
+  }
+
+  #notifyIdleIfDone() {
+    if (this.#activeQueries === 0 && this.#idleWaiters.length > 0) {
+      const waiters = this.#idleWaiters.splice(0, this.#idleWaiters.length);
+      for (const fn of waiters) fn();
+    }
+  }
+
+  #waitUntilIdle(signal) {
+    if (this.#activeQueries === 0 || signal?.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const idx = this.#idleWaiters.indexOf(done);
+        if (idx >= 0) this.#idleWaiters.splice(idx, 1);
+        resolve();
+      };
+      this.#idleWaiters.push(done);
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  async #run(stepFn) {
+    this.#activeQueries += 1;
+    const exec = async () => {
+      const t0 = nowMs();
+      this.#client.beginQuery();
+      for (let round = 0; round < 16; round++) {
+        const step = JSON.parse(stepFn(this.#client));
+        if (step.error) {
+          throw new Error(step.error);
+        }
+        if (step.done) {
+          const result = step.result;
+          result.elapsed_ms = Math.round((nowMs() - t0) * 100) / 100;
+          return result;
+        }
+        const fetched = await Promise.all(
+          step.ranges.map(async (r) => [r, await this.#transport(r)])
+        );
+        for (const [r, buf] of fetched) {
+          this.#client.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+        }
+        this.#client.finishRound();
+      }
+      throw new Error("TXG query exceeded maximum Sans-I/O range rounds (16)");
+    };
+    const next = this.#queue.then(exec, exec);
+    this.#queue = next.catch(() => {});
+    try {
+      return await next;
+    } finally {
+      this.#activeQueries = Math.max(0, this.#activeQueries - 1);
+      this.#notifyIdleIfDone();
+    }
+  }
+
+  async search(query, options = {}) {
+    const limit = options.limit ?? 5;
+    const [fla, flo] = options.focus ?? [NaN, NaN];
+    return this.#run((c) => c.stepSearchJson(String(query || ""), limit, fla, flo));
+  }
+
+  async verify(query, options = {}) {
+    const [fla, flo] = options.focus ?? [NaN, NaN];
+    return this.#run((c) => c.stepVerifyJson(String(query || ""), fla, flo));
+  }
+
+  async autocomplete(prefix, options = {}) {
+    const limit = options.limit ?? 5;
+    const [fla, flo] = options.focus ?? [NaN, NaN];
+    return this.#run((c) => c.stepAutocompleteJson(String(prefix || ""), limit, fla, flo));
+  }
+
+  async reverse(lat, lon, options = {}) {
+    const limit = options.limit ?? 5;
+    return this.#run((c) => c.stepReverseJson(Number(lat), Number(lon), limit));
+  }
+
+  /**
+   * Structured field geocoding (`{ housenumber, street, unit, neighbourhood, locality, county, region, postcode, country }`)
+   * with per-field concordance scoring and explicit `field_matches` / `field_conflicts`.
+   */
+  async structured(query, options = {}) {
+    const limit = options.limit ?? 5;
+    const [fla, flo] = options.focus ?? [NaN, NaN];
+    const payload = JSON.stringify(query || {});
+    return this.#run((c) => c.stepStructuredJson(payload, limit, fla, flo));
+  }
+
+  /**
+   * Serverless IANA timezone lookup against static `tz.txg` (1–2 HTTP 206 Range requests, 0 API calls).
+   */
+  async timezone(lat, lon, options = {}) {
+    const tzPath = options.tzPath || "tz.txg";
+    const ts =
+      options.timestamp !== undefined && options.timestamp !== null
+        ? Number(options.timestamp)
+        : Math.floor(Date.now() / 1000);
+    return this.#run((c) => c.stepTimezoneJson(tzPath, Number(lat), Number(lon), ts));
+  }
+
+  /**
+   * Encode `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey, DMS, WKT, and `geo:` URI (0 network).
+   */
+  encodeSpatial(lat, lon) {
+    return JSON.parse(encodeSpatialJson(Number(lat), Number(lon)));
+  }
+
+  /**
+   * Parse any supported direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code, DMS, WKT, `geo:`, map URL) with 0 network.
+   */
+  parseDirect(query) {
+    return JSON.parse(parseDirectLocationJson(String(query || "")));
+  }
+
+  static async encodeSpatial(lat, lon, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    return JSON.parse(encodeSpatialJson(Number(lat), Number(lon)));
+  }
+
+  static async parseDirect(query, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    return JSON.parse(parseDirectLocationJson(String(query || "")));
+  }
+
+  /**
+   * Client-side serverless batch geocoding (zero rows uploaded to any server; shares warm TXG block cache
+   * across all rows and deduplicates identical queries).
+   */
+  async batch(queries, options = {}) {
+    const list = Array.isArray(queries) ? queries : [];
+    const limit = options.limit ?? 1;
+    const focus = options.focus;
+    const includeSpatial = options.includeSpatial ?? false;
+    const includeTimezone = options.includeTimezone ?? false;
+    const tzPath = options.tzPath || "tz.txg";
+    const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+    const signal = options.signal || null;
+
+    const t0 = nowMs();
+    const before = this.cacheStats();
+    const memo = new Map();
+    const results = new Array(list.length);
+    let matched = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      if (signal?.aborted) {
+        break;
+      }
+      const raw = typeof list[i] === "string" ? list[i] : String(list[i]?.query ?? "");
+      const key = raw.trim().toLowerCase();
+      let hit = null;
+      let resp = null;
+      if (key.length > 0) {
+        if (memo.has(key)) {
+          hit = memo.get(key);
+        } else {
+          resp = await this.search(raw, { limit, focus });
+          hit = resp.results?.[0] || null;
+          if (hit) {
+            if (includeSpatial) {
+              hit = { ...hit, spatial: this.encodeSpatial(hit.lat, hit.lon) };
+            }
+            if (includeTimezone) {
+              try {
+                const tz = await this.timezone(hit.lat, hit.lon, { tzPath });
+                hit = { ...hit, timezone: tz };
+              } catch {
+                // Optional enrichment when tz.txg is unavailable
+              }
+            }
+          }
+          memo.set(key, hit);
+        }
+      }
+      if (hit) matched += 1;
+      const rowResult = { index: i, query: raw, hit };
+      results[i] = rowResult;
+      if (onProgress) {
+        onProgress({
+          index: i,
+          completed: i + 1,
+          total: list.length,
+          matched,
+          query: raw,
+          hit,
+          elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+        });
+      }
+    }
+
+    const after = this.cacheStats();
+    return {
+      total: list.length,
+      completed: results.filter(Boolean).length,
+      matched,
+      elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+      range_stats: {
+        range_requests: after.total_range_requests - before.total_range_requests,
+        bytes_fetched: after.total_bytes_fetched - before.total_bytes_fetched,
+        cache_hits: after.total_cache_hits - before.total_cache_hits,
+      },
+      results: results.filter(Boolean),
+    };
+  }
+
+  /**
+   * Pre-warm `router.txg` root — and optionally the enclosing regional shard root + macro admin
+   * polygons when `(lat, lon)` are supplied (e.g. on map mount or page load) so the first user
+   * search runs in fewer RTTs.
+   */
+  async prefetch(lat, lon) {
+    const la = lat !== undefined && lat !== null ? Number(lat) : NaN;
+    const lo = lon !== undefined && lon !== null ? Number(lon) : NaN;
+    return this.#run((c) => c.stepPrefetchJson(la, lo));
+  }
+
+  /**
+   * Non-blocking background pre-warmer for sample queries, reverse points, or `tz.txg`.
+   * Uses a short-lived sibling `TxgClient` sharing the same transport cache (in-flight coalescing +
+   * LRU memory cache + browser `caches.open`), yielding automatically whenever interactive queries run.
+   */
+  async warm(items, options = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const signal = options.signal || null;
+    const delayMs = options.delayMs ?? 35;
+    const respectSaveData = options.respectSaveData ?? true;
+    const t0 = nowMs();
+
+    if (list.length === 0 || signal?.aborted || (respectSaveData && isSaveDataConnection())) {
+      return { warmed: 0, skipped: list.length, elapsed_ms: 0 };
+    }
+
+    const warmClient =
+      this.#initInfo.kind === "single"
+        ? TxgClient.singleShard(this.#initInfo.path)
+        : TxgClient.routed(this.#initInfo.path);
+
+    let warmed = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (signal?.aborted) {
+          skipped += list.length - i;
+          break;
+        }
+        const norm = normalizeWarmItem(list[i]);
+        if (!norm) {
+          skipped += 1;
+          continue;
+        }
+        const key = warmItemKey(norm);
+        if (this.#warmedKeys.has(key) || this.#warmingKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+
+        await this.#waitUntilIdle(signal);
+        if (signal?.aborted) {
+          skipped += list.length - i;
+          break;
+        }
+        if (this.#warmedKeys.has(key) || this.#warmingKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        this.#warmingKeys.add(key);
+
+        const stepFn = () => {
+          if (norm.type === "search") {
+            const [fla, flo] = norm.focus ?? [NaN, NaN];
+            return warmClient.stepSearchJson(norm.query, norm.limit, fla, flo);
+          }
+          if (norm.type === "reverse") {
+            return warmClient.stepReverseJson(norm.lat, norm.lon, norm.limit);
+          }
+          if (norm.type === "timezone") {
+            const ts =
+              norm.timestamp !== undefined && norm.timestamp !== null
+                ? Number(norm.timestamp)
+                : Math.floor(Date.now() / 1000);
+            return warmClient.stepTimezoneJson(norm.tzPath, norm.lat, norm.lon, ts);
+          }
+          return warmClient.stepPrefetchJson(norm.lat, norm.lon);
+        };
+
+        try {
+          warmClient.beginQuery();
+          let ok = false;
+          for (let round = 0; round < 16; round++) {
+            if (signal?.aborted) break;
+            await this.#waitUntilIdle(signal);
+            if (signal?.aborted) break;
+            const step = JSON.parse(stepFn());
+            if (step.error) break;
+            if (step.done) {
+              ok = true;
+              break;
+            }
+            const fetched = await Promise.all(
+              step.ranges.map(async (r) => [r, await this.#transport(r)])
+            );
+            for (const [r, buf] of fetched) {
+              warmClient.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+            }
+            warmClient.finishRound();
+          }
+          if (ok) {
+            this.#warmedKeys.add(key);
+            warmed += 1;
+          } else {
+            skipped += 1;
+          }
+        } catch {
+          skipped += 1;
+        } finally {
+          this.#warmingKeys.delete(key);
+        }
+
+        if (delayMs > 0 && i + 1 < list.length && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+    } finally {
+      warmClient.free();
+    }
+
+    return {
+      warmed,
+      skipped,
+      elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+    };
+  }
+
+  cacheStats() {
+    return JSON.parse(this.#client.cacheStatsJson());
+  }
+
+  free() {
+    this.#client.free();
+  }
+}
+
+export class TexspaceOffline {
+  #engine;
+
+  constructor(engine) {
+    this.#engine = engine;
+  }
+
+  static async fromZstdUrl(url, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    const fetchImpl = options.fetch || globalThis.fetch;
+    const resp = await fetchImpl(url);
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch TXW pack (${resp.status}): ${url}`);
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    return new TexspaceOffline(TexspaceWasm.fromZstdBytes(bytes));
+  }
+
+  static async fromZstdBytes(bytes, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    return new TexspaceOffline(TexspaceWasm.fromZstdBytes(bytes));
+  }
+
+  stats() {
+    return JSON.parse(this.#engine.statsJson());
+  }
+
+  search(query, limit = 5) {
+    return JSON.parse(this.#engine.searchJson(String(query || ""), limit));
+  }
+
+  autocomplete(prefix, limit = 5) {
+    return JSON.parse(this.#engine.autocompleteJson(String(prefix || ""), limit));
+  }
+
+  reverse(lat, lon, limit = 5) {
+    return JSON.parse(this.#engine.reverseJson(Number(lat), Number(lon), limit));
+  }
+
+  verify(query) {
+    return JSON.parse(this.#engine.verifyJson(String(query || "")));
+  }
+
+  free() {
+    this.#engine.free();
+  }
+}

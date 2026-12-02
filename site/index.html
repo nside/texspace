@@ -37,7 +37,7 @@
       <nav class="nav" aria-label="Primary">
         <a href="#architecture">Architecture</a>
         <a href="#benchmarks">Benchmarks</a>
-        <a href="#shards">Shards</a>
+        <a href="/checkout">Checkout UI</a>
         <a href="/batch">Batch CSV</a>
         <a href="#interfaces">Interfaces</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
@@ -451,6 +451,8 @@
         <div class="code-shell">
           <div class="code-tabs" role="tablist">
             <button class="code-tab active" data-tab="txg">JS / TXG</button>
+            <button class="code-tab" data-tab="element">HTML Element</button>
+            <button class="code-tab" data-tab="react">React</button>
             <button class="code-tab" data-tab="maplibre">MapLibre</button>
             <button class="code-tab" data-tab="cli">CLI</button>
             <button class="code-tab" data-tab="http">HTTP</button>
@@ -475,6 +477,40 @@
 <span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
 <span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
 <span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v2 "10 Downing St, London"</span></pre>
+          </div>
+
+          <div id="pane-element" class="code-pane">
+            <button class="copy-btn" data-copy="#code-element">Copy</button>
+<pre id="code-element" class="mono"><span class="tok-c">&lt;!-- Zero-dependency Web Component: $0 Google Places Autocomplete replacement (live demo: /checkout) --&gt;</span>
+&lt;<span class="tok-k">script</span> type=<span class="tok-s">"module"</span> src=<span class="tok-s">"https://cdn.jsdelivr.net/npm/texspace/element.js"</span>&gt;&lt;/<span class="tok-k">script</span>&gt;
+
+&lt;<span class="tok-k">form</span>&gt;
+  &lt;<span class="tok-f">texspace-address-input</span> name=<span class="tok-s">"street"</span> verify autofill&gt;&lt;/<span class="tok-f">texspace-address-input</span>&gt;
+  &lt;<span class="tok-k">input</span> name=<span class="tok-s">"unit"</span>    autocomplete=<span class="tok-s">"address-line2"</span> /&gt;
+  &lt;<span class="tok-k">input</span> name=<span class="tok-s">"city"</span>    autocomplete=<span class="tok-s">"address-level2"</span> /&gt;
+  &lt;<span class="tok-k">input</span> name=<span class="tok-s">"state"</span>   autocomplete=<span class="tok-s">"address-level1"</span> /&gt;
+  &lt;<span class="tok-k">input</span> name=<span class="tok-s">"zip"</span>     autocomplete=<span class="tok-s">"postal-code"</span> /&gt;
+  &lt;<span class="tok-k">input</span> name=<span class="tok-s">"country"</span> autocomplete=<span class="tok-s">"country-name"</span> /&gt;
+&lt;/<span class="tok-k">form</span>&gt;</pre>
+          </div>
+
+          <div id="pane-react" class="code-pane">
+            <button class="copy-btn" data-copy="#code-react">Copy</button>
+<pre id="code-react" class="mono"><span class="tok-c">// npm install texspace — SSR-safe typed React wrapper + useTexspace() hook (live demo: /checkout)</span>
+<span class="tok-k">import</span> { TexspaceAddressInput, <span class="tok-k">type</span> TexspaceAddressDetail } <span class="tok-k">from</span> <span class="tok-s">'texspace/react'</span>;
+
+<span class="tok-k">export function</span> <span class="tok-f">CheckoutForm</span>() {
+  <span class="tok-k">const</span> onSelect = (addr: TexspaceAddressDetail) =&gt; {
+    console.log(addr.addressLine1, addr.city, addr.postcode, addr.deliverable);
+  };
+  <span class="tok-k">return</span> (
+    &lt;form&gt;
+      &lt;<span class="tok-f">TexspaceAddressInput</span> verify onSelect={onSelect} placeholder=<span class="tok-s">"Shipping address..."</span> /&gt;
+      &lt;input name=<span class="tok-s">"city"</span> autoComplete=<span class="tok-s">"address-level2"</span> /&gt;
+      &lt;input name=<span class="tok-s">"zip"</span>  autoComplete=<span class="tok-s">"postal-code"</span> /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
           </div>
 
           <div id="pane-maplibre" class="code-pane">
@@ -623,6 +659,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
         Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, GeoNames (CC-BY 4.0), DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
+        <a href="/checkout">/checkout</a>
         <a href="/batch">/batch</a>
         <a href="/demo">/demo</a>
         <a href="/openapi.json">/openapi.json</a>
