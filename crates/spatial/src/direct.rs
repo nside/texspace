@@ -13,8 +13,8 @@
 use std::str::FromStr;
 
 use geo::BoundingRect;
-use h3o::CellIndex as H3CellIndex;
-use s2rst::s2::{Cell, CellId, CellVertex, LatLng as S2LatLng};
+use h3o::{CellIndex as H3CellIndex, LatLng as H3LatLng, Resolution as H3Resolution};
+use s2rst::s2::{Cell, CellId, CellVertex, LatLng as S2LatLng, Level as S2Level};
 use serde::{Deserialize, Serialize};
 use texspace_text::{
     decode_full_plus_code_bounds, is_fine_unit_postcode, parse_direct_coordinate,
@@ -1039,9 +1039,224 @@ fn eval_dms_half(part: &[DmsTok]) -> Option<(f64, Option<char>)> {
     Some((dd, hemi))
 }
 
+// ---------------------------------------------------------------------------
+// 8. Bidirectional Spatial Encoder: `(lat, lon)` -> S2, H3, Geohash, Plus Code,
+//    Slippy Tile, Quadkey, DMS, WKT, `geo:` URI (0 I/O, ~10 µs)
+// ---------------------------------------------------------------------------
+
+/// Multi-index spatial representation of a WGS84 `(lat, lon)` point.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpatialEncoding {
+    pub lat: f64,
+    pub lon: f64,
+    pub s2_l10: String,
+    pub s2_l13: String,
+    pub s2_l16: String,
+    pub s2_l13_hex: String,
+    pub s2_l13_u64: String,
+    pub h3_r5: String,
+    pub h3_r7: String,
+    pub h3_r9: String,
+    pub geohash_6: String,
+    pub geohash_8: String,
+    pub plus_code: String,
+    pub tile_z12: String,
+    pub tile_z14: String,
+    pub tile_z16: String,
+    pub quadkey_12: String,
+    pub dms: String,
+    pub wkt: String,
+    pub geo_uri: String,
+}
+
+/// Encode any valid WGS84 `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles,
+/// Quadkey, DMS, WKT, and RFC 5870 `geo:` URI with zero network or index I/O.
+pub fn encode_spatial(lat: f64, lon: f64) -> Option<SpatialEncoding> {
+    if !valid_lat_lon(lat, lon) {
+        return None;
+    }
+    let s2_leaf = CellId::from_lat_lng(&S2LatLng::from_degrees(lat, lon));
+    let s2_10 = s2_leaf.parent_at_level(S2Level::new(10));
+    let s2_13 = s2_leaf.parent_at_level(S2Level::new(13));
+    let s2_16 = s2_leaf.parent_at_level(S2Level::new(16));
+
+    let h3_ll = H3LatLng::new(lat, lon).ok()?;
+    let h3_5 = h3_ll.to_cell(H3Resolution::Five).to_string();
+    let h3_7 = h3_ll.to_cell(H3Resolution::Seven).to_string();
+    let h3_9 = h3_ll.to_cell(H3Resolution::Nine).to_string();
+
+    let (x12, y12) = lat_lon_to_tile(lat, lon, 12);
+    let (x14, y14) = lat_lon_to_tile(lat, lon, 14);
+    let (x16, y16) = lat_lon_to_tile(lat, lon, 16);
+
+    Some(SpatialEncoding {
+        lat,
+        lon,
+        s2_l10: s2_10.to_token(),
+        s2_l13: s2_13.to_token(),
+        s2_l16: s2_16.to_token(),
+        s2_l13_hex: format!("0x{:016x}", s2_13.0),
+        s2_l13_u64: s2_13.0.to_string(),
+        h3_r5: h3_5,
+        h3_r7: h3_7,
+        h3_r9: h3_9,
+        geohash_6: encode_geohash(lat, lon, 6),
+        geohash_8: encode_geohash(lat, lon, 8),
+        plus_code: encode_plus_code(lat, lon),
+        tile_z12: format!("12/{x12}/{y12}"),
+        tile_z14: format!("14/{x14}/{y14}"),
+        tile_z16: format!("16/{x16}/{y16}"),
+        quadkey_12: tile_to_quadkey(12, x12, y12),
+        dms: format_dms(lat, lon),
+        wkt: format!("POINT({lon:.6} {lat:.6})"),
+        geo_uri: format!("geo:{lat:.6},{lon:.6}"),
+    })
+}
+
+fn encode_geohash(lat: f64, lon: f64, precision: usize) -> String {
+    let mut lat_lo = -90.0f64;
+    let mut lat_hi = 90.0f64;
+    let mut lon_lo = -180.0f64;
+    let mut lon_hi = 180.0f64;
+    let mut is_lon = true;
+    let mut bit = 0u8;
+    let mut ch = 0usize;
+    let mut out = String::with_capacity(precision);
+
+    while out.len() < precision {
+        if is_lon {
+            let mid = (lon_lo + lon_hi) * 0.5;
+            if lon >= mid {
+                ch = (ch << 1) | 1;
+                lon_lo = mid;
+            } else {
+                ch <<= 1;
+                lon_hi = mid;
+            }
+        } else {
+            let mid = (lat_lo + lat_hi) * 0.5;
+            if lat >= mid {
+                ch = (ch << 1) | 1;
+                lat_lo = mid;
+            } else {
+                ch <<= 1;
+                lat_hi = mid;
+            }
+        }
+        is_lon = !is_lon;
+        bit += 1;
+        if bit == 5 {
+            out.push(GEOHASH_BASE32[ch] as char);
+            bit = 0;
+            ch = 0;
+        }
+    }
+    out
+}
+
+fn encode_plus_code(lat: f64, lon: f64) -> String {
+    const OLC_ALPHA: &[u8; 20] = b"23456789CFGHJMPQRVWX";
+    const PAIR_RES: [f64; 5] = [20.0, 1.0, 0.05, 0.0025, 0.000125];
+    let mut lat_v = (lat + 90.0).clamp(0.0, 179.999_999_9);
+    let mut lon_v = (lon + 180.0).clamp(0.0, 359.999_999_9);
+    let mut out = String::with_capacity(11);
+    for (idx, &res) in PAIR_RES.iter().enumerate() {
+        let dl = ((lat_v / res).floor() as usize).min(19);
+        let do_ = ((lon_v / res).floor() as usize).min(19);
+        lat_v -= (dl as f64) * res;
+        lon_v -= (do_ as f64) * res;
+        out.push(OLC_ALPHA[dl] as char);
+        out.push(OLC_ALPHA[do_] as char);
+        if idx == 3 {
+            out.push('+');
+        }
+    }
+    out
+}
+
+fn lat_lon_to_tile(lat: f64, lon: f64, z: u32) -> (u32, u32) {
+    let lat_c = lat.clamp(-85.05112878, 85.05112878).to_radians();
+    let n = (1u64 << z) as f64;
+    let x = (((lon + 180.0) / 360.0) * n).floor().clamp(0.0, n - 1.0) as u32;
+    let y = (((1.0 - (lat_c.tan() + 1.0 / lat_c.cos()).ln() / std::f64::consts::PI) * 0.5) * n)
+        .floor()
+        .clamp(0.0, n - 1.0) as u32;
+    (x, y)
+}
+
+fn tile_to_quadkey(z: u32, x: u32, y: u32) -> String {
+    let mut out = String::with_capacity(z as usize);
+    for i in (0..z).rev() {
+        let mut digit = b'0';
+        if (x & (1u32 << i)) != 0 {
+            digit += 1;
+        }
+        if (y & (1u32 << i)) != 0 {
+            digit += 2;
+        }
+        out.push(digit as char);
+    }
+    out
+}
+
+fn format_dms(lat: f64, lon: f64) -> String {
+    fn one(v: f64, pos: char, neg: char) -> String {
+        let h = if v < 0.0 { neg } else { pos };
+        let a = v.abs();
+        let d = a.floor() as u32;
+        let mf = (a - d as f64) * 60.0;
+        let m = mf.floor() as u32;
+        let s = (mf - m as f64) * 60.0;
+        format!("{d}°{m:02}'{s:04.1}\"{h}")
+    }
+    format!("{} {}", one(lat, 'N', 'S'), one(lon, 'E', 'W'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encodes_and_roundtrips_all_spatial_formats() {
+        let (lat, lon) = (37.7749, -122.4194);
+        let enc = encode_spatial(lat, lon).unwrap();
+
+        let r_s2 = parse_direct_location(&format!("s2:{}", enc.s2_l13)).unwrap();
+        assert_eq!(r_s2.kind, "s2");
+        assert!((r_s2.lat - lat).abs() < 0.02 && (r_s2.lon - lon).abs() < 0.02);
+
+        let r_h3 = parse_direct_location(&enc.h3_r9).unwrap();
+        assert_eq!(r_h3.kind, "h3");
+        assert!((r_h3.lat - lat).abs() < 0.01 && (r_h3.lon - lon).abs() < 0.01);
+
+        let r_gh = parse_direct_location(&format!("gh:{}", enc.geohash_8)).unwrap();
+        assert_eq!(r_gh.kind, "geohash");
+        assert!((r_gh.lat - lat).abs() < 0.001 && (r_gh.lon - lon).abs() < 0.001);
+
+        let r_pc = parse_direct_location(&enc.plus_code).unwrap();
+        assert_eq!(r_pc.kind, "plus_code");
+        assert!((r_pc.lat - lat).abs() < 0.001 && (r_pc.lon - lon).abs() < 0.001);
+
+        let r_tile = parse_direct_location(&enc.tile_z14).unwrap();
+        assert_eq!(r_tile.kind, "tile");
+        assert!((r_tile.lat - lat).abs() < 0.03 && (r_tile.lon - lon).abs() < 0.03);
+
+        let r_qk = parse_direct_location(&format!("qk:{}", enc.quadkey_12)).unwrap();
+        assert_eq!(r_qk.kind, "quadkey");
+        assert!((r_qk.lat - lat).abs() < 0.1 && (r_qk.lon - lon).abs() < 0.1);
+
+        let r_dms = parse_direct_location(&enc.dms).unwrap();
+        assert_eq!(r_dms.kind, "dms");
+        assert!((r_dms.lat - lat).abs() < 0.001 && (r_dms.lon - lon).abs() < 0.001);
+
+        let r_wkt = parse_direct_location(&enc.wkt).unwrap();
+        assert_eq!(r_wkt.kind, "wkt");
+        assert!((r_wkt.lat - lat).abs() < 1e-5 && (r_wkt.lon - lon).abs() < 1e-5);
+
+        let r_geo = parse_direct_location(&enc.geo_uri).unwrap();
+        assert_eq!(r_geo.kind, "geo_uri");
+        assert!((r_geo.lat - lat).abs() < 1e-5 && (r_geo.lon - lon).abs() < 1e-5);
+    }
 
     #[test]
     fn parses_s2_tokens_hex_and_u64() {

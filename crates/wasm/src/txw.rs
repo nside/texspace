@@ -450,6 +450,7 @@ impl WasmIndex {
                 hit["bbox"] = json!(bb);
             }
             if let Some(poly) = loc.polygon {
+                hit["geometry"] = json!({ "type": "Polygon", "coordinates": [&poly] });
                 hit["polygon"] = json!(poly);
             }
             if let Some(z) = loc.zoom {

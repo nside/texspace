@@ -581,6 +581,20 @@ async fn main() -> Result<()> {
             txg_cli::run_pack_txg(&from, &out, shards.as_deref(), jobs)?;
         }
 
+        Commands::PackTzTxg { from, out } => {
+            let t0 = Instant::now();
+            let stats = texspace_index::pack_tz_db_to_txg(&from, &out)?;
+            println!(
+                "Packed {} ({} zones, {} polygons, root {:.1} KB, total {:.2} MB) in {:.2}s",
+                out.display(),
+                stats.zones,
+                stats.polys,
+                stats.root_bytes as f64 / 1024.0,
+                stats.total_bytes as f64 / 1e6,
+                t0.elapsed().as_secs_f64(),
+            );
+        }
+
         Commands::Txg {
             txg,
             mode,

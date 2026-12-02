@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free Private CSV Batch Geocoder (Zero Upload, Unlimited) — texspace</title>
+  <meta name="description" content="Batch geocode CSV, TSV, and address lists to latitude, longitude, GeoJSON, S2 cells, H3 hexagons, and IANA timezones directly in your browser. Zero server uploads (HIPAA &amp; GDPR private), no API key, no daily cap — powered by serverless HTTP 206 Range requests." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c0f" />
+  <link rel="canonical" href="https://texspace.dev/batch" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="texspace" />
+  <meta property="og:url" content="https://texspace.dev/batch" />
+  <meta property="og:title" content="Free Private CSV Batch Geocoder (Zero Upload, Unlimited) — texspace" />
+  <meta property="og:description" content="Convert CSV address lists to lat/lon, GeoJSON, S2, H3, and IANA timezones 100% inside your browser. Your addresses never leave your device." />
+  <meta property="og:image" content="https://texspace.dev/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="./assets/styles.css?v=9" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "texspace Private CSV Batch Geocoder",
+        "url": "https://texspace.dev/batch",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any (WebAssembly Browser)",
+        "browserRequirements": "Requires WebAssembly and Fetch API",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Zero-upload serverless planet-scale CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, airports, S2/H3 cells, and intersections into coordinates, GeoJSON, S2, H3, Geohash, Plus Codes, and IANA timezones directly in the browser.",
+        "featureList": [
+          "Zero server uploads — customer addresses stay strictly in local browser memory (HIPAA and GDPR friendly)",
+          "Global 450M rooftop and 20.9M cadastral parcel coverage across 128 static shards",
+          "No API key, no signup, no 2,500/day free-tier cap",
+          "Enriches CSV and GeoJSON exports with S2 tokens, H3 hexagons, Geohash, Plus Codes, Parcel APNs, and IANA timezones",
+          "Interactive MapLibre GL visualization with real region, city, and spatial cell boundary overlays"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Are my CSV addresses uploaded to a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Your CSV file is parsed and geocoded 100% inside your browser using a pure-Rust WebAssembly engine. Instead of sending your addresses to an API, your browser fetches small anonymous byte ranges (HTTP 206 Partial Content) from static geographic archive files on Cloudflare R2. You can verify this in your browser DevTools Network tab."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is this batch geocoder free and unlimited?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Because geocoding runs on your own CPU against static object storage with zero per-request API metering, there is no signup, no API key, and no daily quota. For 100,000+ row production pipelines, you can also run the open-source MIT texspace CLI or npm SDK locally."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use this for HIPAA, GDPR, or sensitive PII customer lists?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Because raw street addresses, customer names, and patient records never leave browser RAM and are never transmitted in HTTP query strings or POST bodies, zero PII is sent to texspace servers."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What CSV formats and address inputs are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Upload any UTF-8 CSV, TSV, or plain newline-separated TXT file. The tool automatically detects either a single full-address column or separate street, city, state/region, postal code, and country columns. It also geocodes global postal codes (US ZIP, Canadian H3B 2Y5, UK SW1A 2AA, Dutch 1012 JS, Brazilian CEP, Japanese), street intersections, IATA airport codes, Plus Codes, S2 cells, H3 hexagons, Slippy tiles, DMS, WKT, and map URLs."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What spatial columns can I export?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Export enriched CSV (preserving all original columns) or GeoJSON FeatureCollection with latitude, longitude, standardized label, match precision (parcel, rooftop, interpolated, intersection, postalcode, locality, region), confidence score, parcel APN, S2 cell token, H3 hex index, Geohash, Plus Code, and IANA timezone + UTC offset."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    .batch-hero { padding: 36px 0 24px; border-bottom: 1px solid var(--border); }
+    .batch-hero h1 { font-size: clamp(1.8rem, 3.2vw, 2.55rem); letter-spacing: -0.03em; margin: 0 0 10px; line-height: 1.12; }
+    .batch-lead { color: var(--fg-muted); max-width: 780px; margin: 0 0 16px; font-size: 1.02rem; line-height: 1.55; }
+    .privacy-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--fg);
+    }
+    .pill-green { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.09); color: #34d399; }
+    .pill-blue { border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.09); color: #38bdf8; }
+
+    .batch-grid {
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px;
+      margin: 22px 0 28px; align-items: start;
+    }
+    @media (max-width: 980px) { .batch-grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--bg-elev, #11151c); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+    }
+    .dropzone {
+      border: 1.5px dashed rgba(56, 189, 248, 0.4); border-radius: 10px;
+      padding: 18px 14px; text-align: center; cursor: pointer;
+      background: rgba(56, 189, 248, 0.04); transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 12px;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: #38bdf8; background: rgba(56, 189, 248, 0.11);
+    }
+    .dropzone strong { color: #f8fafc; }
+    .dropzone .dz-sub { display: block; margin-top: 4px; font-size: 12px; color: var(--fg-muted); }
+
+    .batch-textarea {
+      width: 100%; min-height: 150px; resize: vertical;
+      background: #0a0d12; color: #e2e8f0; border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45;
+      box-sizing: border-box;
+    }
+    .batch-textarea:focus { outline: none; border-color: #38bdf8; }
+
+    .controls-row {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; margin: 12px 0;
+    }
+    .toggles { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--fg-muted); }
+    .toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .col-picker {
+      display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted);
+      margin-bottom: 10px;
+    }
+    .col-picker.visible { display: flex; flex-wrap: wrap; }
+    .col-picker select {
+      background: #0a0d12; color: #f8fafc; border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 8px; font-size: 12px;
+    }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn-ghost {
+      background: rgba(255,255,255,0.04); color: #e2e8f0; border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer; font-weight: 500;
+    }
+    .btn-ghost:hover:not(:disabled) { border-color: #38bdf8; color: #fff; }
+    .btn-ghost:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-danger { border-color: rgba(244,63,94,0.45); color: #fb7185; }
+
+    .prog-wrap { margin-top: 12px; }
+    .prog-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #10b981); transition: width 0.12s; }
+    .prog-meta {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+      margin-top: 7px; font-size: 11.5px; color: var(--fg-muted);
+    }
+
+    .map-box {
+      position: relative; height: 420px; border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border); background: #0b111b;
+    }
+    #batch-map { width: 100%; height: 100%; }
+    .map-legend {
+      position: absolute; bottom: 10px; left: 10px; z-index: 2;
+      background: rgba(10, 14, 22, 0.88); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; color: #cbd5e1;
+      display: flex; flex-wrap: wrap; gap: 10px;
+    }
+    .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+    .inspector-bar {
+      margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0a0d12;
+      font-size: 11.5px; display: none;
+    }
+    .inspector-bar.visible { display: block; }
+    .inspector-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .ichip {
+      padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(56,189,248,0.28);
+      background: rgba(56,189,248,0.08); color: #e2e8f0; cursor: pointer;
+      font-size: 11px;
+    }
+    .ichip:hover { border-color: #38bdf8; background: rgba(56,189,248,0.2); }
+    .ichip b { color: #38bdf8; font-weight: 600; margin-right: 4px; }
+
+    .table-wrap {
+      margin-top: 18px; border: 1px solid var(--border); border-radius: 10px;
+      overflow: auto; max-height: 440px; background: #0b0f16;
+    }
+    table.batch-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table.batch-tbl th {
+      position: sticky; top: 0; background: #111722; color: #94a3b8; text-align: left;
+      padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
+    }
+    table.batch-tbl td {
+      padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: #e2e8f0;
+      vertical-align: top;
+    }
+    table.batch-tbl tr { cursor: pointer; }
+    table.batch-tbl tbody tr:hover, table.batch-tbl tbody tr.active { background: rgba(56,189,248,0.09); }
+    .lvl-badge {
+      display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600;
+    }
+    .lvl-hi { background: rgba(16,185,129,0.16); color: #34d399; }
+    .lvl-mid { background: rgba(56,189,248,0.16); color: #38bdf8; }
+    .lvl-lo { background: rgba(245,158,11,0.16); color: #fbbf24; }
+    .lvl-miss { background: rgba(244,63,94,0.16); color: #fb7185; }
+
+    .seo-section { padding: 44px 0; border-top: 1px solid var(--border); }
+    .seo-section h2 { font-size: 1.5rem; letter-spacing: -0.02em; margin: 0 0 12px; }
+    .seo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
+    .seo-card { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .seo-card h3 { margin: 0 0 6px; font-size: 1rem; color: #f8fafc; }
+    .seo-card p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.5; }
+
+    .cmp-wrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; }
+    table.cmp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.cmp-tbl th, table.cmp-tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    table.cmp-tbl th { background: #111722; color: #cbd5e1; }
+    table.cmp-tbl td.win { color: #34d399; font-weight: 600; }
+
+    .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
+    .faq-item { background: var(--bg-elev, #11151c); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: #f8fafc; }
+    .faq-item p { margin: 0; font-size: 0.9rem; color: var(--fg-muted); line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">texspace</span>
+        <span class="brand-ver mono">serverless batch</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/">Overview</a>
+        <a href="/batch" style="color:#38bdf8;">Batch CSV</a>
+        <a href="/demo">Map Demo</a>
+        <a href="https://nside.github.io/texspace/" target="_blank" rel="noopener">Serverless Map</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <a href="/#interfaces" class="btn btn-primary btn-sm">npm install texspace</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="batch-hero">
+      <div class="wrap">
+        <div class="privacy-pills mono">
+          <span class="pill pill-green">&#10003; Zero Server Uploads (HIPAA / GDPR Private)</span>
+          <span class="pill pill-blue">450M Global Rooftops &middot; 128 Static Shards</span>
+          <span class="pill">No API Key &middot; No Daily Row Cap</span>
+        </div>
+        <h1>Free Private CSV Batch Geocoder</h1>
+        <p class="batch-lead">
+          Convert CSV, TSV, or pasted address lists into latitude, longitude, GeoJSON, S2 cells, H3 hexagons, and IANA timezones <strong>100% inside your browser</strong>. Your file never leaves your computer &mdash; WebAssembly queries static byte ranges over HTTP 206.
+        </p>
+
+        <div class="batch-grid">
+          <div class="panel">
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Drop CSV, TSV, or TXT file here">
+              <strong>Drop a .csv, .tsv, or .txt file here</strong> (or click to choose)
+              <span class="dz-sub">Processed locally in WebAssembly RAM &middot; Auto-detects single or multi-column addresses</span>
+              <input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv,text/plain" style="display:none;" />
+            </div>
+
+            <div class="col-picker" id="col-picker">
+              <span>Address source:</span>
+              <select id="col-select"></select>
+              <span class="mono" id="file-info"></span>
+            </div>
+
+            <textarea id="addr-input" class="batch-textarea mono" placeholder="Paste one address per line, or paste CSV with headers (street, city, state, zip)...&#10;Examples:&#10;10 Downing Street, London, SW1A 2AA&#10;4865 Mission St Apt 4B, San Francisco, CA 94112&#10;H3B 2Y5&#10;YUL&#10;s2:80858014"></textarea>
+
+            <div class="controls-row">
+              <div class="toggles">
+                <label><input type="checkbox" id="opt-spatial" checked /> S2 / H3 / Geohash / Plus Code</label>
+                <label><input type="checkbox" id="opt-tz" checked /> IANA Timezone (<code class="mono">tz.txg</code>)</label>
+              </div>
+              <div class="btn-row">
+                <button class="btn-ghost" id="btn-sample" type="button">Load 20 Global Samples</button>
+                <button class="btn btn-primary btn-sm" id="btn-run" type="button">Geocode in Browser</button>
+                <button class="btn-ghost btn-danger" id="btn-stop" type="button" style="display:none;">Stop</button>
+              </div>
+            </div>
+
+            <div class="btn-row" style="justify-content: space-between; margin-top: 8px;">
+              <div class="btn-row">
+                <button class="btn-ghost" id="btn-csv" type="button" disabled>Export CSV</button>
+                <button class="btn-ghost" id="btn-geojson" type="button" disabled>Export GeoJSON</button>
+              </div>
+              <button class="btn-ghost" id="btn-clear" type="button">Clear</button>
+            </div>
+
+            <div class="prog-wrap">
+              <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+              <div class="prog-meta mono">
+                <span id="prog-status">Ready &middot; 0 rows uploaded to any server</span>
+                <span id="prog-stats"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="padding: 12px;">
+            <div class="map-box">
+              <div id="batch-map"></div>
+              <div class="map-legend mono">
+                <span><i class="leg-dot" style="background:#10b981"></i>parcel/rooftop</span>
+                <span><i class="leg-dot" style="background:#38bdf8"></i>interp/intersection/cell</span>
+                <span><i class="leg-dot" style="background:#f59e0b"></i>postcode/city/region</span>
+              </div>
+            </div>
+            <div class="inspector-bar mono" id="inspector-bar">
+              <div id="inspector-title" style="color:#f8fafc; font-weight:600;"></div>
+              <div class="inspector-chips" id="inspector-chips"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap" id="table-wrap" style="display:none;">
+          <table class="batch-tbl">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Input</th>
+                <th>Matched Label</th>
+                <th>Precision</th>
+                <th>Lat, Lon</th>
+                <th>Conf</th>
+                <th class="col-spatial">H3 R9 / S2 L13</th>
+                <th class="col-tz">Timezone</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Why Zero-Upload Browser Batch Geocoding?</h2>
+        <div class="seo-cards">
+          <div class="seo-card">
+            <h3>100% Private (HIPAA &amp; GDPR)</h3>
+            <p>Your CSV stays in local browser memory. Open DevTools Network tab to verify: zero addresses appear in any URL, header, or POST payload &mdash; only anonymous byte-range reads of static map blocks.</p>
+          </div>
+          <div class="seo-card">
+            <h3>Shared Metro Block Cache</h3>
+            <p>Once the first address in a city warms its static shard blocks in RAM and browser Cache API, subsequent addresses in the same metro resolve in 1&ndash;15 ms with near-zero extra bandwidth.</p>
+          </div>
+          <div class="seo-card">
+            <h3>Rich GIS &amp; Timezone Enrichment</h3>
+            <p>Every geocoded row can be enriched locally in 0.05 ms with S2 cell tokens, Uber H3 hexagons, Geohashes, Plus Codes, Parcel APNs, and serverless IANA timezones + DST offsets.</p>
+          </div>
+          <div class="seo-card">
+            <h3>Global Multi-Modal Inputs</h3>
+            <p>Handles messy international addresses, spaced postcodes (<code class="mono">H3B 2Y5</code>, <code class="mono">1012 JS</code>, <code class="mono">SW1A 2AA</code>), street intersections, IATA airports, S2/H3 IDs, DMS, WKT, and map URLs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Batch Geocoder Comparison</h2>
+        <div class="cmp-wrap">
+          <table class="cmp-tbl">
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Price &amp; Daily Limit</th>
+                <th>Address Privacy (Upload)</th>
+                <th>Global Coverage</th>
+                <th>S2 / H3 / Timezone / GeoJSON</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>texspace /batch (Browser WASM)</strong></td>
+                <td class="win">Free &middot; No daily cap</td>
+                <td class="win">Zero upload (in-browser)</td>
+                <td class="win">450M global rooftops (128 shards)</td>
+                <td class="win">Built-in CSV + GeoJSON + S2/H3/TZ</td>
+              </tr>
+              <tr>
+                <td>Geocodio</td>
+                <td>2,500/day free, then $0.50/1k</td>
+                <td>Uploaded to third-party servers</td>
+                <td>US &amp; Canada only</td>
+                <td>Timezone extra field; no S2/H3</td>
+              </tr>
+              <tr>
+                <td>Google Maps Geocoding API</td>
+                <td>$5 / 1,000 requests (no permanent storage)</td>
+                <td>Sent to Google API</td>
+                <td>Global</td>
+                <td>No S2/H3; separate Time Zone API ($5/1k)</td>
+              </tr>
+              <tr>
+                <td>US Census Geocoder</td>
+                <td>Free (10,000 rows/file)</td>
+                <td>Uploaded to Census servers</td>
+                <td>US only</td>
+                <td>Coordinates &amp; FIPS only</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Automate Batch Geocoding in JavaScript or CLI</h2>
+        <p style="color:var(--fg-muted); margin: 0 0 14px;">Need to geocode 50,000+ rows in Node.js, Cloudflare Workers, or a local CI pipeline? Use the exact same serverless engine via npm or the native Rust CLI:</p>
+<pre class="mono" style="background:#0a0d12; border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto; font-size:12.5px; line-height:1.55; color:#e2e8f0;">import { Texspace } from "texspace";
+
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const out = await geo.batch(
+  ["10 Downing Street, London, SW1A 2AA", "4865 Mission St, San Francisco 94112", "H3B 2Y5"],
+  { includeSpatial: true, includeTimezone: true }
+);
+console.log(out.results[0].hit); // { lat, lon, label, spatial: { s2_l13, h3_r9, ... }, timezone: { tzid, utc_offset } }</pre>
+      </div>
+    </section>
+
+    <section class="seo-section">
+      <div class="wrap">
+        <h2>Frequently Asked Questions</h2>
+        <div class="faq-grid">
+          <div class="faq-item">
+            <h3>Are my CSV addresses uploaded to a server?</h3>
+            <p>No. Parsing, geocoding, spatial indexing, and CSV/GeoJSON export execute entirely in your browser via WebAssembly. Only anonymous byte ranges of public geographic archives are fetched over HTTP 206.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Is there a row limit or API key required?</h3>
+            <p>No API key, account, or daily quota. Browser tabs comfortably geocode hundreds to thousands of rows with shared block caching; for 100k&ndash;10M row files, run <code class="mono">texspace batch</code> locally at 4,000+ rows/sec.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What CSV column headers are recognized?</h3>
+            <p>Both single-column (<code class="mono">address</code>, <code class="mono">full_address</code>, <code class="mono">location</code>, <code class="mono">query</code>) and multi-column (<code class="mono">street</code>, <code class="mono">city</code>, <code class="mono">state</code>/<code class="mono">region</code>, <code class="mono">zip</code>/<code class="mono">postcode</code>, <code class="mono">country</code>) CSVs are auto-detected, and you can override the column choice anytime.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Can I also batch-decode S2, H3, Plus Codes, or ZIPs?</h3>
+            <p>Yes &mdash; mix street addresses, international postcodes, IATA airports (<code class="mono">YUL</code>, <code class="mono">SFO</code>), S2 tokens (<code class="mono">s2:80858014</code>), H3 hexagons (<code class="mono">8928308280fffff</code>), Slippy tiles (<code class="mono">14/2620/6331</code>), DMS, WKT, and Google Maps URLs in the same file.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <strong>texspace</strong> &middot; Serverless planet-scale geocoding &middot; MIT License.
+      </div>
+      <div class="footer-links mono">
+        <a href="/">home</a>
+        <a href="/batch">/batch</a>
+        <a href="/demo">/demo</a>
+        <a href="https://nside.github.io/texspace/" target="_blank" rel="noopener">serverless map</a>
+        <a href="/openapi.json">/openapi.json</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="./assets/batch.js?v=20"></script>
+</body>
+</html>

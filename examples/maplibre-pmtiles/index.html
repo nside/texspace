@@ -36,12 +36,55 @@
     @media (max-width: 720px) {
       .chips { top: auto; left: 12px; right: 12px; bottom: 86px; }
     }
+    .inspector {
+      position: fixed;
+      bottom: 72px;
+      left: 12px;
+      right: 12px;
+      max-width: 760px;
+      z-index: 11;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      color: #e2e8f0;
+      font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+    .inspector.open { display: block; }
+    .insp-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      color: #94a3b8;
+      font-size: 11px;
+    }
+    .insp-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .icell {
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(30, 41, 59, 0.72);
+      color: #e2e8f0;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font: inherit;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .icell:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.18); color: #fff; }
+    .icell b { color: #38bdf8; font-weight: 600; margin-right: 5px; }
     .hud {
       position: fixed;
       bottom: 12px;
       left: 12px;
       right: 12px;
-      max-width: 680px;
+      max-width: 760px;
       z-index: 10;
       padding: 8px 12px;
       border-radius: 8px;
@@ -57,9 +100,19 @@
       gap: 8px 14px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
     }
-    .hud-links { display: flex; gap: 10px; flex-shrink: 0; }
+    .hud-links { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
     .hud a { color: #38bdf8; text-decoration: none; }
     .hud a:hover { text-decoration: underline; }
+    .hud-btn {
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(56, 189, 248, 0.12);
+      color: #38bdf8;
+      border-radius: 6px;
+      padding: 2px 8px;
+      cursor: pointer;
+      font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .hud-btn:hover, .hud-btn.active { background: rgba(56, 189, 248, 0.25); color: #fff; }
     .hud-sub { color: #94a3b8; font-size: 11px; }
   </style>
 </head>
@@ -70,18 +123,29 @@
     <button class="chip" data-q="10 Downing Street, London, SW1A 2AA">London UK</button>
     <button class="chip" data-q="4865 Mission St Apt 4B, San Francisco, CA 94112">San Francisco</button>
     <button class="chip" data-q="California">California</button>
+    <button class="chip" data-q="France">France</button>
     <button class="chip" data-q="YUL">YUL Airport</button>
     <button class="chip" data-q="s2:80858014">S2 Cell</button>
     <button class="chip" data-q="8928308280fffff">H3 Hex</button>
-    <button class="chip" data-q="Avenida Paulista 1578, São Paulo 01310-200">São Paulo BR</button>
+    <button class="chip" data-q="H3B 2Y5">H3B 2Y5</button>
+  </div>
+
+  <div class="inspector" id="inspector" aria-label="Bidirectional spatial inspector">
+    <div class="insp-head">
+      <span id="insp-title">Spatial Inspector &mdash; click any cell to render its grid polygon &amp; copy</span>
+      <span id="insp-tz"></span>
+    </div>
+    <div class="insp-grid" id="insp-grid"></div>
   </div>
 
   <div class="hud">
     <div>
       <div id="status">0 backend servers · 0 API keys · 450M rooftops (8.8 GB static TXG v2)</div>
-      <div class="hud-sub" id="sub">Addresses, ZIPs, regions, IATA (YUL), lat,lng, DMS, s2:, h3:, z/x/y, WKT, map URLs · Click anywhere to reverse</div>
+      <div class="hud-sub" id="sub">Addresses, ZIPs, regions (boundaries), IATA (YUL), lat,lng, DMS, s2:, h3:, z/x/y, WKT · Click anywhere to reverse</div>
     </div>
     <div class="hud-links">
+      <button class="hud-btn" id="btn-inspect" type="button" title="Toggle S2 / H3 / Geohash / Tile / Timezone Inspector">Inspector</button>
+      <a href="https://texspace.dev/batch" target="_blank" rel="noopener">Batch CSV</a>
       <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       <a href="https://texspace.dev" target="_blank" rel="noopener">texspace.dev</a>
     </div>
@@ -91,8 +155,6 @@
   <script type="module">
     import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.6.0/maplibre.js";
 
-    // 100% serverless stack: static OpenFreeMap vector tiles + static 8.8 GB TXG v2 archive
-    // queried directly from the browser over HTTP 206 Partial Content Range requests.
     const map = new maplibregl.Map({
       container: "map",
       style: "https://tiles.openfreemap.org/styles/liberty",
@@ -103,9 +165,78 @@
 
     const statusEl = document.getElementById("status");
     const subEl = document.getElementById("sub");
+    const inspectorEl = document.getElementById("inspector");
+    const inspTitle = document.getElementById("insp-title");
+    const inspTz = document.getElementById("insp-tz");
+    const inspGrid = document.getElementById("insp-grid");
+    const btnInspect = document.getElementById("btn-inspect");
 
     let lastStats = null;
     let selectSeq = 0;
+    let lastPoint = { lat: 37.7749, lon: -122.4194 };
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function updateInspector(lat, lon) {
+      lastPoint = { lat, lon };
+      if (!inspectorEl.classList.contains("open")) return;
+      try {
+        const geo = await ctrl.getClient();
+        const enc = geo.encodeSpatial(lat, lon);
+        if (!enc) return;
+        inspTitle.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · click any cell to render polygon & copy`;
+        const cells = [
+          { k: "S2 L10", v: `s2:${enc.s2_l10}`, draw: true },
+          { k: "S2 L13", v: `s2:${enc.s2_l13}`, draw: true },
+          { k: "S2 L16", v: `s2:${enc.s2_l16}`, draw: true },
+          { k: "H3 R5", v: enc.h3_r5, draw: true },
+          { k: "H3 R7", v: enc.h3_r7, draw: true },
+          { k: "H3 R9", v: enc.h3_r9, draw: true },
+          { k: "Geohash", v: `gh:${enc.geohash_8}`, draw: true },
+          { k: "Plus Code", v: enc.plus_code, draw: true },
+          { k: "Tile z14", v: enc.tile_z14, draw: true },
+          { k: "Quadkey", v: `qk:${enc.quadkey_12}`, draw: true },
+          { k: "DMS", v: enc.dms, draw: false },
+          { k: "WKT", v: enc.wkt, draw: false },
+        ];
+        inspGrid.innerHTML = cells
+          .map((c, idx) => `<button type="button" class="icell" data-idx="${idx}"><b>${esc(c.k)}</b>${esc(c.v)}</button>`)
+          .join("");
+        inspGrid.querySelectorAll(".icell").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const c = cells[Number(btn.dataset.idx)];
+            try { navigator.clipboard?.writeText(c.v); } catch (_) {}
+            if (c.draw) {
+              const loc = geo.parseDirect(c.v);
+              if (loc?.polygon) {
+                ctrl.setOverlay(loc.polygon);
+                if (loc.bbox) {
+                  map.fitBounds([[loc.bbox[1], loc.bbox[0]], [loc.bbox[3], loc.bbox[2]]], { padding: 64, maxZoom: 17, duration: 350 });
+                }
+              }
+            }
+            inspTitle.textContent = `Copied ${c.v}${c.draw ? " · rendered cell polygon" : ""}`;
+          });
+        });
+
+        inspTz.textContent = "loading tz.txg...";
+        geo.timezone(lat, lon).then((tz) => {
+          if (lastPoint.lat !== lat || lastPoint.lon !== lon) return;
+          inspTz.textContent = `${tz.tzid} (${tz.abbreviation} ${tz.utc_offset})`;
+        }).catch(() => {
+          inspTz.textContent = "";
+        });
+      } catch (_) {}
+    }
+
+    btnInspect.addEventListener("click", () => {
+      const open = inspectorEl.classList.toggle("open");
+      btnInspect.classList.toggle("active", open);
+      if (open) updateInspector(lastPoint.lat, lastPoint.lon);
+    });
+
     const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v2", {
       maplibre: maplibregl,
       placeholder: "Address, ZIP, region, YUL, lat,lng, s2:, h3:, z/x/y...",
@@ -122,9 +253,8 @@
           ? ` · ${lastStats.rtt_rounds} RTTs · ${(lastStats.bytes_fetched / 1024).toFixed(0)} KB · ${Math.round(lastStats.elapsed_ms)} ms`
           : "";
         subEl.textContent = `${hit.match_level || hit.layer} · shard ${hit.shard_id || "txg"} · ${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}${io}`;
+        updateInspector(hit.lat, hit.lon);
 
-        // Auto-reverse-enrich direct spatial inputs (S2/H3/tile/quadkey/geohash/Plus Code/DMS/coords/WKT/URL)
-        // so the HUD shows both the decoded spatial ID and the nearest real-world address/place.
         if (hit.shard_id === "direct") {
           ctrl.reverse(hit.lat, hit.lon, { limit: 1 }).then((rev) => {
             if (seq !== selectSeq) return;
@@ -139,6 +269,9 @@
         ++selectSeq;
         const hit = resp.results?.[0];
         const s = resp.range_stats;
+        if (typeof resp.lat === "number" && typeof resp.lon === "number") {
+          updateInspector(resp.lat, resp.lon);
+        }
         if (!hit) {
           statusEl.textContent = "No reverse match at this coordinate";
           return;
@@ -150,7 +283,6 @@
     });
     map.addControl(ctrl, "top-left");
 
-    // Wire one-click sample chips directly into TexspaceControl (fresh search, zero duplicate autocomplete).
     document.getElementById("chips").addEventListener("click", (e) => {
       const btn = e.target.closest(".chip");
       if (!btn) return;

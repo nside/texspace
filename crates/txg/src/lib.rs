@@ -6,6 +6,7 @@
 pub mod codec;
 pub mod format;
 pub mod query;
+pub mod tz;
 pub mod writer;
 
 use std::collections::HashMap;
@@ -22,9 +23,13 @@ pub use format::{
 };
 pub use query::{
     RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgPrefetchResponse,
-    TxgQueryOptions, TxgReverseHit, TxgReverseResponse, TxgSearchResponse, TxgTarget,
-    TxgVerifyResponse, run_sync, step_autocomplete, step_prefetch, step_reverse, step_search,
-    step_verify,
+    TxgQueryOptions, TxgReverseHit, TxgReverseResponse, TxgSearchResponse, TxgStructuredHit,
+    TxgStructuredQuery, TxgStructuredResponse, TxgTarget, TxgVerifyResponse, run_sync,
+    step_autocomplete, step_prefetch, step_reverse, step_search, step_structured, step_verify,
+};
+pub use tz::{
+    MAGIC_TZ, TxgTimezoneResponse, TzPolyInput, TzWriteStats, TzZoneInput, step_timezone,
+    write_tz_txg,
 };
 pub use writer::{
     RouterWriteStats, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,

@@ -331,10 +331,12 @@ pub(super) fn stage_load_addrs_and_locals(
     tokens: &[String],
     unit_mask: u64,
     global_query_zip_mask: u64,
+    is_intersection_query: bool,
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<AddrAndLocalStage> {
     let mut addr_lookups: BTreeSet<(usize, u32, u64)> = BTreeSet::new();
+    let mut intersection_streets: BTreeSet<(usize, u32)> = BTreeSet::new();
     let mut rescued_streets_by_shard: Vec<Vec<RescuedStreet>> = vec![Vec::new(); roots.len()];
 
     for (si, plan) in shard_plans.iter().enumerate() {
@@ -345,6 +347,38 @@ pub(super) fn stage_load_addrs_and_locals(
         for (interp, per_amr_hids) in &plan.interp_entities {
             let unmapped_hns = extract_unmapped_house_numbers(tokens, interp.mask | unit_mask);
             if unmapped_hns.is_empty() {
+                // For cross-street intersection queries (`Market St & 4th St, San Francisco`),
+                // load rooftop ADDR blocks for candidate street entities so multi-block streets
+                // whose simplified polyline only retained one sub-linestring still intersect cleanly.
+                if is_intersection_query {
+                    let (anchor, _) = compute_interp_anchor(interp, per_amr_hids, amrs, ent_map);
+                    let mut street_amr_cnt = 0usize;
+                    let mut per_amr_streets: Vec<Vec<&TxgEntity>> = Vec::new();
+                    for hids in per_amr_hids {
+                        let mut segs: Vec<&TxgEntity> = hids
+                            .iter()
+                            .filter_map(|hid| ent_map.get(hid))
+                            .filter(|e| e.layer == LAYER_STREET && (e.flags & ENT_FLAG_HAS_ADDRS != 0))
+                            .collect();
+                        if !segs.is_empty() {
+                            if let Some((ala, alo)) = anchor {
+                                segs.sort_by(|a, b| {
+                                    haversine_meters(a.lat, a.lon, ala, alo)
+                                        .total_cmp(&haversine_meters(b.lat, b.lon, ala, alo))
+                                });
+                            }
+                            street_amr_cnt += 1;
+                            per_amr_streets.push(segs);
+                        }
+                    }
+                    if street_amr_cnt >= 2 {
+                        for segs in per_amr_streets {
+                            for st in segs.into_iter().take(3) {
+                                intersection_streets.insert((si, st.hilbert_id));
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             let (anchor, _) = compute_interp_anchor(interp, per_amr_hids, amrs, ent_map);
@@ -434,6 +468,25 @@ pub(super) fn stage_load_addrs_and_locals(
     for &(si, street_hid, hn_key) in &addr_lookups {
         let (sp, root) = &roots[si];
         let fences = root.find_addr_blocks(street_hid, Some(hn_key), 2);
+        for af in fences {
+            if !seen_addr_blocks.insert((si, af.block.offset)) {
+                continue;
+            }
+            if let Some(rows) =
+                cache.get_shard_addr_block(sp, root.compression, af.block, missing)?
+            {
+                for a in rows {
+                    addr_by_street
+                        .entry((si, a.street_hilbert_id))
+                        .or_default()
+                        .push(a);
+                }
+            }
+        }
+    }
+    for &(si, street_hid) in &intersection_streets {
+        let (sp, root) = &roots[si];
+        let fences = root.find_addr_blocks(street_hid, None, 10);
         for af in fences {
             if !seen_addr_blocks.insert((si, af.block.offset)) {
                 continue;

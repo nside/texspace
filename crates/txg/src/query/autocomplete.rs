@@ -31,6 +31,10 @@ pub fn step_autocomplete(
     // Fast-path: direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
     // DMS/DDM, WKT, `geo:` URIs, and map URLs resolve in 0 Range requests right inside typeahead!
     if let Some(loc) = parse_direct_location(trimmed) {
+        let geometry = loc
+            .polygon
+            .as_ref()
+            .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
         let hit = TxgHit {
             label: loc.label,
             name: trimmed.to_string(),
@@ -51,6 +55,7 @@ pub fn step_autocomplete(
             components: None,
             bbox: loc.bbox,
             polygon: loc.polygon,
+            geometry,
             zoom: loc.zoom,
         };
         return Ok(Step::Done(TxgSearchResponse {
@@ -132,6 +137,7 @@ pub fn step_autocomplete(
                             components: None,
                             bbox: None,
                             polygon: None,
+                            geometry: None,
                             zoom: None,
                         }
                     })
@@ -494,6 +500,7 @@ pub fn step_autocomplete(
                 components: Some(comps),
                 bbox: None,
                 polygon: None,
+                geometry: None,
                 zoom: None,
             });
         } else {
@@ -508,7 +515,7 @@ pub fn step_autocomplete(
             let label = format_address_label(&e.name, &comps);
             let score = 4.0 + e.popularity() * 2.0 + focus_proximity_bias(focus_pt, e.lat, e.lon);
             let hl = compute_highlights(&label, trimmed);
-            let bbox = find_admin_bbox(&macros, &locals, e);
+            let (bbox, geometry) = find_admin_bounds(&macros, &locals, e);
             results.push(TxgHit {
                 label,
                 name: e.name.clone(),
@@ -529,6 +536,7 @@ pub fn step_autocomplete(
                 components: Some(comps),
                 bbox,
                 polygon: None,
+                geometry,
                 zoom: None,
             });
         }

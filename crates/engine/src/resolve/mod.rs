@@ -32,7 +32,7 @@ use geo::{BoundingRect, Geometry};
 use serde::{Deserialize, Serialize};
 use texspace_index::{EntityRecord, HouseMatchKind, HouseNumberResolution, IndexReader};
 use texspace_ingest::{Layer, Source};
-use texspace_spatial::{cover_point, haversine_meters, Footprint};
+use texspace_spatial::{cover_point, geometry_to_compact_geojson, haversine_meters, Footprint};
 use texspace_text::{
     count_meaningful_tokens, extract_unmapped_house_numbers, is_likely_zip_token,
     normalize_attribute, SubPremise,
@@ -95,12 +95,15 @@ pub struct SearchResult {
     /// Optional closed GeoJSON polygon ring `[[lon, lat], ...]` for spatial cell/tile overlays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<[f64; 2]>>,
+    /// Optional GeoJSON `Polygon` or `MultiPolygon` boundary for regions, cities, postcodes, parcels, or cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<serde_json::Value>,
     /// Optional suggested MapLibre zoom level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
 }
 
-fn entity_container_bbox(ent: &EntityRecord) -> Option<[f64; 4]> {
+fn entity_container_bounds(ent: &EntityRecord) -> (Option<[f64; 4]>, Option<serde_json::Value>) {
     if !matches!(
         ent.layer,
         Layer::Country
@@ -111,23 +114,29 @@ fn entity_container_bbox(ent: &EntityRecord) -> Option<[f64; 4]> {
             | Layer::Neighbourhood
             | Layer::PostalCode
     ) {
-        return None;
+        return (None, None);
     }
-    let r = ent.geometry.as_ref()?.bounding_rect()?;
-    let (min_lat, min_lon, max_lat, max_lon) = (r.min().y, r.min().x, r.max().y, r.max().x);
-    if !min_lat.is_finite()
-        || !min_lon.is_finite()
-        || !max_lat.is_finite()
-        || !max_lon.is_finite()
-    {
-        return None;
-    }
-    let dlat = max_lat - min_lat;
-    let dlon = max_lon - min_lon;
-    if dlat < 0.0005 || dlon < 0.0005 || dlon >= 170.0 {
-        return None;
-    }
-    Some([min_lat, min_lon, max_lat, max_lon])
+    let Some(geom) = ent.geometry.as_ref() else {
+        return (None, None);
+    };
+    let gj = geometry_to_compact_geojson(geom, 16);
+    let bb = geom.bounding_rect().and_then(|r| {
+        let (min_lat, min_lon, max_lat, max_lon) = (r.min().y, r.min().x, r.max().y, r.max().x);
+        if !min_lat.is_finite()
+            || !min_lon.is_finite()
+            || !max_lat.is_finite()
+            || !max_lon.is_finite()
+        {
+            return None;
+        }
+        let dlat = max_lat - min_lat;
+        let dlon = max_lon - min_lon;
+        if dlat < 0.0005 || dlon < 0.0005 || dlon >= 170.0 {
+            return None;
+        }
+        Some([min_lat, min_lon, max_lat, max_lon])
+    });
+    (bb, gj)
 }
 
 /// Resolve the top TEXSPACE interpretations against the SQLite entity/address tables,
@@ -512,6 +521,7 @@ pub fn resolve_and_rank_with_unit(
                         rank_features: include_features.then(|| feats.to_array().to_vec()),
                         bbox: None,
                         polygon: None,
+                        geometry: None,
                         zoom: None,
                     });
                     if (covered_tokens / meaningful_token_count) >= 0.80 && dropped_zip_penalty == 0.0
@@ -1264,6 +1274,7 @@ pub fn resolve_and_rank_with_unit(
                 rank_features: include_features.then(|| feats.to_array().to_vec()),
                 bbox: None,
                 polygon: None,
+                geometry: None,
                 zoom: None,
             });
             // If the hit spilled outside a matched compact Locality polygon (e.g. a neighboring
@@ -1486,6 +1497,7 @@ pub fn resolve_and_rank_with_unit(
         }
 
         let label = format_entity_label(reader, primary, &all_ents)?;
+        let (ent_bbox, ent_geom) = entity_container_bounds(primary);
         raw_results.push(SearchResult {
             entity_id: primary.entity_id,
             source: primary.source,
@@ -1508,8 +1520,9 @@ pub fn resolve_and_rank_with_unit(
             unmatched_tokens,
             conflicting_tokens,
             rank_features: include_features.then(|| feats.to_array().to_vec()),
-            bbox: entity_container_bbox(primary),
+            bbox: ent_bbox,
             polygon: None,
+            geometry: ent_geom,
             zoom: None,
         });
         }

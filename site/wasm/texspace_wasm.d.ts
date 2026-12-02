@@ -92,10 +92,31 @@ export class TxgClient {
      */
     stepSearchJson(query: string, limit: number, focus_lat: number, focus_lon: number): string;
     /**
+     * Advance a Sans-I/O structured geocoding step (JSON-serialized `TxgStructuredQuery`).
+     */
+    stepStructuredJson(query_json: string, limit: number, focus_lat: number, focus_lon: number): string;
+    /**
+     * Advance a Sans-I/O serverless IANA timezone lookup against a static `tz.txg` archive.
+     * Pass `unix_ts` as Unix epoch seconds (e.g. `Math.floor(Date.now() / 1000)`).
+     */
+    stepTimezoneJson(tz_path: string, lat: number, lon: number, unix_ts: number): string;
+    /**
      * Advance a Sans-I/O address verification step.
      */
     stepVerifyJson(query: string, focus_lat: number, focus_lon: number): string;
 }
+
+/**
+ * Encode any WGS84 `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey,
+ * DMS, WKT, and `geo:` URI with zero network or index I/O.
+ */
+export function encodeSpatialJson(lat: number, lon: number): string;
+
+/**
+ * Parse any supported direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code,
+ * DMS/DDM, WKT, `geo:` URI, map URL, or decimal coords) with zero network or index I/O.
+ */
+export function parseDirectLocationJson(query: string): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -103,6 +124,8 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_texspacewasm_free: (a: number, b: number) => void;
     readonly __wbg_txgclient_free: (a: number, b: number) => void;
+    readonly encodeSpatialJson: (a: number, b: number) => [number, number];
+    readonly parseDirectLocationJson: (a: number, b: number) => [number, number];
     readonly texspacewasm_autocompleteJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly texspacewasm_fromBytes: (a: number, b: number) => [number, number, number];
     readonly texspacewasm_fromZstdBytes: (a: number, b: number) => [number, number, number];
@@ -120,11 +143,13 @@ export interface InitOutput {
     readonly txgclient_stepPrefetchJson: (a: number, b: number, c: number) => [number, number];
     readonly txgclient_stepReverseJson: (a: number, b: number, c: number, d: number) => [number, number];
     readonly txgclient_stepSearchJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepStructuredJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly txgclient_stepTimezoneJson: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly txgclient_stepVerifyJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }

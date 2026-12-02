@@ -539,22 +539,29 @@ function zoomForHit(r) {
   }
 }
 
-function drawPolygonOverlay(ring) {
-  if (!Array.isArray(ring) || ring.length < 4 || !map.isStyleLoaded()) return;
+function drawPolygonOverlay(geomOrRing) {
+  if (!map.isStyleLoaded()) return;
+  const geometry = Array.isArray(geomOrRing) && geomOrRing.length >= 4
+    ? { type: 'Polygon', coordinates: [geomOrRing] }
+    : geomOrRing && typeof geomOrRing === 'object' && geomOrRing.type
+      ? geomOrRing
+      : null;
+  if (!geometry) return;
   if (map.getLayer('parcel-fill')) map.removeLayer('parcel-fill');
   if (map.getLayer('parcel-line')) map.removeLayer('parcel-line');
   if (map.getSource('parcel-src')) map.removeSource('parcel-src');
   map.addSource('parcel-src', {
     type: 'geojson',
-    data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }
+    data: { type: 'Feature', geometry, properties: {} }
   });
-  map.addLayer({ id: 'parcel-fill', type: 'fill', source: 'parcel-src', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.18 } });
+  map.addLayer({ id: 'parcel-fill', type: 'fill', source: 'parcel-src', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.16 } });
   map.addLayer({ id: 'parcel-line', type: 'line', source: 'parcel-src', paint: { 'line-color': '#38bdf8', 'line-width': 2 } });
 }
 
 function focusHitCamera(r) {
   if (!r || typeof r.lat !== 'number' || typeof r.lon !== 'number') return;
-  if (Array.isArray(r.polygon) && r.polygon.length >= 4) drawPolygonOverlay(r.polygon);
+  const overlay = r.geometry || r.parcel_geometry || (Array.isArray(r.polygon) && r.polygon.length >= 4 ? r.polygon : null);
+  if (overlay) drawPolygonOverlay(overlay);
   const cur = map.getCenter();
   const nearby = Math.abs(cur.lat - r.lat) < 0.5 && Math.abs(cur.lng - r.lon) < 0.5;
   if (Array.isArray(r.bbox) && r.bbox.length === 4 && r.bbox[2] > r.bbox[0] && r.bbox[3] > r.bbox[1] && (r.bbox[3] - r.bbox[1]) < 170) {

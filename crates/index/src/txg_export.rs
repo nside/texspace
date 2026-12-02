@@ -432,3 +432,63 @@ pub fn pack_directory_to_txg(
         elapsed_secs: t0.elapsed().as_secs_f64(),
     })
 }
+
+/// Pack a SQLite offline timezone database (`data/global/tz.db`) into a cloud-native HTTP-Range
+/// `tz.txg` archive (`~2.5-3.5 MB`) for zero-server Browser/Worker/CLI timezone lookups.
+pub fn pack_tz_db_to_txg(tz_db: &Path, out_path: &Path) -> Result<texspace_txg::TzWriteStats> {
+    use geo::Geometry;
+    use rusqlite::{Connection, OpenFlags};
+    use std::collections::HashMap;
+    use texspace_spatial::wkb::decode_wkb;
+    use texspace_txg::{TzPolyInput, TzZoneInput, write_tz_txg};
+
+    let conn = Connection::open_with_flags(
+        tz_db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+
+    let mut zones: Vec<TzZoneInput> = Vec::new();
+    let mut id_to_idx: HashMap<i64, u16> = HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT zone_id, tzid, tzif FROM tz_zones ORDER BY zone_id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (zid, tzid, tzif) = row?;
+            let idx = zones.len() as u16;
+            id_to_idx.insert(zid, idx);
+            zones.push(TzZoneInput { tzid, tzif });
+        }
+    }
+
+    let mut polys: Vec<TzPolyInput> = Vec::new();
+    {
+        let mut stmt = conn.prepare("SELECT zone_id, wkb FROM tz_polys ORDER BY poly_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+        for row in rows {
+            let (zid, wkb) = row?;
+            let Some(&zone_idx) = id_to_idx.get(&zid) else {
+                continue;
+            };
+            match decode_wkb(&wkb) {
+                Ok(Geometry::Polygon(p)) => polys.push(TzPolyInput { zone_idx, polygon: p }),
+                Ok(Geometry::MultiPolygon(mp)) => {
+                    for p in mp.0 {
+                        polys.push(TzPolyInput { zone_idx, polygon: p });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_tz_txg(out_path, &zones, &polys)
+}

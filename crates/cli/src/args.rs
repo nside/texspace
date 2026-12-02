@@ -549,6 +549,17 @@ pub(crate) enum Commands {
         jobs: usize,
     },
 
+    /// Pack a SQLite offline timezone database (`tz.db`) into a static HTTP-Range `tz.txg` archive.
+    PackTzTxg {
+        /// Source SQLite timezone database (`data/global/tz.db`)
+        #[arg(long)]
+        from: PathBuf,
+
+        /// Output path for `tz.txg` (e.g. `data/txg_planet_v2/tz.txg`)
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+    },
+
     /// Query a local directory or remote HTTP/HTTPS `.txg` archive directly via HTTP `Range:` requests (zero server).
     Txg {
         /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg` or `https://shards.texspace.dev/txg`)

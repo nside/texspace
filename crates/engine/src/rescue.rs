@@ -734,6 +734,7 @@ fn try_focus_scoped_street_rescue(
             rank_features: include_features.then(|| feats.to_array().to_vec()),
             bbox: None,
             polygon: None,
+            geometry: None,
             zoom: None,
         }));
     };
@@ -872,6 +873,7 @@ fn try_focus_scoped_street_rescue(
         rank_features: include_features.then(|| feats.to_array().to_vec()),
         bbox: None,
         polygon: None,
+        geometry: None,
         zoom: None,
     }))
 }
@@ -1631,6 +1633,7 @@ fn try_focus_scoped_poi_rescue(
         rank_features: include_features.then(|| feats.to_array().to_vec()),
         bbox: None,
         polygon: None,
+        geometry: None,
         zoom: None,
     }))
 }

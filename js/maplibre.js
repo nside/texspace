@@ -422,6 +422,21 @@ export class TexspaceControl {
     }
   }
 
+  /** Access the underlying `Texspace` WASM client (for batch, timezone, structured, or spatial encoding). */
+  async getClient() {
+    return this.#getClient();
+  }
+
+  /** Render a GeoJSON `Polygon` / `MultiPolygon` or single closed ring `[[lon, lat], ...]` on the map. */
+  setOverlay(geometryOrRing) {
+    this.#setOverlayGeometry(geometryOrRing);
+  }
+
+  /** Clear any rendered boundary/cell polygon overlay from the map. */
+  clearOverlay() {
+    this.#clearPolygon();
+  }
+
   #onDocClick = (ev) => {
     if (this.#container && !this.#container.contains(ev.target)) {
       this.#closeDropdown();
@@ -590,8 +605,14 @@ export class TexspaceControl {
       this.#clearBtn?.classList.add("visible");
     }
     this.#closeDropdown();
-    if (Array.isArray(hit.polygon) && hit.polygon.length >= 4) {
-      this.#setPolygon(hit.polygon);
+    const overlayGeom =
+      hit.geometry ||
+      hit.parcel_geometry ||
+      (Array.isArray(hit.polygon) && hit.polygon.length >= 4
+        ? { type: "Polygon", coordinates: [hit.polygon] }
+        : null);
+    if (overlayGeom) {
+      this.#setOverlayGeometry(overlayGeom);
     } else {
       this.#clearPolygon();
     }
@@ -627,15 +648,24 @@ export class TexspaceControl {
     );
   }
 
-  #setPolygon(ring) {
+  #setOverlayGeometry(geomOrRing) {
     const map = this.#map;
     if (!map || typeof map.getSource !== "function") return;
+    const geometry = Array.isArray(geomOrRing)
+      ? { type: "Polygon", coordinates: [geomOrRing] }
+      : geomOrRing && typeof geomOrRing === "object" && geomOrRing.type
+        ? geomOrRing
+        : null;
+    if (!geometry) {
+      this.#clearPolygon();
+      return;
+    }
     const fc = {
       type: "FeatureCollection",
       features: [
         {
           type: "Feature",
-          geometry: { type: "Polygon", coordinates: [ring] },
+          geometry,
           properties: {},
         },
       ],
@@ -652,7 +682,7 @@ export class TexspaceControl {
           id: OVERLAY_FILL_ID,
           type: "fill",
           source: OVERLAY_SRC_ID,
-          paint: { "fill-color": "#38bdf8", "fill-opacity": 0.18 },
+          paint: { "fill-color": "#38bdf8", "fill-opacity": 0.16 },
         });
         map.addLayer({
           id: OVERLAY_LINE_ID,

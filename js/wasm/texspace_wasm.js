@@ -344,6 +344,57 @@ export class TxgClient {
         }
     }
     /**
+     * Advance a Sans-I/O structured geocoding step (JSON-serialized `TxgStructuredQuery`).
+     * @param {string} query_json
+     * @param {number} limit
+     * @param {number} focus_lat
+     * @param {number} focus_lon
+     * @returns {string}
+     */
+    stepStructuredJson(query_json, limit, focus_lat, focus_lon) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val2 = +limit;
+            const val3 = +focus_lat;
+            const val4 = +focus_lon;
+            const ptr0 = passStringToWasm0(query_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepStructuredJson(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
+     * Advance a Sans-I/O serverless IANA timezone lookup against a static `tz.txg` archive.
+     * Pass `unix_ts` as Unix epoch seconds (e.g. `Math.floor(Date.now() / 1000)`).
+     * @param {string} tz_path
+     * @param {number} lat
+     * @param {number} lon
+     * @param {number} unix_ts
+     * @returns {string}
+     */
+    stepTimezoneJson(tz_path, lat, lon, unix_ts) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val2 = +lat;
+            const val3 = +lon;
+            const val4 = +unix_ts;
+            const ptr0 = passStringToWasm0(tz_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.txgclient_stepTimezoneJson(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
      * Advance a Sans-I/O address verification step.
      * @param {string} query
      * @param {number} focus_lat
@@ -368,6 +419,47 @@ export class TxgClient {
     }
 }
 if (Symbol.dispose) TxgClient.prototype[Symbol.dispose] = TxgClient.prototype.free;
+
+/**
+ * Encode any WGS84 `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey,
+ * DMS, WKT, and `geo:` URI with zero network or index I/O.
+ * @param {number} lat
+ * @param {number} lon
+ * @returns {string}
+ */
+export function encodeSpatialJson(lat, lon) {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.encodeSpatialJson(lat, lon);
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * Parse any supported direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code,
+ * DMS/DDM, WKT, `geo:` URI, map URL, or decimal coords) with zero network or index I/O.
+ * @param {string} query
+ * @returns {string}
+ */
+export function parseDirectLocationJson(query) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.parseDirectLocationJson(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

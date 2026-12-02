@@ -655,6 +655,10 @@ impl TexspaceEngine {
                 ),
                 None => (loc.label.clone(), None, None),
             };
+            let direct_geom = loc
+                .polygon
+                .as_ref()
+                .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             return Ok(SearchResponse {
                 query: text.to_string(),
@@ -682,6 +686,7 @@ impl TexspaceEngine {
                     rank_features: None,
                     bbox: loc.bbox,
                     polygon: loc.polygon,
+                    geometry: direct_geom,
                     zoom: loc.zoom,
                 }],
                 timings: QueryTimingsMs {

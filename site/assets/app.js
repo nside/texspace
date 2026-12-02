@@ -149,12 +149,17 @@
     );
   }
 
-  function setHeroPolygon(ring) {
+  function setHeroPolygon(geomOrRing) {
     if (!heroMap || typeof heroMap.getSource !== 'function') return;
-    const fc = Array.isArray(ring) && ring.length >= 4
+    const geometry = Array.isArray(geomOrRing) && geomOrRing.length >= 4
+      ? { type: 'Polygon', coordinates: [geomOrRing] }
+      : geomOrRing && typeof geomOrRing === 'object' && geomOrRing.type
+        ? geomOrRing
+        : null;
+    const fc = geometry
       ? {
           type: 'FeatureCollection',
-          features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }],
+          features: [{ type: 'Feature', geometry, properties: {} }],
         }
       : { type: 'FeatureCollection', features: [] };
     const apply = () => {
@@ -170,7 +175,7 @@
           id: HERO_OVERLAY_FILL,
           type: 'fill',
           source: HERO_OVERLAY_SRC,
-          paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.18 },
+          paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.16 },
         });
         heroMap.addLayer({
           id: HERO_OVERLAY_LINE,
@@ -249,7 +254,7 @@
             lon: hit.lon,
             zoom: zoomForHit(hit, 16.0),
             bbox: hit.bbox || null,
-            polygon: hit.polygon || null,
+            polygon: hit.geometry || hit.polygon || null,
             tz: `${hit.shard_id || 'txg'} · HTTP 206 Range`,
           };
         }
@@ -275,7 +280,7 @@
               lon: hit.lon,
               zoom: zoomForHit(hit, 16.0),
               bbox: hit.bbox || null,
-              polygon: hit.polygon || null,
+              polygon: hit.geometry || hit.parcel_geometry || hit.polygon || null,
             }
           : null;
       },
@@ -452,8 +457,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=19', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=19', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=20', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=20', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;

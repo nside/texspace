@@ -803,6 +803,7 @@ mod tests {
             rank_features: None,
             bbox: None,
             polygon: None,
+            geometry: None,
             zoom: None,
         }
     }

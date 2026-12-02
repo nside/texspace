@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use texspace_index::pack_directory_to_txg;
 use texspace_txg::{
     FileRangeSource, RangeReq, RangeSource, TxgCache, TxgQueryOptions, TxgTarget, run_sync,
-    step_autocomplete, step_reverse, step_search, step_verify,
+    step_autocomplete, step_reverse, step_search, step_timezone, step_verify,
 };
 
 /// Parallel HTTP `206 Partial Content` Range transport backed by `curl`.
@@ -179,7 +179,25 @@ pub fn run_txg_query(
                 let resp = run_sync(cache, &wrapper, |c| step_reverse(&target, c, la, lo, limit))?;
                 Ok(serde_json::to_value(resp)?)
             }
-            other => bail!("unknown txg mode '{other}' (expected search|verify|autocomplete|reverse)"),
+            "timezone" => {
+                let la = lat.ok_or_else(|| anyhow!("--lat required for timezone mode"))?;
+                let lo = lon.ok_or_else(|| anyhow!("--lon required for timezone mode"))?;
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let tz_rel = if source_spec.ends_with(".txg") {
+                    Path::new(source_spec)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("tz.txg")
+                } else {
+                    "tz.txg"
+                };
+                let resp = run_sync(cache, &wrapper, |c| step_timezone(tz_rel, c, la, lo, ts))?;
+                Ok(serde_json::to_value(resp)?)
+            }
+            other => bail!("unknown txg mode '{other}' (expected search|verify|autocomplete|reverse|timezone)"),
         }
     };
 

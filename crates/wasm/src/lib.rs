@@ -227,6 +227,59 @@ impl TxgClient {
         ))
     }
 
+    /// Advance a Sans-I/O structured geocoding step (JSON-serialized `TxgStructuredQuery`).
+    #[wasm_bindgen(js_name = stepStructuredJson)]
+    pub fn step_structured_json(
+        &mut self,
+        query_json: &str,
+        limit: usize,
+        focus_lat: f64,
+        focus_lon: f64,
+    ) -> String {
+        let sq: texspace_txg::TxgStructuredQuery = match serde_json::from_str(query_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({ "done": true, "error": format!("invalid structured query JSON: {e}") })
+                    .to_string();
+            }
+        };
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: focus_lat.is_finite().then_some(focus_lat),
+            focus_lon: focus_lon.is_finite().then_some(focus_lon),
+        };
+        serialize_txg_step(texspace_txg::step_structured(
+            &self.target,
+            &mut self.cache,
+            &sq,
+            &opts,
+        ))
+    }
+
+    /// Advance a Sans-I/O serverless IANA timezone lookup against a static `tz.txg` archive.
+    /// Pass `unix_ts` as Unix epoch seconds (e.g. `Math.floor(Date.now() / 1000)`).
+    #[wasm_bindgen(js_name = stepTimezoneJson)]
+    pub fn step_timezone_json(
+        &mut self,
+        tz_path: &str,
+        lat: f64,
+        lon: f64,
+        unix_ts: f64,
+    ) -> String {
+        let ts = if unix_ts.is_finite() {
+            unix_ts as i64
+        } else {
+            0
+        };
+        serialize_txg_step(texspace_txg::step_timezone(
+            tz_path,
+            &mut self.cache,
+            lat,
+            lon,
+            ts,
+        ))
+    }
+
     /// Pre-warm `router.txg` root (and optionally the enclosing regional shard root + macro admin
     /// polygons when finite `lat`/`lon` are passed; pass `NaN` to prefetch the planet router only).
     #[wasm_bindgen(js_name = stepPrefetchJson)]
@@ -249,6 +302,26 @@ impl TxgClient {
             "total_cache_hits": self.cache.total_cache_hits,
         })
         .to_string()
+    }
+}
+
+/// Encode any WGS84 `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey,
+/// DMS, WKT, and `geo:` URI with zero network or index I/O.
+#[wasm_bindgen(js_name = encodeSpatialJson)]
+pub fn encode_spatial_json(lat: f64, lon: f64) -> String {
+    match texspace_spatial::encode_spatial(lat, lon) {
+        Some(enc) => serde_json::to_string(&enc).unwrap_or_else(|_| "null".to_string()),
+        None => "null".to_string(),
+    }
+}
+
+/// Parse any supported direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code,
+/// DMS/DDM, WKT, `geo:` URI, map URL, or decimal coords) with zero network or index I/O.
+#[wasm_bindgen(js_name = parseDirectLocationJson)]
+pub fn parse_direct_location_json(query: &str) -> String {
+    match texspace_spatial::parse_direct_location(query) {
+        Some(loc) => serde_json::to_string(&loc).unwrap_or_else(|_| "null".to_string()),
+        None => "null".to_string(),
     }
 }
 

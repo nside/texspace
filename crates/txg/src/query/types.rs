@@ -110,6 +110,9 @@ pub struct TxgHit {
     pub bbox: Option<[f64; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<[f64; 2]>>,
+    /// Optional GeoJSON `Polygon` or `MultiPolygon` boundary for regions, cities, postcodes, or cells.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
 }

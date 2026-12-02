@@ -5,7 +5,12 @@
  * querying static `.txg` archives over HTTP `206 Partial Content` Range requests (or offline `.txw.zst` packs).
  */
 
-import initWasm, { TexspaceWasm, TxgClient } from "./wasm/texspace_wasm.js";
+import initWasm, {
+  TexspaceWasm,
+  TxgClient,
+  encodeSpatialJson,
+  parseDirectLocationJson,
+} from "./wasm/texspace_wasm.js";
 
 let wasmInitPromise = null;
 
@@ -56,11 +61,17 @@ export function httpRangeTransport(baseUrl, options = {}) {
     if (options.cf) {
       init.cf = options.cf;
     }
-    const resp = await fetchImpl(url, init);
-    if (resp.status !== 206 && resp.status !== 200) {
-      throw new Error(`TXG Range request failed: HTTP ${resp.status} for ${url} (bytes=${req.offset}-${end})`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetchImpl(url, init);
+        if (resp.status !== 206 && resp.status !== 200) {
+          throw new Error(`TXG Range request failed: HTTP ${resp.status} for ${url} (bytes=${req.offset}-${end})`);
+        }
+        return new Uint8Array(await resp.arrayBuffer());
+      } catch (err) {
+        if (attempt === 1) throw err;
+      }
     }
-    return new Uint8Array(await resp.arrayBuffer());
   };
 }
 
@@ -247,6 +258,134 @@ export class Texspace {
   async reverse(lat, lon, options = {}) {
     const limit = options.limit ?? 5;
     return this.#run((c) => c.stepReverseJson(Number(lat), Number(lon), limit));
+  }
+
+  /**
+   * Structured field geocoding (`{ housenumber, street, unit, neighbourhood, locality, county, region, postcode, country }`)
+   * with per-field concordance scoring and explicit `field_matches` / `field_conflicts`.
+   */
+  async structured(query, options = {}) {
+    const limit = options.limit ?? 5;
+    const [fla, flo] = options.focus ?? [NaN, NaN];
+    const payload = JSON.stringify(query || {});
+    return this.#run((c) => c.stepStructuredJson(payload, limit, fla, flo));
+  }
+
+  /**
+   * Serverless IANA timezone lookup against static `tz.txg` (1–2 HTTP 206 Range requests, 0 API calls).
+   */
+  async timezone(lat, lon, options = {}) {
+    const tzPath = options.tzPath || "tz.txg";
+    const ts =
+      options.timestamp !== undefined && options.timestamp !== null
+        ? Number(options.timestamp)
+        : Math.floor(Date.now() / 1000);
+    return this.#run((c) => c.stepTimezoneJson(tzPath, Number(lat), Number(lon), ts));
+  }
+
+  /**
+   * Encode `(lat, lon)` into S2, H3, Geohash, Plus Code, Slippy tiles, Quadkey, DMS, WKT, and `geo:` URI (0 network).
+   */
+  encodeSpatial(lat, lon) {
+    return JSON.parse(encodeSpatialJson(Number(lat), Number(lon)));
+  }
+
+  /**
+   * Parse any supported direct spatial/GIS input (`s2:`, `h3:`, `z/x/y`, `qk:`, `gh:`, Plus Code, DMS, WKT, `geo:`, map URL) with 0 network.
+   */
+  parseDirect(query) {
+    return JSON.parse(parseDirectLocationJson(String(query || "")));
+  }
+
+  static async encodeSpatial(lat, lon, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    return JSON.parse(encodeSpatialJson(Number(lat), Number(lon)));
+  }
+
+  static async parseDirect(query, options = {}) {
+    await ensureWasmInitialized(options.wasm);
+    return JSON.parse(parseDirectLocationJson(String(query || "")));
+  }
+
+  /**
+   * Client-side serverless batch geocoding (zero rows uploaded to any server; shares warm TXG block cache
+   * across all rows and deduplicates identical queries).
+   */
+  async batch(queries, options = {}) {
+    const list = Array.isArray(queries) ? queries : [];
+    const limit = options.limit ?? 1;
+    const focus = options.focus;
+    const includeSpatial = options.includeSpatial ?? false;
+    const includeTimezone = options.includeTimezone ?? false;
+    const tzPath = options.tzPath || "tz.txg";
+    const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+    const signal = options.signal || null;
+
+    const t0 = nowMs();
+    const before = this.cacheStats();
+    const memo = new Map();
+    const results = new Array(list.length);
+    let matched = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      if (signal?.aborted) {
+        break;
+      }
+      const raw = typeof list[i] === "string" ? list[i] : String(list[i]?.query ?? "");
+      const key = raw.trim().toLowerCase();
+      let hit = null;
+      let resp = null;
+      if (key.length > 0) {
+        if (memo.has(key)) {
+          hit = memo.get(key);
+        } else {
+          resp = await this.search(raw, { limit, focus });
+          hit = resp.results?.[0] || null;
+          if (hit) {
+            if (includeSpatial) {
+              hit = { ...hit, spatial: this.encodeSpatial(hit.lat, hit.lon) };
+            }
+            if (includeTimezone) {
+              try {
+                const tz = await this.timezone(hit.lat, hit.lon, { tzPath });
+                hit = { ...hit, timezone: tz };
+              } catch {
+                // Optional enrichment when tz.txg is unavailable
+              }
+            }
+          }
+          memo.set(key, hit);
+        }
+      }
+      if (hit) matched += 1;
+      const rowResult = { index: i, query: raw, hit };
+      results[i] = rowResult;
+      if (onProgress) {
+        onProgress({
+          index: i,
+          completed: i + 1,
+          total: list.length,
+          matched,
+          query: raw,
+          hit,
+          elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+        });
+      }
+    }
+
+    const after = this.cacheStats();
+    return {
+      total: list.length,
+      completed: results.filter(Boolean).length,
+      matched,
+      elapsed_ms: Math.round((nowMs() - t0) * 100) / 100,
+      range_stats: {
+        range_requests: after.total_range_requests - before.total_range_requests,
+        bytes_fetched: after.total_bytes_fetched - before.total_bytes_fetched,
+        cache_hits: after.total_cache_hits - before.total_cache_hits,
+      },
+      results: results.filter(Boolean),
+    };
   }
 
   /**

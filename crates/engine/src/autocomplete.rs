@@ -268,6 +268,7 @@ pub fn execute_autocomplete(
                         rank_features: None,
                         bbox: None,
                         polygon: None,
+                        geometry: None,
                         zoom: None,
                     });
                 }
@@ -325,6 +326,7 @@ pub fn execute_autocomplete(
                         rank_features: None,
                         bbox: None,
                         polygon: None,
+                        geometry: None,
                         zoom: None,
                     });
                 }
@@ -519,6 +521,7 @@ fn build_address_suggestion(
         rank_features: None,
         bbox: None,
         polygon: None,
+        geometry: None,
         zoom: None,
     }))
 }

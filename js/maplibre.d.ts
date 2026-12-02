@@ -60,6 +60,9 @@ export class TexspaceControl {
   clear(): void;
   query(text: string): Promise<TxgSearchResponse | null>;
   reverse(lat: number, lon: number, options?: { limit?: number }): Promise<TxgReverseResponse | null>;
+  getClient(): Promise<Texspace>;
+  setOverlay(geometryOrRing: { type: "Polygon" | "MultiPolygon"; coordinates: unknown } | [number, number][]): void;
+  clearOverlay(): void;
 }
 
 export default TexspaceControl;

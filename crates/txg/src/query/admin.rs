@@ -2,7 +2,7 @@
 //! label formatting, and geometry helpers.
 
 use geo::{BoundingRect, Contains, Coord, Geometry, LineString, Point};
-use texspace_spatial::haversine_meters;
+use texspace_spatial::{geometry_to_compact_geojson, haversine_meters};
 use texspace_text::normalize_attribute;
 
 use crate::codec::NO_ADMIN;
@@ -235,18 +235,18 @@ pub(super) fn admin_geom_bbox(geom: &Geometry<f64>) -> Option<[f64; 4]> {
     Some([min_lat, min_lon, max_lat, max_lon])
 }
 
-/// Find the precomputed polygon bounding box for an admin/container entity (`country`, `region`,
-/// `county`, `locality`, `macrohood`, `neighbourhood`, `postalcode`) from the already-loaded
-/// `macros` / `locals` admin tables.
-pub(super) fn find_admin_bbox(
+/// Find the precomputed polygon bounding box and compact GeoJSON boundary for an admin/container
+/// entity (`country`, `region`, `county`, `locality`, `macrohood`, `neighbourhood`, `postalcode`)
+/// from the already-loaded `macros` / `locals` admin tables.
+pub(super) fn find_admin_bounds(
     macros: &[TxgAdmin],
     locals: &[TxgAdmin],
     primary: &TxgEntity,
-) -> Option<[f64; 4]> {
+) -> (Option<[f64; 4]>, Option<serde_json::Value>) {
     let pool = match primary.layer {
         LAYER_COUNTRY..=LAYER_LOCALITY => macros,
         LAYER_MACROHOOD | LAYER_NEIGHBOURHOOD | LAYER_POSTALCODE => locals,
-        _ => return None,
+        _ => return (None, None),
     };
     let p_norm = normalize_attribute(&primary.name);
     // Fast-path: check precomputed parent slot for macro admins (`country..=locality`).
@@ -255,8 +255,12 @@ pub(super) fn find_admin_bbox(
         if idx != NO_ADMIN {
             if let Some(a) = macros.get(idx as usize) {
                 if a.layer == primary.layer && normalize_attribute(&a.name) == p_norm {
-                    if let Some(bb) = a.geometry.as_ref().and_then(admin_geom_bbox) {
-                        return Some(bb);
+                    if let Some(g) = a.geometry.as_ref() {
+                        let bb = admin_geom_bbox(g);
+                        let gj = geometry_to_compact_geojson(g, 16);
+                        if bb.is_some() || gj.is_some() {
+                            return (bb, gj);
+                        }
                     }
                 }
             }
@@ -265,12 +269,18 @@ pub(super) fn find_admin_bbox(
     pool.iter()
         .filter(|a| a.layer == primary.layer && normalize_attribute(&a.name) == p_norm)
         .filter_map(|a| {
-            let bb = a.geometry.as_ref().and_then(admin_geom_bbox)?;
+            let g = a.geometry.as_ref()?;
+            let bb = admin_geom_bbox(g);
+            let gj = geometry_to_compact_geojson(g, 16);
+            if bb.is_none() && gj.is_none() {
+                return None;
+            }
             let d = haversine_meters(primary.lat, primary.lon, a.lat, a.lon);
-            Some((d, bb))
+            Some((d, bb, gj))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, bb)| bb)
+        .map(|(_, bb, gj)| (bb, gj))
+        .unwrap_or((None, None))
 }
 
 pub(super) fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {

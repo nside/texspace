@@ -32,5 +32,6 @@ pub use shard::{
     ShardEnrichStats, ShardInput,
 };
 pub use txg_export::{
-    export_sqlite_shard_to_txg, pack_directory_to_txg, TxgPackReport, TxgShardExportResult,
+    export_sqlite_shard_to_txg, pack_directory_to_txg, pack_tz_db_to_txg, TxgPackReport,
+    TxgShardExportResult,
 };

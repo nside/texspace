@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 
 use crate::codec::*;
 use crate::format::*;
+use crate::tz::{TzRoot, TZ_HEADER_SIZE, TZ_INITIAL_PROBE_BYTES, decode_tz_header, decode_tz_polygon, decode_tz_root};
 use super::types::*;
 
 // ---------------------------------------------------------------------------
@@ -42,6 +43,12 @@ pub struct TxgCache {
     shard_addr_blocks: HashMap<BlockKey, Vec<TxgAddr>>,
     /// Decoded shard `ADMIN` / `ADMIN_MACRO` blocks.
     shard_admin_blocks: HashMap<BlockKey, Vec<TxgAdmin>>,
+    /// Decoded `tz.txg` roots keyed by path.
+    tz_roots: HashMap<String, TzRoot>,
+    /// Decoded `tz.txg` polygon blocks.
+    tz_polys: HashMap<BlockKey, geo::Polygon<f64>>,
+    /// Decoded `tz.txg` TZif rule blobs.
+    tz_tzifs: HashMap<BlockKey, Vec<u8>>,
     /// Current query's stats accumulator.
     cur_stats: RangeStats,
     /// Lifetime cache stats.
@@ -408,6 +415,89 @@ impl TxgCache {
         let rows = decode_admin_block(&raw)?;
         self.shard_admin_blocks.insert(key, rows.clone());
         Ok(Some(rows))
+    }
+
+    pub(crate) fn ensure_tz_root(
+        &mut self,
+        path: &str,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<TzRoot>> {
+        if let Some(root) = self.tz_roots.get(path) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(root.clone()));
+        }
+        let Some(probe) = self.fetch_raw(path, 0, TZ_INITIAL_PROBE_BYTES, true, missing) else {
+            return Ok(None);
+        };
+        let (comp, root_blk) = decode_tz_header(probe)?;
+        let root_end = (root_blk.offset as usize) + (root_blk.comp_len as usize);
+        let root = if root_end <= probe.len() {
+            decode_tz_root(comp, &probe[root_blk.offset as usize..root_end], root_blk.raw_len)?
+        } else {
+            let Some(bytes) = self.fetch_raw(path, root_blk.offset, root_blk.comp_len, false, missing)
+            else {
+                return Ok(None);
+            };
+            decode_tz_root(comp, bytes, root_blk.raw_len)?
+        };
+        let _ = TZ_HEADER_SIZE;
+        self.tz_roots.insert(path.to_string(), root.clone());
+        Ok(Some(root))
+    }
+
+    pub(crate) fn get_tz_poly(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<geo::Polygon<f64>>> {
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        };
+        if let Some(p) = self.tz_polys.get(&key) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(p.clone()));
+        }
+        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
+            return Ok(None);
+        };
+        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
+        let poly = decode_tz_polygon(&raw)?;
+        self.tz_polys.insert(key, poly.clone());
+        Ok(Some(poly))
+    }
+
+    pub(crate) fn get_tz_tzif(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Vec<u8>>> {
+        if bref.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        };
+        if let Some(v) = self.tz_tzifs.get(&key) {
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            return Ok(Some(v.clone()));
+        }
+        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
+            return Ok(None);
+        };
+        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
+        self.tz_tzifs.insert(key, raw.clone());
+        Ok(Some(raw))
     }
 }
 

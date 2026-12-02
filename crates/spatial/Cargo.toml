@@ -16,5 +16,6 @@ geo.workspace = true
 h3o.workspace = true
 s2rst.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 texspace-text.workspace = true
 thiserror.workspace = true

@@ -188,6 +188,10 @@ pub fn execute_query(
             ),
             None => (loc.label.clone(), None, None),
         };
+        let direct_geom = loc
+            .polygon
+            .as_ref()
+            .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
         let ms = t_total.elapsed().as_secs_f64() * 1000.0;
         return Ok(SearchResponse {
             query: query.to_string(),
@@ -215,6 +219,7 @@ pub fn execute_query(
                 rank_features: None,
                 bbox: loc.bbox,
                 polygon: loc.polygon,
+                geometry: direct_geom,
                 zoom: loc.zoom,
             }],
             timings: QueryTimingsMs {
@@ -400,6 +405,9 @@ fn to_pelias_geojson_inner(resp: &SearchResponse, is_autocomplete: bool) -> serd
             if let Some(poly) = &r.polygon {
                 props["polygon"] = serde_json::json!(poly);
             }
+            if let Some(g) = r.geometry.as_ref().or(r.parcel_geometry.as_ref()) {
+                props["boundary_geometry"] = g.clone();
+            }
             if let Some(z) = r.zoom {
                 props["zoom"] = serde_json::json!(z);
             }
@@ -472,6 +480,9 @@ fn to_compact_search_json_inner(resp: &SearchResponse, is_autocomplete: bool) ->
             }
             if let Some(poly) = &r.polygon {
                 obj.insert("polygon".into(), serde_json::json!(poly));
+            }
+            if let Some(g) = r.geometry.as_ref().or(r.parcel_geometry.as_ref()) {
+                obj.insert("geometry".into(), g.clone());
             }
             if let Some(z) = r.zoom {
                 obj.insert("zoom".into(), serde_json::json!(z));
@@ -676,6 +687,7 @@ fn resolve_direct_apn_queries(
                 rank_features: None,
                 bbox: None,
                 polygon: None,
+                geometry: None,
                 zoom: None,
             });
         }

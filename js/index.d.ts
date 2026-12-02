@@ -43,8 +43,118 @@ export interface TxgHit {
   bbox?: [number, number, number, number];
   /** Optional closed GeoJSON polygon ring `[[lon, lat], ...]` for spatial cell/tile overlays. */
   polygon?: [number, number][];
+  /** Optional GeoJSON `Polygon` or `MultiPolygon` boundary for regions, cities, postcodes, or spatial cells. */
+  geometry?: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
   /** Optional suggested map zoom level. */
   zoom?: number;
+}
+
+export interface TxgStructuredQuery {
+  housenumber?: string;
+  street?: string;
+  unit?: string;
+  neighbourhood?: string;
+  locality?: string;
+  county?: string;
+  region?: string;
+  postcode?: string;
+  country?: string;
+}
+
+export interface TxgStructuredHit extends TxgHit {
+  field_matches?: string[];
+  field_conflicts?: string[];
+}
+
+export interface TxgStructuredResponse {
+  query: TxgStructuredQuery;
+  composed_query: string;
+  count: number;
+  results: TxgStructuredHit[];
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
+export interface TxgTimezoneResponse {
+  tzid: string;
+  abbreviation: string;
+  utc_offset_secs: number;
+  raw_offset_secs: number;
+  dst_offset_secs: number;
+  utc_offset: string;
+  is_dst: boolean;
+  local_time: string;
+  timestamp: number;
+  lat: number;
+  lon: number;
+  range_stats: RangeStats;
+  elapsed_ms?: number;
+}
+
+export interface SpatialEncoding {
+  lat: number;
+  lon: number;
+  s2_l10: string;
+  s2_l13: string;
+  s2_l16: string;
+  s2_l13_hex: string;
+  s2_l13_u64: string;
+  h3_r5: string;
+  h3_r7: string;
+  h3_r9: string;
+  geohash_6: string;
+  geohash_8: string;
+  plus_code: string;
+  tile_z12: string;
+  tile_z14: string;
+  tile_z16: string;
+  quadkey_12: string;
+  dms: string;
+  wkt: string;
+  geo_uri: string;
+}
+
+export interface DirectLocation {
+  lat: number;
+  lon: number;
+  kind: string;
+  label: string;
+  bbox?: [number, number, number, number];
+  polygon?: [number, number][];
+  zoom?: number;
+}
+
+export interface BatchOptions extends SearchOptions {
+  includeSpatial?: boolean;
+  includeTimezone?: boolean;
+  tzPath?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: {
+    index: number;
+    completed: number;
+    total: number;
+    matched: number;
+    query: string;
+    hit: (TxgHit & { spatial?: SpatialEncoding; timezone?: TxgTimezoneResponse }) | null;
+    elapsed_ms: number;
+  }) => void;
+}
+
+export interface BatchResponse {
+  total: number;
+  completed: number;
+  matched: number;
+  elapsed_ms: number;
+  range_stats: {
+    range_requests: number;
+    bytes_fetched: number;
+    cache_hits: number;
+  };
+  results: Array<{
+    index: number;
+    query: string;
+    hit: (TxgHit & { spatial?: SpatialEncoding; timezone?: TxgTimezoneResponse }) | null;
+  }>;
 }
 
 export interface TxgSearchResponse {

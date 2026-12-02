@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use texspace_spatial::{haversine_meters, parse_direct_location};
+use texspace_spatial::{geometry_to_compact_geojson, haversine_meters, parse_direct_location};
 use texspace_text::{extract_sub_premise, normalize_attribute, tokenize};
 use texspace_text::query_parse::*;
 
@@ -37,6 +37,10 @@ pub fn step_search(
     // Fast-path 1: direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
     // DMS/DDM, WKT, `geo:` URIs, and map URLs (0 Range requests!).
     if let Some(loc) = parse_direct_location(trimmed) {
+        let geometry = loc
+            .polygon
+            .as_ref()
+            .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
         let hit = TxgHit {
             label: loc.label,
             name: trimmed.to_string(),
@@ -57,6 +61,7 @@ pub fn step_search(
             components: None,
             bbox: loc.bbox,
             polygon: loc.polygon,
+            geometry,
             zoom: loc.zoom,
         };
         return Ok(Step::Done(TxgSearchResponse {
@@ -153,6 +158,7 @@ pub fn step_search(
     let global_query_zip_mask = compute_global_zip_mask(&tokens, unit_mask, &shard_attr_hits);
 
     // Stage 6: Plan and load all ADDR + local ADMIN blocks in 1 parallel RTT.
+    let is_intersection_query = has_intersection_connector(trimmed, &tokens);
     let AddrAndLocalStage {
         addr_by_street,
         admin_locals_by_shard,
@@ -166,6 +172,7 @@ pub fn step_search(
         &tokens,
         unit_mask,
         global_query_zip_mask,
+        is_intersection_query,
         cache,
         &mut missing,
     )?;
@@ -250,6 +257,123 @@ pub fn step_search(
                 / 12.0;
 
             let mut emitted_address = false;
+
+            // 0. Exact geometric cross-street intersection (`"Market St & 4th St, San Francisco"`,
+            //    `"Rue Sainte-Catherine & Rue Peel, Montreal"`, `"Broadway & W 42nd St, New York"`).
+            if unmapped_hns.is_empty() && is_intersection_query {
+                let street_groups: Vec<(usize, Vec<&TxgEntity>)> = interp
+                    .amr_indices
+                    .iter()
+                    .zip(entities_per_amr.iter())
+                    .filter_map(|(&ai, group)| {
+                        let streets: Vec<&TxgEntity> = group
+                            .iter()
+                            .copied()
+                            .filter(|e| e.layer == LAYER_STREET)
+                            .collect();
+                        (!streets.is_empty()).then_some((ai, streets))
+                    })
+                    .collect();
+                let mut ix_cands: Vec<(&TxgEntity, &TxgEntity, f64, f64, f64)> = Vec::new();
+                for i in 0..street_groups.len() {
+                    for j in (i + 1)..street_groups.len() {
+                        collect_txg_street_intersections(
+                            si,
+                            &street_groups[i].1,
+                            &street_groups[j].1,
+                            &addr_by_street,
+                            &mut ix_cands,
+                        );
+                    }
+                }
+                ix_cands.sort_by(|a, b| {
+                    let da = anchor_center
+                        .map(|(ala, alo)| haversine_meters(a.2, a.3, ala, alo) / 1000.0)
+                        .unwrap_or(0.0);
+                    let db = anchor_center
+                        .map(|(ala, alo)| haversine_meters(b.2, b.3, ala, alo) / 1000.0)
+                        .unwrap_or(0.0);
+                    (da + a.4 / 200.0).total_cmp(&(db + b.4 / 200.0))
+                });
+                for (s1, s2, ix_lat, ix_lon, dist_m) in ix_cands.into_iter().take(6) {
+                    if dist_m > 110.0 {
+                        continue;
+                    }
+                    let mut comps = resolve_txg_admin_for_entity(
+                        macros,
+                        locals,
+                        ix_lat,
+                        ix_lon,
+                        s1.parent_admins,
+                        NO_ADMIN,
+                    );
+                    let admin_agree = admin_agreement_bonus(&all_matched_ents, &comps);
+                    enrich_components_from_matched(&mut comps, &all_matched_ents);
+                    let name = format!("{} & {}", s1.name, s2.name);
+                    comps.street = Some(name.clone());
+                    let label = format_address_label(&name, &comps);
+                    let conflicting_toks =
+                        collect_conflicting_tokens(&tokens, interp.mask, unit_mask);
+                    let coverage = (interp.mask.count_ones() as f64).min(meaningful_count)
+                        / meaningful_count;
+                    let anchor_b =
+                        anchor_proximity_bonus(anchor_center, ix_lat, ix_lon, 1.6, 3.0);
+                    let pc_adj = postcode_score_adjust(
+                        None,
+                        comps.postcode.as_deref(),
+                        &query_postcodes,
+                    );
+                    let (score, confidence) = score_candidate(&ScoreInputs {
+                        coverage,
+                        idf_sum: interp.idf_sum,
+                        compactness,
+                        entity_prior: 1.4,
+                        precision_boost: if dist_m <= 50.0 { 3.2 } else { 2.7 },
+                        admin_agree,
+                        anchor_bonus: anchor_b,
+                        postcode_adj: pc_adj,
+                        fine_unit_adj: 0.0,
+                        dir_adj: 0.0,
+                        avg_text_score,
+                        min_text_score,
+                        exact_amr_ratio,
+                        focus_bias: focus_proximity_bias(focus_pt, ix_lat, ix_lon),
+                        dropped_zip_penalty,
+                        conflicting_count: conflicting_toks.len(),
+                        match_level: "intersection",
+                        specificity: 0.96,
+                        popularity: s1.popularity().max(s2.popularity()),
+                        num_amrs: interp.amr_indices.len(),
+                        is_rescued: false,
+                        is_overture: false,
+                        has_unmapped_hn: false,
+                    });
+                    candidates.push(TxgHit {
+                        label,
+                        name,
+                        lat: ix_lat,
+                        lon: ix_lon,
+                        layer: "street".to_string(),
+                        match_level: "intersection".to_string(),
+                        confidence,
+                        score,
+                        shard_id: root.shard_id.clone(),
+                        housenumber: None,
+                        unit: unit_display.clone(),
+                        apn: None,
+                        postcode: comps.postcode.clone(),
+                        highlights: Vec::new(),
+                        matched_tokens: matched_toks.clone(),
+                        conflicting_tokens: conflicting_toks,
+                        components: Some(comps),
+                        bbox: None,
+                        polygon: None,
+                        geometry: None,
+                        zoom: Some(16.0),
+                    });
+                    emitted_address = true;
+                }
+            }
 
             // 1. Address resolution across street AMR groups when adjacent house number(s) exist!
             if !unmapped_hns.is_empty() {
@@ -464,6 +588,7 @@ pub fn step_search(
                                 components: Some(comps),
                                 bbox: None,
                                 polygon: None,
+                                geometry: None,
                                 zoom: None,
                             });
                             emitted_address = true;
@@ -621,7 +746,7 @@ pub fn step_search(
                     let coverage =
                         (interp.mask.count_ones() as f64).min(meaningful_count) / meaningful_count;
                     let label = format_address_label(&primary.name, &comps);
-                    let bbox = find_admin_bbox(macros, locals, primary);
+                    let (bbox, geometry) = find_admin_bounds(macros, locals, primary);
                     let (score, confidence) = score_candidate(&ScoreInputs {
                         coverage,
                         idf_sum: if is_standalone_bare_place {
@@ -675,6 +800,7 @@ pub fn step_search(
                         components: Some(comps),
                         bbox,
                         polygon: None,
+                        geometry,
                         zoom: None,
                     });
                 }
@@ -730,6 +856,10 @@ pub fn step_search(
                     }
                     let label = format_address_label(&admin.name, &comps);
                     let bbox = admin.geometry.as_ref().and_then(admin_geom_bbox);
+                    let geometry = admin
+                        .geometry
+                        .as_ref()
+                        .and_then(|g| geometry_to_compact_geojson(g, 16));
                     let ent_bonus = 2.5 + admin.popularity() * 3.8 + 1.8 + 0.8 + (tokens.len() as f64).min(4.0) * 0.35;
                     let (score, confidence) = score_candidate(&ScoreInputs {
                         coverage: 1.0,
@@ -776,6 +906,7 @@ pub fn step_search(
                         components: Some(comps),
                         bbox,
                         polygon: None,
+                        geometry,
                         zoom: None,
                     });
                 }
@@ -860,6 +991,7 @@ pub fn step_search(
                 components: Some(comps),
                 bbox: None,
                 polygon: None,
+                geometry: None,
                 zoom: None,
             });
         }
@@ -873,5 +1005,170 @@ pub fn step_search(
         results,
         range_stats: cache.take_query_stats(),
     }))
+}
+
+fn has_intersection_connector(raw: &str, tokens: &[String]) -> bool {
+    if raw.contains('&') || raw.contains('@') || raw.contains(" / ") {
+        return true;
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("corner of ") || lower.contains("intersection of ") {
+        return true;
+    }
+    tokens
+        .iter()
+        .skip(1)
+        .take(tokens.len().saturating_sub(2))
+        .any(|t| matches!(t.as_str(), "and" | "at" | "et" | "und" | "y"))
+}
+
+fn collect_txg_street_intersections<'a>(
+    si: usize,
+    group_a: &[&'a TxgEntity],
+    group_b: &[&'a TxgEntity],
+    addr_by_street: &std::collections::HashMap<(usize, u32), Vec<TxgAddr>>,
+    out: &mut Vec<(&'a TxgEntity, &'a TxgEntity, f64, f64, f64)>,
+) {
+    for &ea in group_a {
+        let na = normalize_attribute(&ea.name);
+        let addrs_a = addr_by_street.get(&(si, ea.hilbert_id));
+        for &eb in group_b {
+            if ea.hilbert_id == eb.hilbert_id || na == normalize_attribute(&eb.name) {
+                continue;
+            }
+            // Quick 15 km bounding guard between street centroids before detailed checks.
+            if haversine_meters(ea.lat, ea.lon, eb.lat, eb.lon) > 15_000.0 {
+                continue;
+            }
+            let mut best: Option<(f64, f64, f64)> = None;
+            // 1. Exact polyline-vs-polyline crossing or T-junction projection.
+            if ea.polyline.len() >= 2 && eb.polyline.len() >= 2 {
+                best = closest_polyline_pair(&ea.polyline, &eb.polyline);
+            }
+            // 2. Rooftop address-cloud corner matching (handles long MultiLineString streets
+            //    whose simplified polyline only retained one sub-segment!).
+            if best.is_none_or(|b| b.2 > 20.0) {
+                let addrs_b = addr_by_street.get(&(si, eb.hilbert_id));
+                if let (Some(aa), Some(ab)) = (addrs_a, addrs_b) {
+                    let step_a = (aa.len() / 240).max(1);
+                    let step_b = (ab.len() / 240).max(1);
+                    for a in aa.iter().step_by(step_a) {
+                        for b in ab.iter().step_by(step_b) {
+                            if (a.lat - b.lat).abs() > 0.0012 || (a.lon - b.lon).abs() > 0.0016 {
+                                continue;
+                            }
+                            let d = haversine_meters(a.lat, a.lon, b.lat, b.lon);
+                            if best.is_none_or(|cur| d < cur.2) {
+                                best = Some(((a.lat + b.lat) * 0.5, (a.lon + b.lon) * 0.5, d));
+                            }
+                        }
+                    }
+                }
+                // Cross-check rooftops against opposite polyline too!
+                if best.is_none_or(|b| b.2 > 20.0) {
+                    if let Some(aa) = addrs_a {
+                        if eb.polyline.len() >= 2 {
+                            let step_a = (aa.len() / 200).max(1);
+                            for a in aa.iter().step_by(step_a) {
+                                for sb in eb.polyline.windows(2) {
+                                    let (pla, plo, d) = project_point_to_seg((a.lat, a.lon), sb[0], sb[1]);
+                                    if best.is_none_or(|cur| d < cur.2) {
+                                        best = Some(((a.lat + pla) * 0.5, (a.lon + plo) * 0.5, d));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(ab) = addrs_b {
+                        if ea.polyline.len() >= 2 {
+                            let step_b = (ab.len() / 200).max(1);
+                            for b in ab.iter().step_by(step_b) {
+                                for sa in ea.polyline.windows(2) {
+                                    let (pla, plo, d) = project_point_to_seg((b.lat, b.lon), sa[0], sa[1]);
+                                    if best.is_none_or(|cur| d < cur.2) {
+                                        best = Some(((b.lat + pla) * 0.5, (b.lon + plo) * 0.5, d));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((la, lo, d)) = best {
+                if d <= 110.0 {
+                    out.push((ea, eb, la, lo, d));
+                }
+            }
+        }
+    }
+}
+
+fn closest_polyline_pair(a: &[(f64, f64)], b: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
+    let mut best_d = f64::INFINITY;
+    let mut best_pt: Option<(f64, f64)> = None;
+    for sa in a.windows(2) {
+        let (a1, a2) = (sa[0], sa[1]);
+        for sb in b.windows(2) {
+            let (b1, b2) = (sb[0], sb[1]);
+            if let Some((ix_lat, ix_lon)) = seg_intersect_2d(a1, a2, b1, b2) {
+                return Some((ix_lat, ix_lon, 0.0));
+            }
+            // Exact point-to-segment projection handles T-junctions (e.g. 4th St terminating at
+            // Market St) and simplified multi-block polylines where endpoints are >100m apart.
+            for (pt, seg_start, seg_end) in [
+                (a1, b1, b2),
+                (a2, b1, b2),
+                (b1, a1, a2),
+                (b2, a1, a2),
+            ] {
+                let (proj_la, proj_lo, d) = project_point_to_seg(pt, seg_start, seg_end);
+                if d < best_d {
+                    best_d = d;
+                    best_pt = Some(((pt.0 + proj_la) * 0.5, (pt.1 + proj_lo) * 0.5));
+                }
+            }
+        }
+    }
+    best_pt.map(|(la, lo)| (la, lo, best_d))
+}
+
+fn project_point_to_seg(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> (f64, f64, f64) {
+    let cos_lat = p.0.to_radians().cos().abs().max(0.2);
+    let dx = (b.1 - a.1) * cos_lat;
+    let dy = b.0 - a.0;
+    let denom = dx * dx + dy * dy;
+    let t = if denom > 1e-18 {
+        (((p.1 - a.1) * cos_lat * dx + (p.0 - a.0) * dy) / denom).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cla = a.0 + t * (b.0 - a.0);
+    let clo = a.1 + t * (b.1 - a.1);
+    (cla, clo, haversine_meters(p.0, p.1, cla, clo))
+}
+
+fn seg_intersect_2d(
+    p1: (f64, f64),
+    p2: (f64, f64),
+    p3: (f64, f64),
+    p4: (f64, f64),
+) -> Option<(f64, f64)> {
+    let d1x = p2.1 - p1.1;
+    let d1y = p2.0 - p1.0;
+    let d2x = p4.1 - p3.1;
+    let d2y = p4.0 - p3.0;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom.abs() < 1e-15 {
+        return None;
+    }
+    let rx = p3.1 - p1.1;
+    let ry = p3.0 - p1.0;
+    let t = (rx * d2y - ry * d2x) / denom;
+    let u = (rx * d1y - ry * d1x) / denom;
+    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+        Some((p1.0 + t * d1y, p1.1 + t * d1x))
+    } else {
+        None
+    }
 }
 

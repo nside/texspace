@@ -16,6 +16,7 @@ mod reverse;
 mod router;
 mod search;
 mod search_stages;
+mod structured;
 mod types;
 mod verify;
 
@@ -23,6 +24,9 @@ pub use autocomplete::step_autocomplete;
 pub use cache::{TxgCache, run_sync};
 pub use reverse::step_reverse;
 pub use search::step_search;
+pub use structured::{
+    TxgStructuredHit, TxgStructuredQuery, TxgStructuredResponse, step_structured,
+};
 pub use verify::{step_prefetch, step_verify};
 pub use types::{
     LAYER_ADDRESS, LAYER_CAMPUS, LAYER_COUNTRY, LAYER_COUNTY, LAYER_LANDMARK, LAYER_LOCALITY,
