@@ -120,7 +120,7 @@ jobs:
             exit 1
           }
 
-          for pkg in texspace-spatial texspace-text texspace-ingest texspace-txg texspace-index texspace-engine texspace-wasm texspace-ffi texspace; do
+          for pkg in texspace-text texspace-spatial texspace-ingest texspace-txg texspace-index texspace-engine texspace-wasm texspace-ffi texspace; do
             publish_one "$pkg"
           done
 

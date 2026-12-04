@@ -10,11 +10,13 @@ on:
         type: choice
         options:
           - all
-          - texspace-spatial
           - texspace-text
+          - texspace-spatial
           - texspace-ingest
+          - texspace-txg
           - texspace-index
           - texspace-engine
+          - texspace-wasm
           - texspace-ffi
           - texspace
       auth:
@@ -109,7 +111,7 @@ jobs:
 
           case "${CRATE}" in
             all)
-              for p in texspace-spatial texspace-text texspace-ingest texspace-index texspace-engine texspace-ffi texspace; do
+              for p in texspace-text texspace-spatial texspace-ingest texspace-txg texspace-index texspace-engine texspace-wasm texspace-ffi texspace; do
                 publish_one "$p"
               done
               ;;
