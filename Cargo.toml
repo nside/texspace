@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -47,13 +47,13 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 
-texspace-spatial = { version = "0.7.0", path = "crates/spatial" }
-texspace-text = { version = "0.7.0", path = "crates/text" }
-texspace-ingest = { version = "0.7.0", path = "crates/ingest" }
-texspace-index = { version = "0.7.0", path = "crates/index" }
-texspace-engine = { version = "0.7.0", path = "crates/engine" }
-texspace-txg = { version = "0.7.0", path = "crates/txg" }
-texspace-wasm = { version = "0.7.0", path = "crates/wasm" }
+texspace-spatial = { version = "0.7.1", path = "crates/spatial" }
+texspace-text = { version = "0.7.1", path = "crates/text" }
+texspace-ingest = { version = "0.7.1", path = "crates/ingest" }
+texspace-index = { version = "0.7.1", path = "crates/index" }
+texspace-engine = { version = "0.7.1", path = "crates/engine" }
+texspace-txg = { version = "0.7.1", path = "crates/txg" }
+texspace-wasm = { version = "0.7.1", path = "crates/wasm" }
 
 [profile.release]
 opt-level = 3

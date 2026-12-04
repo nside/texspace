@@ -4,6 +4,16 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.1] - 2026-12-04
+
+### Fixed
+- **Eliminated 3.2s minutely OSM tombstone reload stall & ~310 MB/thread RAM bloat (`crates/index/src/reader.rs`, `crates/engine/src/router/{mod,pool}.rs`):**
+  - Replaced full-table per-thread `delta_tombstones` `HashSet<String>` reloading on every minutely `osm_delta.db` swap with an indexed `O(k log N)` `PRIMARY KEY` lookup (`IndexReader::lookup_tombstones`) on the already-open delta reader (`< 0.05 ms`, `0 MB` RAM).
+- **Web workbench race, queue timing, and cache isolation (`site/assets/app.js`, `site/index.html`):**
+  - Added `querySeq` stale-response guards so switching tabs never lets a prior `TXG Range` response overwrite `API Search` status/output, isolated background `visitorPrefetch` from interactive `txgQueue`, measured `dt` excluding queue wait, and bumped the browser TXG Cache API bucket + `?v=20261204` asset tag for the `v0.7.0` R2 planet repack.
+- **Release CI & R2 tooling (`.github/workflows/{release,publish-crates}.yml`, `scripts/publish_r2.py`):**
+  - Fixed crates.io topological publish order (`texspace-text` before `texspace-spatial`) and added `--base-manifest` support for core+router-only R2 refreshes preserving unchanged `buildings.db`/`parcels.db` sidecars.
+
 ## [v0.7.0] - 2026-12-03
 
 ### Added
