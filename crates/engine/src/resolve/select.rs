@@ -141,9 +141,7 @@ pub(super) fn select_top_entities_single_amr<'a>(
         ) && normalize_attribute(&e.name) == *attr_norm
     });
     let has_major_macro_admin = group.iter().any(|e| {
-        matches!(e.layer, Layer::Country | Layer::Region | Layer::Locality)
-            && e.popularity >= 0.75
-            && normalize_attribute(&e.name) == *attr_norm
+        matches!(e.layer, Layer::Country | Layer::Region | Layer::Locality) && e.popularity >= 0.75
     });
     let has_canonical_poi = group.iter().any(|e| {
         e.source != Source::Overture
@@ -302,7 +300,6 @@ pub(super) fn select_primary_entity<'a>(
         let has_major_macro_admin = group.iter().any(|e| {
             matches!(e.layer, Layer::Country | Layer::Region | Layer::Locality)
                 && e.popularity >= 0.75
-                && normalize_attribute(&e.name) == *attr_norm
         });
         let has_canonical_poi = group.iter().any(|e| {
             e.source != Source::Overture
@@ -381,11 +378,15 @@ pub(super) fn intra_amr_entity_score(
         base -= 5.0;
     }
     if has_major_macro_admin
-        && matches!(ent.layer, Layer::Neighbourhood | Layer::Microhood)
-        && ent.popularity < 0.50
+        && matches!(
+            ent.layer,
+            Layer::Macrohood | Layer::Neighbourhood | Layer::Microhood
+        )
+        && ent.popularity < 0.70
     {
-        // Never let an obscure neighbourhood named `"Costa Rica"` shadow Country `"Costa Rica"`
-        // inside the `"costa rica"` AMR (fixes `"San José, Costa Rica"`).
+        // Never let a lower-prominence macrohood/neighbourhood (`Sydney` CBD macrohood,
+        // `Alexandria` neighbourhood, or `Costa Rica` neighbourhood) shadow a major city/country
+        // (`Sydney` Locality pop 0.97, `الإسكندرية` Locality pop 0.97, `Costa Rica` Country).
         base -= 5.5;
     }
     let is_admin_division = is_container_layer(ent.layer)

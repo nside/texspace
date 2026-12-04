@@ -7,6 +7,7 @@ pub mod osm_diff;
 pub mod overlay;
 pub mod overture;
 pub mod parcels;
+pub mod wikidata;
 pub mod wof;
 
 pub use buildings::RawBuilding;

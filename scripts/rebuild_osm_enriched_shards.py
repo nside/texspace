@@ -224,10 +224,6 @@ def rebuild_one(shard: dict, out_root: Path, extra_oa: list[Path]) -> tuple[str,
     for oa in oa_paths:
         cmd += ["--oa", str(oa)]
 
-    gn = sdir / "geonames.tsv"
-    if gn.exists() and gn.stat().st_size > 0:
-        cmd += ["--geonames", str(gn)]
-
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"rebuild failed for {sid}:\n{res.stderr}\n{res.stdout}")

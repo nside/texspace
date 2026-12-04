@@ -400,7 +400,7 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
         match tok.as_str() {
             "station" | "stations" | "transit" | "metro" | "subway" | "train" | "trains" | "tube" => {
                 for syn in [
-                    "station", "underground", "metro", "subway", "rail", "train", "bart",
+                    "station", "underground", "metro", "subway station", "rail", "train", "bart",
                     "caltrain", "gare", "bahnhof", "u-bahn", "s-bahn", "eki", "terminal",
                 ] {
                     add(syn);
@@ -413,7 +413,8 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
                     "health center",
                     "medical",
                     "clinic",
-                    "emergency",
+                    "emergency room",
+                    "emergency center",
                     "infirmary",
                     "urgent care",
                     "health",
@@ -496,21 +497,22 @@ fn category_exclude_terms(filter: &str) -> &'static [&'static str] {
                     "daycare", "nursery", "preschool", "school", "high school", "library",
                     "academy", "studio", "salon", "parking", "garage", "apartments", "condo",
                     "clinic", "medical", "restaurant", "grill", "cafe", "coffee", "bar",
-                    "supermarket", "fm", "inc", "llc", "corp", "plumbing", "auto", "repair",
+                    "supermarket", "shopping", "market", "bank", "fm", "inc", "llc", "corp",
+                    "plumbing", "auto", "repair",
                 ];
             }
             "station" | "stations" | "transit" | "metro" | "subway" | "train" | "trains" | "tube" => {
                 return &[
                     "fire station", "police station", "gas station", "petrol", "fuel",
                     "food station", "radio station", "tv station", "car wash", "hotel",
-                    "inn", "zedwell", "apartments", "supermarket",
+                    "inn", "zedwell", "apartments", "supermarket", "sandwich",
                 ];
             }
             "hospital" | "hospitals" | "medical" | "clinic" | "clinics" => {
                 return &[
                     "library", "university center", "graduate school", "psychology",
                     "parking", "garage", "hotel", "inn", "veterinary", "vet", "animal",
-                    "pet", "fund",
+                    "pet", "fund", "plumbing", "heating", "hvac", "locksmith", "towing",
                 ];
             }
             "museum" | "museums" => {
@@ -555,12 +557,12 @@ fn matches_filter_with_excludes(
     })
 }
 
-fn find_shards_for_radius<'a>(
-    shards: &'a [crate::format::ShardCatalogEntry],
+fn find_shards_for_radius(
+    shards: &[crate::format::ShardCatalogEntry],
     lat: f64,
     lon: f64,
     radius_m: f64,
-) -> Vec<&'a crate::format::ShardCatalogEntry> {
+) -> Vec<&crate::format::ShardCatalogEntry> {
     let deg_pad = (radius_m / 111_000.0) * 1.2;
     let lon_pad = deg_pad / lat.to_radians().cos().abs().max(0.2);
     let mut hits: Vec<&crate::format::ShardCatalogEntry> = shards

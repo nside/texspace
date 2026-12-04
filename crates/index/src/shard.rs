@@ -1225,6 +1225,35 @@ pub fn enrich_shard_with_geonames(
             .chain(missing_major_cities.iter())
             .collect();
 
+        type ExistingAdminRow = (i64, u8, f64, f64, f64);
+        let mut existing_admins_by_norm: HashMap<String, Vec<ExistingAdminRow>> = HashMap::new();
+        let has_wd = all_candidates.iter().any(|e| e.source_id.starts_with("wd:"));
+        if has_wd {
+            let mut stmt = tx.prepare(
+                "SELECT entity_id, name, layer, lat, lon, popularity FROM entities WHERE layer IN (0, 1, 2, 3, 4, 5, 6) AND source != 3",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)? as u8,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, f64>(4)?,
+                    r.get::<_, f64>(5)?,
+                ))
+            })?;
+            for r in rows {
+                let (eid, name, layer, lat, lon, pop) = r?;
+                let norm = normalize_attribute(&name);
+                if !norm.is_empty() {
+                    existing_admins_by_norm
+                        .entry(norm)
+                        .or_default()
+                        .push((eid, layer, lat, lon, pop));
+                }
+            }
+        }
+
         if !all_candidates.is_empty() {
             let mut next_eid: i64 = tx
                 .query_row("SELECT COALESCE(MAX(entity_id), 0) FROM entities", [], |r| {
@@ -1267,34 +1296,102 @@ pub fn enrich_shard_with_geonames(
                 )?;
 
                 for ent in &all_candidates {
-                    let (eid, is_existing) = match existing_by_sid.get(&ent.source_id) {
-                        Some(&(existing_eid, existing_pop)) => {
-                            if ent.popularity > existing_pop + 0.01 {
-                                upd_ent_pop.execute(params![ent.popularity, existing_eid])?;
+                    // For Wikidata Locality/Neighbourhood records (or any Wikidata city-state like
+                    // Berlin/Singapore/Hong Kong/Monaco whose primary name matches an existing
+                    // Country/Region/Locality within 15 km), merge upgraded sitelink prominence
+                    // and multilingual aliases onto the existing admin entity instead of creating
+                    // a duplicate admin/landmark row!
+                    let matched_existing_admin = if ent.source_id.starts_with("wd:") {
+                        let is_wd_admin =
+                            matches!(ent.layer, Layer::Locality | Layer::Neighbourhood);
+                        let primary_norm = normalize_attribute(&ent.name);
+                        let mut best: Option<(i64, f64, f64)> = None; // (eid, pop, sort_key)
+                        if is_wd_admin {
+                            let want_locality = ent.layer == Layer::Locality;
+                            for an in &ent.attributes {
+                                if let Some(cands) = existing_admins_by_norm.get(an) {
+                                    for &(aeid, alayer, ala, alo, apop) in cands {
+                                        let layer_ok = if want_locality {
+                                            alayer == 3
+                                        } else {
+                                            (4..=6).contains(&alayer)
+                                        };
+                                        if !layer_ok {
+                                            continue;
+                                        }
+                                        let dist = haversine_meters(ent.lat, ent.lon, ala, alo);
+                                        if dist <= 15_000.0 {
+                                            let key = apop * 10.0 - dist / 15_000.0;
+                                            if best.is_none_or(|b| key > b.2) {
+                                                best = Some((aeid, apop, key));
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            (existing_eid, true)
+                        } else if let Some(cands) = existing_admins_by_norm.get(&primary_norm) {
+                            for &(aeid, alayer, ala, alo, apop) in cands {
+                                if alayer <= 3 {
+                                    let dist = haversine_meters(ent.lat, ent.lon, ala, alo);
+                                    if dist <= 20_000.0 {
+                                        let key = apop * 10.0 - dist / 20_000.0;
+                                        if best.is_none_or(|b| key > b.2) {
+                                            best = Some((aeid, apop, key));
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        None => {
-                            let new_eid = next_eid;
-                            next_eid += 1;
-                            let wkb = encode_wkb(&ent.geometry);
-                            let empty_parents: &[u8] = &[];
-                            ins_ent.execute(params![
-                                new_eid,
-                                ent.source as u8 as i64,
-                                ent.layer as u8 as i64,
-                                &ent.source_id,
-                                &ent.name,
-                                ent.lat,
-                                ent.lon,
-                                ent.popularity,
-                                empty_parents,
-                                wkb,
-                            ])?;
-                            existing_by_sid
-                                .insert(ent.source_id.clone(), (new_eid, ent.popularity));
-                            stats.landmarks_added += 1;
-                            (new_eid, false)
+                        best.map(|(aeid, apop, _)| (aeid, apop))
+                    } else {
+                        None
+                    };
+
+                    let (eid, is_existing) = if let Some((existing_eid, existing_pop)) =
+                        matched_existing_admin
+                    {
+                        if ent.popularity > existing_pop + 0.01 {
+                            upd_ent_pop.execute(params![ent.popularity, existing_eid])?;
+                            stats.cities_updated += 1;
+                        }
+                        (existing_eid, true)
+                    } else {
+                        match existing_by_sid.get(&ent.source_id) {
+                            Some(&(existing_eid, existing_pop)) => {
+                                if (ent.popularity - existing_pop).abs() > 0.01 {
+                                    upd_ent_pop.execute(params![ent.popularity, existing_eid])?;
+                                }
+                                (existing_eid, true)
+                            }
+                            None => {
+                                // Only synthesize missing Wikidata Locality rows when notable (>=0.72).
+                                if ent.source_id.starts_with("wd:")
+                                    && ent.layer == Layer::Locality
+                                    && ent.popularity < 0.72
+                                {
+                                    continue;
+                                }
+                                let new_eid = next_eid;
+                                next_eid += 1;
+                                let wkb = encode_wkb(&ent.geometry);
+                                let empty_parents: &[u8] = &[];
+                                ins_ent.execute(params![
+                                    new_eid,
+                                    ent.source as u8 as i64,
+                                    ent.layer as u8 as i64,
+                                    &ent.source_id,
+                                    &ent.name,
+                                    ent.lat,
+                                    ent.lon,
+                                    ent.popularity,
+                                    empty_parents,
+                                    wkb,
+                                ])?;
+                                existing_by_sid
+                                    .insert(ent.source_id.clone(), (new_eid, ent.popularity));
+                                stats.landmarks_added += 1;
+                                (new_eid, false)
+                            }
                         }
                     };
 
@@ -1348,7 +1445,8 @@ pub fn enrich_shard_with_geonames(
                                 ins_cell.execute(params![aid_i64, cell_to_sqlite_i64(c), eid])?;
                             }
                         }
-                        if (ent.layer == Layer::Locality || ent.popularity >= 0.65)
+                        if ent.layer != Layer::Venue
+                            && (ent.layer == Layer::Locality || ent.popularity >= 0.65)
                             && attr_norm.chars().count() >= 2
                         {
                             upsert_admin.execute(params![
@@ -1433,6 +1531,165 @@ pub fn enrich_shard_with_geonames(
     tx.commit()?;
     conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
     Ok(stats)
+}
+
+/// Remove legacy raw GeoNames entities (`source = 3 AND source_id LIKE 'gn:%'`) in-place
+/// while keeping all Wikidata (`wd:%`), Overture (`ov*`), and OpenAddresses (`oa:*`) rows intact.
+pub fn prune_geonames_from_shard(core_path: &Path) -> Result<(usize, usize)> {
+    prune_source_prefix_from_shard(core_path, "gn:%", true)
+}
+
+/// Remove previously-ingested Wikidata entities (`source = 3 AND source_id LIKE 'wd:%'`) in-place
+/// (plus any orphaned attributes and stale `admin_attrs` entries) for clean idempotent refreshes.
+pub fn prune_wikidata_from_shard(core_path: &Path) -> Result<(usize, usize)> {
+    prune_source_prefix_from_shard(core_path, "wd:%", false)
+}
+
+fn prune_source_prefix_from_shard(
+    core_path: &Path,
+    source_id_like: &str,
+    vacuum: bool,
+) -> Result<(usize, usize)> {
+    let mut conn = Connection::open(core_path)
+        .with_context(|| format!("opening shard for source prune {}", core_path.display()))?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -131072;",
+    )?;
+
+    let tx = conn.transaction()?;
+    tx.execute_batch("CREATE TEMP TABLE _del_gn(entity_id INTEGER PRIMARY KEY);")?;
+    tx.execute(
+        "INSERT INTO _del_gn
+         SELECT entity_id FROM entities WHERE source = 3 AND source_id LIKE ?1",
+        params![source_id_like],
+    )?;
+    let del_ents: usize =
+        tx.query_row("SELECT COUNT(*) FROM _del_gn", [], |r| r.get::<_, i64>(0))? as usize;
+    if del_ents == 0 {
+        tx.commit()?;
+        conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
+        return Ok((0, 0));
+    }
+
+    // Collect every attr_id linked to a pruned GeoNames entity in a single scan.
+    let touched_aids: Vec<i64> = {
+        let mut stmt = tx.prepare(
+            "SELECT DISTINCT aec.attr_id
+             FROM attr_entity_cells aec
+             JOIN _del_gn d ON d.entity_id = aec.entity_id",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
+        let mut v = Vec::new();
+        for r in rows {
+            v.push(r?);
+        }
+        v
+    };
+
+    tx.execute_batch(
+        "DELETE FROM attr_entity_cells
+         WHERE entity_id IN (SELECT entity_id FROM _del_gn);
+         DELETE FROM entities
+         WHERE entity_id IN (SELECT entity_id FROM _del_gn);",
+    )?;
+
+    let total_ents: i64 = tx.query_row("SELECT COUNT(*) FROM entities", [], |r| r.get(0))?;
+    let total_ents_f = (total_ents.max(1)) as f64;
+
+    let mut del_aids: Vec<(u32, String)> = Vec::new();
+    {
+        let mut cnt_stmt = tx.prepare(
+            "SELECT COUNT(DISTINCT entity_id) FROM attr_entity_cells WHERE attr_id = ?1",
+        )?;
+        let mut get_norm = tx.prepare("SELECT norm FROM attributes WHERE attr_id = ?1")?;
+        let mut upd_attr =
+            tx.prepare("UPDATE attributes SET entity_count = ?1, idf = ?2 WHERE attr_id = ?3")?;
+        let mut del_attr = tx.prepare("DELETE FROM attributes WHERE attr_id = ?1")?;
+        let mut del_admin = tx.prepare("DELETE FROM admin_attrs WHERE norm = ?1")?;
+        let mut admin_rem_stmt = tx.prepare(
+            "SELECT MIN(e.layer), MAX(e.popularity)
+             FROM attr_entity_cells aec
+             JOIN entities e ON e.entity_id = aec.entity_id
+             WHERE aec.attr_id = ?1 AND e.layer <= 6",
+        )?;
+        let mut upd_admin =
+            tx.prepare("UPDATE admin_attrs SET layer = ?1, pop = ?2 WHERE norm = ?3")?;
+
+        for aid in touched_aids {
+            let rem: i64 = cnt_stmt.query_row(params![aid], |r| r.get(0))?;
+            if rem == 0 {
+                if let Ok(norm) = get_norm.query_row(params![aid], |r| r.get::<_, String>(0)) {
+                    del_attr.execute(params![aid])?;
+                    del_admin.execute(params![&norm])?;
+                    del_aids.push((aid as u32, norm));
+                }
+            } else {
+                let idf = (total_ents_f / (rem as f64)).ln().max(0.5);
+                upd_attr.execute(params![rem, idf, aid])?;
+                if let Ok(norm) = get_norm.query_row(params![aid], |r| r.get::<_, String>(0)) {
+                    let admin_rem: (Option<i64>, Option<f64>) = admin_rem_stmt
+                        .query_row(params![aid], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .unwrap_or((None, None));
+                    match admin_rem {
+                        (Some(min_layer), Some(max_pop)) => {
+                            upd_admin.execute(params![min_layer, max_pop, &norm])?;
+                        }
+                        _ => {
+                            del_admin.execute(params![&norm])?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Remove deleted orphan attr_ids from trigram RoaringBitmaps.
+    if !del_aids.is_empty() {
+        let mut by_gram: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (aid, norm) in &del_aids {
+            for g in extract_trigrams(norm) {
+                by_gram.entry(g).or_default().push(*aid);
+            }
+        }
+        let mut get_tg = tx.prepare("SELECT postings FROM trigram_postings WHERE gram = ?1")?;
+        let mut put_tg = tx.prepare("UPDATE trigram_postings SET postings = ?1 WHERE gram = ?2")?;
+        let mut del_tg = tx.prepare("DELETE FROM trigram_postings WHERE gram = ?1")?;
+        for (gram, aids) in by_gram {
+            if let Ok(blob) = get_tg.query_row(params![gram as i64], |r| r.get::<_, Vec<u8>>(0)) {
+                if let Ok(mut bm) = decode_roaring(&blob) {
+                    for aid in aids {
+                        bm.remove(aid);
+                    }
+                    if bm.is_empty() {
+                        del_tg.execute(params![gram as i64])?;
+                    } else {
+                        put_tg.execute(params![encode_roaring(&bm), gram as i64])?;
+                    }
+                }
+            }
+        }
+    }
+
+    let total_attrs: i64 = tx.query_row("SELECT COUNT(*) FROM attributes", [], |r| r.get(0))?;
+    tx.execute(
+        "INSERT OR REPLACE INTO meta(key, val) VALUES ('entities', ?1)",
+        params![total_ents.to_string()],
+    )?;
+    tx.execute(
+        "INSERT OR REPLACE INTO meta(key, val) VALUES ('attributes', ?1)",
+        params![total_attrs.to_string()],
+    )?;
+    let del_attrs = del_aids.len();
+    tx.commit()?;
+    if vacuum {
+        conn.execute_batch("PRAGMA journal_mode = DELETE; VACUUM;")?;
+    } else {
+        conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
+    }
+    Ok((del_ents, del_attrs))
 }
 
 #[cfg(test)]

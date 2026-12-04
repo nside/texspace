@@ -422,14 +422,16 @@ pub(super) fn route_query_shards(
         if need_fuzzy_admin {
             if let Some((_, fmk, _, _)) = lookup_in_blocks_fuzzy(&sc.raw_norm, &block_map) {
                 for af in router.find_admin_prefix_blocks(&fmk, 2) {
-                    if !admin_block_map.contains_key(&af.block.offset) {
+                    if let std::collections::hash_map::Entry::Vacant(e) =
+                        admin_block_map.entry(af.block.offset)
+                    {
                         if let Some(rows) = cache.get_router_admin_block(
                             router_path,
                             router.compression,
                             af.block,
                             missing,
                         )? {
-                            admin_block_map.insert(af.block.offset, rows);
+                            e.insert(rows);
                         }
                     }
                 }
@@ -491,9 +493,7 @@ pub(super) fn route_query_shards(
             .iter()
             .find_map(|(lk, _, _, _)| lookup_mask(lk).map(|sm| (sm, lk.clone(), false)));
         let fuzzy_pair = if sc.len <= 3 {
-            lookup_in_blocks_fuzzy(&sc.raw_norm, &block_map)
-                .map(|(sm, mk, dist, w)| (sm, mk, dist, w))
-                .or_else(|| {
+            lookup_in_blocks_fuzzy(&sc.raw_norm, &block_map).or_else(|| {
                     if sc.len <= 2 && exact_pair.is_none() {
                         early_transposition_variants(&sc.raw_norm)
                             .into_iter()

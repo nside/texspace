@@ -114,6 +114,10 @@ pub(crate) enum Commands {
         #[arg(long)]
         geonames: Option<PathBuf>,
 
+        /// Wikidata CC0 landmarks, prominence & multilingual alias TSV file(s)
+        #[arg(long)]
+        wikidata: Vec<PathBuf>,
+
         /// Overture Maps Places TSV file(s) (exported via `scripts/build_global.py`)
         #[arg(long)]
         overture_places: Vec<PathBuf>,
@@ -360,6 +364,30 @@ pub(crate) enum Commands {
         /// Optional Overture Places TSV of multilingual landmarks (`names.common` aliases)
         #[arg(long)]
         overture_places_tsv: Option<PathBuf>,
+
+        /// Optional Wikidata CC0 landmarks, prominence & multilingual alias TSV
+        #[arg(long)]
+        wikidata_tsv: Option<PathBuf>,
+
+        /// Also ingest each shard's own cached `staging/<shard>/places.tsv` in parallel
+        #[arg(long)]
+        staging_places: bool,
+
+        /// Also ingest each shard's own cached `staging/<shard>/postcodes.tsv` in parallel
+        #[arg(long)]
+        staging_postcodes: bool,
+
+        /// Prune legacy raw GeoNames (`gn:*`) entities and orphan attributes before enriching
+        #[arg(long)]
+        prune_geonames: bool,
+
+        /// Prune previously ingested Wikidata (`wd:*`) entities and orphan attributes before re-enriching
+        #[arg(long)]
+        prune_wikidata: bool,
+
+        /// Optional comma-separated subset of shard IDs to enrich (default: all shards)
+        #[arg(long)]
+        shards: Option<String>,
 
         /// Minimum GeoNames city population to backfill
         #[arg(long, default_value_t = 5000)]

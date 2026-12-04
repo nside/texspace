@@ -189,13 +189,20 @@ pub(super) fn route_shards(
                     }
                 }
             }
-            // Router v3 prominence tiebreak: ONLY apply when `top_shards` genuinely differentiates
-            // prominence (NOT on uniform country-wide ties like `"united states"` tied at `252` across
-            // all 52 US states, which would otherwise arbitrarily favor `us_ak`/`us_al`/`us_ar`/`us_az`!).
-            let has_prominence_contrast = !entry.top_shards.is_empty()
-                && (shard_cnt <= 6
-                    || entry.top_shards[0].1
-                        > entry.top_shards.last().map(|t| t.1).unwrap_or(0).saturating_add(6));
+            // Router v3 prominence tiebreak: ONLY skip when `top_shards` is a full 4-way tie on a
+            // country-wide attribute spanning >=16 shards (e.g. `"united states"` tied at `252` across
+            // all 52 US states). When `top_shards` has <4 shards (e.g. `"helsinki"` in 3 border-overlapping
+            // Nordic shards out of 15 total shards) OR genuinely contrasts prominence, ALWAYS apply it!
+            let is_uniform_country_tie = shard_cnt >= 16
+                && entry.top_shards.len() >= 4
+                && entry.top_shards[0].1
+                    <= entry
+                        .top_shards
+                        .last()
+                        .map(|t| t.1)
+                        .unwrap_or(0)
+                        .saturating_add(6);
+            let has_prominence_contrast = !entry.top_shards.is_empty() && !is_uniform_country_tie;
             if shard_cnt > 1 && has_prominence_contrast {
                 for &(sid, pop_u8) in &entry.top_shards {
                     let i = sid as usize;

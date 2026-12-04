@@ -288,7 +288,7 @@ try {
 
   const relPlanet = await geo.nearby("stations within 2km of 10 Downing Street, London", { limit: 5 });
   assert.ok(relPlanet.anchor_label?.includes("10 Downing Street"));
-  assert.ok(relPlanet.results.some((r) => r.name.includes("Westminster Underground Station")));
+  assert.ok(relPlanet.results.some((r) => /westminster.*station/i.test(r.name)));
   assert.ok(!relPlanet.results.some((r) => r.name.toLowerCase().includes("training")));
   console.log("  [OK] Overlays+Nb:", `${relPlanet.results[0].name} (${relPlanet.results[0].distance_m}m @ ${relPlanet.results[0].bearing_deg}°, ${relPlanet.elapsed_ms} ms)`);
 

@@ -16,10 +16,12 @@ use tracing::info;
 use crate::model::{Layer, RawEntity, Source};
 
 /// Stream high-confidence Overture Maps Places exported as TSV:
-/// `id \t name \t category \t confidence \t lat \t lon [\t alt_names]`
+/// `id \t name \t category \t confidence \t lat \t lon [\t alt_names [\t brand]]`
 ///
 /// Supports optional 7th column `alt_names` (`|`-separated, e.g. English/Romanized names
-/// alongside native CJK/Cyrillic `names.primary`) for dual-script global indexing.
+/// alongside native CJK/Cyrillic `names.primary`) and optional 8th column `brand`
+/// (`brand.names.primary`) so branded branches (`"Hilton San Francisco Union Square"`,
+/// `"Tesco Express"`, `"Starbucks UK"`, `"Carrefour City"`) also index cleanly under their brand.
 pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
     let file = File::open(path)
         .with_context(|| format!("opening Overture places TSV {}", path.display()))?;
@@ -54,7 +56,9 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
             continue;
         }
 
-        let Some(layer) = keep_and_classify_overture_category(category, name, conf) else {
+        let brand_raw = cols.get(7).map(|s| s.trim()).unwrap_or("");
+        let has_brand = !brand_raw.is_empty();
+        let Some(layer) = keep_and_classify_overture_category(category, name, conf, has_brand) else {
             continue;
         };
 
@@ -98,6 +102,50 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                     && !is_bare_street_affix(&an)
                 {
                     attrs.push(an);
+                }
+            }
+        }
+        // Optional canonical brand alias (`brand.names.primary`, 8th column) so branded branches
+        // (`"Hilton San Francisco Union Square"` -> `"hilton"`, `"Tesco Express"` -> `"tesco"`,
+        // `"Starbucks UK"` -> `"starbucks"`) resolve cleanly inside a local viewport without
+        // heuristic prefix hacking.
+        if has_brand {
+            let bn = normalize_attribute(brand_raw);
+            let mut brand_forms = vec![bn.clone()];
+            for suf in [
+                " hotels & resorts",
+                " hotels and resorts",
+                " hotel & resort",
+                " hotels",
+                " hotel",
+                " express",
+                " extra",
+                " metro",
+                " city",
+                " market",
+                " contact",
+                " coffee",
+                " coffee company",
+                " cafe",
+                " uk",
+                " usa",
+            ] {
+                if let Some(stem) = bn.strip_suffix(suf) {
+                    let stem = stem.trim();
+                    if stem.len() >= 4 {
+                        brand_forms.push(stem.to_string());
+                    }
+                }
+            }
+            for form in brand_forms {
+                if form.chars().count() >= 2
+                    && (!form.is_ascii() || form.len() >= 3)
+                    && !form.chars().all(|c| c.is_ascii_digit() || c == ' ')
+                    && !is_junk_attribute(&form)
+                    && !is_bare_street_affix(&form)
+                    && !is_generic_brand_word(&form)
+                {
+                    attrs.push(form);
                 }
             }
         }
@@ -577,7 +625,42 @@ fn road_class_popularity(class: &str) -> f64 {
     }
 }
 
-fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Option<Layer> {
+fn is_generic_brand_word(norm: &str) -> bool {
+    matches!(
+        norm,
+        "hotel"
+            | "hotels"
+            | "cafe"
+            | "coffee"
+            | "restaurant"
+            | "store"
+            | "shop"
+            | "market"
+            | "supermarket"
+            | "pharmacy"
+            | "bank"
+            | "school"
+            | "hospital"
+            | "clinic"
+            | "park"
+            | "station"
+            | "airport"
+            | "museum"
+            | "library"
+            | "church"
+            | "center"
+            | "centre"
+            | "plaza"
+            | "mall"
+    )
+}
+
+fn keep_and_classify_overture_category(
+    cat: &str,
+    name: &str,
+    conf: f64,
+    has_brand: bool,
+) -> Option<Layer> {
     let c = cat.to_ascii_lowercase();
     if c.contains("dental")
         || c.contains("medical_spa")
@@ -614,6 +697,8 @@ fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Opti
         || c.contains("temple")
         || c.contains("shrine")
         || c.contains("mosque")
+        || c.contains("abbey")
+        || c.contains("synagogue")
         || c.contains("opera")
         || c.contains("observation")
         || c.contains("memorial")
@@ -625,11 +710,36 @@ fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Opti
         || c.contains("convention")
         || c.contains("government")
         || c.contains("city_hall")
+        || c.contains("town_hall")
+        || c.contains("capitol")
+        || c.contains("parliament")
         || c.contains("courthouse")
+        || c.contains("embassy")
+        || c.contains("consulate")
+        || c.contains("civic_center")
+        || c.contains("cultural_center")
+        || c.contains("art_gallery")
+        || c.contains("performing_arts")
+        || c.contains("concert_hall")
+        || c.contains("public_plaza")
+        || c.contains("town_square")
+        || c.contains("public_market")
+        || c.contains("recreation_center")
+        || c.contains("bridge")
+        || c.contains("lighthouse")
+        || c.contains("pier")
+        || c.contains("harbor")
+        || c.contains("marina")
         || c.contains("fire_station")
         || c.contains("police")
         || c.contains("post_office")
         || c.contains("train_station")
+        || c.contains("railway_station")
+        || c.contains("metro_station")
+        || c.contains("transit_station")
+        || c.contains("bus_station")
+        || c.contains("light_rail")
+        || c.contains("tram_station")
         || c.contains("subway")
         || c.contains("ferry")
     {
@@ -728,6 +838,8 @@ fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Opti
             || c.contains("mall")
             || c.contains("theater")
             || c.contains("theatre")
+            || c.contains("cinema")
+            || c.contains("music_venue")
             || c.contains("zoo")
             || c.contains("aquarium")
             || c.contains("botanical")
@@ -735,6 +847,40 @@ fn keep_and_classify_overture_category(cat: &str, name: &str, conf: f64) -> Opti
             || c.contains("cafe")
             || c.contains("pharmacy")
             || c.contains("supermarket"))
+    {
+        return Some(Layer::Venue);
+    }
+    // Major everyday chain & retail venues (`grocery_store`, `specialty_foods_store`,
+    // `convenience_store`, `fast_food_restaurant`, `department_store`, etc.) kept at high
+    // confidence (or >= 0.80 when explicitly carrying an Overture `brand`) to avoid mom-and-pop
+    // clutter while covering Tesco, Carrefour, McDonald's, Subway, 7-Eleven, Trader Joe's, Target.
+    let chain_conf = if has_brand { 0.80 } else { 0.88 };
+    if conf >= chain_conf
+        && (c.contains("grocery_store")
+            || c.contains("specialty_foods_store")
+            || c.contains("convenience_store")
+            || c.contains("fast_food_restaurant")
+            || c.contains("burger_restaurant")
+            || c.contains("sandwich_shop")
+            || c.contains("department_store")
+            || c.contains("discount_store")
+            || c.contains("hypermarket")
+            || c.contains("wholesale_store")
+            || c.contains("bookstore")
+            || c.contains("hardware_store")
+            || c.contains("electronics_store"))
+    {
+        return Some(Layer::Venue);
+    }
+    if has_brand
+        && conf >= 0.90
+        && (c.contains("clothing_store")
+            || c.contains("home_goods")
+            || c.contains("furniture_store")
+            || c.contains("sporting_goods")
+            || c.contains("bakery")
+            || c.contains("pizza_restaurant")
+            || c.contains("bank"))
     {
         return Some(Layer::Venue);
     }

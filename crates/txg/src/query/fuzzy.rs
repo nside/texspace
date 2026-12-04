@@ -137,24 +137,43 @@ fn split_trailing_street_suffix(s: &str) -> (&str, Option<&str>) {
     (s, None)
 }
 
-/// Return up to 2 adjacent alphabetical neighbor fences (`idx - 1` and `idx + 1`) whose `first_key`
-/// shares the same leading character as `key` — catches typos that cross a block fence boundary
-/// (e.g. `"mision st"` in block `idx`, `"mission st"` in block `idx + 1`; `"califronia"` vs `"california"`).
+/// Return adjacent alphabetical neighbor fences (`±1` sharing the 1st char, `±2` sharing the
+/// 2-char prefix, `±3` sharing the 3-char prefix) — catches typos that cross dense alphabetical
+/// block boundaries (e.g. `"mision st"` vs `"mission st"` across 600+ `"mission *"` entries).
 pub(super) fn find_neighbor_str_fences<'a>(fences: &'a [StrFence], key: &str) -> Vec<&'a StrFence> {
     if fences.is_empty() || key.is_empty() {
         return Vec::new();
     }
-    let Some(first_ch) = key.chars().next() else {
+    let chars: Vec<char> = key.chars().take(3).collect();
+    let Some(&first_ch) = chars.first() else {
         return Vec::new();
     };
+    let prefix2: Option<String> = (chars.len() >= 2).then(|| chars[..2].iter().collect());
+    let prefix3: Option<String> = (chars.len() >= 3).then(|| chars[..3].iter().collect());
     let pos = fences.partition_point(|f| f.first_key.as_str() <= key);
     let cur = pos.saturating_sub(1);
-    let mut out = Vec::with_capacity(2);
+    let mut out = Vec::with_capacity(6);
     if cur > 0 && fences[cur - 1].first_key.starts_with(first_ch) {
         out.push(&fences[cur - 1]);
     }
     if cur + 1 < fences.len() && fences[cur + 1].first_key.starts_with(first_ch) {
         out.push(&fences[cur + 1]);
+    }
+    if let Some(p2) = prefix2.as_deref() {
+        if cur >= 2 && fences[cur - 2].first_key.starts_with(p2) {
+            out.push(&fences[cur - 2]);
+        }
+        if cur + 2 < fences.len() && fences[cur + 2].first_key.starts_with(p2) {
+            out.push(&fences[cur + 2]);
+        }
+    }
+    if let Some(p3) = prefix3.as_deref() {
+        if cur >= 3 && fences[cur - 3].first_key.starts_with(p3) {
+            out.push(&fences[cur - 3]);
+        }
+        if cur + 3 < fences.len() && fences[cur + 3].first_key.starts_with(p3) {
+            out.push(&fences[cur + 3]);
+        }
     }
     out
 }

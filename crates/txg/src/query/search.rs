@@ -697,7 +697,8 @@ pub fn step_search(
                 // Pick the best representative(s) inside each AMR group using the same canonical
                 // source/admin discipline as SQLite (`resolve/select.rs`), then score across AMRs so
                 // specific landmarks/neighbourhoods/streets outrank their enclosing parent city!
-                let mut per_amr_scored: Vec<(usize, f64, Vec<(&TxgEntity, f64)>)> = Vec::new();
+                type AmrScoredGroup<'a> = (usize, f64, Vec<(&'a TxgEntity, f64)>);
+                let mut per_amr_scored: Vec<AmrScoredGroup<'_>> = Vec::new();
                 for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
                     if group.is_empty() {
                         continue;
@@ -761,7 +762,8 @@ pub fn step_search(
                                 && !('\u{1E00}'..='\u{1EFF}').contains(&c)
                         });
                         let same_script = !(query_is_ascii && name_has_non_latin);
-                        let is_airport = e.layer == LAYER_LANDMARK && {
+                        let is_airport =
+                            matches!(e.layer, LAYER_LANDMARK | LAYER_CAMPUS) && {
                             let nl = e.name.to_lowercase();
                             nl.contains("airport")
                                 || nl.contains("aéroport")
@@ -834,14 +836,10 @@ pub fn step_search(
                             && !is_admin_division_layer(e.layer)
                             && !is_iata_query
                             && (!near_focus || has_local_admin_division || has_major_macro_admin)
+                            && (e.source == SOURCE_OVERTURE
+                                || (e.source == 3 && (has_exact_name_admin || en != *amr_norm)))
                         {
-                            if e.source == SOURCE_OVERTURE {
-                                intra_adj -= 5.5;
-                            } else if e.source == 3
-                                && (has_exact_name_admin || en != *amr_norm)
-                            {
-                                intra_adj -= 5.5;
-                            }
+                            intra_adj -= 5.5;
                         }
                         if has_major_macro_admin
                             && matches!(e.layer, LAYER_NEIGHBOURHOOD | LAYER_MICROHOOD)
@@ -875,8 +873,19 @@ pub fn step_search(
                             && e.source == SOURCE_OVERTURE
                             && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE)
                         {
-                            // Prefer authoritative GeoNames/OSM landmarks over duplicate Overture POIs.
-                            intra_adj -= 2.5;
+                            // Prefer authoritative Wikidata/OSM landmarks over nearby duplicate
+                            // Overture business POIs (e.g. a Chinatown tour office named
+                            // "Golden Gate Bridge" 7 km from the real bridge).
+                            let has_nearby_canonical = group.iter().any(|c| {
+                                c.source != SOURCE_OVERTURE
+                                    && matches!(c.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE)
+                                    && haversine_meters(e.lat, e.lon, c.lat, c.lon) <= 30_000.0
+                            });
+                            if has_nearby_canonical {
+                                intra_adj -= 5.2;
+                            } else {
+                                intra_adj -= 2.5;
+                            }
                         }
 
                         let (layer_and_pop, anchor_b) = if is_standalone_bare_place {

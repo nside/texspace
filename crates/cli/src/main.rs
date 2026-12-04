@@ -32,15 +32,18 @@ use texspace_engine::{
     CardinalDirection, NearbyQuery, QueryOptions, RankingProfile, ReverseOptions, StructuredQuery,
     TexspaceEngine,
 };
-use texspace_index::shard::{build_router_db, enrich_shard_with_geonames};
+use texspace_index::shard::{
+    build_router_db, enrich_shard_with_geonames, prune_geonames_from_shard,
+    prune_wikidata_from_shard,
+};
 use texspace_index::{
     build_metro_pack, build_world_base_pack, export_wasm_pack_data, BuildConfig, GeoIpBuilder,
     GeoIpReader, IndexBuilder, IndexReader, MetroPackConfig, MobileAddressMode, RouterReader,
     ShardInput, TimezoneBuilder, TimezoneReader, WorldBaseConfig,
 };
 use texspace_ingest::{
-    buildings, geonames, oa, osm, overlay, overture, parcels, wof, Layer, RawAddress, RawEntity,
-    RawParcel,
+    buildings, geonames, oa, osm, overlay, overture, parcels, wikidata, wof, Layer, RawAddress,
+    RawEntity, RawParcel,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -65,6 +68,7 @@ async fn main() -> Result<()> {
             oa: oa_paths,
             parcels: parcel_paths,
             geonames: gn_path,
+            wikidata: wikidata_paths,
             overture_places,
             overture_divisions,
             overture_roads,
@@ -94,6 +98,9 @@ async fn main() -> Result<()> {
             }
             if let Some(p) = gn_path {
                 entities.extend(geonames::read_geonames_tsv(&p)?);
+            }
+            for p in wikidata_paths {
+                entities.extend(wikidata::read_wikidata_tsv(&p)?);
             }
             for p in overture_places {
                 entities.extend(overture::read_overture_places_tsv(&p)?);
@@ -260,6 +267,12 @@ async fn main() -> Result<()> {
             cities_tsv,
             landmarks_tsv,
             overture_places_tsv,
+            wikidata_tsv,
+            staging_places,
+            staging_postcodes,
+            prune_geonames,
+            prune_wikidata,
+            shards,
             min_pop,
         } => {
             let t0 = Instant::now();
@@ -274,7 +287,17 @@ async fn main() -> Result<()> {
             if let Some(p) = overture_places_tsv {
                 landmarks.extend(overture::read_overture_places_tsv(&p)?);
             }
+            if let Some(p) = wikidata_tsv {
+                landmarks.extend(wikidata::read_wikidata_tsv(&p)?);
+            }
+            let shard_filter: Option<std::collections::HashSet<String>> = shards.map(|s| {
+                s.split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect()
+            });
             let shards_dir = dir.join("shards");
+            let staging_dir = dir.join("staging");
             let mut shard_cores: Vec<(String, PathBuf)> = Vec::new();
             if shards_dir.is_dir() {
                 let mut entries: Vec<_> = std::fs::read_dir(&shards_dir)?
@@ -282,39 +305,83 @@ async fn main() -> Result<()> {
                     .collect();
                 entries.sort_by_key(|e| e.file_name());
                 for entry in entries {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if let Some(ref flt) = shard_filter {
+                        if !flt.contains(&name) {
+                            continue;
+                        }
+                    }
                     let sdir = entry.path();
                     let core = sdir.join("core.db");
                     if sdir.is_dir() && core.exists() {
-                        shard_cores.push((entry.file_name().to_string_lossy().into_owned(), core));
+                        shard_cores.push((name, core));
                     }
                 }
             }
             if shard_cores.is_empty() {
                 bail!("no shards found under {}", shards_dir.display());
             }
-            let results: Vec<(String, Result<texspace_index::ShardEnrichStats>)> = shard_cores
-                .par_iter()
-                .map(|(name, core)| {
-                    (
-                        name.clone(),
-                        enrich_shard_with_geonames(core, &cities, &landmarks),
-                    )
-                })
-                .collect();
+            type EnrichOutcome = (usize, usize, texspace_index::ShardEnrichStats);
+            let results: Vec<(String, Result<EnrichOutcome>)> =
+                shard_cores
+                    .par_iter()
+                    .map(|(name, core)| {
+                        let res = (|| -> Result<EnrichOutcome> {
+                            let (mut pruned_ents, mut pruned_attrs) = if prune_geonames {
+                                prune_geonames_from_shard(core)?
+                            } else {
+                                (0, 0)
+                            };
+                            if prune_wikidata {
+                                let (we, wa) = prune_wikidata_from_shard(core)?;
+                                pruned_ents += we;
+                                pruned_attrs += wa;
+                            }
+                            if staging_places || staging_postcodes {
+                                let mut combined: Vec<RawEntity> = Vec::new();
+                                if staging_places {
+                                    let ptsv = staging_dir.join(name).join("places.tsv");
+                                    if ptsv.exists() {
+                                        combined.extend(overture::read_overture_places_tsv(&ptsv)?);
+                                    }
+                                }
+                                if staging_postcodes {
+                                    let pctsv = staging_dir.join(name).join("postcodes.tsv");
+                                    if pctsv.exists() {
+                                        combined
+                                            .extend(overture::read_overture_postcodes_tsv(&pctsv)?);
+                                    }
+                                }
+                                combined.extend(landmarks.iter().cloned());
+                                let st = enrich_shard_with_geonames(core, &cities, &combined)?;
+                                return Ok((pruned_ents, pruned_attrs, st));
+                            }
+                            let st = enrich_shard_with_geonames(core, &cities, &landmarks)?;
+                            Ok((pruned_ents, pruned_attrs, st))
+                        })();
+                        (name.clone(), res)
+                    })
+                    .collect();
 
+            let mut total_pruned_ents = 0usize;
+            let mut total_pruned_attrs = 0usize;
             let mut total_cities = 0usize;
             let mut total_landmarks = 0usize;
             let mut total_new_attrs = 0usize;
             for (name, res) in results {
-                let st = res.with_context(|| format!("enriching shard {name}"))?;
+                let (pe, pa, st) = res.with_context(|| format!("enriching shard {name}"))?;
+                total_pruned_ents += pe;
+                total_pruned_attrs += pa;
                 total_cities += st.cities_updated;
                 total_landmarks += st.landmarks_added;
                 total_new_attrs += st.new_attributes;
             }
             println!(
-                "\nEnriched {} shards in {:.2}s — cities_updated={}  landmarks_added={}  new_attributes={}",
+                "\nEnriched {} shards in {:.2}s — pruned_gn_ents={}  pruned_gn_attrs={}  cities_updated={}  landmarks_added={}  new_attributes={}",
                 shard_cores.len(),
                 t0.elapsed().as_secs_f64(),
+                total_pruned_ents,
+                total_pruned_attrs,
                 total_cities,
                 total_landmarks,
                 total_new_attrs
