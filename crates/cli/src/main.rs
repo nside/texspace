@@ -576,9 +576,10 @@ async fn main() -> Result<()> {
             from,
             out,
             shards,
+            router_only,
             jobs,
         } => {
-            txg_cli::run_pack_txg(&from, &out, shards.as_deref(), jobs)?;
+            txg_cli::run_pack_txg(&from, &out, shards.as_deref(), router_only, jobs)?;
         }
 
         Commands::PackTzTxg { from, out } => {

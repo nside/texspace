@@ -262,15 +262,35 @@ pub fn resolve_and_rank_with_unit(
             // point first so local streets/POIs (like `"Main Street"` near SF inside all of CA)
             // are guaranteed to enter the candidate pool before filling from the broader shard.
             if let Some((fla, flo)) = focus_point {
-                if interp.focus.area_steradians() > 5.0e-5 {
-                    let local_cap = texspace_spatial::cover_point(fla, flo, 60_000.0, 12);
+                // Progressive tight-to-metro S2 disk probe so high-frequency chains/streets
+                // (`"Starbucks"`, `"Clark Street"`, `"Main Street"`) always materialize the user's
+                // immediate local matches before broader metro/state postings fill the cap — even
+                // when dispersed street S2 cells sum to a small total area (`< 5e-5` sr).
+                for (rad_m, cap) in [
+                    (1_500.0, 24usize),
+                    (6_000.0, 28usize),
+                    (25_000.0, 32usize),
+                    (60_000.0, 32usize),
+                ] {
+                    if eids.len() >= 12 {
+                        break;
+                    }
+                    let local_cap = texspace_spatial::cover_point(fla, flo, rad_m, 10);
                     let local_focus = interp.focus.galloping_intersect(&local_cap);
                     if !local_focus.is_empty() {
-                        eids = reader.lookup_entities_for_attr_focus(
+                        let local_eids = reader.lookup_entities_for_attr_focus(
                             amr.attr.attr_id,
                             &local_focus,
-                            32,
+                            cap,
                         )?;
+                        for eid in local_eids {
+                            if !eids.contains(&eid) {
+                                eids.push(eid);
+                                if eids.len() >= cap {
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -450,6 +470,14 @@ pub fn resolve_and_rank_with_unit(
                 if dist_m <= 200.0 {
                     let covered_tokens = interp.covered_mask.count_ones() as f64;
                     let avg_text = avg_text_score(&interp.amr_indices, amrs);
+                    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
+                        compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask, unit_mask);
+                    let ix_has_admin_amr = all_ents.iter().any(|e| is_container_layer(e.layer));
+                    let unanchored_ix_penalty = if !unmatched_tokens.is_empty() && !ix_has_admin_amr {
+                        3.2
+                    } else {
+                        0.0
+                    };
                     let heuristic = compute_score(
                         (covered_tokens / meaningful_token_count).min(1.0),
                         avg_text,
@@ -460,7 +488,8 @@ pub fn resolve_and_rank_with_unit(
                         1.4, // verified cross-street boost
                         focus_point,
                         (ix_lat, ix_lon),
-                    ) - dropped_zip_penalty;
+                    ) - dropped_zip_penalty
+                        - unanchored_ix_penalty;
                     let feats = build_rank_features(
                         covered_tokens,
                         meaningful_token_count,
@@ -494,8 +523,6 @@ pub fn resolve_and_rank_with_unit(
                         (covered_tokens / meaningful_token_count).min(1.0),
                         false,
                     );
-                    let (matched_tokens, unmatched_tokens, conflicting_tokens) =
-                        compute_token_diagnostics(tokens, interp.covered_mask, exact_amr_token_mask, unit_mask);
                     let label = format!("{} & {}", s1.name, s2.name);
                     raw_results.push(SearchResult {
                         entity_id: s1.entity_id,
@@ -1221,13 +1248,27 @@ pub fn resolve_and_rank_with_unit(
                 exact_amr_token_mask,
                 unit_mask,
             );
-            let match_level = classify_match_level(
-                layer,
-                Some(hit.kind),
-                hit.building_snapped,
-                false,
-                !unmatched_tokens.is_empty(),
-            );
+            let has_admin_amr = all_ents.iter().any(|e| is_container_layer(e.layer));
+            let ungrounded_fictional_interp = hit.kind == HouseMatchKind::StreetInterpolated
+                && unmatched_tokens.len() >= 2
+                && !has_admin_amr;
+            let (layer, match_type_str, match_level, confidence) = if ungrounded_fictional_interp {
+                (
+                    Layer::Street,
+                    "entity",
+                    "street".to_string(),
+                    confidence.min(0.45),
+                )
+            } else {
+                let ml = classify_match_level(
+                    layer,
+                    Some(hit.kind),
+                    hit.building_snapped,
+                    false,
+                    !unmatched_tokens.is_empty(),
+                );
+                (layer, hit.kind.as_str(), ml, confidence)
+            };
             let name = format!("{} {}", hit.housenumber, street_ent.name);
             let label = append_context_label_with_postcode(
                 reader,
@@ -1261,7 +1302,7 @@ pub fn resolve_and_rank_with_unit(
                 lon: hit.lon,
                 score,
                 confidence,
-                match_type: hit.kind.as_str().to_string(),
+                match_type: match_type_str.to_string(),
                 match_level,
                 housenumber: Some(hit.housenumber),
                 unit: address_unit_display.clone(),
@@ -1361,29 +1402,53 @@ pub fn resolve_and_rank_with_unit(
         for primary in primary_candidates {
         let is_overture_poi = primary.source == Source::Overture && !is_container_layer(primary.layer);
         let overture_tiebreak = if is_overture_poi { 0.25 } else { 0.0 };
-        let is_single_admin = interp.amr_indices.len() == 1 && is_container_layer(primary.layer);
-        let is_iata_airport_hit = interp.amr_indices.len() == 1
-            && matches!(primary.layer, Layer::Landmark | Layer::Campus)
-            && tokens.len() == 1
+        let is_iata_query_tokens = (tokens.len() == 1
             && tokens[0].len() == 3
-            && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
-            && primary.popularity >= 0.80
+            && tokens[0].bytes().all(|b| b.is_ascii_alphabetic()))
+            || (tokens.len() == 2
+                && tokens[0].len() == 3
+                && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
+                && tokens[1] == "airport");
+        let is_single_admin = interp.amr_indices.len() == 1
+            && cov_ratio >= 0.95
+            && is_container_layer(primary.layer);
+        let is_iata_airport_hit = is_iata_query_tokens
+            && matches!(primary.layer, Layer::Landmark | Layer::Campus)
+            && primary.popularity >= 0.45
             && {
-                let ln = primary.name.to_ascii_lowercase();
-                ln.contains("airport") || ln.contains("aeroport") || ln.contains("flughafen")
+                let ln = primary.name.to_lowercase();
+                ln.contains("airport")
+                    || ln.contains("aeroport")
+                    || ln.contains("aéroport")
+                    || ln.contains("aeropuerto")
+                    || ln.contains("aeroporto")
+                    || ln.contains("flughafen")
+                    || ln.contains("luchthaven")
+                    || ln.contains("аэропорт")
+                    || ln.contains("空港")
+                    || ln.contains("机场")
+                    || ln.contains("공항")
             };
+        let is_generic_airport_locality = is_iata_query_tokens
+            && is_container_layer(primary.layer)
+            && interp
+                .amr_indices
+                .iter()
+                .all(|&i| amrs[i].attr.norm == "airport");
         // For bare single-attribute admin queries (e.g. `"Paris"`, `"London"`) or 3-letter IATA
-        // airport codes (`"SFO"`, `"LHR"`), use a neutral compactness area and emphasize prominence
-        // so tiny hamlets never outrank global metropolises, and landmarks never hijack city names.
+        // airport codes (`"SFO"`, `"LHR"`, `"WLG"`, `"BIO airport"`), use a neutral compactness
+        // area and emphasize prominence so tiny hamlets never outrank global metropolises/airports.
         let eff_focus_area = if is_single_admin || is_iata_airport_hit {
             1e-6
         } else {
             interp.focus.area_steradians()
         };
-        let single_admin_pop_boost = if is_single_admin {
-            primary.popularity * 1.10
+        let single_admin_pop_boost = if is_generic_airport_locality {
+            -4.5
         } else if is_iata_airport_hit {
-            primary.popularity * 1.10 + 0.55
+            primary.popularity * 1.15 + 1.45 + if tokens.len() == 2 { 2.5 } else { 0.0 }
+        } else if is_single_admin {
+            primary.popularity * 1.10
         } else {
             0.0
         };
@@ -1432,6 +1497,36 @@ pub fn resolve_and_rank_with_unit(
         } else {
             0.0
         };
+        let bare_two_letter_street_penalty = if primary.layer == Layer::Street
+            && unmapped_house_nums.is_empty()
+            && primary.name.trim().len() == 2
+            && primary.name.trim().bytes().all(|b| b.is_ascii_alphabetic())
+        {
+            3.0
+        } else {
+            0.0
+        };
+        // When a query with no house number and no street suffix falls back to a street matched
+        // only by stripping `"Street"`/`"Road"` (e.g. `"Click Software, Melbourne, Australia"` ->
+        // `"Melbourne Street, Newcastle-Maitland"` instead of `"Melbourne, Victoria"`), demote it
+        // beneath real cities/localities!
+        let bare_suffix_stripped_street_penalty = if primary.layer == Layer::Street
+            && unmapped_house_nums.is_empty()
+        {
+            let prim_norm = normalize_attribute(&primary.name);
+            let matched_via_bare_name = interp
+                .amr_indices
+                .iter()
+                .zip(entities_per_amr.iter())
+                .any(|(&ai, grp)| {
+                    grp.iter().any(|e| e.entity_id == primary.entity_id)
+                        && !attr_has_street_suffix(&amrs[ai].attr.norm)
+                        && amrs[ai].attr.norm != prim_norm
+                });
+            if matched_via_bare_name { 2.5 } else { 0.0 }
+        } else {
+            0.0
+        };
         let heuristic = compute_score(
             cov_ratio,
             avg_text,
@@ -1447,6 +1542,8 @@ pub fn resolve_and_rank_with_unit(
             - fuzzy_dropped_zip_penalty
             - fine_zip_drop_penalty
             - far_street_zip_drop_penalty
+            - bare_two_letter_street_penalty
+            - bare_suffix_stripped_street_penalty
             - overture_tiebreak;
         let feats = build_rank_features(
             covered_tokens,

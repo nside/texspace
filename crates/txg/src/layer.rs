@@ -18,7 +18,9 @@ use anyhow::{Result, anyhow, bail};
 use geo::{BoundingRect, Contains, Coord, Geometry, LineString, MultiPolygon, Point, Polygon, Simplify};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use texspace_spatial::{SpatialEncoding, encode_spatial, geometry_to_compact_geojson};
+use texspace_spatial::{
+    SpatialEncoding, encode_spatial, geometry_to_compact_geojson, haversine_meters,
+};
 
 use crate::codec::*;
 use crate::query::{
@@ -583,6 +585,27 @@ pub fn pack_geojson_to_layer_txg(
 // Sans-I/O Point-in-Polygon Query & Parallel Multi-Source Enrich
 // ---------------------------------------------------------------------------
 
+fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {
+    let cos_lat = lat.to_radians().cos().abs().max(0.2);
+    let mut best = f64::INFINITY;
+    for w in ls.0.windows(2) {
+        let (a_lo, a_la) = (w[0].x, w[0].y);
+        let (b_lo, b_la) = (w[1].x, w[1].y);
+        let dx = (b_lo - a_lo) * cos_lat;
+        let dy = b_la - a_la;
+        let denom = dx * dx + dy * dy;
+        let t = if denom > 1e-18 {
+            (((lon - a_lo) * cos_lat * dx + (lat - a_la) * dy) / denom).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let pla = a_la + t * (b_la - a_la);
+        let plo = a_lo + t * (b_lo - a_lo);
+        best = best.min(haversine_meters(lat, lon, pla, plo));
+    }
+    best
+}
+
 pub(crate) fn step_layer_lookup_inner(
     layer_path: &str,
     cache: &mut TxgCache,
@@ -596,10 +619,18 @@ pub(crate) fn step_layer_lookup_inner(
         return Ok(None);
     };
 
+    // Include a small ~750 m bbox margin so coastal/border points clipped slightly by polygon
+    // simplification can fall back cleanly to the closest enclosing boundary when strict PIP misses.
+    const COASTAL_PAD_DEG: f64 = 0.008;
     let cands: Vec<LayerFeatureMeta> = root
         .features
         .iter()
-        .filter(|f| lat >= f.min_lat && lat <= f.max_lat && lon >= f.min_lon && lon <= f.max_lon)
+        .filter(|f| {
+            lat >= f.min_lat - COASTAL_PAD_DEG
+                && lat <= f.max_lat + COASTAL_PAD_DEG
+                && lon >= f.min_lon - COASTAL_PAD_DEG
+                && lon <= f.max_lon + COASTAL_PAD_DEG
+        })
         .cloned()
         .collect();
 
@@ -617,27 +648,59 @@ pub(crate) fn step_layer_lookup_inner(
 
     let pt = Point::new(lon, lat);
     let mut matches = Vec::new();
-    for (meta, feat) in decoded {
-        if feat.polygons.iter().any(|p| p.contains(&pt)) {
-            let geometry = if include_geometry {
-                let g = if feat.polygons.len() == 1 {
-                    Geometry::Polygon(feat.polygons[0].clone())
-                } else {
-                    Geometry::MultiPolygon(MultiPolygon(feat.polygons.clone()))
-                };
-                geometry_to_compact_geojson(&g, 16)
+    let make_match = |meta: &LayerFeatureMeta, feat: &DecodedLayerFeature| -> TxgLayerMatch {
+        let geometry = if include_geometry {
+            let g = if feat.polygons.len() == 1 {
+                Geometry::Polygon(feat.polygons[0].clone())
             } else {
-                None
+                Geometry::MultiPolygon(MultiPolygon(feat.polygons.clone()))
             };
-            matches.push(TxgLayerMatch {
-                id: meta.id,
-                properties: feat.properties,
-                bbox: [meta.min_lat, meta.min_lon, meta.max_lat, meta.max_lon],
-                geometry,
-            });
+            geometry_to_compact_geojson(&g, 16)
+        } else {
+            None
+        };
+        TxgLayerMatch {
+            id: meta.id.clone(),
+            properties: feat.properties.clone(),
+            bbox: [meta.min_lat, meta.min_lon, meta.max_lat, meta.max_lon],
+            geometry,
+        }
+    };
+
+    for (meta, feat) in &decoded {
+        if lat >= meta.min_lat
+            && lat <= meta.max_lat
+            && lon >= meta.min_lon
+            && lon <= meta.max_lon
+            && feat.polygons.iter().any(|p| p.contains(&pt))
+        {
+            matches.push(make_match(meta, feat));
             if max_matches > 0 && matches.len() >= max_matches {
                 break;
             }
+        }
+    }
+
+    // Coastal / simplified-border fallback: if strict PIP returned 0 hits, snap to the nearest
+    // polygon exterior strictly within 750 m (prevents coastal clipping like Lower Manhattan or
+    // Four Corners while preserving 0 false positives on open-ocean points).
+    if matches.is_empty() && !decoded.is_empty() {
+        let mut best: Option<(f64, usize)> = None;
+        for (idx, (_, feat)) in decoded.iter().enumerate() {
+            let mut min_d = f64::INFINITY;
+            for poly in &feat.polygons {
+                let d_ext = point_to_linestring_m(lat, lon, poly.exterior());
+                if d_ext < min_d {
+                    min_d = d_ext;
+                }
+            }
+            if min_d <= 750.0 && best.is_none_or(|(bd, _)| min_d < bd) {
+                best = Some((min_d, idx));
+            }
+        }
+        if let Some((_, idx)) = best {
+            let (meta, feat) = &decoded[idx];
+            matches.push(make_match(meta, feat));
         }
     }
 

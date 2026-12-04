@@ -544,6 +544,10 @@ pub(crate) enum Commands {
         #[arg(long)]
         shards: Option<String>,
 
+        /// Rebuild only `router.txg` against existing `shards/*.txg` files (fast ~10s refresh)
+        #[arg(long)]
+        router_only: bool,
+
         /// Parallel worker threads
         #[arg(long, default_value_t = 4)]
         jobs: usize,

@@ -595,7 +595,9 @@ pub(super) fn route_query_shards(
                 });
                 let total_admin_shards = top.len();
                 let top_pop = top[0].1;
-                let center_sid = if is_standalone_span && top[0].2 <= 3 {
+                let center_sid = if (is_standalone_span && (top[0].2 <= 3 || top[0].2 == 10))
+                    || (!is_standalone_span && top[0].1 >= 190 && top[0].2 <= 3 && total_admin_shards <= 8)
+                {
                     pick_shard_for_point(&router.shards, top[0].3, top[0].4)
                         .and_then(|s| router.shards.iter().position(|x| x.rel_path == s.rel_path))
                 } else {
@@ -615,11 +617,11 @@ pub(super) fn route_query_shards(
                     for (sid, pop_u8, layer, _, _) in top {
                         let p = (pop_u8 as f64) / 255.0;
                         let layer_mult = if layer <= 3 {
-                            if is_standalone_span { 1.4 } else { 1.0 }
+                            if is_standalone_span { 1.4 } else { 1.15 }
                         } else {
                             0.45
                         };
-                        shard_weight[sid] += p * p * 1.80 * layer_mult * subspan_factor;
+                        shard_weight[sid] += p * p * 2.20 * layer_mult * subspan_factor;
                     }
                     if let Some(csid) = center_sid {
                         if best_by_shard.contains_key(&csid) {
@@ -723,7 +725,7 @@ pub(super) fn route_query_shards(
         && ranked[2].1 >= ranked[0].1
         && ((ranked[0].1 as f64) * 1.15 + ranked[0].2)
             - ((ranked[2].1 as f64) * 1.15 + ranked[2].2)
-            < 0.35
+            < 1.0
     {
         3
     } else {
@@ -760,24 +762,43 @@ pub(super) fn route_query_shards(
 }
 
 
+pub(super) fn pick_shards_for_point(
+    shards: &[ShardCatalogEntry],
+    lat: f64,
+    lon: f64,
+    max_shards: usize,
+) -> Vec<&ShardCatalogEntry> {
+    let mut hits: Vec<&ShardCatalogEntry> = shards
+        .iter()
+        .filter(|s| lat >= s.min_lat && lat <= s.max_lat && lon >= s.min_lon && lon <= s.max_lon)
+        .collect();
+    if hits.is_empty() {
+        if let Some(best) = shards.iter().min_by(|a, b| {
+            dist_to_shard_bbox_km(lat, lon, a).total_cmp(&dist_to_shard_bbox_km(lat, lon, b))
+        }) {
+            hits.push(best);
+        }
+    } else {
+        hits.sort_by(|a, b| {
+            let area_a = (a.max_lat - a.min_lat).abs() * (a.max_lon - a.min_lon).abs();
+            let area_b = (b.max_lat - b.min_lat).abs() * (b.max_lon - b.min_lon).abs();
+            area_a.total_cmp(&area_b).then_with(|| {
+                let da = haversine_meters(lat, lon, 0.5 * (a.min_lat + a.max_lat), 0.5 * (a.min_lon + a.max_lon));
+                let db = haversine_meters(lat, lon, 0.5 * (b.min_lat + b.max_lat), 0.5 * (b.min_lon + b.max_lon));
+                da.total_cmp(&db)
+            })
+        });
+    }
+    hits.truncate(max_shards.max(1));
+    hits
+}
+
 pub(super) fn pick_shard_for_point(
     shards: &[ShardCatalogEntry],
     lat: f64,
     lon: f64,
 ) -> Option<&ShardCatalogEntry> {
-    shards
-        .iter()
-        .filter(|s| lat >= s.min_lat && lat <= s.max_lat && lon >= s.min_lon && lon <= s.max_lon)
-        .min_by(|a, b| {
-            let area_a = (a.max_lat - a.min_lat).abs() * (a.max_lon - a.min_lon).abs();
-            let area_b = (b.max_lat - b.min_lat).abs() * (b.max_lon - b.min_lon).abs();
-            area_a.total_cmp(&area_b)
-        })
-        .or_else(|| {
-            shards.iter().min_by(|a, b| {
-                dist_to_shard_bbox_km(lat, lon, a).total_cmp(&dist_to_shard_bbox_km(lat, lon, b))
-            })
-        })
+    pick_shards_for_point(shards, lat, lon, 1).into_iter().next()
 }
 
 pub(super) fn dist_to_shard_bbox_km(lat: f64, lon: f64, s: &ShardCatalogEntry) -> f64 {

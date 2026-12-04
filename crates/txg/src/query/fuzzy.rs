@@ -84,6 +84,13 @@ pub(crate) fn is_fuzzy_eligible(key: &str) -> bool {
     if is_bare_street_affix(key) {
         return false;
     }
+    // Never fuzzy-mutate short 2–3 letter IATA airport codes paired with `"airport"`
+    // (e.g. `"bio airport"` must NOT fuzzy-match `"biq airport"`, nor `"ovb airport"` -> `"ovd airport"`).
+    if let Some(prefix) = key.strip_suffix(" airport") {
+        if (2..=3).contains(&prefix.len()) && prefix.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return false;
+        }
+    }
     true
 }
 

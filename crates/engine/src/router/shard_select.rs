@@ -69,14 +69,27 @@ pub(super) fn route_shards(
         .iter()
         .map(crate::subsequence::generate_compound_variants)
         .collect();
-    let mut unique_texts: Vec<String> = Vec::with_capacity(subseqs.len() * 2);
+    let mut unique_texts: Vec<String> = Vec::with_capacity(subseqs.len() * 2 + 1);
     for (s, cands) in subseqs.iter().zip(compounds.iter()) {
         unique_texts.push(s.text.clone());
         unique_texts.extend(cands.iter().cloned());
     }
+    let is_iata_query = (tokens.len() == 1
+        && tokens[0].len() == 3
+        && tokens[0].bytes().all(|b| b.is_ascii_alphabetic()))
+        || (tokens.len() == 2
+            && tokens[0].len() == 3
+            && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
+            && tokens[1] == "airport");
+    if is_iata_query {
+        unique_texts.push(format!("{} airport", tokens[0]));
+    }
     unique_texts.sort();
     unique_texts.dedup();
     let attr_entries = router.lookup_attr_entries(&unique_texts)?;
+    let iata_direct_matched = is_iata_query
+        && (attr_entries.contains_key(&tokens[0])
+            || attr_entries.contains_key(&format!("{} airport", tokens[0])));
 
     let mut shard_token_cov = vec![0u64; n];
     let mut shard_selective_score = vec![0.0f64; n];
@@ -115,6 +128,13 @@ pub(super) fn route_shards(
         if texspace_text::should_skip_attr_span(tokens, sub.start, sub.len, &sub.text) {
             continue;
         }
+        // For `<3-letter IATA> airport` (e.g. `"BIO airport"`, `"OVB airport"`), skip generic
+        // `"airport"` once the 3-letter IATA code matched so Finland's `"Lentokenttä"` doesn't win routing.
+        if iata_direct_matched && sub.len == 1 && sub.text == "airport" {
+            continue;
+        }
+        let iata_alt = (is_iata_query && sub.len == 1 && sub.start == 0)
+            .then(|| format!("{} airport", sub.text));
         let is_postal_sub = (sub.len == 1
             && (texspace_text::is_international_postal_token(&sub.text)
                 || (sub.text.len() == 4
@@ -130,8 +150,10 @@ pub(super) fn route_shards(
                 && texspace_text::is_international_postal_token(
                     &sub.text.replace(' ', ""),
                 ));
-        let matched_entry = attr_entries
-            .get(&sub.text)
+        let matched_entry = iata_alt
+            .as_deref()
+            .and_then(|k| attr_entries.get(k))
+            .or_else(|| attr_entries.get(&sub.text))
             .or_else(|| cands.iter().find_map(|c| attr_entries.get(c)));
         if let Some(entry) = matched_entry {
             let masked = &entry.shards & &allowed;

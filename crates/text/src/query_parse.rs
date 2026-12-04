@@ -312,6 +312,52 @@ fn expand_intl_abbrev_street_variants(norm: &str, out: &mut Vec<String>) {
             push_u(format!("{stem} way"));
         }
     }
+    if let Some(stem) = norm.strip_suffix(" tpke") {
+        if stem.len() >= 3 {
+            push_u(format!("{stem} turnpike"));
+        }
+    } else if let Some(stem) = norm.strip_suffix(" turnpike") {
+        if stem.len() >= 3 {
+            push_u(format!("{stem} tpke"));
+        }
+    }
+    if let Some(stem) = norm.strip_suffix(" expy") {
+        if stem.len() >= 3 {
+            push_u(format!("{stem} expressway"));
+        }
+    }
+}
+
+/// Convert US/English cardinal numbered streets (`"42 st"`, `"3 ave"`, `"e 96 st"`, `"bay 40 st"`,
+/// `"63 dr"`) to their ordinal form (`"42nd st"`, `"3rd ave"`, `"e 96th st"`, `"bay 40th st"`,
+/// `"63rd dr"`) so municipal DOT queries without ordinal suffixes match OSM/Overture streets.
+fn cardinal_to_ordinal_street_variant(norm: &str) -> Option<String> {
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    if toks.len() < 2 || !attr_has_street_suffix(norm) {
+        return None;
+    }
+    let num_idx = toks.len() - 2;
+    let num_tok = toks[num_idx];
+    if num_tok.is_empty()
+        || num_tok.len() > 3
+        || !num_tok.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let n: u32 = num_tok.parse().ok()?;
+    if n == 0 || n > 300 {
+        return None;
+    }
+    let ord = match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    let mut out_toks: Vec<String> = toks.iter().map(|s| (*s).to_string()).collect();
+    out_toks[num_idx] = format!("{n}{ord}");
+    Some(out_toks.join(" "))
 }
 
 fn expand_slavic_street_variants(norm: &str, out: &mut Vec<String>) {
@@ -545,6 +591,11 @@ pub fn street_coemit_aliases(norm: &str) -> Vec<String> {
     if let Some(sing) = plural_street_stem_variant(norm) {
         if !out.contains(&sing) {
             out.push(sing);
+        }
+    }
+    if let Some(ord) = cardinal_to_ordinal_street_variant(norm) {
+        if !out.contains(&ord) {
+            out.push(ord);
         }
     }
     expand_slavic_street_variants(norm, &mut out);

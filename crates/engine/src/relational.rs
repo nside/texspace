@@ -272,6 +272,35 @@ pub fn parse_relational_query(raw: &str) -> Option<NearbyQuery> {
         }
     }
 
+    // Pattern 5: `<category> in <anchor>` (e.g. `"parks in San Francisco"`, `"museums in Madrid"`),
+    // restricted to recognized POI/facility category phrases so ordinary addresses/place names aren't hijacked.
+    for (idx, w) in lower.iter().enumerate() {
+        if idx >= 1 && idx + 1 < words.len() && w == "in" {
+            let what_words = &lower[..idx];
+            let is_known_cat = what_words.iter().any(|t| {
+                matches!(
+                    t.as_str(),
+                    "park" | "parks" | "museum" | "museums" | "library" | "libraries"
+                        | "station" | "stations" | "hospital" | "hospitals" | "clinic" | "clinics"
+                        | "school" | "schools" | "university" | "universities" | "college" | "colleges"
+                        | "hotel" | "hotels" | "coffee" | "cafe" | "cafes" | "pharmacy" | "pharmacies"
+                        | "warehouse" | "warehouses" | "charger" | "chargers" | "airport" | "airports"
+                        | "restaurant" | "restaurants" | "store" | "stores" | "depot" | "depots"
+                )
+            });
+            if is_known_cat {
+                let what = words[..idx].join(" ");
+                let anchor = words[idx + 1..].join(" ");
+                return Some(NearbyQuery {
+                    what: Some(what),
+                    anchor_query: Some(anchor),
+                    radius_m: 4_000.0,
+                    ..NearbyQuery::default()
+                });
+            }
+        }
+    }
+
     None
 }
 

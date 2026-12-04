@@ -112,7 +112,24 @@ pub fn score_and_calibrate(heuristic_score: f64, feats: &RankFeatures) -> (f64, 
     }
     let (logit, cal_conf) = evaluate_gbdt(feats);
     let final_score = heuristic_score + (GBDT_RANK_WEIGHT as f64) * logit;
-    let blended_conf = (0.45 * cal_conf + 0.55 * score_conf).clamp(0.05, 0.99);
+    let mut blended_conf = (0.45 * cal_conf + 0.55 * score_conf).clamp(0.05, 0.99);
+    // Calibration guard: when a non-rooftop match ignores a large fraction of the query
+    // (e.g. a 2-word person name matching only a 1-word village at 50% coverage), never emit
+    // overconfident probabilities (>= 0.65).
+    if feats.uncovered_tokens >= 1.0
+        && feats.coverage_ratio < 0.68
+        && feats.is_parcel < 0.5
+        && feats.is_exact_address < 0.5
+        && feats.is_intersection < 0.5
+    {
+        let cap = (0.20 + 0.55 * (feats.coverage_ratio as f64)).min(0.58);
+        blended_conf = blended_conf.min(cap);
+    } else if feats.is_interpolated >= 0.5
+        && feats.uncovered_tokens >= 2.0
+        && feats.coverage_ratio < 0.72
+    {
+        blended_conf = blended_conf.min(0.55);
+    }
     (final_score, (blended_conf * 1000.0).round() / 1000.0)
 }
 

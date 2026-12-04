@@ -293,6 +293,7 @@ pub(super) fn stage_plan_interps(
     shard_attr_hits: &[Vec<MatchedAmr>],
     tokens: &[String],
     unit_mask: u64,
+    focus_pt: Option<(f64, f64)>,
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<Vec<ShardInterpPlan>> {
@@ -315,6 +316,19 @@ pub(super) fn stage_plan_interps(
 
         for interp in &interps {
             let focus_ranges = footprint_to_ranges(&interp.focus);
+            // When `focus_pt` is provided, ALWAYS probe a tight 6 km / 25 km viewport disk
+            // intersected with `interp.focus` BEFORE falling back to full-shard Hilbert order —
+            // even when dispersed street S2 cells sum to a small total area (`< 5e-5` sr)!
+            let mut local_range_tiers: Vec<Vec<(u64, u64)>> = Vec::new();
+            if let Some((fla, flo)) = focus_pt {
+                for rad_m in [1_500.0_f64, 6_000.0_f64, 25_000.0_f64] {
+                    let cap = cover_point(fla, flo, rad_m, 10);
+                    let inter_fp = interp.focus.intersect(&cap);
+                    if !inter_fp.is_empty() {
+                        local_range_tiers.push(footprint_to_ranges(&inter_fp));
+                    }
+                }
+            }
             let mut per_amr_vecs: Vec<Vec<u32>> = Vec::with_capacity(interp.amr_indices.len());
             let mut all_loaded = true;
             let has_narrow_amr = interp.amr_indices.len() >= 2
@@ -325,12 +339,35 @@ pub(super) fn stage_plan_interps(
 
             for &ai in &interp.amr_indices {
                 let row = &amrs[ai].row;
-                let mut hids: BTreeSet<u32> = BTreeSet::new();
+                // Preserve local-first insertion order so `.take(hid_cap)` NEVER evicts
+                // high-Hilbert-ID viewport matches in favor of low-Hilbert-ID distant padding!
+                let mut hids_ord: Vec<u32> = Vec::new();
+                let mut hids_seen: HashSet<u32> = HashSet::new();
+                let push_hid = |hid: u32, ord: &mut Vec<u32>, seen: &mut HashSet<u32>| {
+                    if seen.insert(hid) {
+                        ord.push(hid);
+                    }
+                };
                 match &row.postings {
                     AttrPostings::Inline(pairs) => {
-                        for &(c, hid) in pairs {
-                            if cell_overlaps_ranges(c, &focus_ranges) {
-                                hids.insert(hid);
+                        for lr in &local_range_tiers {
+                            if hids_ord.len() >= 24 {
+                                break;
+                            }
+                            for &(c, hid) in pairs {
+                                if cell_overlaps_ranges(c, lr) {
+                                    push_hid(hid, &mut hids_ord, &mut hids_seen);
+                                }
+                            }
+                        }
+                        if hids_ord.len() < 12 {
+                            for &(c, hid) in pairs {
+                                if cell_overlaps_ranges(c, &focus_ranges) {
+                                    push_hid(hid, &mut hids_ord, &mut hids_seen);
+                                    if hids_ord.len() >= 48 {
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
@@ -353,36 +390,71 @@ pub(super) fn stage_plan_interps(
                             } else {
                                 2
                             };
-                            let mut fetched_chunks = 0usize;
-                            for pb in &root.post_blocks[start..end] {
-                                if !block_overlaps_ranges(
-                                    pb.first_s2_cell,
-                                    pb.last_s2_cell,
-                                    &focus_ranges,
-                                ) {
-                                    continue;
-                                }
-                                fetched_chunks += 1;
-                                if fetched_chunks > max_chunks {
-                                    break;
-                                }
-                                if let Some(pairs) = cache.get_shard_post_block(
-                                    sp,
-                                    root.compression,
-                                    pb.block,
-                                    missing,
-                                )? {
-                                    for (c, hid) in pairs {
-                                        if cell_overlaps_ranges(c, &focus_ranges) {
-                                            hids.insert(hid);
-                                            if hids.len() >= 48 {
-                                                break;
+                            let mut scan_ranges = |ranges: &[(u64, u64)],
+                                                   chunk_cap: usize,
+                                                   hid_limit: usize,
+                                                   ord_out: &mut Vec<u32>,
+                                                   seen_out: &mut HashSet<u32>,
+                                                   loaded_flag: &mut bool|
+                             -> Result<()> {
+                                let mut fetched_chunks = 0usize;
+                                for pb in &root.post_blocks[start..end] {
+                                    if !block_overlaps_ranges(
+                                        pb.first_s2_cell,
+                                        pb.last_s2_cell,
+                                        ranges,
+                                    ) {
+                                        continue;
+                                    }
+                                    fetched_chunks += 1;
+                                    if fetched_chunks > chunk_cap {
+                                        break;
+                                    }
+                                    if let Some(pairs) = cache.get_shard_post_block(
+                                        sp,
+                                        root.compression,
+                                        pb.block,
+                                        missing,
+                                    )? {
+                                        for (c, hid) in pairs {
+                                            if cell_overlaps_ranges(c, ranges) {
+                                                if seen_out.insert(hid) {
+                                                    ord_out.push(hid);
+                                                }
+                                                if ord_out.len() >= hid_limit {
+                                                    break;
+                                                }
                                             }
                                         }
+                                    } else {
+                                        *loaded_flag = false;
                                     }
-                                } else {
-                                    all_loaded = false;
                                 }
+                                Ok(())
+                            };
+
+                            for lr in &local_range_tiers {
+                                if hids_ord.len() >= 12 {
+                                    break;
+                                }
+                                scan_ranges(
+                                    lr,
+                                    max_chunks.max(6),
+                                    32,
+                                    &mut hids_ord,
+                                    &mut hids_seen,
+                                    &mut all_loaded,
+                                )?;
+                            }
+                            if hids_ord.len() < 8 && all_loaded {
+                                scan_ranges(
+                                    &focus_ranges,
+                                    max_chunks,
+                                    48,
+                                    &mut hids_ord,
+                                    &mut hids_seen,
+                                    &mut all_loaded,
+                                )?;
                             }
                         }
                     }
@@ -392,7 +464,7 @@ pub(super) fn stage_plan_interps(
                 } else {
                     40
                 };
-                let vec_hids: Vec<u32> = hids.into_iter().take(hid_cap).collect();
+                let vec_hids: Vec<u32> = hids_ord.into_iter().take(hid_cap).collect();
                 for &hid in &vec_hids {
                     entity_ids.insert(hid);
                 }
@@ -839,7 +911,28 @@ fn find_rescued_streets(
         return Vec::new();
     };
     let top_mask = top_interp.mask;
+    // Only rescue a misspelled street when `top_interp` actually matched a genuine administrative
+    // or postal container (never an incidental landmark like `"Land of Oz"` or bare street `"Tower"`).
+    let top_has_admin_container = top_per_amr.iter().any(|hids| {
+        hids.iter().any(|hid| {
+            ent_map.get(hid).is_some_and(|e| {
+                matches!(
+                    e.layer,
+                    LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD | LAYER_POSTALCODE
+                )
+            })
+        })
+    });
     let (top_anchor, _) = compute_interp_anchor(top_interp, top_per_amr, amrs, ent_map);
+    // Only rescue a misspelled street inside a genuinely matched city/postcode anchor (and never
+    // when the query supplied a postcode that `top_interp` dropped — prevents rescuing a fake
+    // Austin 78704 street onto a similar road 300 km away in another Texas town!).
+    if !top_has_admin_container
+        || top_anchor.is_none()
+        || (global_query_zip_mask != 0 && (top_mask & global_query_zip_mask) == 0)
+    {
+        return Vec::new();
+    }
     let unmapped_hns = extract_unmapped_house_numbers(tokens, top_mask | unit_mask);
     let Some((hn_i, hn_str)) = unmapped_hns
         .iter()
@@ -850,6 +943,7 @@ fn find_rescued_streets(
 
     let blocked = top_mask | unit_mask | global_query_zip_mask;
     let mut after = Vec::new();
+    let mut after_mask = 0u64;
     for j in (*hn_i + 1)..tokens.len().min(*hn_i + 6) {
         if (j < 64 && (blocked & (1u64 << j)) != 0)
             || is_zip_plus4_extension(tokens, j)
@@ -858,8 +952,12 @@ fn find_rescued_streets(
             break;
         }
         after.push(tokens[j].clone());
+        if j < 64 {
+            after_mask |= 1u64 << j;
+        }
     }
     let mut before = Vec::new();
+    let mut before_mask = 0u64;
     if *hn_i > 0 {
         let mut j = *hn_i - 1;
         loop {
@@ -867,6 +965,9 @@ fn find_rescued_streets(
                 break;
             }
             before.push(tokens[j].clone());
+            if j < 64 {
+                before_mask |= 1u64 << j;
+            }
             if j == 0 || before.len() >= 5 {
                 break;
             }
@@ -875,13 +976,29 @@ fn find_rescued_streets(
         before.reverse();
     }
     let has_word = |v: &[String]| v.iter().any(|t| t.len() >= 3 && t.chars().any(|c| c.is_alphabetic()));
-    let street_toks = if has_word(&after) {
-        after
+    let (street_toks, street_mask) = if has_word(&after) {
+        (after, after_mask)
     } else if has_word(&before) {
-        before
+        (before, before_mask)
     } else {
         return Vec::new();
     };
+    let hn_mask = if *hn_i < 64 { 1u64 << *hn_i } else { 0 };
+    let explained_mask = top_mask | unit_mask | hn_mask | street_mask;
+    let unexplained_nonstop = tokens
+        .iter()
+        .enumerate()
+        .filter(|&(i, t)| {
+            i < 64
+                && (explained_mask & (1u64 << i)) == 0
+                && !is_zip_plus4_extension(tokens, i)
+                && !is_house_number_prefix(tokens, i)
+                && !texspace_text::is_stopword(t)
+        })
+        .count();
+    if unexplained_nonstop >= 2 {
+        return Vec::new();
+    }
 
     let q_dir = street_toks
         .first()

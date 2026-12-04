@@ -28,6 +28,7 @@ pub(super) fn unpack_house_hit(
     anchor_center: Option<(f64, f64)>,
     fine_unit_center: Option<(f64, f64)>,
     is_rescued: bool,
+    allow_street_snap_as_interp: bool,
 ) -> ResolvedHouse {
     match resolved {
         Some(HouseHit::Parcel(a)) => ResolvedHouse {
@@ -59,6 +60,26 @@ pub(super) fn unpack_house_hit(
             postcode,
             locality_override: NO_ADMIN,
             precision_boost: if is_rescued { 1.9 } else { 2.1 },
+        },
+        Some(HouseHit::StreetSnap { lat, lon }) if allow_street_snap_as_interp => ResolvedHouse {
+            lat,
+            lon,
+            match_level: "interpolated",
+            layer: "address",
+            apn: None,
+            postcode: None,
+            locality_override: NO_ADMIN,
+            precision_boost: if is_rescued { 1.5 } else { 1.8 },
+        },
+        Some(HouseHit::StreetSnap { lat, lon }) => ResolvedHouse {
+            lat,
+            lon,
+            match_level: "street",
+            layer: "street",
+            apn: None,
+            postcode: None,
+            locality_override: NO_ADMIN,
+            precision_boost: 0.2,
         },
         None => {
             let (lat, lon) = if is_rescued {
@@ -116,26 +137,63 @@ pub(super) fn fine_unit_proximity_adjust(
         .unwrap_or(0.0)
 }
 
+fn norm_contains_phrase(hay: &str, needle: &str) -> bool {
+    if hay == needle {
+        return true;
+    }
+    if needle.len() < 4 || hay.len() <= needle.len() {
+        return false;
+    }
+    hay.match_indices(needle).any(|(pos, _)| {
+        let left_ok = pos == 0 || hay.as_bytes()[pos - 1] == b' ';
+        let end = pos + needle.len();
+        let right_ok = end == hay.len() || hay.as_bytes()[end] == b' ';
+        left_ok && right_ok
+    })
+}
+
 pub(super) fn admin_agreement_bonus(matched: &[&TxgEntity], comps: &TxgComponents) -> f64 {
-    matched
-        .iter()
-        .filter(|e| matches!(e.layer, LAYER_COUNTRY..=LAYER_LOCALITY | LAYER_POSTALCODE))
-        .map(|e| {
-            let en = normalize_attribute(&e.name);
-            let agrees = [
-                comps.locality.as_deref(),
-                comps.county.as_deref(),
-                comps.region.as_deref(),
-                comps.postcode.as_deref(),
-                comps.country.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|v| normalize_attribute(v) == en);
-            if agrees { 1.3 } else { 0.0 }
-        })
-        .sum::<f64>()
-        .min(2.6)
+    let comp_norms: Vec<String> = [
+        comps.neighbourhood.as_deref(),
+        comps.locality.as_deref(),
+        comps.county.as_deref(),
+        comps.region.as_deref(),
+        comps.postcode.as_deref(),
+        comps.country.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(normalize_attribute)
+    .filter(|s| !s.is_empty())
+    .collect();
+    if comp_norms.is_empty() {
+        return 0.0;
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut bonus = 0.0;
+    for e in matched {
+        if !matches!(
+            e.layer,
+            LAYER_COUNTRY..=LAYER_MACROHOOD | LAYER_POSTALCODE
+        ) {
+            continue;
+        }
+        let en = normalize_attribute(&e.name);
+        if en.is_empty() || seen.iter().any(|x| x == &en) {
+            continue;
+        }
+        let agrees = comp_norms
+            .iter()
+            .any(|v| norm_contains_phrase(v, &en) || norm_contains_phrase(&en, v));
+        if agrees {
+            seen.push(en);
+            bonus += 1.3;
+            if bonus >= 2.6 {
+                return 2.6;
+            }
+        }
+    }
+    bonus
 }
 
 pub(super) fn anchor_proximity_bonus(
@@ -310,7 +368,9 @@ pub(super) fn focus_proximity_bias(focus_pt: Option<(f64, f64)>, lat: f64, lon: 
     match focus_pt {
         Some((fla, flo)) => {
             let d_km = haversine_meters(fla, flo, lat, lon) / 1000.0;
-            0.85 / (1.0 + d_km / 25.0) + 0.65 / (1.0 + d_km / 400.0)
+            1.10 / (1.0 + d_km / 5.0)
+                + 0.85 / (1.0 + d_km / 25.0)
+                + 0.65 / (1.0 + d_km / 400.0)
         }
         None => 0.0,
     }

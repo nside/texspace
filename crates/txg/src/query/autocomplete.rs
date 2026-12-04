@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use s2rst::s2::CellId;
-use texspace_spatial::{Footprint, cover_point, parse_direct_location};
+use texspace_spatial::{Footprint, cover_point, haversine_meters, parse_direct_location};
 use texspace_text::{
-    compute_highlights, is_bare_street_affix, normalize_attribute, normalize_housenumber, tokenize,
+    compute_highlights, is_bare_street_affix, normalize_attribute, normalize_housenumber,
+    strip_directional_affix, tokenize,
 };
 
 use crate::codec::{NO_ADMIN, hn_sort_key};
@@ -175,12 +176,17 @@ pub fn step_autocomplete(
     }
 
     // Case 2: Street/address prefix inside focused or routed shard!
-    let (street_prefix, ctx_prefix) = if leading_hn.is_some() && tokens.len() >= 2 {
-        split_street_and_ctx(&tokens[1..])
+    let (street_prefix, ctx_prefix) = if leading_hn.is_some() {
+        if tokens.len() >= 2 {
+            split_street_and_ctx(&tokens[1..])
+        } else {
+            (String::new(), None)
+        }
     } else {
         (normalize_attribute(trimmed), None)
     };
-    if street_prefix.len() < 2 {
+    let allow_viewport_hn_scan = leading_hn.is_some() && focus_pt.is_some();
+    if street_prefix.len() < 2 && !allow_viewport_hn_scan {
         return Ok(Step::Done(TxgSearchResponse {
             query: prefix.to_string(),
             count: 0,
@@ -283,8 +289,13 @@ pub fn step_autocomplete(
         return Ok(Step::NeedRanges(missing));
     };
 
-    // Fetch matching `ATTR` prefix block(s) + `ADMIN_MACRO` in parallel.
-    let attr_fences = find_str_prefix_fences(&root.attr_fences, &street_prefix, 4);
+    // Fetch matching `ATTR` prefix block(s) + `ADMIN_MACRO` (and viewport-local `ENTS` Hilbert
+    // blocks when focused with a leading house number, enabling instant 4–8 char address typeahead!).
+    let attr_fences = if street_prefix.len() >= 2 {
+        find_str_prefix_fences(&root.attr_fences, &street_prefix, 4)
+    } else {
+        Vec::new()
+    };
     let focus_fp = focus_pt.map(|(la, lo)| cover_point(la, lo, 30_000.0, 12));
     let mut matching_attrs: Vec<AttrRow> = Vec::new();
     let mut fallback_attrs: Vec<AttrRow> = Vec::new();
@@ -320,6 +331,54 @@ pub fn step_autocomplete(
     let macros = cache
         .get_shard_admin_block(&shard_path, root.compression, root.macro_admin_block, &mut missing)?
         .unwrap_or_default();
+
+    // Fast viewport-local Hilbert `ENTS` scan for focused address prefixes (`"233 "`, `"10 D"`,
+    // `"233 S Wa"`): finds nearby streets even when `street_prefix` is 0–1 chars or spans > 4 ATTR blocks!
+    let mut viewport_streets: Vec<TxgEntity> = Vec::new();
+    if let (Some(_), Some((fla, flo))) = (&leading_hn, focus_pt) {
+        let vp_cap = cover_point(fla, flo, 2_800.0, 8);
+        let mut vp_fences: Vec<EntFence> = Vec::new();
+        for &c in vp_cap.cells() {
+            let cid = CellId(c);
+            for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 3) {
+                if vp_fences.len() < 10
+                    && !vp_fences.iter().any(|x| x.block.offset == ef.block.offset)
+                {
+                    vp_fences.push(ef);
+                }
+            }
+        }
+        let pref_nodir = strip_directional_affix(&street_prefix);
+        for ef in vp_fences {
+            if let Some(rows) =
+                cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
+            {
+                for e in rows {
+                    if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
+                        continue;
+                    }
+                    if haversine_meters(fla, flo, e.lat, e.lon) > 3_500.0 {
+                        continue;
+                    }
+                    let sn = normalize_attribute(&e.name);
+                    let sn_nodir = strip_directional_affix(&sn);
+                    let ok = street_prefix.is_empty()
+                        || sn.starts_with(&street_prefix)
+                        || sn_nodir
+                            .as_deref()
+                            .is_some_and(|nd| nd.starts_with(&street_prefix))
+                        || pref_nodir.as_deref().is_some_and(|np| {
+                            !np.is_empty()
+                                && (sn.starts_with(np)
+                                    || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(np)))
+                        });
+                    if ok {
+                        viewport_streets.push(e);
+                    }
+                }
+            }
+        }
+    }
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
@@ -401,6 +460,14 @@ pub fn step_autocomplete(
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
+    if !viewport_streets.is_empty() {
+        let mut seen_hids: HashSet<u32> = ents.iter().map(|e| e.hilbert_id).collect();
+        for ve in viewport_streets {
+            if seen_hids.insert(ve.hilbert_id) {
+                ents.push(ve);
+            }
+        }
+    }
 
     // Sort by focus proximity + popularity, then fetch ADDR + local ADMIN for top hits.
     ents.sort_by(|a, b| {
@@ -408,7 +475,11 @@ pub fn step_autocomplete(
         let sb = b.popularity() + focus_proximity_bias(focus_pt, b.lat, b.lon);
         sb.total_cmp(&sa)
     });
-    ents.truncate(10);
+    ents.truncate(if leading_hn.is_some() && street_prefix.len() < 2 {
+        28
+    } else {
+        16
+    });
 
     let hn_key_opt = leading_hn.as_deref().map(hn_sort_key);
     let mut addr_map: HashMap<u32, Vec<TxgAddr>> = HashMap::new();
@@ -459,7 +530,16 @@ pub fn step_autocomplete(
             let Some(raw_hit) = resolve_house_on_street(e, hn, addrs) else {
                 continue;
             };
-            let hit = unpack_house_hit(Some(raw_hit), &[e], None, None, false);
+            // For ultra-short prefixes (0–1 street chars), require an exact rooftop/parcel match.
+            if street_prefix.len() < 2
+                && !matches!(
+                    raw_hit,
+                    super::house::HouseHit::Parcel(_) | super::house::HouseHit::Rooftop(_)
+                )
+            {
+                continue;
+            }
+            let hit = unpack_house_hit(Some(raw_hit), &[e], None, None, false, true);
             let mut comps = resolve_txg_admin_for_entity(
                 &macros,
                 &locals,

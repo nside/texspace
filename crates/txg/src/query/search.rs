@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use texspace_spatial::{geometry_to_compact_geojson, haversine_meters, parse_direct_location};
+use texspace_spatial::{
+    Footprint, geometry_to_compact_geojson, haversine_meters, parse_direct_location,
+};
 use texspace_text::{extract_sub_premise, normalize_attribute, tokenize};
 use texspace_text::query_parse::*;
 
@@ -149,8 +151,16 @@ pub fn step_search(
     }
 
     // Stage 4: Run TEXSPACE S2 CellUnion DFS + materialize posting entity IDs per shard.
-    let shard_plans =
-        stage_plan_interps(&roots, &shard_attr_hits, &tokens, unit_mask, cache, &mut missing)?;
+    let focus_pt = opts.focus_lat.zip(opts.focus_lon);
+    let shard_plans = stage_plan_interps(
+        &roots,
+        &shard_attr_hits,
+        &tokens,
+        unit_mask,
+        focus_pt,
+        cache,
+        &mut missing,
+    )?;
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
@@ -189,7 +199,6 @@ pub fn step_search(
 
     // Stage 7: Score, resolve pooled rooftops/parcels/interpolations, enrich labels, and rank!
     let meaningful_count = count_meaningful_tokens(&tokens, unit_mask).max(1) as f64;
-    let focus_pt = opts.focus_lat.zip(opts.focus_lon);
     let mut candidates: Vec<TxgHit> = Vec::new();
 
     for (si, plan) in shard_plans.iter().enumerate() {
@@ -321,6 +330,18 @@ pub fn step_search(
                     let label = format_address_label(&name, &comps);
                     let conflicting_toks =
                         collect_conflicting_tokens(&tokens, interp.mask, unit_mask);
+                    let ix_has_admin_amr = all_matched_ents.iter().any(|e| {
+                        matches!(
+                            e.layer,
+                            LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD | LAYER_POSTALCODE
+                        )
+                    });
+                    let unanchored_ix_pen =
+                        if !conflicting_toks.is_empty() && !ix_has_admin_amr {
+                            3.2
+                        } else {
+                            0.0
+                        };
                     let coverage = (interp.mask.count_ones() as f64).min(meaningful_count)
                         / meaningful_count;
                     let anchor_b =
@@ -335,7 +356,8 @@ pub fn step_search(
                         idf_sum: interp.idf_sum,
                         compactness,
                         entity_prior: 1.4,
-                        precision_boost: if dist_m <= 50.0 { 3.2 } else { 2.7 },
+                        precision_boost: (if dist_m <= 50.0 { 3.2 } else { 2.7 })
+                            - unanchored_ix_pen,
                         admin_agree,
                         anchor_bonus: anchor_b,
                         postcode_adj: pc_adj,
@@ -486,11 +508,38 @@ pub fn step_search(
                                 }
                             }
 
+                            let conflicting_toks =
+                                collect_conflicting_tokens(&tokens, full_mask, unit_mask);
+                            let group_has_macro_admin = group.iter().any(|e| {
+                                matches!(
+                                    e.layer,
+                                    LAYER_COUNTRY | LAYER_REGION | LAYER_COUNTY | LAYER_LOCALITY
+                                )
+                            });
+                            // Never interpolate a house number onto a street sharing a city/admin name
+                            // when the query's actual street tokens were unmatched (e.g. `"Avenida Zyxwvut 9812, São Paulo"`).
+                            if !conflicting_toks.is_empty()
+                                && group_has_macro_admin
+                                && !attr_has_street_suffix(&amr.row.norm)
+                            {
+                                continue;
+                            }
+                            let has_admin_amr = all_matched_ents.iter().any(|e| {
+                                matches!(
+                                    e.layer,
+                                    LAYER_COUNTRY..=LAYER_LOCALITY
+                                        | LAYER_MACROHOOD
+                                        | LAYER_POSTALCODE
+                                )
+                            });
                             let display_hn = range_opt
                                 .as_ref()
                                 .map(|(r, _, _)| r.as_str())
                                 .unwrap_or(eff_hn.as_str());
-                            let hit = unpack_house_hit(
+                            let allow_snap_interp =
+                                conflicting_toks.is_empty() && query_postcodes.is_empty()
+                                    || (conflicting_toks.is_empty() && has_admin_amr);
+                            let mut hit = unpack_house_hit(
                                 resolve_house_pooled(
                                     &segs,
                                     &hn_cands,
@@ -503,6 +552,7 @@ pub fn step_search(
                                 anchor_center,
                                 fine_unit_center,
                                 false,
+                                allow_snap_interp,
                             );
                             // Select the sibling segment actually owning the winning rooftop/interpolated
                             // point so `parent_admins` and canonical street name never leak from a same-named
@@ -528,7 +578,20 @@ pub fn step_search(
                             if hit.postcode.is_some() {
                                 comps.postcode = hit.postcode.clone();
                             }
+                            let admin_agree = admin_agreement_bonus(&all_matched_ents, &comps);
                             enrich_components_from_matched(&mut comps, &all_matched_ents);
+                            // Ungrounded fictional-city guard: if a query specifies unmatched
+                            // non-stopword tokens with ZERO agreeing admin/postcode container
+                            // (e.g. `"221B Baker Street, Gotham City"` matching incidental `"City"`
+                            // nowhere near Burnt Tree), never claim an interpolated address.
+                            if hit.match_level == "interpolated"
+                                && !conflicting_toks.is_empty()
+                                && (!has_admin_amr || admin_agree == 0.0)
+                            {
+                                hit.match_level = "street";
+                                hit.layer = "street";
+                                hit.precision_boost = 0.2;
+                            }
                             let pc_adj = postcode_score_adjust(
                                 hit.postcode.as_deref(),
                                 comps.postcode.as_deref(),
@@ -536,7 +599,6 @@ pub fn step_search(
                             );
                             let fine_unit_adj =
                                 fine_unit_proximity_adjust(fine_unit_center, hit.lat, hit.lon);
-                            let admin_agree = admin_agreement_bonus(&all_matched_ents, &comps);
                             let anchor_bonus =
                                 anchor_proximity_bonus(anchor_center, hit.lat, hit.lon, 1.8, 2.5);
 
@@ -546,8 +608,6 @@ pub fn step_search(
 
                             let coverage =
                                 (full_mask.count_ones() as f64).min(meaningful_count) / meaningful_count;
-                            let conflicting_toks =
-                                collect_conflicting_tokens(&tokens, full_mask, unit_mask);
                             let name = format!("{display_hn} {}", primary_st.name);
                             let label = format_address_label(&name, &comps);
                             let (score, confidence) = score_candidate(&ScoreInputs {
@@ -608,19 +668,91 @@ pub fn step_search(
 
             // 2. Non-address / POI / station / street / admin candidate emission.
             if !emitted_address {
-                let is_iata_query = tokens.len() == 1
+                let is_iata_query = (tokens.len() == 1
                     && tokens[0].len() == 3
-                    && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
+                    && tokens[0].bytes().all(|b| b.is_ascii_alphabetic()))
+                    || (tokens.len() == 2
+                        && tokens[0].len() == 3
+                        && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
+                        && tokens[1] == "airport");
                 let query_is_ascii = tokens.iter().all(|t| t.is_ascii());
                 let is_standalone_bare_place = interp.amr_indices.len() == 1
                     && unmapped_hns.is_empty()
                     && !is_iata_query
                     && !attr_has_street_suffix(&amrs[interp.amr_indices[0]].row.norm);
-                let mut scored_ents: Vec<(&TxgEntity, f64)> = Vec::new();
+                let is_container = |layer: u8| -> bool {
+                    matches!(
+                        layer,
+                        LAYER_COUNTRY
+                            | LAYER_REGION
+                            | LAYER_COUNTY
+                            | LAYER_LOCALITY
+                            | LAYER_MACROHOOD
+                            | LAYER_POSTALCODE
+                    )
+                };
+                let is_admin_division_layer = |layer: u8| -> bool {
+                    matches!(layer, LAYER_COUNTRY..=LAYER_MICROHOOD | LAYER_POSTALCODE)
+                };
+                // Pick the best representative(s) inside each AMR group using the same canonical
+                // source/admin discipline as SQLite (`resolve/select.rs`), then score across AMRs so
+                // specific landmarks/neighbourhoods/streets outrank their enclosing parent city!
+                let mut per_amr_scored: Vec<(usize, f64, Vec<(&TxgEntity, f64)>)> = Vec::new();
                 for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
+                    if group.is_empty() {
+                        continue;
+                    }
                     let amr = &amrs[amr_idx];
                     let amr_norm = &amr.row.norm;
                     let amr_rarity = amr.row.idf();
+                    let amr_area_sr = amr.row.footprint.area_steradians().max(1e-10);
+                    let has_suffix = attr_has_street_suffix(amr_norm);
+                    let has_admin_or_place = group.iter().any(|e| {
+                        matches!(
+                            e.layer,
+                            LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD
+                                | LAYER_POSTALCODE
+                                | LAYER_CAMPUS
+                                | LAYER_LANDMARK
+                        )
+                    });
+                    let has_admin_division = group
+                        .iter()
+                        .any(|e| matches!(e.layer, LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD));
+                    let has_exact_name_admin = group.iter().any(|e| {
+                        matches!(e.layer, LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD)
+                            && normalize_attribute(&e.name) == *amr_norm
+                    });
+                    let has_major_macro_admin = group.iter().any(|e| {
+                        matches!(e.layer, LAYER_COUNTRY..=LAYER_LOCALITY)
+                            && e.popularity() >= 0.75
+                            && normalize_attribute(&e.name) == *amr_norm
+                    });
+                    let has_canonical_poi = group.iter().any(|e| {
+                        e.source != SOURCE_OVERTURE
+                            && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE)
+                    });
+                    let demote_bare_street =
+                        unmapped_hns.is_empty() && !has_suffix && has_admin_or_place;
+                    let has_local_admin_or_place = focus_pt.is_some_and(|(fla, flo)| {
+                        group.iter().any(|e| {
+                            matches!(
+                                e.layer,
+                                LAYER_COUNTRY..=LAYER_MICROHOOD
+                                    | LAYER_POSTALCODE
+                                    | LAYER_CAMPUS
+                                    | LAYER_LANDMARK
+                            ) && haversine_meters(e.lat, e.lon, fla, flo) <= 4_000.0
+                        })
+                    });
+                    let has_local_admin_division = focus_pt.is_some_and(|(fla, flo)| {
+                        group.iter().any(|e| {
+                            matches!(e.layer, LAYER_COUNTRY..=LAYER_MICROHOOD)
+                                && haversine_meters(e.lat, e.lon, fla, flo) <= 4_000.0
+                        })
+                    });
+
+                    let mut grp_scored: Vec<(&TxgEntity, f64)> = Vec::with_capacity(group.len());
                     for &e in group {
                         let en = normalize_attribute(&e.name);
                         let name_has_non_latin = e.name.chars().any(|c| {
@@ -655,6 +787,14 @@ pub fn step_search(
                             // Major non-Latin world capitals/countries queried by English exonym
                             // (e.g. "Tokyo" -> 東京都, "Beijing" -> 北京市, "Moscow" -> Москва).
                             1.8
+                        } else if amr.exact
+                            && e.source != SOURCE_OVERTURE
+                            && e.layer == LAYER_LANDMARK
+                            && e.popularity() >= 0.70
+                        {
+                            // Authoritative GeoNames/OSM landmarks queried via alt-name/CJK alias
+                            // (e.g. "東京駅" -> Tōkyō, "新宿駅" -> Shinjuku Eki, "京都駅" -> Kyōto).
+                            1.7
                         } else if same_script && en == *amr_norm {
                             1.1
                         } else if same_script && en.starts_with(amr_norm.as_str()) {
@@ -668,6 +808,77 @@ pub fn step_search(
                             } else {
                                 0.0
                             };
+                        // Canonical source & admin disambiguation penalties (1:1 parity with SQLite `select.rs`).
+                        // When `focus_pt` is set and the candidate sits inside the 25 km viewport,
+                        // never let a distant minor neighbourhood (`Broadway, Eureka` 366 km away or
+                        // `Gran Via, Valencia` 304 km away) demote the user's immediate local street/POI.
+                        let near_focus = focus_pt.is_some_and(|(fla, flo)| {
+                            haversine_meters(e.lat, e.lon, fla, flo) <= 10_000.0
+                        });
+                        let mut intra_adj = 0.0;
+                        if demote_bare_street
+                            && e.layer == LAYER_STREET
+                            && (!near_focus || has_local_admin_or_place || has_major_macro_admin)
+                        {
+                            intra_adj -= 5.0;
+                        }
+                        if unmapped_hns.is_empty()
+                            && e.layer == LAYER_STREET
+                            && en.len() == 2
+                            && en.bytes().all(|b| b.is_ascii_alphabetic())
+                        {
+                            // Bare 2-letter ASCII streets like `"CA"` should never beat state/region codes.
+                            intra_adj -= 4.5;
+                        }
+                        if has_admin_division
+                            && !is_admin_division_layer(e.layer)
+                            && !is_iata_query
+                            && (!near_focus || has_local_admin_division || has_major_macro_admin)
+                        {
+                            if e.source == SOURCE_OVERTURE {
+                                intra_adj -= 5.5;
+                            } else if e.source == 3
+                                && (has_exact_name_admin || en != *amr_norm)
+                            {
+                                intra_adj -= 5.5;
+                            }
+                        }
+                        if has_major_macro_admin
+                            && matches!(e.layer, LAYER_NEIGHBOURHOOD | LAYER_MICROHOOD)
+                            && e.popularity() < 0.50
+                        {
+                            // Never let an obscure neighbourhood named `"Costa Rica"` shadow Country `"Costa Rica"`.
+                            intra_adj -= 5.5;
+                        }
+                        if is_iata_query
+                            && amr_norm == "airport"
+                            && e.layer <= LAYER_NEIGHBOURHOOD
+                        {
+                            // Never let Finnish locality `"Lentokenttä"` (= "airport") hijack `"BIO airport"`.
+                            intra_adj -= 4.5;
+                        }
+                        if tokens.len() >= 3
+                            && amr.len == 1
+                            && e.layer <= LAYER_NEIGHBOURHOOD
+                            && e.popularity() < 0.65
+                            && matches!(
+                                amr_norm.as_str(),
+                                "del" | "de" | "da" | "do" | "das" | "dos" | "el" | "la" | "le"
+                                    | "les" | "los" | "las" | "du" | "des" | "di" | "van" | "von"
+                                    | "der" | "die"
+                            )
+                        {
+                            // Never let a rural village named `"Del"` / `"Los"` hijack a multi-word POI.
+                            intra_adj -= 4.5;
+                        }
+                        if has_canonical_poi
+                            && e.source == SOURCE_OVERTURE
+                            && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE)
+                        {
+                            // Prefer authoritative GeoNames/OSM landmarks over duplicate Overture POIs.
+                            intra_adj -= 2.5;
+                        }
+
                         let (layer_and_pop, anchor_b) = if is_standalone_bare_place {
                             let lp = match e.layer {
                                 LAYER_COUNTRY..=LAYER_LOCALITY => 2.5 + e.popularity() * 3.8,
@@ -679,15 +890,33 @@ pub fn step_search(
                                     1.7 + e.popularity() * 2.4
                                 }
                                 LAYER_STREET => 1.0 + e.popularity() * 0.8,
-                                _ => (layer_specificity_rank(e.layer) as f64) * 0.35 + e.popularity() * 1.1,
+                                _ => {
+                                    (layer_specificity_rank(e.layer) as f64) * 0.35
+                                        + e.popularity() * 1.1
+                                }
                             };
-                            (lp, anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0))
-                        } else {
-                            let spec = (layer_specificity_rank(e.layer) as f64) * 0.35;
                             (
-                                spec + fine_pc_boost + e.popularity() * 1.1,
-                                anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0),
+                                lp,
+                                if is_container(e.layer) {
+                                    0.0
+                                } else {
+                                    anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.4, 3.0)
+                                },
                             )
+                        } else {
+                            // Multi-AMR query (e.g. `"Taj Mahal, Agra"`, `"Montmartre, Paris"`):
+                            // specificity strictly dominates enclosing container popularity so a
+                            // matched Landmark / Neighbourhood / PostalCode / Street is never
+                            // overshadowed by its own parent city, and broad containers never get
+                            // a self-proximity bonus for sitting at `anchor_center`.
+                            let spec_score =
+                                layer_specificity_weight(e.layer) * 5.2 + fine_pc_boost + e.popularity() * 1.1;
+                            let prox = if is_container(e.layer) && e.layer != LAYER_POSTALCODE {
+                                0.0
+                            } else {
+                                anchor_proximity_bonus(anchor_center, e.lat, e.lon, 1.1, 8.0)
+                            };
+                            (spec_score, prox)
                         };
                         let rarity_b = if is_standalone_bare_place {
                             0.8
@@ -698,15 +927,43 @@ pub fn step_search(
                             + exact_name
                             + rarity_b
                             + (amr.len as f64).min(4.0) * 0.35
-                            + anchor_b;
-                        scored_ents.push((e, s));
+                            + anchor_b
+                            + focus_proximity_bias(focus_pt, e.lat, e.lon) * 1.4
+                            + intra_adj;
+                        grp_scored.push((e, s));
+                    }
+                    grp_scored.sort_by(|a, b| {
+                        b.1.total_cmp(&a.1)
+                            .then_with(|| a.0.hilbert_id.cmp(&b.0.hilbert_id))
+                    });
+                    per_amr_scored.push((amr_idx, amr_area_sr, grp_scored));
+                }
+
+                // Only apply `multi_container` footprint tiebreak when all winning reps are broad
+                // admin containers (Country..=Locality); never let a Macrohood (`Queens`) override
+                // a finer Neighbourhood (`Astoria`)!
+                let multi_container = !is_standalone_bare_place
+                    && per_amr_scored.len() >= 2
+                    && per_amr_scored.iter().all(|(_, _, g)| {
+                        g.first()
+                            .is_some_and(|(e, _)| matches!(e.layer, LAYER_COUNTRY..=LAYER_LOCALITY))
+                    });
+                let mut scored_ents: Vec<(&TxgEntity, f64)> = Vec::new();
+                for (_, area_sr, grp) in per_amr_scored {
+                    let area_adj = if multi_container {
+                        -area_sr.ln() * 0.35
+                    } else {
+                        0.0
+                    };
+                    for (e, s) in grp.into_iter().take(6) {
+                        scored_ents.push((e, s + area_adj));
                     }
                 }
                 scored_ents.sort_by(|a, b| {
                     b.1.total_cmp(&a.1)
                         .then_with(|| a.0.hilbert_id.cmp(&b.0.hilbert_id))
                 });
-                for (primary, ent_bonus) in scored_ents.into_iter().take(3) {
+                for (primary, ent_bonus) in scored_ents.into_iter().take(8) {
                     let (lat, lon) = if primary.layer == LAYER_STREET {
                         snap_street_to_anchor(&[primary], anchor_center, fine_unit_center)
                     } else {
@@ -720,6 +977,32 @@ pub fn step_search(
                         primary.parent_admins,
                         NO_ADMIN,
                     );
+                    // Score enclosing admin agreement BEFORE copying matched query AMRs into `comps`
+                    // (excluding same-name self-matches like `Rio de Janeiro` locality matching
+                    // `Rio de Janeiro` state, or `Queens` matching duplicate `Queens`), scaled so
+                    // canonical GeoNames landmarks still outrank Overture duplicates while
+                    // `"Palermo, Buenos Aires"` and `"Brandenburger Tor, Berlin"` prefer true containers!
+                    let admin_agree = if is_standalone_bare_place {
+                        0.0
+                    } else {
+                        let primary_norm = normalize_attribute(&primary.name);
+                        let other_admins: Vec<&TxgEntity> = all_matched_ents
+                            .iter()
+                            .copied()
+                            .filter(|e| {
+                                e.hilbert_id != primary.hilbert_id
+                                    && normalize_attribute(&e.name) != primary_norm
+                            })
+                            .collect();
+                        admin_agreement_bonus(&other_admins, &comps) * 0.55
+                    };
+                    let ent_anchor_bonus = if is_standalone_bare_place
+                        || matches!(primary.layer, LAYER_COUNTRY..=LAYER_LOCALITY)
+                    {
+                        0.0
+                    } else {
+                        anchor_proximity_bonus(anchor_center, lat, lon, 0.9, 12.0)
+                    };
                     enrich_components_from_matched(&mut comps, &all_matched_ents);
                     if primary.layer == LAYER_STREET {
                         comps.street = Some(primary.name.clone());
@@ -770,8 +1053,8 @@ pub fn step_search(
                         },
                         entity_prior: ent_bonus * 0.45,
                         precision_boost: 0.0,
-                        admin_agree: 0.0,
-                        anchor_bonus: 0.0,
+                        admin_agree,
+                        anchor_bonus: ent_anchor_bonus,
                         postcode_adj: 0.0,
                         fine_unit_adj: 0.0,
                         dir_adj: 0.0,
@@ -965,12 +1248,21 @@ pub fn step_search(
                 .map(|v| v.iter().collect())
                 .unwrap_or_default();
             let hn_cands = vec![hn.clone()];
-            let hit = unpack_house_hit(
-                resolve_house_pooled(&[st], &hn_cands, &addrs, &query_postcodes, *rescue_anchor, None),
+            let raw_hit = resolve_house_pooled(
+                &[st],
+                &hn_cands,
+                &addrs,
+                &query_postcodes,
+                *rescue_anchor,
+                None,
+            );
+            let mut hit = unpack_house_hit(
+                raw_hit,
                 &[st],
                 *rescue_anchor,
                 None,
                 true,
+                *sim >= 0.88,
             );
             let mut comps = resolve_txg_admin_for_entity(
                 macros,
@@ -985,6 +1277,16 @@ pub fn step_search(
             }
             let pc_adj =
                 postcode_score_adjust(hit.postcode.as_deref(), comps.postcode.as_deref(), &query_postcodes);
+            // Reject fuzzy street rescues that actively contradict the query's postcode (e.g.
+            // fake street in Austin 78704 fuzzy-matching `Alder Drive` in Anna 75409!).
+            if pc_adj < -1.0 {
+                continue;
+            }
+            if hit.match_level == "interpolated" && (*sim < 0.85 || pc_adj < 0.0) {
+                hit.match_level = "street";
+                hit.layer = "street";
+                hit.precision_boost = 0.2;
+            }
             comps.housenumber = Some(hn.clone());
             comps.street = Some(st.name.clone());
             comps.unit = unit_display.clone();
@@ -992,7 +1294,7 @@ pub fn step_search(
             let label = format_address_label(&name, &comps);
             let anchor_b = anchor_proximity_bonus(*rescue_anchor, hit.lat, hit.lon, 1.6, 2.5);
             let (score, confidence) = score_candidate(&ScoreInputs {
-                coverage: 1.0,
+                coverage: if hit.match_level == "street" { 0.65 } else { 1.0 },
                 idf_sum: 0.0,
                 compactness: 0.0,
                 entity_prior: sim * 3.0,
@@ -1007,7 +1309,7 @@ pub fn step_search(
                 exact_amr_ratio: 0.0,
                 focus_bias: focus_proximity_bias(focus_pt, hit.lat, hit.lon),
                 dropped_zip_penalty: 0.0,
-                conflicting_count: 0,
+                conflicting_count: if hit.match_level == "street" { 1 } else { 0 },
                 match_level: hit.match_level,
                 specificity: if hit.match_level == "parcel" { 1.02 } else { 1.00 },
                 popularity: st.popularity(),

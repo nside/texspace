@@ -7,7 +7,7 @@
 //!    `"warehouses near 4865 Mission St, San Francisco"`, `"parks within 1.5 mi of SFO"` —
 //!    resolves the anchor via `step_search`, then executes the S2 Hilbert radius scan in parallel!
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
 use s2rst::s2::CellId;
@@ -69,6 +69,9 @@ pub struct TxgNearbyRequest {
     /// Optional focus longitude used when resolving a textual anchor.
     #[serde(default)]
     pub focus_lon: Option<f64>,
+    /// Optional cardinal directional cone (`"north"`, `"east"`, `"southwest"`, etc., ±55°).
+    #[serde(default)]
+    pub direction: Option<String>,
 }
 
 impl Default for TxgNearbyRequest {
@@ -84,6 +87,7 @@ impl Default for TxgNearbyRequest {
             include_overlays: true,
             focus_lat: None,
             focus_lon: None,
+            direction: None,
         }
     }
 }
@@ -117,6 +121,8 @@ pub struct TxgNearbyResponse {
     pub radius_m: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
     pub count: usize,
     pub results: Vec<TxgNearbyHit>,
     pub range_stats: RangeStats,
@@ -126,11 +132,33 @@ pub struct TxgNearbyResponse {
 pub(crate) struct ParsedNearbyQuery {
     pub what: Option<String>,
     pub radius_m: Option<f64>,
+    pub direction: Option<&'static str>,
     pub anchor: String,
+}
+
+fn parse_cardinal_direction(word: &str) -> Option<(&'static str, f64)> {
+    match word.trim().to_ascii_lowercase().as_str() {
+        "n" | "north" | "northern" => Some(("north", 0.0)),
+        "ne" | "northeast" | "north-east" => Some(("northeast", 45.0)),
+        "e" | "east" | "eastern" => Some(("east", 90.0)),
+        "se" | "southeast" | "south-east" => Some(("southeast", 135.0)),
+        "s" | "south" | "southern" => Some(("south", 180.0)),
+        "sw" | "southwest" | "south-west" => Some(("southwest", 225.0)),
+        "w" | "west" | "western" => Some(("west", 270.0)),
+        "nw" | "northwest" | "north-west" => Some(("northwest", 315.0)),
+        _ => None,
+    }
+}
+
+fn angular_diff_deg(a: f64, b: f64) -> f64 {
+    let d = (a - b).abs() % 360.0;
+    d.min(360.0 - d)
 }
 
 /// Parse natural-language relational nearby queries such as:
 /// - `"stations within 2km of 10 Downing Street, London"`
+/// - `"stations within 2km north of 10 Downing Street, London"`
+/// - `"museums east of Puerta del Sol, Madrid"`
 /// - `"warehouses within 5 miles of 4865 Mission St, San Francisco"`
 /// - `"hospitals 800m from SFO"`
 /// - `"coffee near Golden Gate Bridge"`
@@ -142,32 +170,55 @@ pub(crate) fn parse_nearby_query(raw: &str) -> Option<ParsedNearbyQuery> {
     }
     let lower = trimmed.to_ascii_lowercase();
 
-    // 1. Pattern: `<what?> (within|in|under|<) <num> <unit> (of|from) <anchor>`
-    //    or       `<what?> <num> <unit> (of|from|around) <anchor>`
+    // 1. Pattern: `<what?> (within|in|under) <num> <unit> <dir?> (of|from) <anchor>`
     for kw in [" within ", " in ", " under "] {
         if let Some(pos) = lower.find(kw) {
             let before = trimmed[..pos].trim();
             let after = &trimmed[pos + kw.len()..];
-            if let Some((rad_m, anchor)) = parse_distance_and_anchor(after) {
+            if let Some((rad_m, dir, anchor)) = parse_distance_and_anchor(after) {
                 return Some(ParsedNearbyQuery {
                     what: clean_what_phrase(before),
                     radius_m: Some(rad_m),
+                    direction: dir,
                     anchor,
                 });
             }
         }
     }
 
-    // 2. Pattern: `<what?> <num><unit> (of|from|around) <anchor>` without "within"
+    // 2. Pattern: `<what?> <num><unit>? <dir?> (of|from) <anchor>` without "within"
     for sep in [" of ", " from "] {
         if let Some(pos) = lower.find(sep) {
             let left = trimmed[..pos].trim();
             let anchor = trimmed[pos + sep.len()..].trim();
             if !anchor.is_empty() {
-                if let Some((what_prefix, rad_m)) = split_trailing_distance(left) {
+                // Check optional trailing cardinal direction right before `of`/`from`
+                let (left_no_dir, dir) = {
+                    let parts: Vec<&str> = left.split_whitespace().collect();
+                    if let Some(&last) = parts.last() {
+                        if let Some((dname, _)) = parse_cardinal_direction(last) {
+                            let cut = left.len() - last.len();
+                            (left[..cut].trim(), Some(dname))
+                        } else {
+                            (left, None)
+                        }
+                    } else {
+                        (left, None)
+                    }
+                };
+                if let Some((what_prefix, rad_m)) = split_trailing_distance(left_no_dir) {
                     return Some(ParsedNearbyQuery {
                         what: clean_what_phrase(what_prefix),
                         radius_m: Some(rad_m),
+                        direction: dir,
+                        anchor: anchor.to_string(),
+                    });
+                }
+                if dir.is_some() && !left_no_dir.is_empty() {
+                    return Some(ParsedNearbyQuery {
+                        what: clean_what_phrase(left_no_dir),
+                        radius_m: None,
+                        direction: dir,
                         anchor: anchor.to_string(),
                     });
                 }
@@ -175,7 +226,7 @@ pub(crate) fn parse_nearby_query(raw: &str) -> Option<ParsedNearbyQuery> {
         }
     }
 
-    // 3. Pattern: `<what?> (near|around|by|close to|next to) <anchor>`
+    // 3. Pattern: `<what?> (near|around|close to|next to) <anchor>`
     for kw in [" close to ", " next to ", " near ", " around "] {
         if let Some(pos) = lower.find(kw) {
             let before = trimmed[..pos].trim();
@@ -184,6 +235,34 @@ pub(crate) fn parse_nearby_query(raw: &str) -> Option<ParsedNearbyQuery> {
                 return Some(ParsedNearbyQuery {
                     what: clean_what_phrase(before),
                     radius_m: None,
+                    direction: None,
+                    anchor: anchor.to_string(),
+                });
+            }
+        }
+    }
+
+    // 4. Pattern: `<category> in <anchor>` (e.g. `"parks in San Francisco"`, `"museums in Madrid"`)
+    if let Some(pos) = lower.find(" in ") {
+        let before = trimmed[..pos].trim();
+        let anchor = trimmed[pos + 4..].trim();
+        if !before.is_empty() && !anchor.is_empty() {
+            let is_known_cat = tokenize(before).iter().any(|t| {
+                matches!(
+                    t.as_str(),
+                    "park" | "parks" | "museum" | "museums" | "library" | "libraries"
+                        | "station" | "stations" | "hospital" | "hospitals" | "clinic" | "clinics"
+                        | "school" | "schools" | "university" | "universities" | "college" | "colleges"
+                        | "hotel" | "hotels" | "coffee" | "cafe" | "cafes" | "pharmacy" | "pharmacies"
+                        | "warehouse" | "warehouses" | "charger" | "chargers" | "airport" | "airports"
+                        | "restaurant" | "restaurants" | "store" | "stores" | "depot" | "depots"
+                )
+            });
+            if is_known_cat {
+                return Some(ParsedNearbyQuery {
+                    what: clean_what_phrase(before),
+                    radius_m: Some(4_000.0),
+                    direction: None,
                     anchor: anchor.to_string(),
                 });
             }
@@ -230,7 +309,7 @@ fn parse_distance_token(tok: &str) -> Option<f64> {
     (val > 0.0 && val.is_finite()).then_some(val * mult)
 }
 
-fn parse_distance_and_anchor(after: &str) -> Option<(f64, String)> {
+fn parse_distance_and_anchor(after: &str) -> Option<(f64, Option<&'static str>, String)> {
     let s = after.trim();
     let lower = s.to_ascii_lowercase();
     let (dist_part, anchor) = [" of ", " from ", " around "]
@@ -241,8 +320,19 @@ fn parse_distance_and_anchor(after: &str) -> Option<(f64, String)> {
     if anchor.is_empty() {
         return None;
     }
-    let rad_m = parse_distance_phrase(dist_part)?;
-    Some((rad_m, anchor.to_string()))
+    let parts: Vec<&str> = dist_part.split_whitespace().collect();
+    let (dist_clean, dir) = if let Some(&last) = parts.last() {
+        if let Some((dname, _)) = parse_cardinal_direction(last) {
+            let cut = dist_part.len() - last.len();
+            (dist_part[..cut].trim(), Some(dname))
+        } else {
+            (dist_part, None)
+        }
+    } else {
+        (dist_part, None)
+    };
+    let rad_m = parse_distance_phrase(dist_clean)?;
+    Some((rad_m, dir, anchor.to_string()))
 }
 
 fn parse_distance_phrase(phrase: &str) -> Option<f64> {
@@ -317,12 +407,42 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
                 }
             }
             "hospital" | "hospitals" | "medical" | "clinic" | "clinics" => {
-                for syn in ["hospital", "medical", "clinic", "health", "infirmary", "center"] {
+                for syn in [
+                    "hospital",
+                    "medical center",
+                    "health center",
+                    "medical",
+                    "clinic",
+                    "emergency",
+                    "infirmary",
+                    "urgent care",
+                    "health",
+                ] {
                     add(syn);
                 }
             }
             "park" | "parks" | "garden" | "gardens" => {
-                for syn in ["park", "garden", "gardens", "plaza", "square", "reserve", "green"] {
+                for syn in [
+                    "park",
+                    "playground",
+                    "garden",
+                    "gardens",
+                    "plaza",
+                    "square",
+                    "reserve",
+                    "green",
+                    "arboretum",
+                ] {
+                    add(syn);
+                }
+            }
+            "museum" | "museums" | "gallery" | "galleries" => {
+                for syn in ["museum", "museo", "galerie", "gallery", "pinacoteca", "memorial"] {
+                    add(syn);
+                }
+            }
+            "library" | "libraries" => {
+                for syn in ["library", "biblioteca", "bibliothèque", "bibliothek", "mediathek"] {
                     add(syn);
                 }
             }
@@ -367,7 +487,46 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
     terms
 }
 
-fn matches_filter(haystack_lower: &str, filter_terms: &[String]) -> bool {
+fn category_exclude_terms(filter: &str) -> &'static [&'static str] {
+    for tok in tokenize(filter) {
+        match tok.as_str() {
+            "park" | "parks" | "garden" | "gardens" => {
+                return &[
+                    "hotel", "inn", "motel", "suites", "dental", "smile", "design", "day care",
+                    "daycare", "nursery", "preschool", "school", "high school", "library",
+                    "academy", "studio", "salon", "parking", "garage", "apartments", "condo",
+                    "clinic", "medical", "restaurant", "grill", "cafe", "coffee", "bar",
+                    "supermarket", "fm", "inc", "llc", "corp", "plumbing", "auto", "repair",
+                ];
+            }
+            "station" | "stations" | "transit" | "metro" | "subway" | "train" | "trains" | "tube" => {
+                return &[
+                    "fire station", "police station", "gas station", "petrol", "fuel",
+                    "food station", "radio station", "tv station", "car wash", "hotel",
+                    "inn", "zedwell", "apartments", "supermarket",
+                ];
+            }
+            "hospital" | "hospitals" | "medical" | "clinic" | "clinics" => {
+                return &[
+                    "library", "university center", "graduate school", "psychology",
+                    "parking", "garage", "hotel", "inn", "veterinary", "vet", "animal",
+                    "pet", "fund",
+                ];
+            }
+            "museum" | "museums" => {
+                return &["shop", "shops", "store", "gift", "cafe", "hotel", "parking", "apartments"];
+            }
+            _ => {}
+        }
+    }
+    &[]
+}
+
+fn matches_filter_with_excludes(
+    haystack_lower: &str,
+    filter_terms: &[String],
+    excludes: &[&str],
+) -> bool {
     if filter_terms.is_empty() {
         return true;
     }
@@ -375,6 +534,15 @@ fn matches_filter(haystack_lower: &str, filter_terms: &[String]) -> bool {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
+    if excludes.iter().any(|&ex| {
+        if ex.contains(' ') {
+            haystack_lower.contains(ex)
+        } else {
+            words.contains(&ex)
+        }
+    }) {
+        return false;
+    }
     filter_terms.iter().any(|term| {
         if term.contains(' ') {
             haystack_lower.contains(term.as_str())
@@ -409,13 +577,13 @@ fn find_shards_for_radius<'a>(
             hits.push(best);
         }
     }
-    // Sort by smallest bbox area first (most specific metro/regional shard) and cap at 2 shards.
+    // Sort by smallest bbox area first (most specific metro/regional shard) and cap at 4 shards.
     hits.sort_by(|a, b| {
         let aa = (a.max_lat - a.min_lat) * (a.max_lon - a.min_lon);
         let ba = (b.max_lat - b.min_lat) * (b.max_lon - b.min_lon);
         aa.total_cmp(&ba)
     });
-    hits.truncate(2);
+    hits.truncate(4);
     hits
 }
 
@@ -427,8 +595,8 @@ pub fn step_nearby(
 ) -> Result<Step<TxgNearbyResponse>> {
     let limit = if req.limit == 0 { 10 } else { req.limit.min(100) };
 
-    // 1. Resolve anchor `(lat, lon)` + effective radius & filter (either explicit coords or relational query).
-    let (anchor_lat, anchor_lon, anchor_label, eff_radius_m, eff_filter) =
+    // 1. Resolve anchor `(lat, lon)` + effective radius, direction & filter (explicit coords or relational query).
+    let (anchor_lat, anchor_lon, anchor_label, eff_radius_m, eff_filter, eff_dir) =
         if let (Some(la), Some(lo)) = (req.lat, req.lon) {
             let filter = req
                 .category
@@ -436,7 +604,11 @@ pub fn step_nearby(
                 .or(req.query.as_deref())
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
-            (la, lo, None, req.radius_m.clamp(50.0, 50_000.0), filter)
+            let dir = req
+                .direction
+                .as_deref()
+                .and_then(parse_cardinal_direction);
+            (la, lo, None, req.radius_m.clamp(50.0, 50_000.0), filter, dir)
         } else {
             let q = req
                 .query
@@ -444,9 +616,9 @@ pub fn step_nearby(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("nearby requires either (lat, lon) or a relational query"))?;
-            let (what, parsed_rad, anchor_text) = match parse_nearby_query(q) {
-                Some(p) => (p.what, p.radius_m, p.anchor),
-                None => (req.category.clone(), None, q.to_string()),
+            let (what, parsed_rad, parsed_dir, anchor_text) = match parse_nearby_query(q) {
+                Some(p) => (p.what, p.radius_m, p.direction, p.anchor),
+                None => (req.category.clone(), None, None, q.to_string()),
             };
             let anchor_opts = TxgQueryOptions {
                 limit: 1,
@@ -465,13 +637,22 @@ pub fn step_nearby(
             };
             let rad = parsed_rad.unwrap_or(req.radius_m).clamp(50.0, 50_000.0);
             let filter = req.category.clone().or(what);
-            (hit.lat, hit.lon, Some(hit.label), rad, filter)
+            let dir = req
+                .direction
+                .as_deref()
+                .or(parsed_dir)
+                .and_then(parse_cardinal_direction);
+            (hit.lat, hit.lon, Some(hit.label), rad, filter, dir)
         };
 
     let filter_terms = eff_filter
         .as_deref()
         .map(expand_filter_terms)
         .unwrap_or_default();
+    let exclude_terms = eff_filter
+        .as_deref()
+        .map(category_exclude_terms)
+        .unwrap_or(&[]);
     let mut missing: Vec<RangeReq> = Vec::new();
     let mut hits: Vec<(u8, f64, TxgNearbyHit)> = Vec::new();
 
@@ -485,6 +666,12 @@ pub fn step_nearby(
             &mut missing,
         )?;
         for (ov_name, site, d) in ov_sites {
+            let brg = bearing_deg(anchor_lat, anchor_lon, site.lat, site.lon);
+            if let Some((_, target_brg)) = eff_dir {
+                if angular_diff_deg(brg, target_brg) > 55.0 {
+                    continue;
+                }
+            }
             let hay = format!(
                 "{} {} {} {}",
                 site.name.to_ascii_lowercase(),
@@ -492,7 +679,7 @@ pub fn step_nearby(
                 site.address.to_ascii_lowercase(),
                 site.id.to_ascii_lowercase()
             );
-            if !matches_filter(&hay, &filter_terms) {
+            if !matches_filter_with_excludes(&hay, &filter_terms, &[]) {
                 continue;
             }
             let label = if !site.address.is_empty() {
@@ -520,7 +707,7 @@ pub fn step_nearby(
                         .unwrap_or_else(|| "overlay".to_string()),
                     category: cat,
                     distance_m: (d * 10.0).round() / 10.0,
-                    bearing_deg: bearing_deg(anchor_lat, anchor_lon, site.lat, site.lon),
+                    bearing_deg: brg,
                     shard_id: format!("overlay:{ov_name}"),
                     id: Some(site.id),
                     properties: props,
@@ -583,6 +770,16 @@ pub fn step_nearby(
                 continue;
             }
 
+            // Detect city-centroid Overture POI dumps (>= 4 distinct Overture POIs stacked at the
+            // exact same 1e-5 deg coordinate, e.g. Charing Cross default London centroid).
+            let mut ov_coord_counts: HashMap<(i32, i32), usize> = HashMap::new();
+            for e in &ents {
+                if e.source == 5 && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE) {
+                    let key = ((e.lat * 1e5).round() as i32, (e.lon * 1e5).round() as i32);
+                    *ov_coord_counts.entry(key).or_insert(0) += 1;
+                }
+            }
+
             let mut seen_hids: HashSet<u32> = HashSet::new();
             for e in ents {
                 if !seen_hids.insert(e.hilbert_id) {
@@ -592,12 +789,24 @@ pub fn step_nearby(
                 if !is_poi {
                     continue;
                 }
+                if e.source == 5 {
+                    let key = ((e.lat * 1e5).round() as i32, (e.lon * 1e5).round() as i32);
+                    if ov_coord_counts.get(&key).copied().unwrap_or(0) >= 3 {
+                        continue;
+                    }
+                }
                 let d = haversine_meters(anchor_lat, anchor_lon, e.lat, e.lon);
                 if d > eff_radius_m {
                     continue;
                 }
+                let brg = bearing_deg(anchor_lat, anchor_lon, e.lat, e.lon);
+                if let Some((_, target_brg)) = eff_dir {
+                    if angular_diff_deg(brg, target_brg) > 55.0 {
+                        continue;
+                    }
+                }
                 let hay = format!("{} {}", e.name.to_ascii_lowercase(), layer_name(e.layer));
-                if !matches_filter(&hay, &filter_terms) {
+                if !matches_filter_with_excludes(&hay, &filter_terms, exclude_terms) {
                     continue;
                 }
                 let comps = resolve_txg_admin_for_entity(
@@ -609,8 +818,17 @@ pub fn step_nearby(
                     NO_ADMIN,
                 );
                 let label = format_address_label(&e.name, &comps);
+                // Tier 1 = authoritative GeoNames/OSM POIs, Tier 2 = Overture landmarks/campuses,
+                // Tier 3 = Overture venues (commercial offices/shops).
+                let tier = if e.source != 5 {
+                    1
+                } else if e.layer == LAYER_VENUE {
+                    3
+                } else {
+                    2
+                };
                 hits.push((
-                    1,
+                    tier,
                     d,
                     TxgNearbyHit {
                         label,
@@ -620,7 +838,7 @@ pub fn step_nearby(
                         layer: layer_name(e.layer).to_string(),
                         category: None,
                         distance_m: (d * 10.0).round() / 10.0,
-                        bearing_deg: bearing_deg(anchor_lat, anchor_lon, e.lat, e.lon),
+                        bearing_deg: brg,
                         shard_id: root.shard_id.clone(),
                         id: None,
                         properties: None,
@@ -634,20 +852,32 @@ pub fn step_nearby(
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Sort by distance (with tiny tie-break preferring private overlays when equidistant).
+    // Sort by distance (with tiny tie-break preferring private overlays and authoritative POIs).
     hits.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
 
     let mut results: Vec<TxgNearbyHit> = Vec::with_capacity(limit);
-    for (_, _, hit) in hits {
+    let mut cell_counts: HashMap<(i32, i32), usize> = HashMap::new();
+    for (tier, _, hit) in hits {
         let dup = results.iter().any(|e| {
             e.name.eq_ignore_ascii_case(&hit.name)
                 && haversine_meters(e.lat, e.lon, hit.lat, hit.lon) < 35.0
         });
-        if !dup {
-            results.push(hit);
-            if results.len() >= limit {
-                break;
+        if dup {
+            continue;
+        }
+        // Cap public planet hits per 1e-4 deg (~11m) skyscraper/centroid cell at 2 to prevent
+        // duplicate office-building or default-centroid stacks (never cap private overlays).
+        if tier > 0 {
+            let ckey = ((hit.lat * 1e4).round() as i32, (hit.lon * 1e4).round() as i32);
+            let cnt = cell_counts.entry(ckey).or_insert(0);
+            if *cnt >= 2 {
+                continue;
             }
+            *cnt += 1;
+        }
+        results.push(hit);
+        if results.len() >= limit {
+            break;
         }
     }
 
@@ -657,6 +887,7 @@ pub fn step_nearby(
         anchor_label,
         radius_m: eff_radius_m,
         filter: eff_filter,
+        direction: eff_dir.map(|(d, _)| d.to_string()),
         count: results.len(),
         results,
         range_stats: cache.take_query_stats(),
@@ -687,6 +918,25 @@ mod tests {
         let p4 = parse_nearby_query("hospitals 800m from SFO").unwrap();
         assert_eq!(p4.what.as_deref(), Some("hospitals"));
         assert_eq!(p4.radius_m, Some(800.0));
+        assert_eq!(p4.direction, None);
         assert_eq!(p4.anchor, "SFO");
+
+        let p5 = parse_nearby_query("stations within 2km north of 10 Downing Street, London").unwrap();
+        assert_eq!(p5.what.as_deref(), Some("stations"));
+        assert_eq!(p5.radius_m, Some(2000.0));
+        assert_eq!(p5.direction, Some("north"));
+        assert_eq!(p5.anchor, "10 Downing Street, London");
+
+        let p6 = parse_nearby_query("museums east of Puerta del Sol, Madrid").unwrap();
+        assert_eq!(p6.what.as_deref(), Some("museums"));
+        assert_eq!(p6.radius_m, None);
+        assert_eq!(p6.direction, Some("east"));
+        assert_eq!(p6.anchor, "Puerta del Sol, Madrid");
+
+        let p7 = parse_nearby_query("parks in San Francisco").unwrap();
+        assert_eq!(p7.what.as_deref(), Some("parks"));
+        assert_eq!(p7.radius_m, Some(4000.0));
+        assert_eq!(p7.direction, None);
+        assert_eq!(p7.anchor, "San Francisco");
     }
 }

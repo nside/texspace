@@ -318,6 +318,13 @@ pub(super) enum HouseHit<'a> {
         lon: f64,
         postcode: Option<String>,
     },
+    /// Unverified bare-street polyline snap when no exact or bracketing/nearby house number
+    /// existed on the street; callers only promote this to `"interpolated"` when the query
+    /// has full geographic agreement (0 conflicting tokens).
+    StreetSnap {
+        lat: f64,
+        lon: f64,
+    },
 }
 
 /// Pool exact/interpolated address resolution across all sibling segments of a street name,
@@ -507,11 +514,7 @@ pub(super) fn resolve_house_pooled<'a>(
     if !segs.is_empty() {
         let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
         if anchor_center.is_none_or(|(ala, alo)| haversine_meters(ala, alo, lat, lon) <= 2_500.0) {
-            return Some(HouseHit::Interpolated {
-                lat,
-                lon,
-                postcode: None,
-            });
+            return Some(HouseHit::StreetSnap { lat, lon });
         }
     }
     if let Some((_, _, _, exact)) = best_exact {
@@ -523,11 +526,7 @@ pub(super) fn resolve_house_pooled<'a>(
     }
     if !segs.is_empty() {
         let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
-        return Some(HouseHit::Interpolated {
-            lat,
-            lon,
-            postcode: None,
-        });
+        return Some(HouseHit::StreetSnap { lat, lon });
     }
     None
 }

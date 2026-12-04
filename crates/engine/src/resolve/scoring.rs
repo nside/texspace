@@ -50,10 +50,13 @@ pub(crate) fn compute_score(
     let focus_bias = match focus_point {
         Some((fla, flo)) => {
             let dist_km = haversine_meters(fla, flo, result_lat_lon.0, result_lat_lon.1) / 1000.0;
-            // Multi-scale proximity curve: strong metro decay (25 km half-distance) plus smooth
-            // regional/continental ordering (400 km half-distance) so ambiguous matches sort by
-            // proximity from local -> regional -> distant without overriding explicit remote hits.
-            0.85 / (1.0 + dist_km / 25.0) + 0.65 / (1.0 + dist_km / 400.0)
+            // Multi-scale proximity curve: sharp ultra-local viewport bonus (5 km half-distance)
+            // + metro decay (25 km) + regional ordering (400 km) so local chains/neighborhoods
+            // (`"Starbucks"`, `"Chinatown"`, `"Main Street"`) win inside the viewport without
+            // overriding explicit multi-token distant queries.
+            1.10 / (1.0 + dist_km / 5.0)
+                + 0.85 / (1.0 + dist_km / 25.0)
+                + 0.65 / (1.0 + dist_km / 400.0)
         }
         None => 0.0,
     };

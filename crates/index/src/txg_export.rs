@@ -10,8 +10,9 @@ use rusqlite::{Connection, OpenFlags};
 use texspace_spatial::{Footprint, S2Footprint, sqlite_i64_to_cell, wkb};
 use texspace_text::normalize_attribute;
 use texspace_txg::{
-    AttrShardRow, Compression, RouterAdminRow, RouterWriteStats, ShardCatalogEntry, ShardInputAddr,
-    ShardInputAttr, ShardInputEntity, ShardWriteStats, write_router_txg, write_shard_txg,
+    AttrShardRow, Compression, HEADER_SIZE, RouterAdminRow, RouterWriteStats, ShardCatalogEntry,
+    ShardHeader, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,
+    write_router_txg, write_shard_txg,
 };
 
 #[derive(Clone, Debug)]
@@ -34,6 +35,152 @@ pub struct TxgPackReport {
     pub router: Option<RouterWriteStats>,
     pub total_bytes: u64,
     pub elapsed_secs: f64,
+}
+
+/// Read authoritative shard bounding box from `core.db`'s `meta` table (matching `router.db`),
+/// falling back to local-level entities (`layer >= 5`, excluding macro country/region centroids that
+/// sit far outside the shard such as `"United States"` in Kansas inside `us_ct`).
+fn read_shard_bbox(conn: &Connection, entities: &[ShardInputEntity]) -> (f64, f64, f64, f64) {
+    let mut meta: HashMap<String, String> = HashMap::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT key, val FROM meta") {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+            for row in rows.flatten() {
+                meta.insert(row.0, row.1);
+            }
+        }
+    }
+    if let (Some(a), Some(b), Some(c), Some(d)) = (
+        meta.get("min_lat").and_then(|s| s.parse::<f64>().ok()),
+        meta.get("min_lon").and_then(|s| s.parse::<f64>().ok()),
+        meta.get("max_lat").and_then(|s| s.parse::<f64>().ok()),
+        meta.get("max_lon").and_then(|s| s.parse::<f64>().ok()),
+    ) {
+        if a <= c && b <= d {
+            return (a, b, c, d);
+        }
+    }
+    let (mut min_lat, mut max_lat) = (90.0_f64, -90.0_f64);
+    let (mut min_lon, mut max_lon) = (180.0_f64, -180.0_f64);
+    for e in entities {
+        if e.layer >= 5 && e.lat.is_finite() && e.lon.is_finite() {
+            min_lat = min_lat.min(e.lat);
+            max_lat = max_lat.max(e.lat);
+            min_lon = min_lon.min(e.lon);
+            max_lon = max_lon.max(e.lon);
+        }
+    }
+    if min_lat > max_lat {
+        for e in entities {
+            if e.lat.is_finite() && e.lon.is_finite() {
+                min_lat = min_lat.min(e.lat);
+                max_lat = max_lat.max(e.lat);
+                min_lon = min_lon.min(e.lon);
+                max_lon = max_lon.max(e.lon);
+            }
+        }
+    }
+    if min_lat > max_lat {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (min_lat, min_lon, max_lat, max_lon)
+    }
+}
+
+/// Enrich per-shard `router_admins` with exonyms, dual-script aliases, and state/region abbreviations
+/// from `core.db`'s `admin_attrs` table (mirroring `router.db` v3 prominence hints).
+fn enrich_router_admins_from_admin_attrs(
+    conn: &Connection,
+    shard_idx: u8,
+    center_lat: f64,
+    center_lon: f64,
+    existing: Vec<RouterAdminRow>,
+) -> Result<Vec<RouterAdminRow>> {
+    let mut best: HashMap<String, RouterAdminRow> = HashMap::with_capacity(existing.len());
+    for row in existing {
+        best.entry(row.name_norm.clone())
+            .and_modify(|cur| {
+                if row.pop_q8 > cur.pop_q8 || (row.pop_q8 == cur.pop_q8 && row.layer < cur.layer) {
+                    *cur = row.clone();
+                }
+            })
+            .or_insert(row);
+    }
+
+    let has_admin_attrs = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_attrs'",
+            [],
+            |_| Ok(()),
+        )
+        .is_ok();
+    if !has_admin_attrs {
+        return Ok(best.into_values().collect());
+    }
+
+    let mut pending: Vec<(String, u8, f64, u8)> = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT norm, layer, pop FROM admin_attrs
+             WHERE (layer IN (0, 1, 2, 3) AND pop >= 0.48)
+                OR (layer = 10 AND pop >= 0.65)",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)? as u8,
+                r.get::<_, f64>(2)?,
+            ))
+        })?;
+        for r in rows {
+            let (norm, layer, pop) = r?;
+            if norm.len() < 2 {
+                continue;
+            }
+            let pop_q8 = (pop.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let skip = best.get(&norm).is_some_and(|cur| {
+                cur.pop_q8 > pop_q8 || (cur.pop_q8 == pop_q8 && cur.layer <= layer)
+            });
+            if !skip {
+                pending.push((norm, layer, pop, pop_q8));
+            }
+        }
+    }
+
+    if !pending.is_empty() {
+        let mut lookup = conn.prepare(
+            "SELECT e.name, e.lat, e.lon
+             FROM attributes a
+             JOIN attr_entity_cells c ON c.attr_id = a.attr_id
+             JOIN entities e ON e.entity_id = c.entity_id
+             WHERE a.norm = ?1 AND e.layer = ?2 AND e.popularity >= ?3
+             LIMIT 1",
+        )?;
+        for (norm, layer, pop, pop_q8) in pending {
+            let (disp, lat, lon) = lookup
+                .query_row(rusqlite::params![&norm, layer as i64, pop - 0.05], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?))
+                })
+                .unwrap_or_else(|_| (norm.clone(), center_lat, center_lon));
+            let row = RouterAdminRow {
+                name_norm: norm.clone(),
+                display_name: disp,
+                layer,
+                pop_q8,
+                shard_idx,
+                lat,
+                lon,
+            };
+            best.entry(norm)
+                .and_modify(|cur| {
+                    if row.pop_q8 > cur.pop_q8 || (row.pop_q8 == cur.pop_q8 && row.layer < cur.layer) {
+                        *cur = row.clone();
+                    }
+                })
+                .or_insert(row);
+        }
+    }
+
+    Ok(best.into_values().collect())
 }
 
 /// Convert one SQLite shard (`core.db` + optional sibling `parcels.db`) into `<out_txg>`.
@@ -76,7 +223,7 @@ pub fn export_sqlite_shard_to_txg(
                 wkb::decode_wkb(&wkb_bytes).ok()
             };
             // Collect notable global admin places / landmarks for `router.txg` zero-shard autocomplete.
-            if matches!(layer, 0..=3 | 10) && popularity >= 0.48 {
+            if matches!(layer, 0..=3 | 5 | 6 | 10) && popularity >= 0.48 {
                 let norm = normalize_attribute(&name);
                 if norm.len() >= 2 {
                     router_admins.push(RouterAdminRow {
@@ -103,22 +250,14 @@ pub fn export_sqlite_shard_to_txg(
         }
     }
 
-    let (mut min_lat, mut max_lat) = (90.0_f64, -90.0_f64);
-    let (mut min_lon, mut max_lon) = (180.0_f64, -180.0_f64);
-    for e in &entities {
-        if e.lat.is_finite() && e.lon.is_finite() {
-            min_lat = min_lat.min(e.lat);
-            max_lat = max_lat.max(e.lat);
-            min_lon = min_lon.min(e.lon);
-            max_lon = max_lon.max(e.lon);
-        }
-    }
-    if min_lat > max_lat {
-        min_lat = 0.0;
-        max_lat = 0.0;
-        min_lon = 0.0;
-        max_lon = 0.0;
-    }
+    let (min_lat, min_lon, max_lat, max_lon) = read_shard_bbox(&conn, &entities);
+    let router_admins = enrich_router_admins_from_admin_attrs(
+        &conn,
+        shard_idx_for_router,
+        0.5 * (min_lat + max_lat),
+        0.5 * (min_lon + max_lon),
+        router_admins,
+    )?;
 
     // 2. Load attributes + attr_entity_cells postings.
     let mut attr_meta: HashMap<i64, (String, f64, S2Footprint)> = HashMap::new();
@@ -431,6 +570,155 @@ pub fn pack_directory_to_txg(
         total_bytes,
         elapsed_secs: t0.elapsed().as_secs_f64(),
     })
+}
+
+/// Fast rebuild of `out_dir/router.txg` only (keeping existing `out_dir/shards/*.txg` untouched),
+/// refreshing shard bounding boxes (`meta`) and full `admin_attrs` exonym/landmark prominence tables.
+pub fn repack_router_txg(
+    from_dir: &Path,
+    out_dir: &Path,
+    only_shards: Option<&[String]>,
+    jobs: usize,
+) -> Result<RouterWriteStats> {
+    use std::io::Read;
+    let shards_root = from_dir.join("shards");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&shards_root)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_dir() && p.join("core.db").exists())
+        .collect();
+    dirs.sort();
+    let mut inputs: Vec<(String, PathBuf, PathBuf)> = Vec::new();
+    for d in dirs {
+        let sid = d.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        if let Some(filter) = only_shards {
+            if !filter.iter().any(|x| x == &sid) {
+                continue;
+            }
+        }
+        let txg_path = out_dir.join("shards").join(format!("{sid}.txg"));
+        if !txg_path.exists() {
+            bail!("missing existing shard TXG {}", txg_path.display());
+        }
+        inputs.push((sid, d.join("core.db"), txg_path));
+    }
+    if inputs.is_empty() || inputs.len() > 128 {
+        bail!("invalid shard count {} for router.txg", inputs.len());
+    }
+
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs.max(1)).build()?;
+    let attr_masks_shared: std::sync::Mutex<HashMap<String, u128>> =
+        std::sync::Mutex::new(HashMap::new());
+    let all_admins_shared: std::sync::Mutex<Vec<RouterAdminRow>> =
+        std::sync::Mutex::new(Vec::new());
+
+    let catalog: Result<Vec<ShardCatalogEntry>> = pool.install(|| {
+        inputs
+            .par_iter()
+            .enumerate()
+            .map(|(idx, (sid, core_path, txg_path))| {
+                let mut f = std::fs::File::open(txg_path)?;
+                let mut hbuf = [0u8; HEADER_SIZE];
+                f.read_exact(&mut hbuf)?;
+                let hdr = ShardHeader::from_bytes(&hbuf)?;
+
+                let conn = Connection::open_with_flags(core_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .with_context(|| format!("opening {}", core_path.display()))?;
+                let (min_lat, min_lon, max_lat, max_lon) = read_shard_bbox(&conn, &[]);
+                let center_lat = 0.5 * (min_lat + max_lat);
+                let center_lon = 0.5 * (min_lon + max_lon);
+
+                let mut primary_admins: Vec<RouterAdminRow> = Vec::new();
+                {
+                    let mut stmt = conn.prepare(
+                        "SELECT layer, name, lat, lon, popularity FROM entities
+                         WHERE layer IN (0, 1, 2, 3, 5, 6, 10) AND popularity >= 0.48",
+                    )?;
+                    let rows = stmt.query_map([], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)? as u8,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, f64>(2)?,
+                            r.get::<_, f64>(3)?,
+                            r.get::<_, f64>(4)?,
+                        ))
+                    })?;
+                    for row in rows {
+                        let (layer, name, lat, lon, pop) = row?;
+                        let norm = normalize_attribute(&name);
+                        if norm.len() >= 2 {
+                            primary_admins.push(RouterAdminRow {
+                                name_norm: norm,
+                                display_name: name,
+                                layer,
+                                pop_q8: (pop.clamp(0.0, 1.0) * 255.0).round() as u8,
+                                shard_idx: idx as u8,
+                                lat,
+                                lon,
+                            });
+                        }
+                    }
+                }
+                let mut shard_admins = enrich_router_admins_from_admin_attrs(
+                    &conn,
+                    idx as u8,
+                    center_lat,
+                    center_lon,
+                    primary_admins,
+                )?;
+
+                let mut attr_norms: Vec<String> = Vec::new();
+                {
+                    let mut stmt = conn.prepare("SELECT norm FROM attributes")?;
+                    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                    for r in rows {
+                        attr_norms.push(r?);
+                    }
+                }
+
+                let bit = 1u128 << (idx as u32);
+                {
+                    let mut map = attr_masks_shared.lock().unwrap();
+                    for norm in attr_norms {
+                        *map.entry(norm).or_insert(0) |= bit;
+                    }
+                }
+                {
+                    let mut adm = all_admins_shared.lock().unwrap();
+                    adm.append(&mut shard_admins);
+                }
+
+                Ok(ShardCatalogEntry {
+                    shard_id: sid.clone(),
+                    rel_path: format!("shards/{sid}.txg"),
+                    min_lat,
+                    min_lon,
+                    max_lat,
+                    max_lon,
+                    entity_count: hdr.entity_count,
+                    address_count: hdr.address_count,
+                    shard_root_end: (hdr.root_offset + hdr.root_comp_len) as u32,
+                })
+            })
+            .collect()
+    });
+
+    let catalog = catalog?;
+    let attr_masks = attr_masks_shared.into_inner().unwrap();
+    let all_admins = all_admins_shared.into_inner().unwrap();
+    let router_attrs: Vec<AttrShardRow> = attr_masks
+        .into_iter()
+        .map(|(attr_norm, shard_mask)| AttrShardRow {
+            attr_norm,
+            shard_mask,
+        })
+        .collect();
+    write_router_txg(
+        &out_dir.join("router.txg"),
+        catalog,
+        router_attrs,
+        all_admins,
+        Compression::Deflate,
+    )
 }
 
 /// Pack a SQLite offline timezone database (`data/global/tz.db`) into a cloud-native HTTP-Range

@@ -42,87 +42,119 @@ pub fn execute_autocomplete(
 
     let mut raw: Vec<SearchResult> = Vec::new();
 
-    // Mode 1: Leading house number + street prefix (`"4865 Miss"`, `"1600 Amph"`, `"4865 Mission St San F"`)
+    // Mode 1: Leading house number + optional street prefix (`"233 "`, `"10 D"`, `"4865 Miss"`, `"4865 Mission St San F"`)
     let leading_hn = parse_positive_housenumber(&tokens[0]);
-    if let (Some(hn), true) = (leading_hn, tokens.len() >= 2) {
-        let rest = &tokens[1..];
-        let (street_prefix, context_prefix) = split_street_and_context_prefix(rest);
-        if street_prefix.len() >= 2 {
-            // 1a. Fast viewport-local street prefix scan when `focus_point` is given (< 0.4 ms).
-            // Probe a tight ~3km box first so dense urban grids never hit `LIMIT` south of `focus_point`,
-            // then widen only if needed.
-            if let Some((fla, flo)) = opts.focus_point {
-                let mut by_name: HashMap<String, Vec<i64>> = HashMap::new();
-                let mut rep_info: HashMap<String, (String, f64, f64, f64)> = HashMap::new();
-                for radius_deg in [0.025_f64, 0.08_f64] {
-                    let dlat = radius_deg;
-                    let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
-                    let local_streets = reader.fetch_local_entities_in_bbox(
-                        &[Layer::Street],
-                        fla - dlat,
-                        flo - dlon,
-                        fla + dlat,
-                        flo + dlon,
-                        1_500,
-                    )?;
-                    for s in &local_streets {
-                        if !in_boundary_rect(opts.boundary_rect, s.lat, s.lon) {
-                            continue;
-                        }
-                        let sn = normalize_attribute(&s.name);
-                        let matches_pref = sn.starts_with(&street_prefix)
-                            || strip_directional_affix(&sn)
-                                .is_some_and(|nd| nd.starts_with(&street_prefix));
-                        if matches_pref {
-                            let ids = by_name.entry(sn.clone()).or_default();
-                            if !ids.contains(&s.entity_id) {
-                                ids.push(s.entity_id);
-                            }
-                            rep_info
-                                .entry(sn)
-                                .or_insert_with(|| (s.name.clone(), s.lat, s.lon, s.popularity));
-                        }
+    if let Some(hn) = leading_hn {
+        let (street_prefix, context_prefix) = if tokens.len() >= 2 {
+            split_street_and_context_prefix(&tokens[1..])
+        } else {
+            (String::new(), None)
+        };
+        let street_pref_nodir = strip_directional_affix(&street_prefix);
+        // 1a. Fast viewport-local street prefix scan when `focus_point` is given (< 0.5 ms).
+        // Supports even 0–1 char street prefixes (`"233 "`, `"10 D"`, `"233 S"`) near the user's
+        // viewport by probing exact house numbers on nearby streets within ~2.5 km!
+        if let Some((fla, flo)) = opts.focus_point {
+            let mut by_name: HashMap<String, Vec<i64>> = HashMap::new();
+            let mut rep_info: HashMap<String, (String, f64, f64, f64)> = HashMap::new();
+            let radii: &[f64] = if street_prefix.len() >= 2 {
+                &[0.025_f64, 0.08_f64]
+            } else {
+                &[0.022_f64]
+            };
+            for &radius_deg in radii {
+                let dlat = radius_deg;
+                let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
+                let local_streets = reader.fetch_local_entities_in_bbox(
+                    &[Layer::Street],
+                    fla - dlat,
+                    flo - dlon,
+                    fla + dlat,
+                    flo + dlon,
+                    1_500,
+                )?;
+                for s in &local_streets {
+                    if !in_boundary_rect(opts.boundary_rect, s.lat, s.lon) {
+                        continue;
                     }
-                    if !by_name.is_empty() {
-                        break;
+                    let sn = normalize_attribute(&s.name);
+                    let sn_nodir = strip_directional_affix(&sn);
+                    let matches_pref = street_prefix.is_empty()
+                        || sn.starts_with(&street_prefix)
+                        || sn_nodir
+                            .as_deref()
+                            .is_some_and(|nd| nd.starts_with(&street_prefix))
+                        || street_pref_nodir.as_deref().is_some_and(|np| {
+                            !np.is_empty()
+                                && (sn.starts_with(np)
+                                    || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(np)))
+                        });
+                    if matches_pref {
+                        let ids = by_name.entry(sn.clone()).or_default();
+                        if !ids.contains(&s.entity_id) {
+                            ids.push(s.entity_id);
+                        }
+                        rep_info
+                            .entry(sn)
+                            .or_insert_with(|| (s.name.clone(), s.lat, s.lon, s.popularity));
                     }
                 }
-                let mut matched_names: Vec<(String, f64)> = rep_info
-                    .iter()
-                    .map(|(sn, (_, la, lo, _))| {
-                        (sn.clone(), haversine_meters(fla, flo, *la, *lo))
-                    })
-                    .collect();
-                matched_names.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
-                matched_names.truncate(limit * 3);
+                if !by_name.is_empty() {
+                    break;
+                }
+            }
+            let mut matched_names: Vec<(String, f64)> = rep_info
+                .iter()
+                .map(|(sn, (_, la, lo, _))| {
+                    (sn.clone(), haversine_meters(fla, flo, *la, *lo))
+                })
+                .collect();
+            matched_names.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+            let probe_cap = if street_prefix.len() >= 2 {
+                limit * 4
+            } else {
+                limit * 10
+            };
+            matched_names.truncate(probe_cap);
 
-                for (sn, dist_m) in matched_names {
-                    let ids = &by_name[&sn];
-                    let (st_name, _, _, pop) = &rep_info[&sn];
-                    if let Ok(Some(hit)) =
-                        reader.resolve_house_number_pooled(ids, &hn, &[], opts.focus_point)
+            for (sn, dist_m) in matched_names {
+                let ids = &by_name[&sn];
+                let (st_name, _, _, pop) = &rep_info[&sn];
+                if let Ok(Some(hit)) =
+                    reader.resolve_house_number_pooled(ids, &hn, &[], opts.focus_point)
+                {
+                    if !in_boundary_rect(opts.boundary_rect, hit.lat, hit.lon) {
+                        continue;
+                    }
+                    // For ultra-short prefixes (0–1 street chars), require an exact rooftop/parcel
+                    // match so we don't spam interpolated guesses on every nearby street.
+                    if street_prefix.len() < 2
+                        && !matches!(
+                            hit.kind,
+                            HouseMatchKind::ParcelExact | HouseMatchKind::AddressExact
+                        )
                     {
-                        if !in_boundary_rect(opts.boundary_rect, hit.lat, hit.lon) {
-                            continue;
-                        }
-                        let res = build_address_suggestion(
-                            reader,
-                            hit.street_entity_id,
-                            st_name,
-                            *pop,
-                            hit,
-                            &street_prefix,
-                            &sn,
-                            Some(dist_m / 1000.0),
-                            context_prefix.as_deref(),
-                        )?;
-                        if let Some(r) = res {
-                            raw.push(r);
-                        }
+                        continue;
+                    }
+                    let res = build_address_suggestion(
+                        reader,
+                        hit.street_entity_id,
+                        st_name,
+                        *pop,
+                        hit,
+                        &street_prefix,
+                        &sn,
+                        Some(dist_m / 1000.0),
+                        context_prefix.as_deref(),
+                    )?;
+                    if let Some(r) = res {
+                        raw.push(r);
                     }
                 }
             }
+        }
 
+        if street_prefix.len() >= 2 {
             // 1b. Global B-tree prefix scan on `attributes(norm)` (uses S2 focus cover when `focus_point`
             //     is set so popular street names like "mission st" immediately resolve in-viewport segments).
             if raw.len() < limit {

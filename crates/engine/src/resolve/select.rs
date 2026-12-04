@@ -140,26 +140,77 @@ pub(super) fn select_top_entities_single_amr<'a>(
                 | Layer::Neighbourhood
         ) && normalize_attribute(&e.name) == *attr_norm
     });
+    let has_major_macro_admin = group.iter().any(|e| {
+        matches!(e.layer, Layer::Country | Layer::Region | Layer::Locality)
+            && e.popularity >= 0.75
+            && normalize_attribute(&e.name) == *attr_norm
+    });
     let has_canonical_poi = group.iter().any(|e| {
         e.source != Source::Overture
             && matches!(e.layer, Layer::Campus | Layer::Landmark | Layer::Venue)
     });
 
+    let has_local_admin_or_place = focus_center.is_some_and(|(fla, flo)| {
+        group.iter().any(|e| {
+            matches!(
+                e.layer,
+                Layer::Country
+                    | Layer::Region
+                    | Layer::County
+                    | Layer::Locality
+                    | Layer::Macrohood
+                    | Layer::Neighbourhood
+                    | Layer::Microhood
+                    | Layer::PostalCode
+                    | Layer::Campus
+                    | Layer::Landmark
+            ) && haversine_meters(e.lat, e.lon, fla, flo) <= 4_000.0
+        })
+    });
+    let has_local_admin_division = focus_center.is_some_and(|(fla, flo)| {
+        group.iter().any(|e| {
+            matches!(
+                e.source,
+                Source::Wof | Source::Overture | Source::Geonames
+            ) && matches!(
+                e.layer,
+                Layer::Country
+                    | Layer::Region
+                    | Layer::County
+                    | Layer::Locality
+                    | Layer::Macrohood
+                    | Layer::Neighbourhood
+                    | Layer::Microhood
+            ) && haversine_meters(e.lat, e.lon, fla, flo) <= 4_000.0
+        })
+    });
+
     let mut scored: Vec<(&'a EntityRecord, f64)> = group
         .iter()
         .map(|e| {
+            let near_focus = focus_center
+                .is_some_and(|(fla, flo)| haversine_meters(e.lat, e.lon, fla, flo) <= 10_000.0);
+            let eff_demote_street = !has_house_number
+                && !has_suffix
+                && has_admin_or_place
+                && (!near_focus || has_local_admin_or_place || has_major_macro_admin);
+            let eff_has_admin_div =
+                has_admin_division && (!near_focus || has_local_admin_division || has_major_macro_admin);
             let mut s = intra_amr_entity_score(
                 e,
                 attr_norm,
                 focus_center,
-                !has_house_number && !has_suffix && has_admin_or_place,
-                has_admin_division,
+                eff_demote_street,
+                eff_has_admin_div,
                 has_exact_name_admin,
+                has_major_macro_admin,
                 has_canonical_poi,
             );
             if let Some((fla, flo)) = focus_center {
                 let d_km = haversine_meters(e.lat, e.lon, fla, flo) / 1000.0;
-                s += 0.85 / (1.0 + d_km / 25.0) + 0.65 / (1.0 + d_km / 400.0);
+                s += 1.10 / (1.0 + d_km / 5.0)
+                    + 0.85 / (1.0 + d_km / 25.0)
+                    + 0.65 / (1.0 + d_km / 400.0);
             }
             (e, s)
         })
@@ -248,6 +299,11 @@ pub(super) fn select_primary_entity<'a>(
                     | Layer::Neighbourhood
             ) && normalize_attribute(&e.name) == *attr_norm
         });
+        let has_major_macro_admin = group.iter().any(|e| {
+            matches!(e.layer, Layer::Country | Layer::Region | Layer::Locality)
+                && e.popularity >= 0.75
+                && normalize_attribute(&e.name) == *attr_norm
+        });
         let has_canonical_poi = group.iter().any(|e| {
             e.source != Source::Overture
                 && matches!(e.layer, Layer::Campus | Layer::Landmark | Layer::Venue)
@@ -262,6 +318,7 @@ pub(super) fn select_primary_entity<'a>(
                     !has_house_number && !has_suffix && has_admin_or_place,
                     has_admin_division,
                     has_exact_name_admin,
+                    has_major_macro_admin,
                     has_canonical_poi,
                 );
                 let sb = intra_amr_entity_score(
@@ -271,6 +328,7 @@ pub(super) fn select_primary_entity<'a>(
                     !has_house_number && !has_suffix && has_admin_or_place,
                     has_admin_division,
                     has_exact_name_admin,
+                    has_major_macro_admin,
                     has_canonical_poi,
                 );
                 sa.total_cmp(&sb)
@@ -304,6 +362,7 @@ pub(crate) fn attr_has_street_suffix(attr_norm: &str) -> bool {
         .is_some_and(texspace_text::is_bare_street_affix)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn intra_amr_entity_score(
     ent: &EntityRecord,
     attr_norm: &str,
@@ -311,6 +370,7 @@ pub(super) fn intra_amr_entity_score(
     demote_bare_street: bool,
     has_wof_admin: bool,
     has_exact_name_admin: bool,
+    has_major_macro_admin: bool,
     has_canonical_poi: bool,
 ) -> f64 {
     let mut base = entity_selection_score(ent, focus_center);
@@ -320,10 +380,21 @@ pub(super) fn intra_amr_entity_score(
         // admin place shares the same attribute.
         base -= 5.0;
     }
-    if has_wof_admin && !is_container_layer(ent.layer) {
+    if has_major_macro_admin
+        && matches!(ent.layer, Layer::Neighbourhood | Layer::Microhood)
+        && ent.popularity < 0.50
+    {
+        // Never let an obscure neighbourhood named `"Costa Rica"` shadow Country `"Costa Rica"`
+        // inside the `"costa rica"` AMR (fixes `"San José, Costa Rica"`).
+        base -= 5.5;
+    }
+    let is_admin_division = is_container_layer(ent.layer)
+        || matches!(ent.layer, Layer::Neighbourhood | Layer::Microhood);
+    if has_wof_admin && !is_admin_division {
         if ent.source == Source::Overture {
             // Never let an Overture POI named after a city/state shadow the canonical
-            // Locality/Region within the same AMR.
+            // Locality/Region within the same AMR (while keeping Neighbourhood/Microhood
+            // admin divisions like SF's `"Chinatown"` intact!).
             base -= 5.5;
         } else if ent.source == Source::Geonames
             && (has_exact_name_admin || normalize_attribute(&ent.name) != attr_norm)
@@ -334,7 +405,7 @@ pub(super) fn intra_amr_entity_score(
             base -= 5.5;
         }
     }
-    if has_canonical_poi && ent.source == Source::Overture && !is_container_layer(ent.layer) {
+    if has_canonical_poi && ent.source == Source::Overture && !is_admin_division {
         // Prefer canonical OSM/GeoNames/WOF landmarks over duplicate Overture POIs, without
         // ever penalizing Overture administrative divisions (Locality/Region/Country).
         base -= 2.0;

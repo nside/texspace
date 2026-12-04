@@ -310,8 +310,33 @@ pub(super) fn execute_partitioned_autocomplete(
         .filter(|&i| i < n)
         .collect();
     if let Some((fla, flo)) = opts.focus_point {
+        // Always include the user's enclosing viewport shard(s) so short focused prefixes
+        // (`"233 "`, `"10 D"`, `"233 S"`) never get starved by 64 unrelated alphabetical prefix shards.
+        let mut focus_shards: Vec<usize> = (0..n)
+            .filter(|&i| allowed.contains(i as u32) && dist_to_bbox(fla, flo, &shards[i]) <= 1e-6)
+            .collect();
+        focus_shards.sort_unstable_by(|&a, &b| {
+            let aa = (shards[a].max_lat - shards[a].min_lat).abs()
+                * (shards[a].max_lon - shards[a].min_lon).abs();
+            let ba = (shards[b].max_lat - shards[b].min_lat).abs()
+                * (shards[b].max_lon - shards[b].min_lon).abs();
+            aa.total_cmp(&ba)
+        });
+        for fs in focus_shards.into_iter().take(2) {
+            if !selected.contains(&fs) {
+                selected.push(fs);
+            }
+        }
         selected.sort_unstable_by(|&a, &b| {
-            dist_to_bbox(fla, flo, &shards[a]).total_cmp(&dist_to_bbox(fla, flo, &shards[b]))
+            dist_to_bbox(fla, flo, &shards[a])
+                .total_cmp(&dist_to_bbox(fla, flo, &shards[b]))
+                .then_with(|| {
+                    let aa = (shards[a].max_lat - shards[a].min_lat).abs()
+                        * (shards[a].max_lon - shards[a].min_lon).abs();
+                    let ba = (shards[b].max_lat - shards[b].min_lat).abs()
+                        * (shards[b].max_lon - shards[b].min_lon).abs();
+                    aa.total_cmp(&ba)
+                })
         });
     }
     selected.truncate(4);
