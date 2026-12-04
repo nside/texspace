@@ -4,6 +4,28 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-03
+
+### Added
+- **Wikidata CC0 open knowledge graph ingestion & full legacy GeoNames entity removal (`crates/ingest/src/wikidata.rs`, `scripts/enrich_wikidata.py`, `enrich-planet --prune-geonames`):**
+  - Replaced `2,066,583` legacy raw per-shard GeoNames (`gn:*`) entities and `2,423,219` orphan attributes with `349,336` CC0 Wikidata entities fetched via QLever SPARQL (`9,304` `wdt:P238` IATA airports, `12,820` `wdt:P1082` city populations across 1-hop city subclasses, and 1-hop subclass landmarks/transit/civic/natural features with multilingual `rdfs:label` aliases).
+  - Cleaned `165` redundant staging files (`3.64 GB` freed), slimmed `router.db` by `-1.56M` attributes (`38.61M`), and shrank `txg_planet_v2` by `-133 MB` (`8.54 GB` total) with zero accuracy loss.
+- **Overture Places brand aliasing & international open address/postcode registries (`crates/ingest/src/overture.rs`, `scripts/enrich_overture_brands.py`, `scripts/enrich_intl_registries.py`):**
+  - Attached `7,216,958` Overture `brand.names.primary` aliases + normalized brand stems and expanded civic & everyday retail/chain POI categories across all 128 shards.
+  - Staged France BAN (`27.64M` official rooftops) and harvested `+61,102` international postcodes across 65 shards.
+- **Serverless `TXGL` spatial-join layers, `TXGO` private overlays, `tz.txg`, and serverless `nearby` (`crates/txg`, `crates/wasm`):**
+  - Added static HTTP-Range `TXGL` polygon spatial joins (`pack-layer`, `enrich`), `TXGO` private site overlays (`pack-overlay`) fused into search/autocomplete/reverse/nearby, serverless `tz.txg` timezone queries, TXG street intersections & structured queries, boundary polygon responses, and bidirectional S2/H3/tile/quadkey/geohash/DMS/WKT/geo/URL parsing.
+- **Web Components, React SDK, prototypes & rebuilt docs site (`js/`, `site/`, `docs/`):**
+  - Shipped `texspace/element` Web Component, `texspace/react` wrapper, automatic GeoIP proximity focus & shard prefetch, zero-upload `/batch` CSV geocoder, Light/Dark mode, live working prototypes for every use case, and a rebuilt multi-page developer docs site on `texspace.dev`.
+- **Comprehensive multi-suite competitor scorecard (`eval/COMPETITOR_SCORECARD.md`):**
+  - Added strictly independent third-party Non-Address Holdout (319 queries + 40 abstention), Global Reverse & Autocomplete, Nearby Search, and Viewport-Focused Local Geocoding (84 queries across ambiguous streets, homonyms, and chains) benchmarks against Google Maps, ArcGIS, Mapbox, Pelias, and Photon.
+  - Post-release verified metrics: **Third-Party Global Addresses `95.5%` SQLite / `94.5%` TXG v2** (`#1` overall), **Global Blind Holdout `98.0%` SQLite / `97.0%` TXG v2** (`100%` prominence, `0.0%` SQLite FPR), **Non-Address Holdout `74.3%` SQLite / `76.2%` TXG v2** (`95.0%` IATA SQLite), **Reverse `99.2%` ≤150 m (`8.8 m` / `9.3 m` median)**, and **Viewport-Focused Local `94.0%` SQLite / `91.7%` TXG v2**.
+
+### Fixed
+- **Viewport-focused local geocoding (`crates/engine`, `crates/txg`):** Added expanding focus-scoped posting materialization (`1.5 km → 6 km → 25 km → 60 km`), 3-scale proximity bias, focus-scoped admin/street demotion, and `<category> in <place>` nearby parsing.
+- **Canonical landmark & admin disambiguation (`crates/index/src/shard.rs`, `crates/engine/src/resolve/select.rs`, `crates/engine/src/router/shard_select.rs`, `crates/txg/src/query/search.rs`, `crates/engine/src/relational.rs`, `crates/txg/src/query/nearby.rs`):**
+  - Fixed Wikidata `Locality` admin-merge selection so cities merge onto Overture `Locality` rows rather than nearby `Neighbourhood` rows, fixed non-Latin `has_major_macro_admin` & border-shard prominence tiebreaks, spatially scoped TXG's canonical-landmark preference (`≤ 30 km`) against duplicate Overture business POIs, and tightened `subway`/`emergency` nearby keyword matching against brand/trade false positives.
+
 ## [v0.6.0] - 2026-12-01
 
 ### Breaking Changes
