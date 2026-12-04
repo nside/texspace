@@ -32,7 +32,7 @@ use partitioned::{
     execute_multipack_autocomplete, execute_multipack_query, execute_partitioned_autocomplete,
     execute_partitioned_query, execute_partitioned_reverse,
 };
-use pool::{file_fingerprint, with_cached_tombstones};
+use pool::file_fingerprint;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OverlayDescriptor {
@@ -728,15 +728,18 @@ impl TexspaceEngine {
         let t_ov = Instant::now();
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
 
-        // Suppress any deleted OSM source_ids from immutable base shards via cached tombstones.
+        // Suppress any deleted OSM source_ids from immutable base shards via indexed PK lookup.
         let mut merged = std::mem::take(&mut base.results);
         if let Some(dp) = active_delta {
-            with_cached_tombstones(dp, |tombs| {
+            if let Ok((tombs, sr)) = with_cached_reader(dp, None, |reader| {
+                let sids: Vec<&str> = merged.iter().map(|r| r.source_id.as_str()).collect();
+                let tombs = reader.lookup_tombstones(&sids);
+                let sr = execute_query(reader, text, opts)?;
+                Ok((tombs, sr))
+            }) {
                 if !tombs.is_empty() {
                     merged.retain(|r| !tombs.contains(&r.source_id));
                 }
-            });
-            if let Ok(sr) = with_cached_reader(dp, None, |reader| execute_query(reader, text, opts)) {
                 if let Some(exp) = &mut base.explain {
                     exp.routed_shards.push("osm_delta".to_string());
                     if let Some(dexp) = sr.explain {
@@ -818,14 +821,15 @@ impl TexspaceEngine {
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
 
         if let Some(dp) = active_delta {
-            with_cached_tombstones(dp, |tombs| {
+            if let Ok((tombs, resp)) = with_cached_reader(dp, None, |reader| {
+                let sids: Vec<&str> = base.results.iter().map(|r| r.source_id.as_str()).collect();
+                let tombs = reader.lookup_tombstones(&sids);
+                let resp = execute_reverse(reader, lat, lon, opts)?;
+                Ok((tombs, resp))
+            }) {
                 if !tombs.is_empty() {
                     base.results.retain(|r| !tombs.contains(&r.source_id));
                 }
-            });
-            if let Ok(resp) =
-                with_cached_reader(dp, None, |reader| execute_reverse(reader, lat, lon, opts))
-            {
                 base.routed_shards.push("osm_delta".to_string());
                 base.results.extend(resp.results);
             }
@@ -891,14 +895,15 @@ impl TexspaceEngine {
         let limit = if opts.limit == 0 { 5 } else { opts.limit };
         let mut merged = std::mem::take(&mut base.results);
         if let Some(dp) = active_delta {
-            with_cached_tombstones(dp, |tombs| {
+            if let Ok((tombs, resp)) = with_cached_reader(dp, None, |reader| {
+                let sids: Vec<&str> = merged.iter().map(|r| r.source_id.as_str()).collect();
+                let tombs = reader.lookup_tombstones(&sids);
+                let resp = execute_autocomplete(reader, text, opts)?;
+                Ok((tombs, resp))
+            }) {
                 if !tombs.is_empty() {
                     merged.retain(|r| !tombs.contains(&r.source_id));
                 }
-            });
-            if let Ok(resp) =
-                with_cached_reader(dp, None, |reader| execute_autocomplete(reader, text, opts))
-            {
                 for mut hit in resp.results {
                     hit.score += 0.20;
                     merged.push(hit);

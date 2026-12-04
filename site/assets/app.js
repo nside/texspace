@@ -553,21 +553,33 @@
       }
     }
 
+    const TXG_CACHE_NAME = 'texspace-txg-v2-20261204';
+    const TXG_ASSET_VER = '20261204';
+
     function getTxgBrowserCache() {
       if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
       if (typeof window === 'undefined' || !window.caches || typeof Response === 'undefined') {
         txgBrowserCachePromise = Promise.resolve(null);
         return txgBrowserCachePromise;
       }
-      txgBrowserCachePromise = window.caches.open('texspace-txg-v2-202612').catch(() => null);
+      if (typeof window.caches.keys === 'function') {
+        window.caches.keys().then((names) => {
+          for (const n of names) {
+            if (n.startsWith('texspace-txg-') && n !== TXG_CACHE_NAME) {
+              window.caches.delete(n).catch(() => {});
+            }
+          }
+        }).catch(() => {});
+      }
+      txgBrowserCachePromise = window.caches.open(TXG_CACHE_NAME).catch(() => null);
       return txgBrowserCachePromise;
     }
 
     function fetchTxgRange(r) {
       const baseUrl = 'https://shards.texspace.dev/txg/v2';
       const end = r.offset + r.len - 1;
-      const url = `${baseUrl}/${r.path}`;
-      const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
+      const url = `${baseUrl}/${r.path}?v=${TXG_ASSET_VER}`;
+      const cacheKey = `${url}&txg_range=${r.offset}-${end}`;
 
       const memHit = txgMemGet(cacheKey);
       if (memHit) return Promise.resolve(memHit);
@@ -630,11 +642,18 @@
     async function runTxgQuery(client, stepFn, trackStats = true) {
       txgActiveQueries += 1;
       const exec = async () => {
+        const execT0 = performance.now();
         if (trackStats) client.beginQuery();
         for (let round = 0; round < 16; round++) {
           const step = JSON.parse(stepFn());
           if (step.error) throw new Error(step.error);
-          if (step.done) return step.result;
+          if (step.done) {
+            const res = step.result;
+            if (res && typeof res === 'object') {
+              res._exec_ms = Math.round(performance.now() - execT0);
+            }
+            return res;
+          }
           const fetched = await Promise.all(
             step.ranges.map(async (r) => [r, await fetchTxgRange(r)])
           );
@@ -766,23 +785,61 @@
       }
     }
 
+    let querySeq = 0;
+
+    async function prefetchVisitorShardIdle(lat, lon) {
+      let mod;
+      try {
+        mod = await ensureWasmModule();
+      } catch {
+        return;
+      }
+      const warmClient = mod.TxgClient.routed('router.txg');
+      try {
+        if (typeof warmClient.stepPrefetchJson !== 'function') return;
+        for (let round = 0; round < 8; round++) {
+          await waitTxgIdle();
+          const step = JSON.parse(warmClient.stepPrefetchJson(lat, lon));
+          if (step.error || step.done) break;
+          const fetched = await Promise.all(
+            step.ranges.map(async (r) => [r, await fetchTxgRange(r)])
+          );
+          for (const [r, buf] of fetched) {
+            warmClient.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
+          }
+        }
+      } catch (_) {
+        // Best-effort prefetch
+      } finally {
+        warmClient.free();
+      }
+    }
+
     async function runQuery() {
-      const ep = ENDPOINTS[currentEp];
+      const seq = ++querySeq;
+      const epName = currentEp;
+      const ep = ENDPOINTS[epName];
       const val = input.value;
       const path = ep.buildUrl(val);
-      urlEl.textContent = (currentEp === 'wasm' || currentEp === 'txg') ? path : `GET ${path}`;
+      urlEl.textContent = (epName === 'wasm' || epName === 'txg') ? path : `GET ${path}`;
       if (openDemo) openDemo.href = ep.demoUrl(val);
+      if (controller) {
+        controller.abort();
+        controller = null;
+      }
 
-      if (currentEp === 'txg') {
+      if (epName === 'txg') {
         statusEl.textContent = txgClientPromise ? 'fetching HTTP 206 Ranges...' : 'loading WASM + router.txg...';
         try {
           const client = await ensureTxgClient();
+          if (seq !== querySeq) return;
           const focus =
             visitorFocus ||
             (await Promise.race([
               visitorFocusPromise,
               new Promise((resolve) => setTimeout(() => resolve(null), 200)),
             ]));
+          if (seq !== querySeq) return;
           const focusLat = focus ? focus.lat : NaN;
           const focusLon = focus ? focus.lon : NaN;
           const t0 = performance.now();
@@ -795,7 +852,9 @@
                 client.stepReverseJson(clickLat, clickLon, 3)
               )
             : await runTxgQuery(client, () => client.stepSearchJson(val, 3, focusLat, focusLon));
-          const dt = Math.round(performance.now() - t0);
+          if (seq !== querySeq) return;
+          const dt = typeof data._exec_ms === 'number' ? data._exec_ms : Math.round(performance.now() - t0);
+          delete data._exec_ms;
           const rs = data.range_stats || {};
           const kb = ((rs.bytes_fetched || 0) / 1024).toFixed(1);
           statusEl.textContent = `206 Range · 0 API calls · ${rs.rtt_rounds || 0} RTTs · ${rs.range_requests || 0} reqs · ${kb} KB · ${dt} ms`;
@@ -806,9 +865,9 @@
           } else if (pt) {
             focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
           }
-          if (!visitorPrefetched && focus && typeof client.stepPrefetchJson === 'function') {
+          if (!visitorPrefetched && focus) {
             visitorPrefetched = true;
-            runTxgQuery(client, () => client.stepPrefetchJson(focus.lat, focus.lon), false).catch(() => {});
+            prefetchVisitorShardIdle(focus.lat, focus.lon).catch(() => {});
           }
           if (!txgSamplesWarmStarted) {
             txgSamplesWarmStarted = true;
@@ -824,16 +883,18 @@
             }
           }
         } catch (err) {
+          if (seq !== querySeq) return;
           statusEl.textContent = 'txg range error';
           outEl.textContent = String(err);
         }
         return;
       }
 
-      if (currentEp === 'wasm') {
+      if (epName === 'wasm') {
         statusEl.textContent = wasmEnginePromise ? 'running offline...' : 'loading 951 KB SF WASM pack...';
         try {
           const eng = await ensureWasmEngine();
+          if (seq !== querySeq) return;
           const t0 = performance.now();
           const isPrefix = val.trim().split(/\s+/).length <= 2 && val.trim().length <= 12 && /^\d+\s+[A-Za-z]+$/.test(val.trim());
           const raw = isPrefix ? eng.autocompleteJson(val, 4) : eng.searchJson(val, 3);
@@ -846,6 +907,7 @@
           const pt = ep.extractCoords(data);
           if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
         } catch (err) {
+          if (seq !== querySeq) return;
           statusEl.textContent = 'wasm error';
           outEl.textContent = String(err);
         }
@@ -854,13 +916,14 @@
 
       statusEl.textContent = 'fetching...';
 
-      if (controller) controller.abort();
       controller = new AbortController();
       const t0 = performance.now();
       try {
         const resp = await fetch(`${API_BASE}${path}`, { signal: controller.signal });
+        if (seq !== querySeq) return;
         const dt = Math.round(performance.now() - t0);
         const data = await resp.json();
+        if (seq !== querySeq) return;
         statusEl.textContent = `${resp.status} · ${dt} ms`;
         outEl.innerHTML = highlightJson(data);
         const pt = ep.extractCoords(data);
@@ -869,8 +932,8 @@
           if (!pt.tz) fetchTzTag(pt.lat, pt.lon);
         }
       } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        const sample = FALLBACK_DATA[currentEp];
+        if (seq !== querySeq || (err && err.name === 'AbortError')) return;
+        const sample = FALLBACK_DATA[epName];
         statusEl.textContent = 'cached sample';
         outEl.innerHTML = highlightJson(sample);
       }

@@ -1,12 +1,12 @@
 //! Thread-local LRU-bounded SQLite reader and metadata caches.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::Result;
-use texspace_index::{GeoIpReader, IndexReader, OsmDeltaStore, RouterReader, TimezoneReader};
+use texspace_index::{GeoIpReader, IndexReader, RouterReader, TimezoneReader};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FileFingerprint {
@@ -70,19 +70,12 @@ struct CachedTimezone {
     reader: TimezoneReader,
 }
 
-struct CachedTombstones {
-    fp: FileFingerprint,
-    tombstones: HashSet<String>,
-}
-
 thread_local! {
     static THREAD_ROUTERS: RefCell<HashMap<PathBuf, CachedRouter>> = RefCell::new(HashMap::new());
     static THREAD_READERS: RefCell<(u64, HashMap<ReaderCacheKey, CachedReader>)> =
         RefCell::new((0, HashMap::new()));
     static THREAD_GEOIP: RefCell<HashMap<PathBuf, CachedGeoIp>> = RefCell::new(HashMap::new());
     static THREAD_TIMEZONE: RefCell<HashMap<PathBuf, CachedTimezone>> = RefCell::new(HashMap::new());
-    static THREAD_TOMBSTONES: RefCell<HashMap<PathBuf, CachedTombstones>> =
-        RefCell::new(HashMap::new());
 }
 
 /// Borrow a warm, thread-local persistent `TimezoneReader` (auto-reopening if `tz.db` changed).
@@ -103,30 +96,6 @@ pub(crate) fn with_cached_timezone<T>(
         }
         let entry = map.get(tz_path).expect("timezone reader just inserted");
         f(&entry.reader)
-    })
-}
-
-pub(crate) fn with_cached_tombstones<T>(delta_path: &Path, f: impl FnOnce(&HashSet<String>) -> T) -> T {
-    let fp = file_fingerprint(delta_path);
-    THREAD_TOMBSTONES.with(|cell| {
-        let mut map = cell.borrow_mut();
-        let needs_load = match map.get(delta_path) {
-            Some(entry) => entry.fp != fp,
-            None => true,
-        };
-        if needs_load {
-            let tombstones = if fp.len > 0 {
-                OsmDeltaStore::read_tombstones(delta_path).unwrap_or_default()
-            } else {
-                HashSet::new()
-            };
-            map.insert(
-                delta_path.to_path_buf(),
-                CachedTombstones { fp, tombstones },
-            );
-        }
-        let entry = map.get(delta_path).expect("tombstones just inserted");
-        f(&entry.tombstones)
     })
 }
 
