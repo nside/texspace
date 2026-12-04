@@ -1,0 +1,44 @@
+# Global Planet Reverse Geocoding & Autocomplete Benchmark (sqlite, txg_v2, google, mapbox, pelias, arcgis, photon)
+
+- **Reverse set:** 120 coordinates (100 across 9 countries from `eval/third_party_global_holdout.json` + 20 non-address civic POIs)
+- **Autocomplete set:** 57 queries (27 global addresses + 30 non-address POIs/airports/neighborhoods) × 4 prefix lengths (`4, 6, 8, 12`) × 2 modes (`focused`, `unfocused`)
+- **Note:** Google Places Autocomplete API is not enabled on the Geocoding key (`REQUEST_DENIED`), so Google is evaluated on Reverse Geocoding and Forward Geocoding.
+
+## 1. Global Reverse Geocoding
+
+| Engine | Coords | Top-1 ≤50m | Top-1 ≤150m | Top-1 ≤500m | Locality Match | Median Err | P90 Err | p50 / p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **sqlite** | 120 | 94.2% | 99.2% | 100.0% | 95.0% | 9.0m | 39.6m | 4.5 / 10.0 |
+| **txg_v2** | 120 | 86.7% | 99.2% | 100.0% | 90.8% | 12.3m | 53.1m | 22.9 / 48.6 |
+| **google** | 120 | 90.8% | 100.0% | 100.0% | 90.8% | 10.0m | 43.9m | 156.9 / 256.5 |
+| **mapbox** | 120 | 96.7% | 99.2% | 100.0% | 99.2% | 10.3m | 32.1m | 75.0 / 118.6 |
+| **pelias** | 120 | 97.5% | 99.2% | 100.0% | 82.5% | 2.6m | 22.9m | 271.4 / 286.3 |
+| **arcgis** | 120 | 99.2% | 100.0% | 100.0% | 87.5% | 4.7m | 20.0m | 678.1 / 1849.1 |
+| **photon** | 120 | 91.7% | 100.0% | 100.0% | 98.3% | 6.1m | 42.4m | 734.2 / 786.5 |
+
+Reverse breakdown by point type (Top-1 ≤150m / Median Error):
+- `address_holdout` (n=100): sqlite **99.0%** (med 10.2m) · txg_v2 **99.0%** (med 18.3m) · google **100.0%** (med 8.6m) · mapbox **99.0%** (med 10.2m) · pelias **99.0%** (med 2.0m) · arcgis **100.0%** (med 4.5m) · photon **100.0%** (med 5.0m)
+- `non_address_poi` (n=20): sqlite **100.0%** (med 3.4m) · txg_v2 **100.0%** (med 0.0m) · google **100.0%** (med 15.7m) · mapbox **100.0%** (med 14.0m) · pelias **100.0%** (med 8.0m) · arcgis **100.0%** (med 7.8m) · photon **100.0%** (med 18.3m)
+
+## 2. Global Autocomplete / Typeahead (Top-5 Recall)
+
+### Focus-Biased (~1.5 km viewport focus)
+
+| Engine | 4 chars (Addr/NA) | 6 chars (Addr/NA) | 8 chars (Addr/NA) | 12 chars (Addr/NA) | p50 ms |
+|---|---:|---:|---:|---:|---:|
+| **sqlite** | **68.4%** (33.3%/100.0%) | **70.2%** (40.7%/96.7%) | **78.9%** (59.3%/96.7%) | **80.7%** (66.7%/93.3%) | 13.4 |
+| **txg_v2** | **54.4%** (25.9%/80.0%) | **66.7%** (37.0%/93.3%) | **78.9%** (55.6%/100.0%) | **80.7%** (77.8%/83.3%) | 15.6 |
+| **mapbox** | **50.9%** (40.7%/60.0%) | **64.9%** (70.4%/60.0%) | **73.7%** (81.5%/66.7%) | **68.4%** (81.5%/56.7%) | 152.2 |
+| **pelias** | **54.4%** (22.2%/83.3%) | **82.5%** (70.4%/93.3%) | **91.2%** (88.9%/93.3%) | **93.0%** (92.6%/93.3%) | 289.8 |
+| **arcgis** | **1.8%** (0.0%/3.3%) | **8.8%** (3.7%/13.3%) | **21.1%** (3.7%/36.7%) | **57.9%** (51.9%/63.3%) | 211.7 |
+
+### Unfocused (Global Cold Typeahead, No Focus Point)
+
+| Engine | 4 chars (Addr/NA) | 6 chars (Addr/NA) | 8 chars (Addr/NA) | 12 chars (Addr/NA) | p50 ms |
+|---|---:|---:|---:|---:|---:|
+| **sqlite** | **1.8%** (0.0%/3.3%) | **15.8%** (3.7%/26.7%) | **21.1%** (7.4%/33.3%) | **36.8%** (18.5%/53.3%) | 7.7 |
+| **txg_v2** | **19.3%** (0.0%/36.7%) | **29.8%** (0.0%/56.7%) | **42.1%** (3.7%/76.7%) | **47.4%** (14.8%/76.7%) | 14.2 |
+| **mapbox** | **17.5%** (3.7%/30.0%) | **26.3%** (11.1%/40.0%) | **29.8%** (18.5%/40.0%) | **40.4%** (33.3%/46.7%) | 133.8 |
+| **pelias** | **10.5%** (3.7%/16.7%) | **21.1%** (7.4%/33.3%) | **28.1%** (18.5%/36.7%) | **52.6%** (40.7%/63.3%) | 279.8 |
+| **arcgis** | **0.0%** (0.0%/0.0%) | **3.5%** (0.0%/6.7%) | **17.5%** (0.0%/33.3%) | **33.3%** (11.1%/53.3%) | 223.8 |
+

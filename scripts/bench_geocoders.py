@@ -172,17 +172,28 @@ def run_texspace_batch(
     db_path: Path,
     queries: list[dict[str, Any]],
     top_k: int,
+    threads: int = 1,
 ) -> dict[str, tuple[list[dict[str, Any]], float]]:
     """Run all queries through a single warm `texspace batch` process (zero startup overhead)."""
+    cmd = [
+        str(bin_path),
+        "batch",
+        "--db",
+        str(db_path),
+        "--limit",
+        str(max(top_k, 5)),
+        "--threads",
+        str(threads),
+    ]
     proc = subprocess.Popen(
-        [str(bin_path), "batch", "--db", str(db_path), "--limit", str(max(top_k, 5))],
+        cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     payload = "\n".join(json.dumps({"id": q["id"], "query": q["query"]}) for q in queries) + "\n"
-    stdout, stderr = proc.communicate(payload, timeout=180)
+    stdout, stderr = proc.communicate(payload, timeout=300)
     if proc.returncode != 0:
         raise RuntimeError(f"texspace batch failed ({proc.returncode}): {stderr}")
 
@@ -192,27 +203,33 @@ def run_texspace_batch(
         if not line:
             continue
         rec = json.loads(line)
-        results = [
-            {
-                "lat": r["lat"],
-                "lon": r["lon"],
-                "label": r.get("label", r.get("name", "")),
-                "match_type": r.get("match_type", ""),
-                "housenumber": r.get("housenumber"),
-                "confidence": float(r.get("confidence", 0.5)),
-                "precision": (
-                    "address"
-                    if r.get("match_type") in ("parcel", "parcel_apn", "address", "interpolated", "plus_code", "coordinate")
-                    else "street"
-                    if r.get("match_type") == "intersection" or r.get("layer") == "street"
-                    else "poi"
-                    if r.get("layer") in ("venue", "landmark", "campus")
-                    else "coarse"
-                ),
-            }
-            for r in rec.get("results", [])
-        ]
-        out[rec["id"]] = (results, float(rec.get("total_ms", 0.0)))
+        results = []
+        for r in rec.get("results", []):
+            ml = (r.get("match_level") or r.get("match_type") or "").lower()
+            lyr = (r.get("layer") or "").lower()
+            prec = (
+                "address"
+                if ml in ("parcel", "parcel_apn", "address", "rooftop", "interpolated", "interpolated_building", "plus_code", "coordinate")
+                else "street"
+                if ml == "intersection" or lyr == "street"
+                else "poi"
+                if lyr in ("venue", "landmark", "campus", "poi") or ml in ("poi", "landmark", "venue", "campus")
+                else "coarse"
+            )
+            results.append(
+                {
+                    "lat": r["lat"],
+                    "lon": r["lon"],
+                    "label": r.get("label", r.get("name", "")),
+                    "match_type": ml,
+                    "layer": lyr,
+                    "housenumber": r.get("housenumber") or (r.get("components") or {}).get("housenumber"),
+                    "confidence": float(r.get("confidence", 0.5)),
+                    "precision": prec,
+                }
+            )
+        elapsed_ms = float(rec.get("total_ms", rec.get("ms", 0.0)))
+        out[rec["id"]] = (results, elapsed_ms)
     return out
 
 
@@ -558,6 +575,7 @@ def select_stratified(
 
 PROVIDER_COST_PER_1M_USD = {
     "texspace": "$0 (self-hosted)",
+    "texspace_txg": "$0 (static CDN)",
     "google": "$5,000",
     "mapbox": "$750–$5,000",
     "here": "$830",
@@ -727,8 +745,10 @@ def evaluate_provider(
                 prec = top.get("precision", "coarse")
                 conf = float(top.get("confidence", 0.5))
                 # Hallucination = claiming an address/rooftop/parcel match on an unmatchable query
-                # OR returning high confidence (>= 0.65) on pure gibberish!
-                hallucinated = (prec == "address") or (st == "gibberish" and conf >= 0.65)
+                # OR returning high confidence (>= 0.65) on non-geographic/gibberish/fictional text!
+                hallucinated = (prec == "address") or (
+                    st in ("gibberish", "non_location", "person_name", "fictional") and conf >= 0.65
+                )
                 if hallucinated:
                     unmatchable_stats["addr_hallucinated"] += 1
                     sub["addr_hallucinated"] += 1
@@ -933,22 +953,26 @@ def render_markdown_report(
 
     # Negative / Unmatchable ("Abstention & Anti-Hallucination") Table
     if evals[providers[0]]["unmatchable"]["total"] > 0:
+        subtypes = sorted(
+            {st for p in providers for st in evals[p]["unmatchable"]["by_subtype"].keys()}
+        )
         lines.append("## Negative / Unmatchable Slice (Abstention & Anti-Hallucination)")
         lines.append("")
+        sub_headers = " | ".join(f"`{st}` Halluc." for st in subtypes)
         lines.append(
-            "| Provider | Queries | Pure Abstain (0 res) | Honest Abstain/Coarse | Hallucination FPR (↓) | Gibberish Halluc. | Fake Street Halluc. | Impossible House# Halluc. |"
+            f"| Provider | Queries | Pure Abstain (0 res) | Honest Abstain/Coarse | Hallucination FPR (↓) | {sub_headers} |"
         )
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        lines.append("|---|---:|---:|---:|---:|" + "|".join("---:" for _ in subtypes) + "|")
         for p in providers:
             u = evals[p]["unmatchable"]
             n = u["total"]
-            g = u["by_subtype"].get("gibberish", {"total": 0, "addr_hallucinated": 0})
-            f = u["by_subtype"].get("nonexistent_street", {"total": 0, "addr_hallucinated": 0})
-            im = u["by_subtype"].get("impossible_housenumber", {"total": 0, "addr_hallucinated": 0})
+            sub_cells = []
+            for st in subtypes:
+                s = u["by_subtype"].get(st, {"total": 0, "addr_hallucinated": 0})
+                sub_cells.append(pct_str(s["addr_hallucinated"], s["total"]))
             lines.append(
                 f"| **{p}** | {n} | {pct_str(u['abstained'], n)} | {pct_str(u['honest_abstain_or_coarse'], n)} "
-                f"| {pct_str(u['addr_hallucinated'], n)} | {pct_str(g['addr_hallucinated'], g['total'])} "
-                f"| {pct_str(f['addr_hallucinated'], f['total'])} | {pct_str(im['addr_hallucinated'], im['total'])} |"
+                f"| {pct_str(u['addr_hallucinated'], n)} | " + " | ".join(sub_cells) + " |"
             )
         lines.append("")
 
@@ -1036,6 +1060,8 @@ def main() -> None:
     )
     parser.add_argument("--texspace-bin", type=Path, default=Path("./target/release/texspace"))
     parser.add_argument("--texspace-db", type=Path, default=Path("data/global"))
+    parser.add_argument("--texspace-txg-db", type=Path, default=Path("data/txg_planet_v2"))
+    parser.add_argument("--threads", type=int, default=1, help="Worker threads for texspace batch (0 = all cores)")
     parser.add_argument("--cache", type=Path, default=Path("eval/cache/competitors_global.sqlite"))
     parser.add_argument("--per-category", type=int, default=None, help="Cap queries per slice (for fast API runs)")
     parser.add_argument("--exclude", type=str, default="", help="Comma-separated slices to exclude")
@@ -1078,7 +1104,7 @@ def main() -> None:
     missing: list[tuple[str, str]] = []
     active_providers: list[str] = []
     for prov in providers:
-        if prov != "texspace" and prov not in EXTERNAL_PROVIDERS:
+        if prov not in ("texspace", "texspace_txg") and prov not in EXTERNAL_PROVIDERS:
             raise ValueError(f"Unknown provider: {prov}")
         miss = check_provider_credentials(prov)
         if miss is not None:
@@ -1169,10 +1195,14 @@ def main() -> None:
         return prov, prov_res
 
     if "texspace" in providers:
-        print(f"[texspace] running {len(queries)} queries via warm batch mode...", file=sys.stderr)
-        all_responses["texspace"] = run_texspace_batch(args.texspace_bin, args.texspace_db, queries, args.top_k)
+        print(f"[texspace] running {len(queries)} queries via warm SQLite batch mode...", file=sys.stderr)
+        all_responses["texspace"] = run_texspace_batch(args.texspace_bin, args.texspace_db, queries, args.top_k, args.threads)
 
-    ext_providers = [p for p in providers if p != "texspace"]
+    if "texspace_txg" in providers:
+        print(f"[texspace_txg] running {len(queries)} queries via warm TXG batch mode...", file=sys.stderr)
+        all_responses["texspace_txg"] = run_texspace_batch(args.texspace_bin, args.texspace_txg_db, queries, args.top_k, args.threads)
+
+    ext_providers = [p for p in providers if p not in ("texspace", "texspace_txg")]
     if ext_providers:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ext_providers)) as pool:
             futs = [pool.submit(fetch_external_provider, p) for p in ext_providers]
