@@ -163,6 +163,12 @@ def main() -> None:
     parser.add_argument("--compress-only", action="store_true")
     parser.add_argument("--upload-only", action="store_true", help="Reuse existing compressed .zst files and manifest.json in stage_dir without re-hashing")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--base-manifest",
+        type=Path,
+        default=None,
+        help="Existing manifest.json to preserve unchanged sidecar entries (buildings/parcels/geoip/tz) when skipping them",
+    )
     args = parser.parse_args()
 
     stage_dir = args.stage_dir or (args.dir / "staging" / f"release_{args.release}")
@@ -253,15 +259,18 @@ def main() -> None:
             flush=True,
         )
 
+        base_manifest = json.loads(args.base_manifest.read_text()) if args.base_manifest and args.base_manifest.exists() else {}
+        base_shards = base_manifest.get("shards", {})
+
         manifest: dict = {
             "schema_version": 1,
             "release": args.release,
-            "license": "ODbL-1.0 AND CDLA-Permissive-2.0 AND CC-BY-4.0 AND Licence-Ouverte-2.0",
+            "license": "ODbL-1.0 AND CDLA-Permissive-2.0 AND CC0-1.0 AND CC-BY-4.0 AND Licence-Ouverte-2.0",
             "mirrors": [f"{public_url}/{args.release}"] if public_url else [],
             "presets": build_presets(target_ids),
-            "router": None,
-            "geoip": None,
-            "tz": None,
+            "router": base_manifest.get("router"),
+            "geoip": base_manifest.get("geoip"),
+            "tz": base_manifest.get("tz"),
             "shards": {},
         }
         if "router.db.zst" in meta_by_rel:
@@ -272,6 +281,7 @@ def main() -> None:
             manifest["tz"] = {"path": "tz.db.zst", **meta_by_rel["tz.db.zst"]}
 
         for sid in target_ids:
+            base_ent = base_shards.get(sid, {})
             entry: dict = {
                 "bbox": bbox_by_id.get(sid, []),
                 "core": {"path": f"shards/{sid}/core.db.zst", **meta_by_rel[f"shards/{sid}/core.db.zst"]},
@@ -279,9 +289,13 @@ def main() -> None:
             bkey = f"shards/{sid}/buildings.db.zst"
             if bkey in meta_by_rel:
                 entry["buildings"] = {"path": bkey, **meta_by_rel[bkey]}
+            elif "buildings" in base_ent:
+                entry["buildings"] = base_ent["buildings"]
             pkey = f"shards/{sid}/parcels.db.zst"
             if pkey in meta_by_rel:
                 entry["parcels"] = {"path": pkey, **meta_by_rel[pkey]}
+            elif "parcels" in base_ent:
+                entry["parcels"] = base_ent["parcels"]
             manifest["shards"][sid] = entry
 
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
