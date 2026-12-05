@@ -22,8 +22,8 @@
   <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
-  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=26" />
+  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=27" as="fetch" crossorigin />
+  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=27" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
@@ -99,7 +99,7 @@
             <div id="pg-samples" class="wb-samples" role="group" aria-label="Sample inputs"></div>
 
             <div class="wb-meta mono">
-              <span id="pg-url" class="wb-url">HTTP 206 Range · shards.texspace.dev/txg/v2/router.txg · 0 API server calls</span>
+              <span id="pg-url" class="wb-url">HTTP 206 Range · shards.texspace.dev/txg/v3/router.txg · 0 API server calls</span>
               <span id="pg-status" class="wb-status">ready</span>
             </div>
 
@@ -793,13 +793,13 @@
 <pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — query 450M global addresses over static HTTP 206 Range requests</span>
 <span class="tok-k">import</span> { Texspace } <span class="tok-k">from</span> <span class="tok-s">'texspace'</span>;
 
-<span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v2'</span>);
+<span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v3'</span>);
 
 <span class="tok-k">const</span> uk  = <span class="tok-k">await</span> geo.<span class="tok-f">search</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>);
 <span class="tok-k">const</span> ver = <span class="tok-k">await</span> geo.<span class="tok-f">verify</span>(<span class="tok-s">'4865 Mission St Apt 4B 94112 Oakland'</span>);
 <span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
 <span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
-<span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v2 "10 Downing St, London"</span></pre>
+<span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v3 "10 Downing St, London"</span></pre>
           </div>
 
           <div id="pane-element" class="code-pane">
@@ -844,7 +844,7 @@
 
 <span class="tok-k">const</span> map = <span class="tok-k">new</span> maplibregl.<span class="tok-f">Map</span>({ container: <span class="tok-s">'map'</span>, style: <span class="tok-s">'https://tiles.openfreemap.org/styles/liberty'</span> });
 map.<span class="tok-f">addControl</span>(
-  <span class="tok-k">new</span> <span class="tok-f">TexspaceControl</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v2'</span>, { maplibre: maplibregl, reverseOnClick: <span class="tok-k">true</span> }),
+  <span class="tok-k">new</span> <span class="tok-f">TexspaceControl</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v3'</span>, { maplibre: maplibregl, reverseOnClick: <span class="tok-k">true</span> }),
   <span class="tok-s">'top-left'</span>
 );</pre>
           </div>
@@ -852,7 +852,7 @@ map.<span class="tok-f">addControl</span>(
           <div id="pane-cli" class="code-pane">
             <button class="copy-btn" data-copy="#code-cli">Copy</button>
 <pre id="code-cli" class="mono"><span class="tok-c"># Query remote static .txg archive directly (zero local download)</span>
-texspace txg --txg https://shards.texspace.dev/txg/v2 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
+texspace txg --txg https://shards.texspace.dev/txg/v3 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
 
 <span class="tok-c"># Or run locally on SQLite shards OR zero-SQLite mmap .txg (serve, batch, mcp, eval)</span>
 texspace batch --db data/txg_planet --input addresses.csv --output geocoded.csv --threads 0
@@ -1077,6 +1077,6 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=7"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=29"></script>
+  <script src="./assets/app.js?v=30"></script>
 </body>
 </html>

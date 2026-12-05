@@ -28,7 +28,7 @@ texspace txg --txg <PATH_OR_URL> --mode <MODE> [OPTIONS] [QUERY]
 
 | Flag | Default | Description |
 |---|---|---|
-| `--txg <SPEC>` | required | Local directory, single `.txg` file, or `https://...` base URL (e.g. `https://shards.texspace.dev/txg/v2`). |
+| `--txg <SPEC>` | required | Local directory, single `.txg` file, or `https://...` base URL (e.g. `https://shards.texspace.dev/txg/v3`). |
 | `--mode <MODE>` | `search` | `search` \| `verify` \| `autocomplete` \| `reverse` \| `timezone` \| `layer` \| `enrich` \| `nearby`. |
 | `--lat <F64>`, `--lon <F64>` | — | Target coordinate (`reverse`, `timezone`, `layer`, `enrich`, or coordinate `nearby`). |
 | `--focus-lat`, `--focus-lon` | — | Soft proximity focus bias. |
@@ -46,18 +46,18 @@ Examples:
 
 ```bash
 # Forward search (handles typos like "4865 Mision St")
-texspace txg --txg https://shards.texspace.dev/txg/v2 "4865 Mision St, San Francisco, CA 94112"
+texspace txg --txg https://shards.texspace.dev/txg/v3 "4865 Mision St, San Francisco, CA 94112"
 
 # Address verification
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode verify "4865 Mission St Apt 4B 94112 Oakland"
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode verify "4865 Mission St Apt 4B 94112 Oakland"
 
 # Parallel enrichment (reverse + timezone + custom polygon layers)
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode enrich \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode enrich \
   --lat 37.72047 --lon -122.43765 \
   --layers layers/us_states.txg,layers/world_countries.txg --json
 
 # Relational nearby search with a private overlay
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode nearby \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode nearby \
   --overlays ./stores.txg "stores within 5km of 2750 Middlefield Rd, Palo Alto, CA"
 ```
 

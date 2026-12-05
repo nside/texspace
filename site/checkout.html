@@ -23,8 +23,8 @@
   <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
-  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=26" />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=27" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=27" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
@@ -532,7 +532,7 @@ export function CheckoutForm() {
           <div class="faq-item">
             <h3>Can I self-host the static index on my own S3 or R2 bucket?</h3>
             <p>
-              Yes. Point <code>src="https://your-cdn.example.com/txg/v2"</code> (or a single regional shard like <code>us_ca.txg</code>) to any static bucket that supports HTTP Range requests and CORS. Zero compute required.
+              Yes. Point <code>src="https://your-cdn.example.com/txg/v3"</code> (or a single regional shard like <code>us_ca.txg</code>) to any static bucket that supports HTTP Range requests and CORS. Zero compute required.
             </p>
           </div>
           <div class="faq-item">
@@ -572,6 +572,6 @@ export function CheckoutForm() {
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/checkout.js?v=5"></script>
+  <script type="module" src="./assets/checkout.js?v=6"></script>
 </body>
 </html>

@@ -41,7 +41,7 @@ const map = new maplibregl.Map({
   zoom: 12,
 });
 
-const geocoder = new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+const geocoder = new TexspaceControl("https://shards.texspace.dev/txg/v3", {
   maplibre: maplibregl,
   placeholder: "Search any address, landmark, or coordinate...",
   proximity: true,
@@ -76,7 +76,7 @@ map.addControl(geocoder, "top-left");
   });
 
   map.addControl(
-    new TexspaceControl("https://shards.texspace.dev/txg/v2", { reverseOnClick: true }),
+    new TexspaceControl("https://shards.texspace.dev/txg/v3", { reverseOnClick: true }),
     "top-left"
   );
 </script>

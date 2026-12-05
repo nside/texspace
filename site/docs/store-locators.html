@@ -92,7 +92,7 @@
 <h2 id="quick-example-mount-private-locations--search-nearby">Quick Example: Mount Private Locations &amp; Search Nearby<a class="heading-anchor" href="#quick-example-mount-private-locations--search-nearby" aria-label="Link to Quick Example: Mount Private Locations &amp; Search Nearby">#</a></h2>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
 
 // 1. Load your private locations right in browser memory (no build step needed)
 geo.mountGeoJSON(&quot;acme&quot;, {
@@ -188,7 +188,7 @@ EV-02,Acme Palo Alto Superhub,charger,&quot;2750 Middlefield Rd, Palo Alto, CA&q
   --name acme_stores \
   --out acme_stores.txg</code></pre></div>
 <p>Then connect that hosted file when opening <code>texspace</code>:</p>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;, {
   overlays: [&quot;https://cdn.example.com/overlays/acme_stores.txg&quot;],
 });</code></pre></div>
 <p>Every column besides <code>lat</code>/<code>lon</code> is automatically preserved inside <code>result.properties</code>.</p>
@@ -254,6 +254,6 @@ EV-02,Acme Palo Alto Superhub,charger,&quot;2750 Middlefield Rd, Palo Alto, CA&q
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

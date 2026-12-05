@@ -87,7 +87,7 @@
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
 // Connects to the free public planet dataset (or your own S3/R2 bucket)
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
 
 // 1. Global search (automatically handles typos like &quot;4865 Mision St&quot;)
 const search = await geo.search(&quot;10 Downing Street, London, SW1A 2AA&quot;);
@@ -144,14 +144,14 @@ export function ShippingForm() {
 <h2 id="3-command-line-zero-local-download">3. Command Line (Zero Local Download)<a class="heading-anchor" href="#3-command-line-zero-local-download" aria-label="Link to 3. Command Line (Zero Local Download)">#</a></h2>
 <p>Install via Cargo (<code>cargo install texspace</code>) or download a pre-built binary from <a href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">GitHub Releases</a>:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Search globally with zero local dataset download
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode search &quot;4865 Mision St, San Francisco, CA 94112&quot;
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode search &quot;4865 Mision St, San Francisco, CA 94112&quot;
 
 # Enrich a coordinate with reverse address, timezone, state &amp; country
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode enrich \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode enrich \
   --lat 37.72047 --lon -122.43765 --layers layers/us_states.txg,layers/world_countries.txg
 
 # Plain-English nearby search
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode nearby \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode nearby \
   &quot;stations within 2km of 10 Downing Street, London&quot; --limit 5</code></pre></div>
 <h2 id="4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server<a class="heading-anchor" href="#4-self-hosted-sub-2ms-local-api-server" aria-label="Link to 4. Self-Hosted Sub-2ms Local API Server">#</a></h2>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull one region (or `planet --with-all`) and start the REST API
@@ -160,7 +160,7 @@ texspace serve --db data/us_ca --port 4000
 
 curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&amp;format=compact&quot;</code></pre></div>
 <h2 id="public-hosted-data--live-endpoints">Public Hosted Data &amp; Live Endpoints<a class="heading-anchor" href="#public-hosted-data--live-endpoints" aria-label="Link to Public Hosted Data &amp; Live Endpoints">#</a></h2>
-<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Resource</th><th>URL / Path</th><th>Notes</th></tr></thead><tbody><tr><td>Global Planet Archive (450M+ rooftops)</td><td><code>https://shards.texspace.dev/txg/v2</code></td><td>Free public CDN, CORS <code>*</code>, immutable</td></tr><tr><td>IANA Timezones (444 zones + DST)</td><td><code>tz.txg</code></td><td>Relative to base URL</td></tr><tr><td>US States + DC + PR Boundary Layer</td><td><code>layers/us_states.txg</code></td><td>Ready-to-use <code>enrich()</code> / <code>lookupLayer()</code> layer</td></tr><tr><td>World Countries Boundary Layer</td><td><code>layers/world_countries.txg</code></td><td>172 countries ready for <code>enrich()</code> / <code>lookupLayer()</code></td></tr><tr><td>Hosted REST API &amp; GeoIP</td><td><code>https://api.texspace.dev</code></td><td><code>/v1/search</code>, <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/openapi.json</code>, <code>/llms.txt</code></td></tr></tbody></table></div>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Resource</th><th>URL / Path</th><th>Notes</th></tr></thead><tbody><tr><td>Global Planet Archive (450M+ rooftops)</td><td><code>https://shards.texspace.dev/txg/v3</code></td><td>Free public CDN, CORS <code>*</code>, immutable</td></tr><tr><td>IANA Timezones (444 zones + DST)</td><td><code>tz.txg</code></td><td>Relative to base URL</td></tr><tr><td>US States + DC + PR Boundary Layer</td><td><code>layers/us_states.txg</code></td><td>Ready-to-use <code>enrich()</code> / <code>lookupLayer()</code> layer</td></tr><tr><td>World Countries Boundary Layer</td><td><code>layers/world_countries.txg</code></td><td>172 countries ready for <code>enrich()</code> / <code>lookupLayer()</code></td></tr><tr><td>Hosted REST API &amp; GeoIP</td><td><code>https://api.texspace.dev</code></td><td><code>/v1/search</code>, <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/openapi.json</code>, <code>/llms.txt</code></td></tr></tbody></table></div>
 <h2 id="next-steps">Next Steps<a class="heading-anchor" href="#next-steps" aria-label="Link to Next Steps">#</a></h2>
 <ul>
 <li><a href="/docs/checkout-autocomplete">Checkout &amp; Address Verification</a></li>
@@ -209,6 +209,6 @@ curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&a
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

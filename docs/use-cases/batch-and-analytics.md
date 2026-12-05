@@ -34,7 +34,7 @@ To embed client-side batch geocoding inside your own admin dashboard or web app:
 ```ts
 import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 
 const addresses = [
   "2750 Middlefield Rd, Palo Alto, CA 94306",

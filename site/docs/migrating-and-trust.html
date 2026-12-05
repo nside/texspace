@@ -108,7 +108,7 @@ import maplibregl from &quot;maplibre-gl&quot;;
 import { TexspaceControl } from &quot;texspace/maplibre&quot;;
 
 map.addControl(
-  new TexspaceControl(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+  new TexspaceControl(&quot;https://shards.texspace.dev/txg/v3&quot;, {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -128,7 +128,7 @@ texspace pack-layer -i territories.geojson --name territories --id-prop zone_id 
 
 # Upload territories.txg to S3/R2, then enrich coordinates in parallel (zero PostGIS server)</code></pre></div>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
 const res = await geo.enrich(37.43296, -122.1291, {
   reverse: true,
   timezone: true,
@@ -151,7 +151,7 @@ const res = await geo.enrich(37.43296, -122.1291, {
 </ul>
 <h3 id="should-we-depend-on-shardstexspacedev-in-production-or-host-the-files-ourselves">Should we depend on <code>shards.texspace.dev</code> in production, or host the files ourselves?<a class="heading-anchor" href="#should-we-depend-on-shardstexspacedev-in-production-or-host-the-files-ourselves" aria-label="Link to Should we depend on shards.texspace.dev in production, or host the files ourselves?">#</a></h3>
 <ul>
-<li><strong>Prototypes, dev environments &amp; low/medium traffic:</strong> <code>https://shards.texspace.dev/txg/v2</code> is free, CORS-enabled, and cached on Cloudflare&#x27;s global edge network.</li>
+<li><strong>Prototypes, dev environments &amp; low/medium traffic:</strong> <code>https://shards.texspace.dev/txg/v3</code> is free, CORS-enabled, and cached on Cloudflare&#x27;s global edge network.</li>
 <li><strong>High-volume or SLA-critical production (recommended):</strong> Mirror the immutable <strong>9.2 GB</strong> static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. <code>us_ca.txg</code> is ~350 MB). On Cloudflare R2, hosting the entire planet costs <strong>~$0.14/month</strong> with <strong>$0 egress fees</strong>, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See <a href="/docs/hosting-and-deployment">Hosting, Caching &amp; Self-Hosting</a> for exact CORS headers and Cloudflare Worker R2 bindings.</li>
 </ul>
 <h3 id="how-fresh-is-the-geographic-data">How fresh is the geographic data?<a class="heading-anchor" href="#how-fresh-is-the-geographic-data" aria-label="Link to How fresh is the geographic data?">#</a></h3>
@@ -213,6 +213,6 @@ const res = await geo.enrich(37.43296, -122.1291, {
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

@@ -80,7 +80,7 @@
         <div class="docs-eyebrow">Guide · Production Operations</div>
         <h1>Hosting, Caching &amp; Self-Hosting</h1>
 <div class="docs-hero-bar"><a class="docs-proto-btn" href="https://nside.github.io/texspace/" target="_blank" rel="noopener"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Zero-Server Static Prototype</span><span aria-hidden="true">&nearr;</span></a></div>
-<p>You can start shipping immediately against the free public CDN (<code>https://shards.texspace.dev/txg/v2</code>) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:</p>
+<p>You can start shipping immediately against the free public CDN (<code>https://shards.texspace.dev/txg/v3</code>) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:</p>
 <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Deployment Model</th><th>Infrastructure Needed</th><th>Typical Latency</th><th style="text-align:right">Monthly Cost</th><th>Best For</th></tr></thead><tbody><tr><td><strong>1. Static Storage / CDN</strong></td><td>S3, Cloudflare R2, GCS, or GitHub Pages</td><td><code>40–150 ms</code> warm</td><td style="text-align:right"><strong>~$0–$2/mo</strong></td><td>Checkout forms, MapLibre maps, store locators, client-side CSV</td></tr><tr><td><strong>2. Edge API (Cloudflare Workers)</strong></td><td>Worker + R2 bucket binding</td><td><code>15–60 ms</code></td><td style="text-align:right"><strong>~$5/mo</strong></td><td>Zero-egress global REST geocoding API at the edge</td></tr><tr><td><strong>3. Self-Hosted Server (<code>texspace serve</code>)</strong></td><td>Single NVMe VPS (4–16 GB RAM)</td><td><strong><code>1–24 ms</code> p50</strong></td><td style="text-align:right"><strong>~$10–$35/mo</strong></td><td>High-throughput <code>/v1/batch</code>, offline GeoIP, AI MCP agents, strict VPCs</td></tr></tbody></table></div>
 <hr />
 <h2 id="1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)<a class="heading-anchor" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy" aria-label="Link to 1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)">#</a></h2>
@@ -110,7 +110,7 @@ texspace pack-overlay -i stores.csv --name stores -o data/txg_v2/overlays/stores
 <ol>
 <li><strong>In-flight deduplication:</strong> Concurrent queries requesting the same byte range share a single network fetch.</li>
 <li><strong>In-memory LRU (24 MB):</strong> Works everywhere, including Safari Private Mode and Node.js.</li>
-<li><strong>Browser / Worker Cache API (<code>caches.open(&quot;texspace-txg-v2&quot;)</code>):</strong> Survives page reloads so returning visitors skip cold boot entirely.</li>
+<li><strong>Browser / Worker Cache API (<code>caches.open(&quot;texspace-txg-v3&quot;)</code>):</strong> Survives page reloads so returning visitors skip cold boot entirely.</li>
 </ol>
 <p>Call <code>geo.prefetch(lat, lon)</code> on page load (or <code>geo.warm(...)</code> during idle time) so the first user keystroke responds immediately:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>await geo.prefetch(37.7749, -122.4194);
@@ -129,7 +129,7 @@ let cachedGeo: Promise&lt;Texspace&gt; | null = null;
 
 function getGeo(env: Env) {
   if (!cachedGeo) {
-    cachedGeo = Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+    cachedGeo = Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;, {
       wasm: wasmModule,
       transport: r2BucketTransport(env.TXG_BUCKET, &quot;txg/v2&quot;),
       cache: false,
@@ -232,6 +232,6 @@ systemctl reload texspace</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

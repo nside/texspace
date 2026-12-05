@@ -87,7 +87,7 @@
 <h3 id="factory-methods">Factory Methods<a class="heading-anchor" href="#factory-methods" aria-label="Link to Factory Methods">#</a></h3>
 <h4 id="texspaceopenbaseurl-options"><code>Texspace.open(baseUrl, options?)</code><a class="heading-anchor" href="#texspaceopenbaseurl-options" aria-label="Link to Texspace.open(baseUrl, options?)">#</a></h4>
 <p>Opens a routed multi-shard planet archive anchored at <code>router.txg</code>.</p>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;, {
   routerPath: &quot;router.txg&quot;,     // default
   cache: &quot;auto&quot;,                // &quot;auto&quot; | false | custom Cache API namespace
   overlays: [],                 // static TXGO archive paths or absolute https:// URLs
@@ -98,7 +98,7 @@
   cf: undefined,                // optional Cloudflare Workers `fetch(..., { cf })`
 });</code></pre></div>
 <h4 id="texspaceopenshardshardurl-options"><code>Texspace.openShard(shardUrl, options?)</code><a class="heading-anchor" href="#texspaceopenshardshardurl-options" aria-label="Link to Texspace.openShard(shardUrl, options?)">#</a></h4>
-<p>Opens a standalone single <code>.txg</code> regional shard directly (e.g. <code>&quot;https://shards.texspace.dev/txg/v2/shards/us_ca.txg&quot;</code>), bypassing <code>router.txg</code>. Accepts the same <code>OpenOptions</code>.</p>
+<p>Opens a standalone single <code>.txg</code> regional shard directly (e.g. <code>&quot;https://shards.texspace.dev/txg/v3/shards/us_ca.txg&quot;</code>), bypassing <code>router.txg</code>. Accepts the same <code>OpenOptions</code>.</p>
 <hr />
 <h3 id="core-geocoding-methods">Core Geocoding Methods<a class="heading-anchor" href="#core-geocoding-methods" aria-label="Link to Core Geocoding Methods">#</a></h3>
 <h4 id="geosearchquery-options---promisetxgsearchresponse"><code>geo.search(query, options?) -&gt; Promise&lt;TxgSearchResponse&gt;</code><a class="heading-anchor" href="#geosearchquery-options---promisetxgsearchresponse" aria-label="Link to geo.search(query, options?) -&gt; Promise&lt;TxgSearchResponse&gt;">#</a></h4>
@@ -304,6 +304,6 @@ sf.free();</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

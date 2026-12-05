@@ -87,7 +87,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Queries 450M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 
 const uk   = await geo.search("10 Dwoning Street, London"); // typo-tolerant
 const ver  = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
@@ -114,7 +114,7 @@ Drop-in checkout form autofill (`<texspace-address-input>` / `<TexspaceAddressIn
 ```js
 // MapLibre GL JS drop-in geocoder (see examples/maplibre-pmtiles/)
 import { TexspaceControl } from "texspace/maplibre";
-map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v2", { reverseOnClick: true }), "top-left");
+map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v3", { reverseOnClick: true }), "top-left");
 ```
 
 ### 2. CLI, Local HTTP Server, Bulk CSV & MCP
@@ -129,7 +129,7 @@ Query remote `.txg` archives immediately, or point `serve`, `batch`, and `mcp` a
 
 ```bash
 # Query global static archive over HTTP Range (zero download)
-texspace txg --txg https://shards.texspace.dev/txg/v2 "4865 Mision St, San Francisco, CA 94112"
+texspace txg --txg https://shards.texspace.dev/txg/v3 "4865 Mision St, San Francisco, CA 94112"
 
 # Pack custom polygon layers (TXGL) or private site overlays (TXGO) into static files
 texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg

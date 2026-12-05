@@ -91,6 +91,13 @@ def main() -> None:
     prefix = args.prefix.strip("/")
     files: list[tuple[Path, str]] = [(f, f"{prefix}/shards/{f.name}") for f in shard_files]
     files.append((router, f"{prefix}/router.txg"))
+    tz_file = args.src / "tz.txg"
+    if tz_file.exists():
+        files.append((tz_file, f"{prefix}/tz.txg"))
+    layers_dir = args.src / "layers"
+    if layers_dir.is_dir():
+        for lf in sorted(layers_dir.glob("*.txg")):
+            files.append((lf, f"{prefix}/layers/{lf.name}"))
 
     total_bytes = sum(p.stat().st_size for p, _ in files)
     print(f"Prepared {len(files)} TXG objects ({total_bytes / 1e9:.2f} GB) -> s3://{bucket}/{prefix}/")
@@ -127,8 +134,10 @@ def main() -> None:
                 )
 
     # Write & upload lightweight manifest.json
+    magic = router.read_bytes()[:4]
+    fmt = "txg-v3" if magic == b"TXR3" else "txg-v2"
     manifest = {
-        "format": "txg-v2",
+        "format": fmt,
         "prefix": prefix,
         "base_url": f"{public_url}/{prefix}",
         "router": {
@@ -144,6 +153,15 @@ def main() -> None:
                 "sha256": sha256_file(f),
             }
             for f in shard_files
+        ],
+        "sidecars": [
+            {
+                "path": rel,
+                "bytes": p.stat().st_size,
+                "sha256": sha256_file(p),
+            }
+            for p, key in files
+            if (rel := key[len(prefix) + 1 :]) not in ("router.txg",) and not rel.startswith("shards/")
         ],
         "total_bytes": total_bytes,
     }

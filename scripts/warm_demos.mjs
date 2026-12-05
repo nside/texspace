@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Keep ALL texspace serverless demo examples warm in Cloudflare's edge/upper-tier CDN cache
- * (`https://shards.texspace.dev/txg/v2`) and optionally warm `https://api.texspace.dev` + static WASM assets.
+ * (`https://shards.texspace.dev/txg/v3`) and optionally warm `https://api.texspace.dev` + static WASM assets.
  *
  * Covers every interactive prototype & docs sandbox on `texspace.dev`:
  *   - `/` (TXG workbench, API Search, Verify, Reverse, GeoIP, Timezone)
@@ -31,7 +31,7 @@ for (const raw of process.argv.slice(2)) {
   }
 }
 
-const BASE_URL = (args.get("base-url") || "https://shards.texspace.dev/txg/v2").replace(/\/+$/, "");
+const BASE_URL = (args.get("base-url") || "https://shards.texspace.dev/txg/v3").replace(/\/+$/, "");
 const API_BASE = (args.get("api-base") || "https://api.texspace.dev").replace(/\/+$/, "");
 const SITE_URL = (args.get("site-url") || "https://texspace.dev").replace(/\/+$/, "");
 const MODE = args.get("mode") || "full";
@@ -51,6 +51,12 @@ const QUICK_SEARCH_DEMOS = [
   { q: "10 Dwoning Street, London", expect: "london" },
   { q: "California", expect: "california" },
   { q: "France", expect: "france" },
+  { q: "Paris", expect: "paris" },
+  { q: "London", expect: "london" },
+  { q: "New York", expect: "new york" },
+  { q: "Berlin", expect: "berlin" },
+  { q: "Tokyo", expect: "" },
+  { q: "Chicago", expect: "chicago" },
   { q: "YUL", expect: "trudeau" },
   { q: "H3B 2Y5", expect: "h3b2y5" },
 ];
@@ -122,8 +128,8 @@ const TZ_DEMOS = [
 // Static manifests & WASM assets
 const STATIC_ASSET_URLS = [
   "https://shards.texspace.dev/mobile/latest.json",
-  `${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=26`,
-  `${SITE_URL}/wasm/texspace_wasm.js?v=26`,
+  `${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=27`,
+  `${SITE_URL}/wasm/texspace_wasm.js?v=27`,
   `${SITE_URL}/wasm/sf_city.txw.zst`,
 ];
 
@@ -194,7 +200,7 @@ const geo = await Texspace.open(BASE_URL, {
 });
 
 const t0 = performance.now();
-console.log(`Warming TXG v2 demos (${MODE}) against ${BASE_URL}...`);
+console.log(`Warming TXG v3 demos (${MODE}) against ${BASE_URL}...`);
 
 // 1. Initial map mount prefetch (SF viewport)
 try {

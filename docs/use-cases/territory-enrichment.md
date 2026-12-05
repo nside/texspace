@@ -56,7 +56,7 @@ Use `geo.enrich()` to fetch the street address, local timezone, and matches acro
 ```ts
 import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 
 const profile = await geo.enrich(37.72047, -122.43765, {
   reverse: true,
@@ -100,7 +100,7 @@ if (match.count > 0) {
 
 ## Ready-to-Use Public Boundary Layers
 
-You can start testing `geo.lookupLayer()` and `geo.enrich()` right away with these hosted public boundary layers (relative to `https://shards.texspace.dev/txg/v2`):
+You can start testing `geo.lookupLayer()` and `geo.enrich()` right away with these hosted public boundary layers (relative to `https://shards.texspace.dev/txg/v3`):
 
 | Layer Path | Coverage | File Size |
 |---|---|---:|
@@ -114,7 +114,7 @@ Test any boundary file or parallel enrichment straight from your terminal:
 
 ```bash
 texspace txg \
-  --txg https://shards.texspace.dev/txg/v2 \
+  --txg https://shards.texspace.dev/txg/v3 \
   --mode enrich \
   --lat 37.72047 --lon -122.43765 \
   --layers layers/us_states.txg,layers/world_countries.txg \

@@ -101,7 +101,7 @@ const map = new maplibregl.Map({
   zoom: 12,
 });
 
-const geocoder = new TexspaceControl(&quot;https://shards.texspace.dev/txg/v2&quot;, {
+const geocoder = new TexspaceControl(&quot;https://shards.texspace.dev/txg/v3&quot;, {
   maplibre: maplibregl,
   placeholder: &quot;Search any address, landmark, or coordinate...&quot;,
   proximity: true,
@@ -131,7 +131,7 @@ map.addControl(geocoder, &quot;top-left&quot;);</code></pre></div></div><div cla
   });
 
   map.addControl(
-    new TexspaceControl(&quot;https://shards.texspace.dev/txg/v2&quot;, { reverseOnClick: true }),
+    new TexspaceControl(&quot;https://shards.texspace.dev/txg/v3&quot;, { reverseOnClick: true }),
     &quot;top-left&quot;
   );
 &lt;/script&gt;</code></pre></div></div></div>
@@ -200,6 +200,6 @@ client.warm([&quot;10 Downing Street, London, SW1A 2AA&quot;, &quot;4865 Mission
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=4"></script>
+  <script type="module" src="/assets/docs.js?v=5"></script>
 </body>
 </html>

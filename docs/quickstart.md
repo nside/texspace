@@ -24,7 +24,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Connects to the free public planet dataset (or your own S3/R2 bucket)
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 
 // 1. Global search (automatically handles typos like "4865 Mision St")
 const search = await geo.search("10 Downing Street, London, SW1A 2AA");
@@ -98,14 +98,14 @@ Install via Cargo (`cargo install texspace`) or download a pre-built binary from
 
 ```bash
 # Search globally with zero local dataset download
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode search "4865 Mision St, San Francisco, CA 94112"
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode search "4865 Mision St, San Francisco, CA 94112"
 
 # Enrich a coordinate with reverse address, timezone, state & country
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode enrich \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode enrich \
   --lat 37.72047 --lon -122.43765 --layers layers/us_states.txg,layers/world_countries.txg
 
 # Plain-English nearby search
-texspace txg --txg https://shards.texspace.dev/txg/v2 --mode nearby \
+texspace txg --txg https://shards.texspace.dev/txg/v3 --mode nearby \
   "stations within 2km of 10 Downing Street, London" --limit 5
 ```
 
@@ -123,7 +123,7 @@ curl "http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&format
 
 | Resource | URL / Path | Notes |
 |---|---|---|
-| Global Planet Archive (450M+ rooftops) | `https://shards.texspace.dev/txg/v2` | Free public CDN, CORS `*`, immutable |
+| Global Planet Archive (450M+ rooftops) | `https://shards.texspace.dev/txg/v3` | Free public CDN, CORS `*`, immutable |
 | IANA Timezones (444 zones + DST) | `tz.txg` | Relative to base URL |
 | US States + DC + PR Boundary Layer | `layers/us_states.txg` | Ready-to-use `enrich()` / `lookupLayer()` layer |
 | World Countries Boundary Layer | `layers/world_countries.txg` | 172 countries ready for `enrich()` / `lookupLayer()` |

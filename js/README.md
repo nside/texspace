@@ -21,7 +21,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Zero servers — fetches only the compressed blocks needed via HTTP 206 Range
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 
 // Forward search (with pure-Rust bounded Damerau-Levenshtein typo tolerance)
 const hits = await geo.search("4865 Mision St, San Francisco, CA 94112");
@@ -90,7 +90,7 @@ const nearby = await geo.nearby({
 
 ### Prefetching, Background `warm()` & Persistent Browser Cache
 
-In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v2")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
+In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v3")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
 
 ```ts
 await geo.prefetch(37.7749, -122.4194); // warms router.txg + us_ca.txg root & macro polygons
@@ -162,7 +162,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v3", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -185,7 +185,7 @@ import wasmModule from "texspace/wasm/texspace_wasm_bg.wasm";
 
 export default {
   async fetch(request: Request, env: Env) {
-    const geo = await Texspace.open("https://shards.texspace.dev/txg/v2", {
+    const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
       wasm: wasmModule,
       transport: r2BucketTransport(env.TXG_BUCKET, "txg/v2"),
     });

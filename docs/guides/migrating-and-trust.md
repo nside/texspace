@@ -65,7 +65,7 @@ import maplibregl from "maplibre-gl";
 import { TexspaceControl } from "texspace/maplibre";
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v3", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -100,7 +100,7 @@ texspace pack-layer -i territories.geojson --name territories --id-prop zone_id 
 
 ```ts
 import { Texspace } from "texspace";
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
 const res = await geo.enrich(37.43296, -122.1291, {
   reverse: true,
   timezone: true,
@@ -132,7 +132,7 @@ Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overtu
 
 ### Should we depend on `shards.texspace.dev` in production, or host the files ourselves?
 
-- **Prototypes, dev environments & low/medium traffic:** `https://shards.texspace.dev/txg/v2` is free, CORS-enabled, and cached on Cloudflare's global edge network.
+- **Prototypes, dev environments & low/medium traffic:** `https://shards.texspace.dev/txg/v3` is free, CORS-enabled, and cached on Cloudflare's global edge network.
 - **High-volume or SLA-critical production (recommended):** Mirror the immutable **9.2 GB** static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. `us_ca.txg` is ~350 MB). On Cloudflare R2, hosting the entire planet costs **~$0.14/month** with **$0 egress fees**, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See [Hosting, Caching & Self-Hosting](deployment-and-self-hosting.md) for exact CORS headers and Cloudflare Worker R2 bindings.
 
 ### How fresh is the geographic data?

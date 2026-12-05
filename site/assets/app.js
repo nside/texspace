@@ -268,7 +268,7 @@
         { label: 'H3 Hex', val: '8928308280fffff' },
         { label: 'Reverse SF', val: '37.7485, -122.5020' },
       ],
-      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v2/router.txg → 128 shards · 0 API calls`,
+      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v3/router.txg → 128 shards · 0 API calls`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) => {
         const hit = d?.results?.[0];
@@ -508,8 +508,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=26', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=26', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=27', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=27', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -580,7 +580,7 @@
       }
     }
 
-    const TXG_CACHE_NAME = 'texspace-txg-v2';
+    const TXG_CACHE_NAME = 'texspace-txg-v3';
 
     function getTxgBrowserCache() {
       if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
@@ -602,7 +602,7 @@
     }
 
     function fetchTxgRange(r) {
-      const baseUrl = 'https://shards.texspace.dev/txg/v2';
+      const baseUrl = 'https://shards.texspace.dev/txg/v3';
       const end = r.offset + r.len - 1;
       const url = `${baseUrl}/${r.path}`;
       const cacheKey = `${url}?txg_range=${r.offset}-${end}`;

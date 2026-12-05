@@ -255,31 +255,63 @@ pub(super) fn route_query_shards(
             }
         }
 
-        // Case B: Standalone major country/region/city (`"France"`, `"London"`, `"San Francisco"`)
-        // present in `router.top_admins` with high prominence (`pop_q8 >= 200` and no focus conflict)
-        // -> 0 extra router RTTs!
-        if tokens.len() <= 3 && focus_pt.is_none() {
+        // Case B: Standalone major country/region/city (`"France"`, `"Paris"`, `"London"`,
+        // `"San Francisco"`) present in `router.top_admins` with high prominence (`pop_q8 >= 200`)
+        // -> 0 extra router RTTs! Deduplicates overlapping shard borders (< 150 km from centroid)
+        // so `"paris"` opens ONLY `fr_idf` (never dragging in `fr_north`'s 1.5 MB polygons),
+        // while preserving distinct homonyms (> 150 km apart) and nearby `focus_pt` matches.
+        if tokens.len() <= 3 {
             if let Some(full_sc) = spans
                 .iter()
                 .find(|sc| sc.len == tokens.len() && is_admin_prominence_span(sc))
             {
                 let hits = router.find_boot_admins(&full_sc.raw_norm);
                 if let Some(best) = hits.first() {
-                    if best.pop_q8 >= 200 && best.layer <= 3 {
+                    let allow_boot = if focus_pt.is_none() {
+                        best.pop_q8 >= 200 && best.layer <= 3
+                    } else {
+                        // With visitor GeoIP focus active, still take the 0-RTT boot fast path for
+                        // major global countries/states/capitals (`pop_q8 >= 225`) — e.g. `"paris"`,
+                        // `"london"`, `"tokyo"`, `"new york"`, `"france"`, `"california"` — unless
+                        // there is a local homonym near `focus_pt`.
+                        best.pop_q8 >= 225 && best.layer <= 3
+                    };
+                    if allow_boot {
                         let mut cands: Vec<u16> = Vec::new();
+                        let mut cand_pts: Vec<(f64, f64)> = Vec::new();
                         if let Some(cs) = pick_shard_for_point(&router.shards, best.lat, best.lon) {
                             if let Some(ci) =
                                 router.shards.iter().position(|x| x.rel_path == cs.rel_path)
                             {
                                 if hits.iter().any(|h| h.shard_idx == ci as u16) {
                                     cands.push(ci as u16);
+                                    cand_pts.push((best.lat, best.lon));
                                 }
                             }
                         }
                         for h in hits {
                             if h.pop_q8 + 12 >= best.pop_q8 && !cands.contains(&h.shard_idx) {
-                                cands.push(h.shard_idx);
-                                if cands.len() >= 2 {
+                                let dup_border = cand_pts.iter().any(|&(la, lo)| {
+                                    haversine_meters(h.lat, h.lon, la, lo) < 150_000.0
+                                });
+                                if !dup_border {
+                                    cands.push(h.shard_idx);
+                                    cand_pts.push((h.lat, h.lon));
+                                    if cands.len() >= 2 {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some((fla, flo)) = focus_pt {
+                            // If a boot admin homonym sits within 250 km of the visitor's focus
+                            // (e.g. searching `"paris"` from near Paris, TX or `"london"` from
+                            // London, ON), include its shard too so local preference works.
+                            for h in hits {
+                                if !cands.contains(&h.shard_idx)
+                                    && haversine_meters(h.lat, h.lon, fla, flo) <= 250_000.0
+                                {
+                                    cands.push(h.shard_idx);
                                     break;
                                 }
                             }
@@ -624,6 +656,7 @@ pub(super) fn route_query_shards(
     let mut shard_weight: Vec<f64> = vec![0.0; n];
     let mut shard_has_postal: Vec<bool> = vec![false; n];
     let mut seen_routed_texts: HashSet<String> = HashSet::with_capacity(spans.len());
+    let mut standalone_center_sid: Option<usize> = None;
 
     for sc in spans {
         if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm) {
@@ -774,6 +807,7 @@ pub(super) fn route_query_shards(
                 });
                 let total_admin_shards = top.len();
                 let top_pop = top[0].1;
+                let top_layer = top[0].2;
                 let center_sid = if (is_standalone_span && (top[0].2 <= 3 || top[0].2 == 10))
                     || (!is_standalone_span && top[0].1 >= 190 && top[0].2 <= 3 && total_admin_shards <= 8)
                 {
@@ -805,6 +839,9 @@ pub(super) fn route_query_shards(
                     if let Some(csid) = center_sid {
                         if best_by_shard.contains_key(&csid) {
                             shard_weight[csid] += 0.85;
+                            if is_standalone_span && top_pop >= 190 && top_layer <= 3 {
+                                standalone_center_sid = Some(csid);
+                            }
                         }
                     }
                 }
@@ -885,26 +922,32 @@ pub(super) fn route_query_shards(
             (i, cov, shard_weight[i] + prox)
         })
         .collect();
+    let score_of = |r: &(usize, u32, f64)| (r.1 as f64) * 1.15 + r.2;
     // Rank by weighted score + coverage together so a single lucky noisy POI on another continent
     // cannot beat a shard with matching postcode + city + country!
     ranked.sort_by(|a, b| {
-        let sa = (a.1 as f64) * 1.15 + a.2;
-        let sb = (b.1 as f64) * 1.15 + b.2;
+        let sa = score_of(a);
+        let sb = score_of(b);
         sb.total_cmp(&sa)
             .then_with(|| b.1.cmp(&a.1))
             .then_with(|| a.0.cmp(&b.0))
     });
 
-    let take_n = if ranked.len() >= 2
+    let is_dominant_standalone_admin = standalone_center_sid.is_some_and(|csid| {
+        ranked.len() >= 2
+            && ranked[0].0 == csid
+            && ranked[0].1 >= ranked[1].1
+            && score_of(&ranked[0]) - score_of(&ranked[1]) >= 0.70
+    });
+    let take_n = if (ranked.len() >= 2
         && ranked[0].1 > ranked[1].1
-        && ranked[0].2 >= ranked[1].2
+        && ranked[0].2 >= ranked[1].2)
+        || is_dominant_standalone_admin
     {
         1
     } else if ranked.len() >= 3
         && ranked[2].1 >= ranked[0].1
-        && ((ranked[0].1 as f64) * 1.15 + ranked[0].2)
-            - ((ranked[2].1 as f64) * 1.15 + ranked[2].2)
-            < 1.0
+        && score_of(&ranked[0]) - score_of(&ranked[2]) < 1.0
     {
         3
     } else {

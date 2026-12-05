@@ -36,7 +36,7 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "13"
 CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "4"
+JS_DOCS_VER = "5"
 SEARCH_INDEX_VER = "3"
 
 BANNED_PREAMBLE_JARGON = [
@@ -1211,12 +1211,12 @@ def write_docs_llms_txt() -> None:
         "",
         "## Quick Install & Serverless Entrypoints",
         "- `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)",
-        "  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v2')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`",
+        "  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v3')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`",
         "  - `texspace/element`: `<texspace-address-input verify>` drop-in checkout Web Component (auto-fills sibling `<form>` inputs)",
         "  - `texspace/react`: `<TexspaceAddressInput />` & `useTexspace()` (SSR-safe)",
         "  - `texspace/maplibre`: `TexspaceControl` drop-in MapLibre GL JS search & click-to-reverse control",
         "- `cargo install texspace`: CLI (`txg`, `pack-layer`, `pack-overlay`, `pull`, `update`, `batch`, `serve`, `mcp`)",
-        "- Public static planet CDN: `https://shards.texspace.dev/txg/v2` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)",
+        "- Public static planet CDN: `https://shards.texspace.dev/txg/v3` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)",
         "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
         "",
         "## Live Working Prototypes (Zero Servers)",
