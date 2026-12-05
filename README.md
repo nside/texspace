@@ -1,8 +1,8 @@
 # texspace
 
-**Serverless planet-scale geocoding.** Query 450M global rooftops directly from **8.8 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
+**Serverless planet-scale geocoding.** Query 450M global rooftops directly from **9.2 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
 
-Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, GeoNames, and public cadastre parcels.
+Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, Wikidata (CC0), and public cadastre parcels.
 
 - **Developer Documentation & Interactive Sandboxes:** [texspace.dev/docs](https://texspace.dev/docs) · In-repo docs: [`docs/README.md`](docs/README.md)
 - **Live Working Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
@@ -56,7 +56,7 @@ texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg
 texspace pack-overlay -i stores.csv --name stores -o stores.txg
 ```
 
-> **Verified Serverless Benchmarks (8.80 GB `.txg` v2, 0 servers):** **94.1% Top-1 / 95.7% Top-3** (`14.3 m` median, `0.0%` misses, p50 `255 KB` / `4 RTTs` warm) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), and **71.8% GH6** on MESSY STREETS Table 4 — see [`eval/txg_benchmark_report.md`](eval/txg_benchmark_report.md).
+> **Verified Serverless Benchmarks (9.2 GB `.txg` v2, 0 servers):** **94.5% Top-1 / 95.9% Top-3** (`15.6 m` median, `0.0%` misses, p50 `255 KB` / `4 RTTs` warm) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, HERE v7 `90.9%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), **96.5%** focused / **57.9%** unfocused 12-char autocomplete (tying HERE v7 at `10.6 ms` p50), and **72.3% GH6** on MESSY STREETS Table 4 — see [`eval/COMPETITOR_SCORECARD.md`](eval/COMPETITOR_SCORECARD.md).
 
 ## Developer Documentation
 
@@ -259,19 +259,21 @@ cargo test --offline
 texspace audit --db data/global --check
 ```
 
-Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](scripts/) (`scripts/bench_global.py`, `scripts/bench_geocoders.py`, `scripts/build_third_party_global_eval.py`). On the strictly untouched 440-query, 9-country, 5-continent third-party civic holdout (`eval/third_party_global_holdout.json`, sourced exclusively from independent municipal/national open-data portals with zero Overture/OSM/OpenAddresses/GeoNames sampling and zero country bias):
+Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](scripts/) (`scripts/bench_global.py`, `scripts/bench_geocoders.py`, `scripts/eval_scorecard.py`). On the strictly untouched 440-query, 9-country, 5-continent third-party civic holdout (`eval/third_party_global_holdout.json`, sourced exclusively from independent municipal/national open-data portals with zero Overture/OSM/OpenAddresses sampling and zero country bias):
 
-- **`texspace` ($0, offline):** `95.2%` Top-1, `96.6%` Top-3, `12.7 m` median error (`46.8%` ≤10 m, `89.3%` ≤100 m, `104.8 m` P90, `262.5 m` P95), ECE `0.033`, Brier `0.039`, `24.2 ms` p50.
-- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 1.0000`, `11` vs `10` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
-- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.6 pp, `15` vs `8`, `p = 0.21`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
-- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +7.7 pp, `p = 1.41e-7`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
-- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.6 pp, `p = 3.26e-19`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
+- **`texspace` ($0, offline):** `95.5%` Top-1, `96.6%` Top-3, `13.6 m` median error (`45.2%` ≤10 m, `89.1%` ≤100 m, `111.4 m` P90, `221.4 m` P95), ECE `0.017`, Brier `0.039`, `18.6 ms` p50.
+- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 0.82`, `11` vs `9` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
+- **`texspace` TXG v2 ($0, 9.2 GB CDN):** `94.5%` Top-1, `95.9%` Top-3, `15.6 m` median error, ECE `0.038`, `32.3 ms` p50.
+- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.9 pp, `15` vs `7`, `p = 0.13`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
+- **HERE v7 ($830/1M):** `90.9%` Top-1 (`texspace` +4.6 pp, `28` vs `8`, `p = 0.0012`), `91.1%` Top-3, `14.6 m` median error, ECE `0.050`, `173.3 ms` p50.
+- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +8.0 pp, `p = 3.11e-8`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
+- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.9 pp, `p = 4.70e-20`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
 
-Full 6-provider results (including Photon) and reproduction commands live in [`eval/third_party_global_holdout_report.md`](eval/third_party_global_holdout_report.md).
+Across our full 7-suite [`eval/COMPETITOR_SCORECARD.md`](eval/COMPETITOR_SCORECARD.md), `texspace` also achieves **`100.0%` ≤150 m (`3.3 m` median)** on Global Reverse Geocoding (vs. HERE `4.6 m`, ArcGIS `4.7 m`, Google `10.0 m`), **`93.0%` / `94.7%`** focused autocomplete (`96.5%` TXG v2 @ 12 chars, tying HERE v7), **`57.9%`** unfocused 12-char autocomplete (TXG v2, tying HERE v7 at `10.6 ms` p50), **`79.3%`** on the 319-query Non-Address Holdout (beats ArcGIS `77.4%` and HERE `66.8%`, `100.0%` neighborhoods, `98.0%` intersections), **`94.0%`** on Viewport-Focused Local Geocoding, and **`39.2%` Recall@15 / `100%` radius invariant** on Nearby Search.
 
-We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `98.8%` GH1, `94.5%` GH4, `75.9%` GH6 (median `37.1 m`; full 10,000 Gold: `76.39%` GH6, `95.21%` GH4, `87.9%` ≤1 km), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — and beating Pelias by `+11.1 pp` on Gold high-divergence (`70.5%` vs `59.4%`) and `+14.4 pp` on Silver high-divergence (`71.4%` vs `57.0%`). See [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
+We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `99.6%` GH1, `95.5%` GH4, `76.5%` GH6 (median `36.6 m`), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — see [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
 
 ## License & data attribution
 
 - Source code: licensed under the [MIT License](LICENSE).
-- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, cadastral, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), GeoNames (CC-BY-4.0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).
+- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, cadastral, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), Wikidata (CC0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).

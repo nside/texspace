@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Serverless Planet-Scale Geocoding</title>
-  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 450M global rooftops directly from 8.8 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
+  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 450M global rooftops directly from 9.2 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
   <meta property="og:title" content="texspace — Serverless Planet-Scale Geocoding" />
-  <meta property="og:description" content="Query 450M global rooftops directly from 8.8 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
+  <meta property="og:description" content="Query 450M global rooftops directly from 9.2 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -61,7 +61,7 @@
           <div class="hero-intro">
             <h1>Serverless planet-scale geocoding.</h1>
             <p class="lead">
-              Query 450M global rooftops directly from 8.8 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
+              Query 450M global rooftops directly from 9.2 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
             </p>
 
             <div class="cmd-bar mono">
@@ -213,7 +213,7 @@
         </div>
 
         <div class="home-uc-trust-bar">
-          <span><strong>Evaluating for production or legal sign-off?</strong> Compare Google Maps, Mapbox, Pelias &amp; Nominatim, review MIT/ODbL permanent storage rules &amp; HIPAA/GDPR privacy proof, or copy 3-minute migration recipes.</span>
+          <span><strong>Evaluating for production or legal sign-off?</strong> Compare Google Maps, HERE, Mapbox, Pelias &amp; Nominatim, review MIT/ODbL permanent storage rules &amp; HIPAA/GDPR privacy proof, or copy 3-minute migration recipes.</span>
           <a class="inline-link mono" href="/docs/migrating-and-trust">Migration, Comparisons &amp; Trust FAQ &rarr;</a>
         </div>
       </div>
@@ -280,7 +280,7 @@
           <div>
             <h2>Benchmarks &amp; resource footprint</h2>
             <p>
-              Measured on a strictly independent 440-query, 9-country civic holdout sourced exclusively from municipal and national open-data portals (zero Overture, OSM, OpenAddresses, or GeoNames sampling; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/third_party_global_holdout_report.md" target="_blank" rel="noopener">report &amp; scripts</a>).
+              Measured across 7 independent global benchmark suites &mdash; starting with our 440-query, 9-country civic holdout sourced exclusively from municipal and national open-data portals (zero Overture, OSM, or OpenAddresses sampling; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">unified scorecard &amp; scripts</a>).
             </p>
           </div>
         </div>
@@ -307,15 +307,15 @@
                 <tr class="row-hi">
                   <td><strong>texspace</strong> <span class="muted">($0, offline)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>95.2%</strong><span class="bar"><i style="width:95.2%"></i></span></div>
+                    <div class="bar-cell"><strong>95.5%</strong><span class="bar"><i style="width:95.5%"></i></span></div>
                   </td>
                   <td class="num"><strong>96.6%</strong></td>
-                  <td class="num"><strong>12.7 m</strong></td>
+                  <td class="num"><strong>13.6 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>46.8%</strong><span class="bar"><i style="width:93.6%"></i></span></div>
+                    <div class="bar-cell"><strong>45.2%</strong><span class="bar"><i style="width:90.4%"></i></span></div>
                   </td>
-                  <td class="num"><strong>0.033</strong></td>
-                  <td class="num"><strong>24.2 ms</strong></td>
+                  <td class="num"><strong>0.017</strong></td>
+                  <td class="num"><strong>18.6 ms</strong></td>
                   <td class="num muted">baseline (#1)</td>
                 </tr>
                 <tr>
@@ -330,20 +330,20 @@
                   </td>
                   <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num muted">+0.2 pp (tie)</td>
+                  <td class="num muted">+0.5 pp (tie)</td>
                 </tr>
                 <tr class="row-hi">
-                  <td><strong>texspace TXG v2</strong> <span class="muted">(8.8 GB CDN, $0)</span></td>
+                  <td><strong>texspace TXG v2</strong> <span class="muted">(9.2 GB CDN, $0)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>94.1%</strong><span class="bar"><i style="width:94.1%"></i></span></div>
+                    <div class="bar-cell"><strong>94.5%</strong><span class="bar"><i style="width:94.5%"></i></span></div>
                   </td>
-                  <td class="num"><strong>95.7%</strong></td>
-                  <td class="num"><strong>14.3 m</strong></td>
+                  <td class="num"><strong>95.9%</strong></td>
+                  <td class="num"><strong>15.6 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>45.0%</strong><span class="bar"><i style="width:90.0%"></i></span></div>
+                    <div class="bar-cell"><strong>43.6%</strong><span class="bar"><i style="width:87.2%"></i></span></div>
                   </td>
-                  <td class="num muted">&mdash;</td>
-                  <td class="num"><strong>37.9 ms</strong> <span class="muted">(4 RTTs)</span></td>
+                  <td class="num"><strong>0.038</strong></td>
+                  <td class="num"><strong>32.3 ms</strong> <span class="muted">(4 RTTs)</span></td>
                   <td class="num hi-text">0 servers &middot; 255 KB</td>
                 </tr>
                 <tr>
@@ -358,7 +358,21 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+1.6 pp (15 vs 8)</td>
+                  <td class="num hi-text">+1.9 pp (15 vs 7)</td>
+                </tr>
+                <tr>
+                  <td>HERE v7 <span class="muted">($830/1M)</span></td>
+                  <td class="num">
+                    <div class="bar-cell">90.9%<span class="bar dim"><i style="width:90.9%"></i></span></div>
+                  </td>
+                  <td class="num">91.1%</td>
+                  <td class="num">14.6 m</td>
+                  <td class="num">
+                    <div class="bar-cell">43.0%<span class="bar dim"><i style="width:86.0%"></i></span></div>
+                  </td>
+                  <td class="num">0.050</td>
+                  <td class="num">173.3 ms</td>
+                  <td class="num hi-text">+4.6 pp (p = 0.0012)</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -372,7 +386,7 @@
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+7.7 pp (p &lt; 1e-6)</td>
+                  <td class="num hi-text">+8.0 pp (p &lt; 1e-7)</td>
                 </tr>
                 <tr>
                   <td>Geocode Earth <span class="muted">($500/1M)</span></td>
@@ -386,7 +400,7 @@
                   </td>
                   <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+18.6 pp (p &lt; 1e-18)</td>
+                  <td class="num hi-text">+18.9 pp (p &lt; 1e-19)</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM)</span></td>
@@ -400,14 +414,111 @@
                   </td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">813.5 ms</td>
-                  <td class="num hi-text">+32.0 pp (p &lt; 1e-35)</td>
+                  <td class="num hi-text">+32.3 pp (p &lt; 1e-35)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
-            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 10,000 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>75.9% GH6</strong> on Paper Table 4 (<code>37.1 m</code> median; <code>76.39%</code> full 10k Gold, <code>95.21%</code> GH4), and serverless <strong>8.8 GB TXG v2</strong> scores <strong>71.8% GH6</strong> on Table 4 (<code>45.6 m</code> median, <code>158 QPS</code>) &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/txg_benchmark_report.md" target="_blank" rel="noopener">Serverless TXG report</a>).<br />
-            <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs, and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
+            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 1,000 Paper Table 4 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>76.5% GH6</strong> (<code>95.5%</code> GH4, <code>99.6%</code> GH1, <code>36.6 m</code> median), and serverless <strong>9.2 GB TXG v2</strong> scores <strong>72.3% GH6</strong> &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">Full 7-suite scorecard</a>).<br />
+            <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs (commercial venues), and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top: 28px;">
+          <div class="table-bar mono">
+            <span>CROSS-SUITE COMPETITOR SCORECARD &mdash; REVERSE, AUTOCOMPLETE, NON-ADDRESS, LOCAL FOCUS &amp; NEARBY</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Benchmark Suite</th>
+                  <th class="num">texspace (SQLite)</th>
+                  <th class="num">texspace (TXG v2)</th>
+                  <th class="num">Google Maps</th>
+                  <th class="num">ArcGIS</th>
+                  <th class="num">HERE v7</th>
+                  <th class="num">Mapbox v6</th>
+                  <th class="num">Pelias</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Global Blind Holdout</strong> <span class="muted">(440 mixed, Top-1)</span></td>
+                  <td class="num hi-text"><strong>98.2%</strong></td>
+                  <td class="num hi-text"><strong>97.0%</strong></td>
+                  <td class="num">92.5%</td>
+                  <td class="num">91.6%</td>
+                  <td class="num">84.3%</td>
+                  <td class="num">85.9%</td>
+                  <td class="num muted">&mdash;</td>
+                </tr>
+                <tr>
+                  <td><strong>Non-Address Holdout</strong> <span class="muted">(319 POIs/airports/intersections)</span></td>
+                  <td class="num hi-text"><strong>79.3%</strong></td>
+                  <td class="num"><strong>76.8%</strong></td>
+                  <td class="num">85.3%</td>
+                  <td class="num">77.4%</td>
+                  <td class="num">66.8%</td>
+                  <td class="num">33.2%</td>
+                  <td class="num">60.2%</td>
+                </tr>
+                <tr>
+                  <td><strong>Global Reverse Geocoding</strong> <span class="muted">(120 pts, &le;150 m / med)</span></td>
+                  <td class="num hi-text"><strong>100% / 3.3 m</strong></td>
+                  <td class="num"><strong>99.2% / 8.5 m</strong></td>
+                  <td class="num">100% / 10.0 m</td>
+                  <td class="num">100% / 4.7 m</td>
+                  <td class="num">100% / 4.6 m</td>
+                  <td class="num">99.2% / 10.3 m</td>
+                  <td class="num">99.2% / 2.6 m</td>
+                </tr>
+                <tr>
+                  <td><strong>Focused Autocomplete</strong> <span class="muted">(8 / 12 chars, Top-5)</span></td>
+                  <td class="num hi-text"><strong>93.0% / 94.7%</strong></td>
+                  <td class="num hi-text"><strong>87.7% / 96.5%</strong></td>
+                  <td class="num muted">&mdash;</td>
+                  <td class="num">21.1% / 57.9%</td>
+                  <td class="num">91.2% / 96.5%</td>
+                  <td class="num">73.7% / 68.4%</td>
+                  <td class="num">91.2% / 93.0%</td>
+                </tr>
+                <tr>
+                  <td><strong>Unfocused Autocomplete</strong> <span class="muted">(12 chars, Top-5)</span></td>
+                  <td class="num"><strong>54.4%</strong></td>
+                  <td class="num hi-text"><strong>57.9%</strong></td>
+                  <td class="num muted">&mdash;</td>
+                  <td class="num">33.3%</td>
+                  <td class="num">57.9%</td>
+                  <td class="num">40.4%</td>
+                  <td class="num">52.6%</td>
+                </tr>
+                <tr>
+                  <td><strong>Viewport-Focused Local</strong> <span class="muted">(84 streets/homonyms/chains)</span></td>
+                  <td class="num hi-text"><strong>94.0%</strong></td>
+                  <td class="num"><strong>91.7%</strong></td>
+                  <td class="num">63.1%</td>
+                  <td class="num">95.2%</td>
+                  <td class="num">86.9%</td>
+                  <td class="num">60.7%</td>
+                  <td class="num muted">&mdash;</td>
+                </tr>
+                <tr>
+                  <td><strong>Nearby Search</strong> <span class="muted">(18 cases, Recall@15 / Radius)</span></td>
+                  <td class="num hi-text"><strong>39.2% / 100%</strong></td>
+                  <td class="num"><strong>27.0% / 100%</strong></td>
+                  <td class="num muted">&mdash;</td>
+                  <td class="num">24.5% / 100%</td>
+                  <td class="num">27.9% / 100%</td>
+                  <td class="num">2.9% / 95.8%</td>
+                  <td class="num">33.3% / 84.3%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            Non-address highlights (<code>texspace</code> SQLite): <strong>100.0%</strong> neighborhoods/admin (ties Google &amp; HERE), <strong>98.0%</strong> street intersections (beats Google <code>96.0%</code> &amp; HERE <code>78.0%</code>), <strong>95.0%</strong> IATA airports, and <strong>10.0%</strong> unmatchable hallucination FPR (vs. HERE <code>27.5%</code>, Pelias <code>47.5%</code>, ArcGIS <code>62.5%</code>). <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">View full scorecard &rarr;</a>
           </div>
         </div>
 
@@ -430,7 +541,7 @@
                 <tr class="row-hi">
                   <td><strong>texspace (serverless)</strong></td>
                   <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>8.8 GB</strong> <span class="muted">(static R2 / S3)</span></td>
+                  <td><strong>9.2 GB</strong> <span class="muted">(static R2 / S3)</span></td>
                   <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
                   <td>Static CDN + HTTP 206 Range (WASM / JS / Rust)</td>
                 </tr>
@@ -766,7 +877,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     <div class="wrap footer-inner">
       <div class="footer-meta">
         <strong>texspace</strong> &middot; MIT License.
-        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, GeoNames (CC-BY 4.0), DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
+        Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), Wikidata (CC0), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
         <a href="/docs">/docs</a>
