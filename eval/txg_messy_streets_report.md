@@ -16,38 +16,15 @@
 | Mapbox API | Commercial API | 99.1% ±0.5 | 98.6% ±0.7 | 95.1% ±1.5 | 81.0% ±2.9 |
 | TomTom API | Commercial API | 94.0% ±1.3 | 93.9% ±1.4 | 91.8% ±1.7 | 79.4% ±3.6 |
 | Geoapify API | Commercial API | 99.7% ±0.4 | 99.2% ±0.5 | 96.3% ±1.2 | 79.1% ±3.7 |
-| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **99.7% ±0.4** | **95.8% ±1.5** | **74.1% ±3.4** |
+| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **99.4% ±0.4** | **95.7% ±1.5** | **76.8% ±3.6** |
 | OpenCage API | Commercial API | 98.4% ±1.0 | 97.4% ±1.0 | 90.2% ±1.8 | 68.2% ±2.9 |
 | Pelias API | Open-source / ES | 96.6% ±1.8 | 94.1% ±2.5 | 85.9% ±3.3 | 67.8% ±4.4 |
 | Komoot Photon API | Open-source / ES | 88.1% ±1.0 | 88.0% ±1.1 | 84.9% ±1.1 | 62.8% ±2.5 |
 | Nominatim API | Open-source / PG | 68.2% ±4.3 | 68.2% ±4.3 | 66.6% ±4.7 | 55.6% ±3.6 |
 
-*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **44.4 m**, P75 225.3 m, P90 1.60 km, P95 4.36 km; wall 3.9 s (258.7 QPS parallel across all cores).*
+*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **35.7 m**, P75 197.0 m, P90 1.21 km, P95 4.65 km; wall 6.9 s (146.0 QPS parallel across all cores).*
 
 *Note: For additional open-source context, `open-geocode` (`og`, opengeocode.com) separately self-reports Gold-tier MESSY STREETS scores of `100.0%` CRR / `99.1%` GH1 / `93.9%` GH4 / `78.0%` GH6.*
-
-## Paper Table 5 — Surface-Form Divergence & Component Verification (4 × 1,000 queries)
-
-| Geocoder | Gold Low-Div CRR | Gold Low-Div GH6 | Gold High-Div CRR | Gold High-Div GH6 | Silver Low-Div CRR | Silver Low-Div GH6 | Silver High-Div CRR | Silver High-Div GH6 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace (v0.3.0)** | **100.0% ±0.0** | **80.6% ±2.4** | **100.0% ±0.0** | **68.1% ±1.9** | **100.0% ±0.0** | **79.5% ±2.9** | **100.0% ±0.0** | **69.8% ±1.8** |
-| Google Maps API v3 | 100.0% ±0.0 | 90.8% ±1.1 | 100.0% ±0.0 | 84.5% ±1.8 | 100.0% ±0.0 | 89.8% ±1.8 | 100.0% ±0.0 | 81.4% ±1.5 |
-| Komoot Photon API | 94.2% ±1.4 | 70.5% ±3.8 | 81.4% ±1.7 | 54.9% ±2.3 | 94.2% ±1.0 | 72.3% ±3.4 | 80.2% ±2.7 | 50.7% ±2.9 |
-| Nominatim API | 75.9% ±3.1 | 64.4% ±2.6 | 59.3% ±2.4 | 47.5% ±3.3 | 75.8% ±3.1 | 64.4% ±3.0 | 51.3% ±3.2 | 38.9% ±3.2 |
-| Pelias API | 98.2% ±0.9 | 74.2% ±3.9 | 95.3% ±1.5 | 59.4% ±3.1 | 99.3% ±0.6 | 76.1% ±3.4 | 95.5% ±1.3 | 57.0% ±3.5 |
-
-## Full Gold Tier (`release_gold_10k_final.jsonl.gz` — all 10,000 verbatim web addresses)
-
-| Metric | Value |
-|---|---:|
-| Queries evaluated | 10,000 |
-| Candidate Return Rate (CRR) | **100.00%** |
-| Geohash 1 (±2,500 km) | **99.69%** |
-| Geohash 4 (±20 km) | **95.67%** |
-| Geohash 6 (±0.6 km) | **75.41%** |
-| Within ≤50 m / ≤250 m / ≤1 km / ≤2.5 km | 54.4% / 76.1% / 86.7% / 91.5% |
-| Median / P75 / P90 / P95 error | 38.9 m / 224.9 m / 1.83 km / 4.85 km |
-| Parallel wall time & throughput | 26.0 s (384.8 QPS across all cores) |
 
 ## Reproduction
 

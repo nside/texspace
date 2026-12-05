@@ -499,6 +499,12 @@ pub fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
                         i += 1;
                         continue;
                     }
+                    "rr" => {
+                        buf.extend_from_slice(&["ranch", "rd"]);
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
                     "sh" => {
                         buf.extend_from_slice(&["state", "hwy"]);
                         changed = true;
@@ -547,6 +553,19 @@ pub fn expand_highway_and_roadway_variants(norm: &str, out: &mut Vec<String>) {
         expanded_bases.push(exp1.clone());
         if let Some(no_rd) = exp1.strip_suffix(" rd") {
             expanded_bases.push(no_rd.to_string());
+        }
+        // TX OSM/OA commonly stores `"Farm-to-Market Road 685"` (`"farm to market rd 685"`) and
+        // `"Ranch to Market Road 2222"` / `"Ranch Road 2222"` alongside `"Farm to Market 685"`.
+        if exp1.contains("farm to market ") && !exp1.contains("farm to market rd ") {
+            expanded_bases.push(exp1.replacen("farm to market ", "farm to market rd ", 1));
+        }
+        if exp1.contains("ranch to market ") && !exp1.contains("ranch to market rd ") {
+            expanded_bases.push(exp1.replacen("ranch to market ", "ranch to market rd ", 1));
+            expanded_bases.push(exp1.replacen("ranch to market ", "ranch rd ", 1));
+        }
+        if cleaned.contains(&"rr") && exp1.contains("ranch rd ") {
+            expanded_bases.push(exp1.replacen("ranch rd ", "ranch to market rd ", 1));
+            expanded_bases.push(exp1.replacen("ranch rd ", "ranch to market ", 1));
         }
         if cleaned.contains(&"sr") {
             let (exp2, _) = expand_once(&cleaned, "state hwy");
@@ -1271,6 +1290,9 @@ pub fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> PostcodeConc
         if ac.len() == 3 && qp.len() >= 6 && qp.starts_with(&ac) {
             return PostcodeConcordance::Exact;
         }
+        if qp.len() == 3 && ac.len() >= 5 && ac.starts_with(qp.as_str()) {
+            return PostcodeConcordance::Exact;
+        }
     }
     for qp in query_pcs {
         let pfx_len = if ac.bytes().all(|b| b.is_ascii_digit())
@@ -1289,6 +1311,244 @@ pub fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> PostcodeConc
         }
     }
     PostcodeConcordance::Conflict
+}
+
+fn strip_roadway_qualifiers_local(norm: &str) -> String {
+    let raw: Vec<&str> = norm.split_whitespace().collect();
+    let mut toks: Vec<&str> = Vec::with_capacity(raw.len() + 3);
+    let mut i = 0;
+    while i < raw.len() {
+        let t = raw[i];
+        if matches!(
+            t,
+            "northbound" | "southbound" | "eastbound" | "westbound" | "nb" | "sb" | "eb" | "wb" | "svrd"
+        ) {
+            i += 1;
+            continue;
+        }
+        if matches!(t, "service" | "frontage" | "access") && raw.get(i + 1).copied() == Some("rd") {
+            i += 2;
+            continue;
+        }
+        let next_is_num = raw
+            .get(i + 1)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if next_is_num {
+            match t {
+                "fm" => {
+                    toks.extend_from_slice(&["farm", "to", "market"]);
+                    i += 1;
+                    continue;
+                }
+                "rm" => {
+                    toks.extend_from_slice(&["ranch", "to", "market"]);
+                    i += 1;
+                    continue;
+                }
+                "sh" => {
+                    toks.extend_from_slice(&["state", "hwy"]);
+                    i += 1;
+                    continue;
+                }
+                "us" => {
+                    toks.extend_from_slice(&["united", "states", "hwy", raw[i + 1]]);
+                    if raw.get(i + 2).copied() == Some("hwy") {
+                        i += 3;
+                    } else {
+                        i += 2;
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        toks.push(t);
+        i += 1;
+    }
+    if toks.len() >= 3 && toks.last().copied() == Some("hwy") && toks.contains(&"united") {
+        toks.pop();
+    }
+    toks.join(" ")
+}
+
+fn arabic_to_roman_day_local(tok: &str) -> Option<&'static str> {
+    match tok {
+        "1" => Some("i"),
+        "2" => Some("ii"),
+        "3" => Some("iii"),
+        "4" => Some("iv"),
+        "5" => Some("v"),
+        "6" => Some("vi"),
+        "7" => Some("vii"),
+        "8" => Some("viii"),
+        "9" => Some("ix"),
+        "10" => Some("x"),
+        "11" => Some("xi"),
+        "12" => Some("xii"),
+        "13" => Some("xiii"),
+        "14" => Some("xiv"),
+        "15" => Some("xv"),
+        "16" => Some("xvi"),
+        "17" => Some("xvii"),
+        "18" => Some("xviii"),
+        "19" => Some("xix"),
+        "20" => Some("xx"),
+        "21" => Some("xxi"),
+        "22" => Some("xxii"),
+        "23" => Some("xxiii"),
+        "24" => Some("xxiv"),
+        "25" => Some("xxv"),
+        "26" => Some("xxvi"),
+        "27" => Some("xxvii"),
+        "28" => Some("xxviii"),
+        "29" => Some("xxix"),
+        "30" => Some("xxx"),
+        "31" => Some("xxxi"),
+        _ => None,
+    }
+}
+
+/// Match Romance/European prefix-typed streets with abbreviated initials (`"impasse ch et l jacquard"`
+/// <-> `"impasse charles et louis jacquard"`), omitted given names (`"rue gambetta"` <->
+/// `"rue leon gambetta"`), Italian token transpositions, Arabic<->Roman days, or shared 3+ token prefix.
+fn match_extended_prefix_street_local(q_toks: &[&str], s_toks: &[&str]) -> Option<f64> {
+    if q_toks.len() < 2 || s_toks.len() < 2 {
+        return None;
+    }
+    let is_prefix_street_type = |t: &str| {
+        matches!(
+            t,
+            "rue"
+                | "ave"
+                | "blvd"
+                | "pl"
+                | "impasse"
+                | "allee"
+                | "chemin"
+                | "cours"
+                | "quai"
+                | "calle"
+                | "paseo"
+                | "plz"
+                | "via"
+                | "viale"
+                | "corso"
+                | "largo"
+                | "vicolo"
+                | "strada"
+                | "piazzale"
+                | "contrada"
+                | "salita"
+                | "lungomare"
+                | "passaggio"
+                | "carrer"
+                | "calzada"
+                | "rua"
+                | "travessa"
+        )
+    };
+    if !is_prefix_street_type(q_toks[0]) || q_toks[0] != s_toks[0] {
+        return None;
+    }
+    if q_toks.len() == s_toks.len() && (3..=5).contains(&q_toks.len()) {
+        let mut q_rest = q_toks[1..].to_vec();
+        let mut s_rest = s_toks[1..].to_vec();
+        q_rest.sort_unstable();
+        s_rest.sort_unstable();
+        if q_rest == s_rest {
+            return Some(0.96);
+        }
+    }
+    if q_toks.len() == s_toks.len() && q_toks.len() >= 3 {
+        let mut roman_swaps = 0usize;
+        let all_match = q_toks[1..].iter().zip(s_toks[1..].iter()).all(|(&a, &b)| {
+            if a == b {
+                true
+            } else if arabic_to_roman_day_local(a) == Some(b)
+                || arabic_to_roman_day_local(b) == Some(a)
+            {
+                roman_swaps += 1;
+                true
+            } else {
+                false
+            }
+        });
+        if all_match && roman_swaps > 0 {
+            return Some(0.96);
+        }
+    }
+    let common_prefix = q_toks
+        .iter()
+        .zip(s_toks.iter())
+        .take_while(|(a, b)| a == b)
+        .count();
+    if common_prefix >= 3 {
+        let is_non_distinctive = |t: &str| {
+            matches!(
+                t,
+                "de" | "du" | "des" | "d" | "la" | "le" | "les" | "l" | "da" | "di" | "del"
+                    | "della" | "delle" | "degli" | "dei" | "el" | "los" | "las" | "al" | "au"
+                    | "aux" | "en" | "a" | "et" | "y" | "e" | "o" | "do" | "dos" | "das" | "van"
+                    | "von" | "der" | "den" | "am" | "im" | "zum" | "zur" | "saint" | "sainte"
+                    | "st" | "ste" | "san" | "santa" | "santo" | "general" | "marechal"
+                    | "colonel" | "capitaine" | "commandant" | "docteur" | "dr" | "professeur"
+                    | "president" | "abbe" | "pasteur" | "pere" | "don"
+            )
+        };
+        let pfx_len: usize = q_toks[..common_prefix].iter().map(|t| t.len()).sum();
+        let distinctive_len: usize = q_toks[1..common_prefix]
+            .iter()
+            .filter(|t| !is_non_distinctive(t))
+            .map(|t| t.len())
+            .sum();
+        let has_distinctive = q_toks[1..common_prefix]
+            .iter()
+            .any(|t| t.len() >= 4 && !is_non_distinctive(t));
+        if pfx_len >= 10 && distinctive_len >= 5 && has_distinctive {
+            return Some(0.89);
+        }
+    }
+    let q_last = *q_toks.last()?;
+    let s_last = *s_toks.last()?;
+    if q_last.len() >= 5 && q_last == s_last {
+        let q_mid = &q_toks[1..q_toks.len() - 1];
+        let s_mid = &s_toks[1..s_toks.len() - 1];
+        if !q_mid.is_empty()
+            && q_mid.len() == s_mid.len()
+            && q_mid
+                .iter()
+                .zip(s_mid.iter())
+                .all(|(a, b)| b.starts_with(a) || a.starts_with(b))
+        {
+            return Some(0.91);
+        }
+        let is_ordered_subseq = |short: &[&str], long: &[&str]| -> bool {
+            let mut j = 0;
+            for &tok in short {
+                while j < long.len() && long[j] != tok && !long[j].starts_with(tok) {
+                    j += 1;
+                }
+                if j >= long.len() {
+                    return false;
+                }
+                j += 1;
+            }
+            true
+        };
+        if q_mid.len() < s_mid.len()
+            && s_mid.len() - q_mid.len() <= 2
+            && is_ordered_subseq(q_mid, s_mid)
+        {
+            return Some(0.89);
+        }
+        if s_mid.len() < q_mid.len()
+            && q_mid.len() - s_mid.len() <= 2
+            && is_ordered_subseq(s_mid, q_mid)
+        {
+            return Some(0.88);
+        }
+    }
+    None
 }
 
 /// Token-aware fuzzy + initial-expansion + subset-containment scorer for local street rescue.
@@ -1311,12 +1571,51 @@ pub fn score_local_street_rescue(
         return 0.0;
     }
     let q_joined = query_toks.join(" ");
+    let q_refs: Vec<&str> = query_toks.iter().map(|s| s.as_str()).collect();
+    let dir_bonus = if q_dir.is_some() && q_dir == s_dir {
+        0.04
+    } else {
+        0.0
+    };
+    let mut best_shortcut = 0.0f64;
+    if let Some(ext) = match_extended_prefix_street_local(&q_refs, &cand_toks) {
+        best_shortcut = best_shortcut.max((ext + dir_bonus).min(0.99));
+    }
+    // Highway/frontage qualifier normalization (`"e us 290 hwy svrd wb"` <-> `"e united states hwy 290"`).
+    let q_stripped = strip_roadway_qualifiers_local(&q_joined);
+    let s_stripped = strip_roadway_qualifiers_local(cand_norm);
+    if !q_stripped.is_empty() && q_stripped == s_stripped {
+        best_shortcut = best_shortcut.max((0.93 + dir_bonus).min(0.99));
+    }
     let jw_full = strsim::jaro_winkler(&q_joined, cand_norm);
 
     let is_type = |t: &str| {
         is_bare_street_affix(t)
             || is_directional(t)
-            || matches!(t, "de" | "la" | "el" | "del" | "du" | "des" | "da" | "do" | "di")
+            || matches!(
+                t,
+                "de" | "la"
+                    | "el"
+                    | "del"
+                    | "du"
+                    | "des"
+                    | "da"
+                    | "do"
+                    | "di"
+                    | "et"
+                    | "le"
+                    | "les"
+                    | "au"
+                    | "aux"
+                    | "d"
+                    | "l"
+                    | "y"
+                    | "e"
+                    | "and"
+                    | "und"
+                    | "of"
+                    | "the"
+            )
     };
 
     let mut content_matched = 0usize;
@@ -1364,19 +1663,14 @@ pub fn score_local_street_rescue(
     }
 
     if content_total == 0 || content_matched < content_total {
-        return if jw_full >= 0.89 { jw_full } else { 0.0 };
+        return best_shortcut.max(if jw_full >= 0.89 { jw_full } else { 0.0 });
     }
     let tok_avg = if weight_sum > 0.0 {
         tok_score_sum / weight_sum
     } else {
         0.0
     };
-    let dir_bonus = if q_dir.is_some() && q_dir == s_dir {
-        0.04
-    } else {
-        0.0
-    };
-    (tok_avg.max(jw_full) + dir_bonus).min(0.99)
+    best_shortcut.max((tok_avg.max(jw_full) + dir_bonus).min(0.99))
 }
 
 /// True if a 2-token `<3-digit> pl` span is actually a Polish `XX-YYY PL` postcode + country tail.

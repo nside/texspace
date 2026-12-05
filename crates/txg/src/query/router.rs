@@ -939,9 +939,14 @@ pub(super) fn route_query_shards(
             && ranked[0].1 >= ranked[1].1
             && score_of(&ranked[0]) - score_of(&ranked[1]) >= 0.70
     });
+    let any_postal_shard = ranked.iter().any(|&(i, _, _)| shard_has_postal[i]);
+    let top_has_postal = ranked
+        .first()
+        .is_some_and(|&(i, _, _)| shard_has_postal[i]);
     let take_n = if (ranked.len() >= 2
         && ranked[0].1 > ranked[1].1
-        && ranked[0].2 >= ranked[1].2)
+        && ranked[0].2 >= ranked[1].2
+        && (!any_postal_shard || top_has_postal))
         || is_dominant_standalone_admin
     {
         1
@@ -962,6 +967,16 @@ pub(super) fn route_query_shards(
             (s.rel_path.clone(), Some(s.shard_root_end))
         })
         .collect();
+    // Never let an incidental street-name coincidence on a non-postal shard lock out the shard
+    // carrying the query's actual postal code (e.g. typo `"Rue du Carroussel, 38870 Saint-Siméon"`).
+    if any_postal_shard && !top_has_postal {
+        if let Some(&(pi, _, _)) = ranked.iter().find(|&&(i, _, _)| shard_has_postal[i]) {
+            let ps = &router.shards[pi];
+            if !out.iter().any(|(p, _)| p == &ps.rel_path) {
+                out.push((ps.rel_path.clone(), Some(ps.shard_root_end)));
+            }
+        }
+    }
 
     // When a focus point is provided, ensure the enclosing focus shard is eligible if it matches
     // within 1 token of `max_cov` (prevents a single remote token coincidence from locking out

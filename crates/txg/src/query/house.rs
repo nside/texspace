@@ -33,6 +33,7 @@ pub(super) struct ShardInterpPlan {
     pub(super) interp_entities: Vec<(Interp, Vec<Vec<u32>>)>,
     pub(super) entity_ids: Vec<u32>,
     pub(super) rescue_s2_cells: Vec<u64>,
+    pub(super) rescue_poi_s2_cells: Vec<u64>,
 }
 
 
@@ -161,13 +162,13 @@ pub(super) fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<I
             .then_with(|| b.idf_sum.total_cmp(&a.idf_sum))
             .then_with(|| a.focus_area_sr.total_cmp(&b.focus_area_sr))
     });
-    // Keep at most 2 distinct interpretations per identical token bitmask so diverse street aliases
-    // and postcode/commune combinations all survive into Stage 4!
+    // Keep up to 4 distinct interpretations per identical token bitmask so diverse co-emitted
+    // highway/transit/street aliases and postcode/commune combinations all survive into Stage 4!
     let mut mask_counts: HashMap<u64, usize> = HashMap::new();
     let mut deduped: Vec<Interp> = Vec::with_capacity(max_results);
     for interp in out {
         let cnt = mask_counts.entry(interp.mask).or_insert(0);
-        if *cnt < 2 {
+        if *cnt < 4 {
             *cnt += 1;
             deduped.push(interp);
             if deduped.len() >= max_results {
@@ -395,12 +396,15 @@ pub(super) fn resolve_house_pooled<'a>(
             }
         }
     }
-    // Accept non-conflicting exact rooftops immediately (`pc_tier <= 2` and within fine unit postcode).
-    // If the ONLY exact rooftop actively conflicts with the query postcode (e.g. Paris 75001 vs
-    // Saint-Ouen 93400, Brooklyn 11215 vs Manhattan 10014), try postcode-concordant interpolation
-    // inside the requested postcode FIRST!
+    // Accept exact/unknown-postcode rooftops immediately (`tier < 4`, within fine unit postcode),
+    // as well as block-face SamePrefix rooftops within 350 m of a fine unit postcode centroid.
+    // Otherwise (SamePrefix in another town/suburb like FR 59127 vs 59540 / AU 3057 vs 3053, or
+    // Conflict), try exact-postcode bracket interpolation inside the requested postcode FIRST!
     if let Some((tier, _, _, exact)) = best_exact {
-        if tier < 6 {
+        let near_fine_unit = tier < 6
+            && fine_unit_center
+                .is_some_and(|(fla, flo)| haversine_meters(fla, flo, exact.lat, exact.lon) <= 350.0);
+        if tier < 4 || near_fine_unit {
             return Some(if exact.is_parcel {
                 HouseHit::Parcel(exact)
             } else {
@@ -410,26 +414,48 @@ pub(super) fn resolve_house_pooled<'a>(
     }
 
     // 2. Numeric bracket interpolation between rooftop anchors on the pooled street!
-    for cand in hn_cands {
-        if cand.contains('-') {
+    // Pass 1 (`only_matching_pc = true`): strictly inside the exact requested postcode, BEFORE
+    // falling back to a SamePrefix exact rooftop in a neighboring postcode!
+    // Pass 2 (`only_matching_pc = false`): non-conflicting postcodes after checking SamePrefix exact.
+    for only_matching_pc in [true, false] {
+        if !only_matching_pc {
+            // Between exact-postcode interpolation and broader non-postcode interpolation: accept a
+            // SamePrefix exact rooftop (e.g. adjacent ZIP or Canadian block-face rooftop `V5N4B8`
+            // when `V5N5J4` centroid is slightly offset) within 5 km of anchor!
+            if let Some((tier, _, d, exact)) = best_exact {
+                let is_same_prefix_exact = (tier < 6)
+                    || (postcode_concordance(&exact.postcode, query_postcodes)
+                        == PostcodeConcordance::SamePrefix);
+                if is_same_prefix_exact && (anchor_center.is_none() || d <= 5_000.0) {
+                    return Some(if exact.is_parcel {
+                        HouseHit::Parcel(exact)
+                    } else {
+                        HouseHit::Rooftop(exact)
+                    });
+                }
+            }
+        }
+        if only_matching_pc && query_postcodes.is_empty() {
             continue;
         }
-        let hn_norm = normalize_housenumber(cand);
-        let Ok(target_num) = hn_norm
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse::<i64>()
-        else {
-            continue;
-        };
-
-        for only_matching_pc in [true, false] {
-            if only_matching_pc && query_postcodes.is_empty() {
+        for cand in hn_cands {
+            if cand.contains('-') {
                 continue;
             }
-            let mut below: Option<(i64, f64, &TxgAddr)> = None;
-            let mut above: Option<(i64, f64, &TxgAddr)> = None;
+            let hn_norm = normalize_housenumber(cand);
+            let Ok(target_num) = hn_norm
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<i64>()
+            else {
+                continue;
+            };
+            if target_num <= 0 || target_num > 99_999 {
+                continue;
+            }
+
+            let mut anchors: Vec<(i64, f64, f64, &str)> = Vec::new();
             for &a in addrs {
                 let pc_conc = postcode_concordance(&a.postcode, query_postcodes);
                 if only_matching_pc && pc_conc != PostcodeConcordance::Exact {
@@ -452,60 +478,27 @@ pub(super) fn resolve_house_pooled<'a>(
                 else {
                     continue;
                 };
-                let da = dist_to_anchor(a.lat, a.lon);
-                if n < target_num {
-                    let better = below.is_none_or(|(bn, bd, _)| n > bn || (n == bn && da < bd));
-                    if better {
-                        below = Some((n, da, a));
-                    }
-                } else if n > target_num {
-                    let better = above.is_none_or(|(an, ad, _)| n < an || (n == an && da < ad));
-                    if better {
-                        above = Some((n, da, a));
-                    }
+                if n > 0 && n <= 99_999 {
+                    anchors.push((n, a.lat, a.lon, a.postcode.as_str()));
                 }
             }
-            if let (Some((bn, _, ba)), Some((an, _, aa))) = (below, above) {
-                if an > bn
-                    && (an - bn) <= 1_000
-                    && haversine_meters(ba.lat, ba.lon, aa.lat, aa.lon) <= 2_500.0
-                {
-                    let t = ((target_num - bn) as f64 / (an - bn) as f64).clamp(0.0, 1.0);
-                    let lat = ba.lat + t * (aa.lat - ba.lat);
-                    let lon = ba.lon + t * (aa.lon - ba.lon);
-                    let pc = if !ba.postcode.is_empty() {
-                        Some(ba.postcode.clone())
-                    } else if !aa.postcode.is_empty() {
-                        Some(aa.postcode.clone())
-                    } else {
-                        None
-                    };
-                    return Some(HouseHit::Interpolated {
-                        lat,
-                        lon,
-                        postcode: pc,
-                    });
-                }
+            if let Some((lat, lon, pc)) =
+                resolve_interpolated_txg(&anchors, target_num, segs, anchor_center)
+            {
+                return Some(HouseHit::Interpolated { lat, lon, postcode: pc });
             }
-            let nearest = [below, above]
-                .into_iter()
-                .flatten()
-                .min_by(|a, b| {
-                    (a.0 - target_num)
-                        .abs()
-                        .cmp(&(b.0 - target_num).abs())
-                        .then_with(|| a.1.total_cmp(&b.1))
-                });
-            if let Some((n, _, a)) = nearest {
+            // Single-anchor or tight-endpoint fallback (`<= 40` numbers from nearest anchor).
+            if let Some((n, la, lo, pc)) = anchors.iter().copied().min_by(|a, b| {
+                (a.0 - target_num)
+                    .abs()
+                    .cmp(&(b.0 - target_num).abs())
+                    .then_with(|| dist_to_anchor(a.1, a.2).total_cmp(&dist_to_anchor(b.1, b.2)))
+            }) {
                 if (n - target_num).abs() <= 40 {
                     return Some(HouseHit::Interpolated {
-                        lat: a.lat,
-                        lon: a.lon,
-                        postcode: if a.postcode.is_empty() {
-                            None
-                        } else {
-                            Some(a.postcode.clone())
-                        },
+                        lat: la,
+                        lon: lo,
+                        postcode: (!pc.is_empty()).then(|| pc.to_string()),
                     });
                 }
             }
@@ -614,4 +607,353 @@ pub(super) fn resolve_house_on_street<'a>(
     let refs: Vec<&'a TxgAddr> = addrs.iter().collect();
     let cands = vec![hn.to_string()];
     resolve_house_pooled(&[street], &cands, &refs, &[], None, None)
+}
+
+/// Clean, deduplicate, and outlier-filter numeric street anchors (1:1 parity with `crates/index`).
+fn clean_sorted_anchors_txg<'a>(
+    anchors: &'a [(i64, f64, f64, &'a str)],
+    target: i64,
+    same_parity_only: bool,
+    focus_center: Option<(f64, f64)>,
+) -> Vec<&'a (i64, f64, f64, &'a str)> {
+    let mut by_num: HashMap<i64, &'a (i64, f64, f64, &'a str)> = HashMap::new();
+    for a in anchors {
+        if a.0 <= 0 || a.0 > 99_999 {
+            continue;
+        }
+        if same_parity_only && (a.0 & 1) != (target & 1) {
+            continue;
+        }
+        match by_num.get(&a.0) {
+            None => {
+                by_num.insert(a.0, a);
+            }
+            Some(prev) => {
+                if let Some((fla, flo)) = focus_center {
+                    if haversine_meters(a.1, a.2, fla, flo)
+                        < haversine_meters(prev.1, prev.2, fla, flo)
+                    {
+                        by_num.insert(a.0, a);
+                    }
+                }
+            }
+        }
+    }
+    let mut sorted: Vec<&'a (i64, f64, f64, &'a str)> = by_num.into_values().collect();
+    if sorted.len() < 2 {
+        return sorted;
+    }
+    sorted.sort_unstable_by_key(|a| a.0);
+    if sorted.len() < 3 {
+        return sorted;
+    }
+    sorted
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &a)| {
+            if i > 0 && i + 1 < sorted.len() {
+                let prev = sorted[i - 1];
+                let next = sorted[i + 1];
+                let d_prev = haversine_meters(prev.1, prev.2, a.1, a.2);
+                let d_next = haversine_meters(a.1, a.2, next.1, next.2);
+                let d_direct = haversine_meters(prev.1, prev.2, next.1, next.2);
+                if d_prev.min(d_next) > 500.0 && (d_prev + d_next - d_direct) > 800.0 {
+                    return None;
+                }
+            }
+            let lo = i.saturating_sub(2);
+            let hi = (i + 2).min(sorted.len() - 1);
+            let has_consistent_neighbor = (lo..=hi).any(|j| {
+                if j == i {
+                    return false;
+                }
+                let nb = sorted[j];
+                let max_d = ((a.0 - nb.0).abs() as f64 * 15.0).max(600.0);
+                haversine_meters(a.1, a.2, nb.1, nb.2) <= max_d
+            });
+            has_consistent_neighbor.then_some(a)
+        })
+        .collect()
+}
+
+fn project_point_on_slice(pts: &[(f64, f64)], p: (f64, f64)) -> Option<(f64, f64, f64)> {
+    let m_per_deg_lat = 111_132.95;
+    let m_per_deg_lon = 111_319.49 * p.0.to_radians().cos().abs().max(0.2);
+    let mut cum_s = 0.0f64;
+    let mut best_s = 0.0f64;
+    let mut best_d = f64::INFINITY;
+    let mut best_perp = 0.0f64;
+    for w in pts.windows(2) {
+        let a = w[0];
+        let b = w[1];
+        let east_m = (b.1 - a.1) * m_per_deg_lon;
+        let north_m = (b.0 - a.0) * m_per_deg_lat;
+        let seg_len = (east_m * east_m + north_m * north_m).sqrt();
+        if seg_len < 1e-3 {
+            continue;
+        }
+        let pe_a = (p.1 - a.1) * m_per_deg_lon;
+        let pn_a = (p.0 - a.0) * m_per_deg_lat;
+        let proj_t = ((pe_a * east_m + pn_a * north_m) / (seg_len * seg_len)).clamp(0.0, 1.0);
+        let q_lat = a.0 + proj_t * (b.0 - a.0);
+        let q_lon = a.1 + proj_t * (b.1 - a.1);
+        let d = haversine_meters(p.0, p.1, q_lat, q_lon);
+        if d < best_d {
+            let tx = east_m / seg_len;
+            let ty = north_m / seg_len;
+            let nx = -ty;
+            let ny = tx;
+            let off_e = (p.1 - q_lon) * m_per_deg_lon;
+            let off_n = (p.0 - q_lat) * m_per_deg_lat;
+            best_d = d;
+            best_s = cum_s + proj_t * seg_len;
+            best_perp = off_e * nx + off_n * ny;
+        }
+        cum_s += seg_len;
+    }
+    best_d.is_finite().then_some((best_s, best_d, best_perp))
+}
+
+fn point_at_arc_length_slice(pts: &[(f64, f64)], target_s: f64) -> Option<(f64, f64, f64, f64)> {
+    let mut cum_s = 0.0f64;
+    let mut last_valid = None;
+    for w in pts.windows(2) {
+        let a = w[0];
+        let b = w[1];
+        let m_per_deg_lat = 111_132.95;
+        let m_per_deg_lon = 111_319.49 * ((a.0 + b.0) * 0.5).to_radians().cos().abs().max(0.2);
+        let east_m = (b.1 - a.1) * m_per_deg_lon;
+        let north_m = (b.0 - a.0) * m_per_deg_lat;
+        let seg_len = (east_m * east_m + north_m * north_m).sqrt();
+        if seg_len < 1e-3 {
+            continue;
+        }
+        let nx = -(north_m / seg_len);
+        let ny = east_m / seg_len;
+        if target_s <= cum_s + seg_len {
+            let frac = ((target_s - cum_s) / seg_len).clamp(0.0, 1.0);
+            return Some((a.0 + frac * (b.0 - a.0), a.1 + frac * (b.1 - a.1), nx, ny));
+        }
+        last_valid = Some((b.0, b.1, nx, ny));
+        cum_s += seg_len;
+    }
+    last_valid
+}
+
+fn interpolate_along_txg_polylines(
+    segs: &[&TxgEntity],
+    p1: (f64, f64),
+    p2: (f64, f64),
+    t: f64,
+) -> Option<(f64, f64)> {
+    let chord_m = haversine_meters(p1.0, p1.1, p2.0, p2.1);
+    let mut best: Option<(f64, (f64, f64))> = None;
+    for st in segs {
+        for poly in st.polyline_segments() {
+            if poly.len() < 2 {
+                continue;
+            }
+            let Some((s1, d1, perp1)) = project_point_on_slice(poly, p1) else {
+                continue;
+            };
+            let Some((s2, d2, perp2)) = project_point_on_slice(poly, p2) else {
+                continue;
+            };
+            if d1 > 120.0 || d2 > 120.0 {
+                continue;
+            }
+            if chord_m > 5.0 && (s2 - s1).abs() < 0.5 * chord_m {
+                continue;
+            }
+            let target_s = s1 + t * (s2 - s1);
+            if let Some((q_lat, q_lon, nx, ny)) = point_at_arc_length_slice(poly, target_s) {
+                let perp_t = ((1.0 - t) * perp1 + t * perp2).clamp(-80.0, 80.0);
+                let m_per_deg_lat = 111_132.95;
+                let m_per_deg_lon = 111_319.49 * q_lat.to_radians().cos().abs().max(0.2);
+                let out_lat = q_lat + (perp_t * ny) / m_per_deg_lat;
+                let out_lon = q_lon + (perp_t * nx) / m_per_deg_lon;
+                let cost = d1 + d2;
+                if best.is_none_or(|(bc, _)| cost < bc) {
+                    best = Some((cost, (out_lat, out_lon)));
+                }
+            }
+        }
+    }
+    best.map(|(_, pt)| pt)
+}
+
+fn find_bracket_interpolation_txg(
+    cleaned: &[&(i64, f64, f64, &str)],
+    target: i64,
+    segs: &[&TxgEntity],
+) -> Option<(i64, f64, f64, Option<String>)> {
+    if cleaned.len() < 2 {
+        return None;
+    }
+    let pos = cleaned.partition_point(|a| a.0 < target);
+    if pos == 0 || pos >= cleaned.len() {
+        return None;
+    }
+    let b = cleaned[pos - 1];
+    let a = cleaned[pos];
+    let span = a.0 - b.0;
+    if span <= 0 || span > 2_500 {
+        return None;
+    }
+    let pair_dist = haversine_meters(b.1, b.2, a.1, a.2);
+    let max_plausible = ((span as f64) * 15.0).clamp(1_000.0, 4_500.0);
+    if pair_dist > max_plausible {
+        return None;
+    }
+    let t = ((target - b.0) as f64) / (span as f64);
+    let pc = if !b.3.is_empty() {
+        Some(b.3.to_string())
+    } else if !a.3.is_empty() {
+        Some(a.3.to_string())
+    } else {
+        None
+    };
+    if let Some((pla, plo)) = interpolate_along_txg_polylines(segs, (b.1, b.2), (a.1, a.2), t) {
+        return Some((span, pla, plo, pc));
+    }
+    Some((span, b.1 + t * (a.1 - b.1), b.2 + t * (a.2 - b.2), pc))
+}
+
+fn find_capped_extrapolation_txg(
+    cleaned: &[&(i64, f64, f64, &str)],
+    target: i64,
+    segs: &[&TxgEntity],
+) -> Option<(f64, f64, Option<String>)> {
+    if cleaned.len() < 2 || target <= 0 {
+        return None;
+    }
+    let total_span = (cleaned[cleaned.len() - 1].0 - cleaned[0].0).max(0);
+    let max_delta = 250.max((total_span / 8).min(800));
+    let pos = cleaned.partition_point(|a| a.0 < target);
+    let snap_if_close = |la: f64, lo: f64| -> (f64, f64) {
+        let mut best: Option<(f64, (f64, f64))> = None;
+        for st in segs {
+            for poly in st.polyline_segments() {
+                if poly.len() < 2 {
+                    continue;
+                }
+                if let Some((s, d, _)) = project_point_on_slice(poly, (la, lo)) {
+                    if d <= 150.0 {
+                        if let Some((pla, plo, _, _)) = point_at_arc_length_slice(poly, s) {
+                            if best.is_none_or(|(bd, _)| d < bd) {
+                                best = Some((d, (pla, plo)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, pt)| pt).unwrap_or((la, lo))
+    };
+    if pos == 0 {
+        let a = cleaned[0];
+        let ref_idx = cleaned.len().min(8) - 1;
+        let b = cleaned[ref_idx];
+        let delta = a.0 - target;
+        let span = b.0 - a.0;
+        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
+            let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
+            let frac = (delta as f64) / (span as f64);
+            let extrap_m = step_dist * frac;
+            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
+                let eff_frac = if extrap_m > 600.0 {
+                    frac * (600.0 / extrap_m)
+                } else {
+                    frac
+                };
+                let (la, lo) = snap_if_close(
+                    a.1 - eff_frac * (b.1 - a.1),
+                    a.2 - eff_frac * (b.2 - a.2),
+                );
+                return Some((la, lo, (!a.3.is_empty()).then(|| a.3.to_string())));
+            }
+        }
+    } else if pos == cleaned.len() {
+        let b = cleaned[cleaned.len() - 1];
+        let ref_idx = cleaned.len().saturating_sub(8);
+        let a = cleaned[ref_idx];
+        let delta = target - b.0;
+        let span = b.0 - a.0;
+        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
+            let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
+            let frac = (delta as f64) / (span as f64);
+            let extrap_m = step_dist * frac;
+            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
+                let eff_frac = if extrap_m > 600.0 {
+                    frac * (600.0 / extrap_m)
+                } else {
+                    frac
+                };
+                let (la, lo) = snap_if_close(
+                    b.1 + eff_frac * (b.1 - a.1),
+                    b.2 + eff_frac * (b.2 - a.2),
+                );
+                return Some((la, lo, (!b.3.is_empty()).then(|| b.3.to_string())));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_interpolated_txg(
+    anchors: &[(i64, f64, f64, &str)],
+    target: i64,
+    segs: &[&TxgEntity],
+    focus_center: Option<(f64, f64)>,
+) -> Option<(f64, f64, Option<String>)> {
+    if anchors.len() < 2 || target <= 0 || target > 99_999 {
+        return None;
+    }
+    let same_clean = clean_sorted_anchors_txg(anchors, target, true, focus_center);
+    let any_clean = clean_sorted_anchors_txg(anchors, target, false, focus_center);
+
+    let same_br = find_bracket_interpolation_txg(&same_clean, target, segs);
+    let any_br = find_bracket_interpolation_txg(&any_clean, target, segs);
+
+    match (same_br, any_br) {
+        (Some((s_span, sla, slo, spc)), Some((a_span, ala, alo, apc))) => {
+            if s_span <= 60 || s_span <= a_span * 2 {
+                return Some((sla, slo, spc));
+            } else {
+                return Some((ala, alo, apc));
+            }
+        }
+        (Some((_, sla, slo, spc)), None) => return Some((sla, slo, spc)),
+        (None, Some((_, ala, alo, apc))) => return Some((ala, alo, apc)),
+        (None, None) => {}
+    }
+
+    find_capped_extrapolation_txg(&same_clean, target, segs)
+        .or_else(|| find_capped_extrapolation_txg(&any_clean, target, segs))
+}
+
+/// Minimum distance in meters from `pt` to any polyline segment (or centroid fallback) of `segs`.
+pub(super) fn min_dist_to_txg_polylines(segs: &[&TxgEntity], pt: (f64, f64)) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for st in segs {
+        let mut had_poly = false;
+        for poly in st.polyline_segments() {
+            if poly.len() < 2 {
+                continue;
+            }
+            had_poly = true;
+            if let Some((_, d, _)) = project_point_on_slice(poly, pt) {
+                if best.is_none_or(|b| d < b) {
+                    best = Some(d);
+                }
+            }
+        }
+        if !had_poly {
+            let d = haversine_meters(st.lat, st.lon, pt.0, pt.1);
+            if best.is_none_or(|b| d < b) {
+                best = Some(d);
+            }
+        }
+    }
+    best
 }

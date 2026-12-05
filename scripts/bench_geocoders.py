@@ -1222,18 +1222,19 @@ def main() -> None:
         len(queries),
         args.top_k,
     )
-    if "texspace" in all_responses and len(providers) > 1:
-        h2h = ["## Head-to-Head vs `texspace` (Standard Queries, Top-1 Pass + Exact McNemar Test)", ""]
-        h2h.append("| Competitor | Both Pass | `texspace` Only Pass | Competitor Only Pass | Both Fail | McNemar p-value |")
+    base_prov = "texspace" if "texspace" in all_responses else ("texspace_txg" if "texspace_txg" in all_responses else None)
+    if base_prov is not None and len(providers) > 1:
+        h2h = [f"## Head-to-Head vs `{base_prov}` (Standard Queries, Top-1 Pass + Exact McNemar Test)", ""]
+        h2h.append(f"| Competitor | Both Pass | `{base_prov}` Only Pass | Competitor Only Pass | Both Fail | McNemar p-value |")
         h2h.append("|---|---:|---:|---:|---:|---:|")
         for p in providers:
-            if p == "texspace":
+            if p == base_prov:
                 continue
             both_pass = tx_only = comp_only = both_fail = 0
             for q in queries:
                 if q["category"] == "parcel_apn" or q.get("unmatchable"):
                     continue
-                t_res, _ = all_responses["texspace"].get(q["id"], ([], 0.0))
+                t_res, _ = all_responses[base_prov].get(q["id"], ([], 0.0))
                 c_res, _ = all_responses[p].get(q["id"], ([], 0.0))
                 t_ok = bool(t_res) and haversine_m(q["expected_lat"], q["expected_lon"], t_res[0]["lat"], t_res[0]["lon"]) <= q["max_error_m"]
                 c_ok = bool(c_res) and haversine_m(q["expected_lat"], q["expected_lon"], c_res[0]["lat"], c_res[0]["lon"]) <= q["max_error_m"]

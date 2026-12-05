@@ -148,8 +148,7 @@ def main() -> None:
     m_loc_ch = extract_provider_col(parse_md_table(local_foc, "## 1. Overall Viewport-Focused"), "Engine", "Chains (24)")
 
     engines = [
-        ("texspace", "**texspace (SQLite)**"),
-        ("texspace_txg", "**texspace (TXG v2)**"),
+        ("texspace_txg", "**texspace (.txg v3)**"),
         ("google", "Google Maps"),
         ("arcgis", "ArcGIS World"),
         ("here", "HERE v7"),
@@ -167,8 +166,8 @@ def main() -> None:
         "# Texspace Unified Competitor Evaluation Scorecard",
         "",
         f"- **Updated:** {now_str}",
-        "- **Engines tracked:** `texspace` (SQLite), `texspace_txg` (Serverless TXG v2), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)",
-        "- **Cost:** `texspace` & `texspace_txg` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs",
+        "- **Engines tracked:** `texspace` (`.txg` v3 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)",
+        "- **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs",
         "",
         "## Cross-Suite Head-to-Head Matrix",
         "",

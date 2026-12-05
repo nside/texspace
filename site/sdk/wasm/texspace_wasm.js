@@ -3,11 +3,11 @@ import init, {
   TxgClient,
   encodeSpatialJson,
   parseDirectLocationJson,
-} from "../../wasm/texspace_wasm.js?v=27";
+} from "../../wasm/texspace_wasm.js?v=28";
 
 export { TexspaceWasm, TxgClient, encodeSpatialJson, parseDirectLocationJson };
 
-const WASM_BIN_URL = new URL("../../wasm/texspace_wasm_bg.wasm?v=27", import.meta.url);
+const WASM_BIN_URL = new URL("../../wasm/texspace_wasm_bg.wasm?v=28", import.meta.url);
 
 export default function initSiteWasm(moduleOrPath) {
   return init(moduleOrPath !== undefined ? moduleOrPath : { module_or_path: WASM_BIN_URL });

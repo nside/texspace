@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Serverless Global Geocoding From 9.2 GB of Static Files</title>
-  <meta name="description" content="Open-source Rust and WebAssembly geocoder. Query 450M global addresses from static .txg files over HTTP Range or local mmap — 94.5% Top-1 on 440 blind global civic addresses, MIT license, $0 per request." />
+  <meta name="description" content="Open-source Rust and WebAssembly geocoder. Query 450M global addresses from static .txg files over HTTP Range or local mmap — 95.5% Top-1 on 440 blind global civic addresses, MIT license, $0 per request." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -22,8 +22,8 @@
   <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=27" as="fetch" crossorigin />
-  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=27" />
+  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=28" as="fetch" crossorigin />
+  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=28" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
@@ -77,7 +77,7 @@
 
             <div class="hero-subline mono">
               <span>or <code>cargo install texspace</code></span>
-              <span>394 KiB brotli WASM</span>
+              <span>427 KiB brotli WASM</span>
               <a href="#benchmarks">Read the evals &darr;</a>
             </div>
           </div>
@@ -129,9 +129,9 @@
       <div class="wrap">
         <div class="fact-grid">
           <div class="fact-cell">
-            <div class="fact-val mono">94.5% <span class="fact-unit">Top-1</span></div>
+            <div class="fact-val mono">95.5% <span class="fact-unit">Top-1</span></div>
             <div class="fact-label">Blind 9-country address holdout</div>
-            <div class="fact-note">Static .txg on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6%, HERE 90.9%, Mapbox 87.5%, Pelias 76.6%.</div>
+            <div class="fact-note">Static .txg v3 on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6%, HERE 90.9%, Mapbox 87.5%, Pelias 76.6%.</div>
           </div>
           <div class="fact-cell">
             <div class="fact-val mono">9.2&ndash;14 GB <span class="fact-unit">static</span></div>
@@ -184,6 +184,20 @@
                 </tr>
               </thead>
               <tbody>
+                <tr class="row-hi">
+                  <td><strong>texspace (.txg v3)</strong> <span class="muted">($0, static / mmap)</span></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>95.5%</strong><span class="bar"><i style="width:95.5%"></i></span></div>
+                  </td>
+                  <td class="num"><strong>96.6%</strong></td>
+                  <td class="num"><strong>14.6 m</strong></td>
+                  <td class="num">
+                    <div class="bar-cell"><strong>44.1%</strong><span class="bar"><i style="width:88.2%"></i></span></div>
+                  </td>
+                  <td class="num"><strong>0.032</strong></td>
+                  <td class="num"><strong>10.5 ms</strong> <span class="muted">(mmap)</span></td>
+                  <td class="num muted">baseline (0% miss)</td>
+                </tr>
                 <tr>
                   <td>ArcGIS World <span class="muted">($40&ndash;$500/1M)</span></td>
                   <td class="num">
@@ -196,21 +210,7 @@
                   </td>
                   <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num muted">&minus;0.5 pp (stat. tie)</td>
-                </tr>
-                <tr class="row-hi">
-                  <td><strong>texspace (.txg v3)</strong> <span class="muted">($0, static / mmap)</span></td>
-                  <td class="num">
-                    <div class="bar-cell"><strong>94.5%</strong><span class="bar"><i style="width:94.5%"></i></span></div>
-                  </td>
-                  <td class="num"><strong>95.7%</strong></td>
-                  <td class="num"><strong>15.6 m</strong></td>
-                  <td class="num">
-                    <div class="bar-cell"><strong>43.6%</strong><span class="bar"><i style="width:87.2%"></i></span></div>
-                  </td>
-                  <td class="num"><strong>0.038</strong></td>
-                  <td class="num"><strong>7.9 ms</strong> <span class="muted">(mmap)</span></td>
-                  <td class="num muted">baseline (0% miss)</td>
+                  <td class="num hi-text">+0.5 pp (stat. tie)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -224,7 +224,7 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+0.9 pp</td>
+                  <td class="num hi-text">+1.9 pp</td>
                 </tr>
                 <tr>
                   <td>HERE v7 <span class="muted">($830/1M)</span></td>
@@ -238,7 +238,7 @@
                   </td>
                   <td class="num">0.050</td>
                   <td class="num">173.3 ms</td>
-                  <td class="num hi-text">+3.6 pp</td>
+                  <td class="num hi-text">+4.6 pp</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -252,7 +252,7 @@
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+7.0 pp</td>
+                  <td class="num hi-text">+8.0 pp</td>
                 </tr>
                 <tr>
                   <td>Pelias / Geocode Earth <span class="muted">($500/1M)</span></td>
@@ -266,7 +266,7 @@
                   </td>
                   <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+17.9 pp</td>
+                  <td class="num hi-text">+18.9 pp</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM / OpenSearch)</span></td>
@@ -280,13 +280,13 @@
                   </td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">813.5 ms</td>
-                  <td class="num hi-text">+31.3 pp</td>
+                  <td class="num hi-text">+32.3 pp</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
-            <strong>Live 128-shard TXG v3 (<code>shards.texspace.dev/txg/v3</code>):</strong> <strong>94.5%</strong> Top-1 (<code>0</code> misses, <code>0.951</code> MRR) across all 128 global shards, cutting HTTP Range traffic by <strong>-37% p50 / -52% p95 bytes</strong> vs. v2, resolving reverse lookups in <strong>1 RTT / 25.5 KB p50</strong> (<code>6.3 m</code> median, <code>100%</code> &le;150 m on 100 address points + <code>7/7</code> landmarks), and running at <strong>7.9 ms p50 / 544 QPS</strong> (<code>2.1 ms</code> warm reverse) on local LZ4 <code>mmap</code>.
+            <strong>Live 128-shard TXG v3 (<code>shards.texspace.dev/txg/v3</code>):</strong> <strong>95.5%</strong> Top-1 (<code>420/440</code>, <code>0</code> misses, <code>0.960</code> MRR, <code>99.4 m</code> P90; exact McNemar vs. ArcGIS <code>p = 0.84</code>, Google <code>p = 0.18</code>, HERE <code>p = 0.0012</code>, Mapbox <code>p = 1.2e-6</code>), cutting HTTP Range traffic by <strong>-37% p50 / -52% p95 bytes</strong> vs. v2 and resolving reverse lookups in <strong>1 RTT / 25.5 KB p50</strong> (<code>3.3 m</code> median across 120 global points).
           </div>
         </div>
 
@@ -310,7 +310,7 @@
               <tbody>
                 <tr>
                   <td><strong>Global Blind Holdout</strong><span class="suite-sub">440 mixed / 30 unmatchable FPR</span></td>
-                  <td class="num hi-text"><strong>97.0%</strong> <span class="muted">(0%)</span></td>
+                  <td class="num hi-text"><strong>97.5%</strong> <span class="muted">(0%)</span></td>
                   <td class="num">92.5% <span class="muted">(0%)</span></td>
                   <td class="num">91.6% <span class="muted">(30%)</span></td>
                   <td class="num">84.3% <span class="muted">(0%)</span></td>
@@ -319,7 +319,7 @@
                 </tr>
                 <tr>
                   <td><strong>MESSY STREETS Gold</strong><span class="suite-sub">1,000 web strings, GH6 &plusmn;0.6 km</span></td>
-                  <td class="num"><strong>74.1%</strong></td>
+                  <td class="num"><strong>76.8%</strong></td>
                   <td class="num">88.3%</td>
                   <td class="num">85.3%</td>
                   <td class="num">85.1%</td>
@@ -328,7 +328,7 @@
                 </tr>
                 <tr>
                   <td><strong>Non-Address Holdout</strong><span class="suite-sub">319 POIs, airports &amp; intersections</span></td>
-                  <td class="num"><strong>77.1%</strong> <span class="muted">(10% FPR)</span></td>
+                  <td class="num"><strong>77.4%</strong> <span class="muted">(7.5% FPR)</span></td>
                   <td class="num">85.3%</td>
                   <td class="num">77.4%</td>
                   <td class="num">66.8%</td>
@@ -337,7 +337,7 @@
                 </tr>
                 <tr>
                   <td><strong>Global Reverse</strong><span class="suite-sub">120 pts, &le;150 m / median err</span></td>
-                  <td class="num hi-text"><strong>99.2% / 8.5 m</strong></td>
+                  <td class="num hi-text"><strong>99.2% / 3.3 m</strong></td>
                   <td class="num">100% / 10.0 m</td>
                   <td class="num">100% / 4.7 m</td>
                   <td class="num">100% / 4.6 m</td>
@@ -346,7 +346,7 @@
                 </tr>
                 <tr>
                   <td><strong>Focused Autocomplete</strong><span class="suite-sub">8 / 12 chars, Top-5 recall</span></td>
-                  <td class="num hi-text"><strong>89.5% / 96.5%</strong></td>
+                  <td class="num hi-text"><strong>89.5% / 94.7%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">21.1% / 57.9%</td>
                   <td class="num">91.2% / 96.5%</td>
@@ -355,7 +355,7 @@
                 </tr>
                 <tr>
                   <td><strong>Unfocused Autocomplete</strong><span class="suite-sub">12 chars, Top-5 recall</span></td>
-                  <td class="num hi-text"><strong>57.9%</strong></td>
+                  <td class="num hi-text"><strong>52.6%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">33.3%</td>
                   <td class="num">57.9%</td>
@@ -392,8 +392,8 @@
           <div class="tradeoff-card">
             <div class="tradeoff-head pro mono">Where texspace works well</div>
             <ul class="tradeoff-list">
-              <li><strong>Civic &amp; delivery addresses:</strong> Statistically ties ArcGIS and outperforms Google Maps, HERE, Mapbox, and Pelias on our 9-country blind rooftop holdout with tight confidence calibration (ECE <code>0.038</code>).</li>
-              <li><strong>Checkout autofill, reverse &amp; enrichment:</strong> Ties HERE on 12-char autocomplete (<code>96.5%</code>), resolves reverse lookups in <code>1 RTT</code> (<code>25.5 KB</code> p50 over CDN / <code>2.1 ms</code> warm mmap), and bundles timezone + custom GeoJSON polygon joins in the same call.</li>
+              <li><strong>Civic &amp; delivery addresses:</strong> Leads our 9-country blind rooftop holdout at <code>95.5%</code> Top-1 (statistically tying ArcGIS at <code>95.0%</code> and outperforming Google Maps, HERE, Mapbox, and Pelias) with tight confidence calibration (ECE <code>0.032</code>).</li>
+              <li><strong>Checkout autofill, reverse &amp; enrichment:</strong> Hits <code>94.7%</code> Top-5 on 12-char focused autocomplete, resolves reverse lookups in <code>1 RTT</code> (<code>25.5 KB</code> p50 over CDN / <code>3.3 m</code> median), and bundles timezone + custom GeoJSON polygon joins in the same call.</li>
               <li><strong>Private data &amp; warehouse batch:</strong> Geocode sensitive CSVs or DuckDB tables at <code>544 QPS</code> locally or zero-upload in-browser without violating geocoder storage clauses.</li>
               <li><strong>Predictable hosting:</strong> Static <code>.txg</code> files on R2/S3 (0 servers) or memory-mapped on a single 4&ndash;16 GB VPS instead of 64&ndash;128 GB Postgres/Elasticsearch clusters.</li>
             </ul>
@@ -401,8 +401,8 @@
           <div class="tradeoff-card">
             <div class="tradeoff-head con mono">Where commercial APIs still lead</div>
             <ul class="tradeoff-list">
-              <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> scores <code>15.8%</code> vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, reviews, and live hours.</li>
-              <li><strong>Noisy scraped web strings (MESSY STREETS):</strong> <code>texspace</code> beats OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) at <code>74.1%</code> GH6, but trails Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>).</li>
+              <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> scores <code>18.4%</code> vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, reviews, and live hours.</li>
+              <li><strong>Noisy scraped web strings (MESSY STREETS):</strong> <code>texspace</code> beats OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) at <code>76.8%</code> GH6, but trails Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>).</li>
               <li><strong>Regional rooftop gaps:</strong> Rooftop density follows upstream OSM, Overture, and open civic registries &mdash; dense in North America, Western Europe, Australia, Brazil, and Taiwan; sparser where no open address registry exists (custom overlays can fill local gaps).</li>
             </ul>
           </div>
@@ -624,7 +624,7 @@
             <div class="arch-mode-tag mono">Serverless &middot; HTTP 206 Range (Browser / Edge / CDN)</div>
             <h3>Query 128 static .txg shards directly from R2 or S3</h3>
             <p>
-              Hilbert-clustered columnar binary blocks served over standard HTTP <code>206 Partial Content</code> Range requests. Runs inside a 394 KiB brotli WebAssembly binary in browsers, Cloudflare Workers, Node, Deno, Bun, and the CLI with zero backend servers and zero PII uploaded.
+              Hilbert-clustered columnar binary blocks served over standard HTTP <code>206 Partial Content</code> Range requests. Runs inside a 427 KiB brotli WebAssembly binary in browsers, Cloudflare Workers, Node, Deno, Bun, and the CLI with zero backend servers and zero PII uploaded.
             </p>
           </div>
           <div class="arch-mode">
@@ -655,7 +655,7 @@
             <div class="spec-num mono">04.3</div>
             <h3>Offline romanization &amp; compact WASM</h3>
             <p>
-              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), shrinking browser WASM to 358&ndash;394 KiB brotli.
+              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), keeping browser WASM at 427 KiB brotli.
             </p>
           </div>
           <div class="spec-cell">
@@ -850,7 +850,7 @@ curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,
 
           <div id="pane-wasm" class="code-pane">
             <button class="copy-btn" data-copy="#code-wasm">Copy</button>
-<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (394 KiB brotli WASM + 949 KB SF city pack)</span>
+<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (427 KiB brotli WASM + 949 KB SF city pack)</span>
 <span class="tok-k">import</span> init, { TexspaceWasm } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
 
 <span class="tok-k">await</span> <span class="tok-f">init</span>();
