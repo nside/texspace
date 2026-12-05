@@ -335,6 +335,8 @@ fn expand_intl_abbrev_street_variants(norm: &str, out: &mut Vec<String>) {
         ("rte ", "route "),
         ("vle ", "viale "),
         ("cso ", "corso "),
+        ("jl ", "jalan "),
+        ("jln ", "jalan "),
     ];
     for &(pfx, full) in PREFIX_ABBREVS {
         if let Some(rest) = norm.strip_prefix(pfx) {
@@ -878,7 +880,8 @@ pub fn is_unit_designator(tok: &str) -> bool {
     matches!(
         tok,
         "suite" | "ste" | "apt" | "apartment" | "unit" | "fl" | "floor" | "level" | "lvl"
-            | "shop" | "flat" | "room" | "rm" | "bldg" | "building"
+            | "shop" | "flat" | "room" | "rm" | "bldg" | "building" | "lok" | "lokal" | "ofis"
+            | "kv" | "kvartira" | "pom"
     )
 }
 
@@ -969,7 +972,7 @@ pub fn is_fine_unit_postcode(attr_norm: &str) -> bool {
         && b[n - 1].is_ascii_alphabetic();
     let is_ca_full = n == 6
         && b[0].is_ascii_alphabetic()
-        && b[1].is_ascii_digit()
+        && (b'1'..=b'9').contains(&b[1])
         && b[2].is_ascii_alphabetic()
         && b[3].is_ascii_digit()
         && b[4].is_ascii_alphabetic()
@@ -991,12 +994,32 @@ pub fn extract_unmapped_house_numbers(tokens: &[String], covered_mask: u64) -> V
         {
             continue;
         }
+        if idx == 0
+            && tok == "one"
+            && tokens
+                .iter()
+                .skip(1)
+                .take(4)
+                .any(|t| is_bare_street_affix(t))
+        {
+            out.push((idx, "1".to_string()));
+            continue;
+        }
         let norm = normalize_housenumber(tok);
         let b = norm.as_bytes();
         let is_midwest_grid_hn = idx == 0
-            && (3..=6).contains(&b.len())
-            && matches!(b[0], b'n' | b's' | b'e' | b'w')
-            && b[1..].iter().all(|c| c.is_ascii_digit());
+            && ((3..=6).contains(&b.len())
+                && matches!(b[0], b'n' | b's' | b'e' | b'w')
+                && b[1..].iter().all(|c| c.is_ascii_digit())
+                || (5..=12).contains(&b.len())
+                    && matches!(b[0], b'n' | b's' | b'e' | b'w')
+                    && b.iter()
+                        .skip(1)
+                        .filter(|c| matches!(c, b'n' | b's' | b'e' | b'w'))
+                        .count()
+                        == 1
+                    && b.iter()
+                        .all(|c| c.is_ascii_digit() || matches!(c, b'n' | b's' | b'e' | b'w')));
         if is_midwest_grid_hn {
             out.push((idx, norm));
             continue;
@@ -1313,246 +1336,491 @@ pub fn postcode_concordance(addr_pc: &str, query_pcs: &[String]) -> PostcodeConc
     PostcodeConcordance::Conflict
 }
 
-fn strip_roadway_qualifiers_local(norm: &str) -> String {
-    let raw: Vec<&str> = norm.split_whitespace().collect();
-    let mut toks: Vec<&str> = Vec::with_capacity(raw.len() + 3);
-    let mut i = 0;
-    while i < raw.len() {
-        let t = raw[i];
-        if matches!(
-            t,
-            "northbound" | "southbound" | "eastbound" | "westbound" | "nb" | "sb" | "eb" | "wb" | "svrd"
-        ) {
-            i += 1;
-            continue;
+/// Generate canonical pack-time attribute aliases for an entity so route codes, divided-highway
+/// bases, zero-padded GIS ordinals, directional swaps, and transit station variants live in the
+/// `.txg` `ATTR` index rather than as speculative query-time fan-out heuristics.
+pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push_u = |s: String| {
+        if s.len() >= 2 && s != norm && !out.contains(&s) {
+            out.push(s);
         }
-        if matches!(t, "service" | "frontage" | "access") && raw.get(i + 1).copied() == Some("rd") {
-            i += 2;
-            continue;
-        }
-        let next_is_num = raw
-            .get(i + 1)
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        if next_is_num {
-            match t {
-                "fm" => {
-                    toks.extend_from_slice(&["farm", "to", "market"]);
-                    i += 1;
-                    continue;
-                }
-                "rm" => {
-                    toks.extend_from_slice(&["ranch", "to", "market"]);
-                    i += 1;
-                    continue;
-                }
-                "sh" => {
-                    toks.extend_from_slice(&["state", "hwy"]);
-                    i += 1;
-                    continue;
-                }
-                "us" => {
-                    toks.extend_from_slice(&["united", "states", "hwy", raw[i + 1]]);
-                    if raw.get(i + 2).copied() == Some("hwy") {
-                        i += 3;
-                    } else {
-                        i += 2;
-                    }
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        toks.push(t);
-        i += 1;
-    }
-    if toks.len() >= 3 && toks.last().copied() == Some("hwy") && toks.contains(&"united") {
-        toks.pop();
-    }
-    toks.join(" ")
-}
-
-fn arabic_to_roman_day_local(tok: &str) -> Option<&'static str> {
-    match tok {
-        "1" => Some("i"),
-        "2" => Some("ii"),
-        "3" => Some("iii"),
-        "4" => Some("iv"),
-        "5" => Some("v"),
-        "6" => Some("vi"),
-        "7" => Some("vii"),
-        "8" => Some("viii"),
-        "9" => Some("ix"),
-        "10" => Some("x"),
-        "11" => Some("xi"),
-        "12" => Some("xii"),
-        "13" => Some("xiii"),
-        "14" => Some("xiv"),
-        "15" => Some("xv"),
-        "16" => Some("xvi"),
-        "17" => Some("xvii"),
-        "18" => Some("xviii"),
-        "19" => Some("xix"),
-        "20" => Some("xx"),
-        "21" => Some("xxi"),
-        "22" => Some("xxii"),
-        "23" => Some("xxiii"),
-        "24" => Some("xxiv"),
-        "25" => Some("xxv"),
-        "26" => Some("xxvi"),
-        "27" => Some("xxvii"),
-        "28" => Some("xxviii"),
-        "29" => Some("xxix"),
-        "30" => Some("xxx"),
-        "31" => Some("xxxi"),
-        _ => None,
-    }
-}
-
-/// Match Romance/European prefix-typed streets with abbreviated initials (`"impasse ch et l jacquard"`
-/// <-> `"impasse charles et louis jacquard"`), omitted given names (`"rue gambetta"` <->
-/// `"rue leon gambetta"`), Italian token transpositions, Arabic<->Roman days, or shared 3+ token prefix.
-fn match_extended_prefix_street_local(q_toks: &[&str], s_toks: &[&str]) -> Option<f64> {
-    if q_toks.len() < 2 || s_toks.len() < 2 {
-        return None;
-    }
-    let is_prefix_street_type = |t: &str| {
-        matches!(
-            t,
-            "rue"
-                | "ave"
-                | "blvd"
-                | "pl"
-                | "impasse"
-                | "allee"
-                | "chemin"
-                | "cours"
-                | "quai"
-                | "calle"
-                | "paseo"
-                | "plz"
-                | "via"
-                | "viale"
-                | "corso"
-                | "largo"
-                | "vicolo"
-                | "strada"
-                | "piazzale"
-                | "contrada"
-                | "salita"
-                | "lungomare"
-                | "passaggio"
-                | "carrer"
-                | "calzada"
-                | "rua"
-                | "travessa"
-        )
     };
-    if !is_prefix_street_type(q_toks[0]) || q_toks[0] != s_toks[0] {
-        return None;
-    }
-    if q_toks.len() == s_toks.len() && (3..=5).contains(&q_toks.len()) {
-        let mut q_rest = q_toks[1..].to_vec();
-        let mut s_rest = s_toks[1..].to_vec();
-        q_rest.sort_unstable();
-        s_rest.sort_unstable();
-        if q_rest == s_rest {
-            return Some(0.96);
-        }
-    }
-    if q_toks.len() == s_toks.len() && q_toks.len() >= 3 {
-        let mut roman_swaps = 0usize;
-        let all_match = q_toks[1..].iter().zip(s_toks[1..].iter()).all(|(&a, &b)| {
-            if a == b {
-                true
-            } else if arabic_to_roman_day_local(a) == Some(b)
-                || arabic_to_roman_day_local(b) == Some(a)
-            {
-                roman_swaps += 1;
-                true
+
+    // Streets (`layer == 9`): normalize GIS zero-padded ordinals, route/highway short forms,
+    // divided-roadway base names, directional swaps, and Romance article drops at pack time.
+    if layer == 9 {
+        let toks: Vec<&str> = norm.split_whitespace().collect();
+        if toks.len() >= 2 {
+            // 1. Zero-padded GIS ordinal (`"07th st"` -> `"7th st"`).
+            if let Some(rest) = toks[0].strip_prefix('0') {
+                if matches!(rest, "1st" | "2nd" | "3rd" | "4th" | "5th" | "6th" | "7th" | "8th" | "9th")
+                    && toks.len() == 2
+                {
+                    push_u(format!("{rest} {}", toks[1]));
+                }
+            }
+            // 2. Directional prefix <-> suffix swap (`"w broadway"` <-> `"broadway w"`).
+            if let Some(swapped) = directional_swap_variant(norm) {
+                push_u(swapped);
+            }
+            // 3. Romance article strip (`"ave la gavia"` -> `"ave gavia"`).
+            if let Some(stripped) = romance_article_strip_variant(norm) {
+                push_u(stripped);
+            }
+            // 4. Singular street stem (`"bee caves rd"` -> `"bee cave rd"`).
+            if let Some(sing) = plural_street_stem_variant(norm) {
+                push_u(sing);
+            }
+            // 5. Divided-roadway / frontage base form (`"e united states hwy 290 westbound"` ->
+            //    `"e united states hwy 290"`, `"e us hwy 290"`, `"e us 290"`).
+            let mut base_toks: Vec<&str> = Vec::with_capacity(toks.len());
+            let mut i = 0;
+            let mut stripped_bound = false;
+            while i < toks.len() {
+                let t = toks[i];
+                if matches!(
+                    t,
+                    "northbound" | "southbound" | "eastbound" | "westbound" | "nb" | "sb" | "eb"
+                        | "wb" | "svrd"
+                ) {
+                    stripped_bound = true;
+                    i += 1;
+                    continue;
+                }
+                if matches!(t, "service" | "frontage" | "access")
+                    && toks.get(i + 1).copied() == Some("rd")
+                {
+                    stripped_bound = true;
+                    i += 2;
+                    continue;
+                }
+                base_toks.push(t);
+                i += 1;
+            }
+            let base = if stripped_bound && base_toks.len() >= 2 {
+                let b = base_toks.join(" ");
+                push_u(b.clone());
+                b
             } else {
-                false
-            }
-        });
-        if all_match && roman_swaps > 0 {
-            return Some(0.96);
-        }
-    }
-    let common_prefix = q_toks
-        .iter()
-        .zip(s_toks.iter())
-        .take_while(|(a, b)| a == b)
-        .count();
-    if common_prefix >= 3 {
-        let is_non_distinctive = |t: &str| {
-            matches!(
-                t,
-                "de" | "du" | "des" | "d" | "la" | "le" | "les" | "l" | "da" | "di" | "del"
-                    | "della" | "delle" | "degli" | "dei" | "el" | "los" | "las" | "al" | "au"
-                    | "aux" | "en" | "a" | "et" | "y" | "e" | "o" | "do" | "dos" | "das" | "van"
-                    | "von" | "der" | "den" | "am" | "im" | "zum" | "zur" | "saint" | "sainte"
-                    | "st" | "ste" | "san" | "santa" | "santo" | "general" | "marechal"
-                    | "colonel" | "capitaine" | "commandant" | "docteur" | "dr" | "professeur"
-                    | "president" | "abbe" | "pasteur" | "pere" | "don"
-            )
-        };
-        let pfx_len: usize = q_toks[..common_prefix].iter().map(|t| t.len()).sum();
-        let distinctive_len: usize = q_toks[1..common_prefix]
-            .iter()
-            .filter(|t| !is_non_distinctive(t))
-            .map(|t| t.len())
-            .sum();
-        let has_distinctive = q_toks[1..common_prefix]
-            .iter()
-            .any(|t| t.len() >= 4 && !is_non_distinctive(t));
-        if pfx_len >= 10 && distinctive_len >= 5 && has_distinctive {
-            return Some(0.89);
-        }
-    }
-    let q_last = *q_toks.last()?;
-    let s_last = *s_toks.last()?;
-    if q_last.len() >= 5 && q_last == s_last {
-        let q_mid = &q_toks[1..q_toks.len() - 1];
-        let s_mid = &s_toks[1..s_toks.len() - 1];
-        if !q_mid.is_empty()
-            && q_mid.len() == s_mid.len()
-            && q_mid
-                .iter()
-                .zip(s_mid.iter())
-                .all(|(a, b)| b.starts_with(a) || a.starts_with(b))
-        {
-            return Some(0.91);
-        }
-        let is_ordered_subseq = |short: &[&str], long: &[&str]| -> bool {
-            let mut j = 0;
-            for &tok in short {
-                while j < long.len() && long[j] != tok && !long[j].starts_with(tok) {
-                    j += 1;
+                norm.to_string()
+            };
+
+            // 6. Bidirectional route/highway short <-> expanded forms at pack time.
+            let emit_route_aliases = |src: &str, push: &mut dyn FnMut(String)| {
+                let replacements: &[(&str, &[&str])] = &[
+                    ("farm to market rd ", &["fm ", "farm to market "]),
+                    ("farm to market ", &["fm ", "farm to market rd "]),
+                    (
+                        "ranch to market rd ",
+                        &["rm ", "rr ", "ranch to market ", "ranch rd "],
+                    ),
+                    (
+                        "ranch to market ",
+                        &["rm ", "rr ", "ranch to market rd ", "ranch rd "],
+                    ),
+                    ("ranch rd ", &["rr ", "rm ", "ranch to market rd "]),
+                    ("state hwy ", &["sh ", "sr "]),
+                    ("state rt ", &["sr ", "sh "]),
+                    ("county rd ", &["cr "]),
+                    ("united states hwy ", &["us hwy ", "us "]),
+                    ("us hwy ", &["us ", "united states hwy "]),
+                    ("interstate ", &["i ", "ih "]),
+                ];
+                for &(pat, alts) in replacements {
+                    if let Some(pos) = src.find(pat) {
+                        let after = &src[pos + pat.len()..];
+                        let next_tok = after.split_whitespace().next().unwrap_or("");
+                        if !next_tok.is_empty() && next_tok.bytes().all(|b| b.is_ascii_digit()) {
+                            let prefix = &src[..pos];
+                            for &alt in alts {
+                                let v = format!("{prefix}{alt}{after}");
+                                push(v.clone());
+                                if let Some(no_rd) = v.strip_suffix(" rd") {
+                                    push(no_rd.to_string());
+                                }
+                            }
+                            if matches!(pat, "united states hwy " | "us hwy ")
+                                && after == next_tok
+                            {
+                                push(format!("{prefix}us {after} hwy"));
+                            }
+                        }
+                    }
                 }
-                if j >= long.len() {
-                    return false;
+                // Short code -> canonical expanded form (`"fm 685"` -> `"farm to market 685"`).
+                let stoks: Vec<&str> = src.split_whitespace().collect();
+                for idx in 0..stoks.len().saturating_sub(1) {
+                    if stoks[idx + 1].bytes().all(|b| b.is_ascii_digit()) {
+                        let exp: Option<&[&str]> = match stoks[idx] {
+                            "fm" => Some(&["farm to market", "farm to market rd"]),
+                            "rm" => Some(&["ranch to market", "ranch to market rd", "ranch rd"]),
+                            "rr" => Some(&["ranch rd", "ranch to market", "ranch to market rd"]),
+                            "sh" => Some(&["state hwy", "state rt"]),
+                            "sr" => Some(&["state rt", "state hwy"]),
+                            "cr" => Some(&["county rd"]),
+                            "ih" => Some(&["interstate", "i"]),
+                            "i" => Some(&["interstate", "ih"]),
+                            "us" => Some(&["us hwy", "united states hwy"]),
+                            _ => None,
+                        };
+                        if let Some(alts) = exp {
+                            let pre = stoks[..idx].join(" ");
+                            let post = stoks[idx + 1..].join(" ");
+                            for &alt in alts {
+                                let v = if pre.is_empty() {
+                                    format!("{alt} {post}")
+                                } else {
+                                    format!("{pre} {alt} {post}")
+                                };
+                                push(v);
+                            }
+                            if stoks[idx] == "us" && idx + 2 == stoks.len() {
+                                let v = if pre.is_empty() {
+                                    format!("us {post} hwy")
+                                } else {
+                                    format!("{pre} us {post} hwy")
+                                };
+                                push(v);
+                            }
+                        }
+                    }
                 }
-                j += 1;
+            };
+            emit_route_aliases(norm, &mut push_u);
+            if base != norm {
+                emit_route_aliases(&base, &mut push_u);
             }
-            true
-        };
-        if q_mid.len() < s_mid.len()
-            && s_mid.len() - q_mid.len() <= 2
-            && is_ordered_subseq(q_mid, s_mid)
-        {
-            return Some(0.89);
-        }
-        if s_mid.len() < q_mid.len()
-            && q_mid.len() - s_mid.len() <= 2
-            && is_ordered_subseq(s_mid, q_mid)
-        {
-            return Some(0.88);
+
+            // 7. Slavic (Latin & Cyrillic), Baltic, OpenAddresses 2-letter GIS suffixes, and
+            //    European Roman-numeral date streets (`"via xxiv maggio"` -> `"via 24 maggio"`)
+            //    indexed once at pack time.
+            let mut slavic = Vec::new();
+            expand_slavic_street_variants(norm, &mut slavic);
+            for v in slavic {
+                push_u(v);
+            }
+            const CYRILLIC_AFFIXES: &[(&str, &str, &str)] = &[
+                ("улица ", " улица", "ул "),
+                ("проспект ", " проспект", "пр "),
+                ("переулок ", " переулок", "пер "),
+                ("шоссе ", " шоссе", "ш "),
+            ];
+            for &(full_pfx, full_suf, short_pfx) in CYRILLIC_AFFIXES {
+                if let Some(rest) = norm.strip_prefix(full_pfx) {
+                    if rest.chars().count() >= 4 {
+                        push_u(format!("{rest}{full_suf}"));
+                        push_u(format!("{short_pfx}{rest}"));
+                    }
+                } else if let Some(stem) = norm.strip_suffix(full_suf) {
+                    if stem.chars().count() >= 4 {
+                        push_u(format!("{full_pfx}{stem}"));
+                        push_u(format!("{short_pfx}{stem}"));
+                    }
+                } else if let Some(rest) = norm.strip_prefix(short_pfx) {
+                    if rest.chars().count() >= 4 {
+                        push_u(format!("{full_pfx}{rest}"));
+                        push_u(format!("{rest}{full_suf}"));
+                    }
+                }
+            }
+            const BALTIC_AND_GIS_SUFFIXES: &[(&str, &str)] = &[
+                (" gatve", " g"),
+                (" g", " gatve"),
+                (" prospektas", " pr"),
+                (" skersgatvis", " skg"),
+                (" plentas", " pl"),
+                (" kelias", " kel"),
+                (" bl", " blvd"),
+                (" bv", " blvd"),
+                (" wy", " way"),
+                (" pk", " pkwy"),
+                (" py", " pkwy"),
+                (" tr", " trl"),
+                (" pz", " plz"),
+                (" cr", " cir"),
+                (" al", " aly"),
+                (" av", " ave"),
+            ];
+            for &(from_suf, to_suf) in BALTIC_AND_GIS_SUFFIXES {
+                if let Some(stem) = norm.strip_suffix(from_suf) {
+                    if stem.len() >= 3 {
+                        push_u(format!("{stem}{to_suf}"));
+                    }
+                }
+            }
+            // Roman-numeral date streets (`"via xxiv maggio"` -> `"via 24 maggio"`).
+            const ROMAN_DAYS: &[(&str, &str)] = &[
+                ("iv", "4"), ("vi", "6"), ("vii", "7"), ("viii", "8"), ("ix", "9"),
+                ("xi", "11"), ("xii", "12"), ("xiii", "13"), ("xiv", "14"), ("xv", "15"),
+                ("xvi", "16"), ("xvii", "17"), ("xviii", "18"), ("xix", "19"), ("xx", "20"),
+                ("xxi", "21"), ("xxii", "22"), ("xxiii", "23"), ("xxiv", "24"), ("xxv", "25"),
+                ("xxvi", "26"), ("xxvii", "27"), ("xxviii", "28"), ("xxix", "29"), ("xxx", "30"),
+                ("xxxi", "31"),
+            ];
+            if toks.len() >= 3 {
+                for (ti, &tok) in toks.iter().enumerate() {
+                    if ti > 0 {
+                        if let Some(&(_, arabic)) = ROMAN_DAYS.iter().find(|&&(r, _)| r == tok) {
+                            let mut alt = toks.clone();
+                            alt[ti] = arabic;
+                            push_u(alt.join(" "));
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
-    None
+
+    // Municipalities (`layer == 5 | 6`): Lithuanian `"rajono savivaldybe"` -> `"rajonas"`.
+    if matches!(layer, 5 | 6) {
+        if let Some(stem) = norm.strip_suffix(" rajono savivaldybe") {
+            if stem.len() >= 3 {
+                push_u(format!("{stem} rajonas"));
+            }
+        }
+    }
+
+    // Transit stations / civic landmarks (`layer == 10 | 11 | 12`): index canonical station forms
+    // once at pack time so `"Waterloo Underground Station"` hits `"Waterloo tube station"` directly.
+    if matches!(layer, 10..=12) {
+        const STATION_EQUIVS: &[(&str, &[&str])] = &[
+            (" tube station", &[" underground station", " station"]),
+            (
+                " london underground station",
+                &[" underground station", " tube station", " station"],
+            ),
+            (
+                " underground station",
+                &[" tube station", " london underground station", " station"],
+            ),
+            (" subway station", &[" metro station", " station"]),
+            (" metro station", &[" subway station", " station"]),
+            (" railway station", &[" train station", " station"]),
+            (" train station", &[" railway station", " station"]),
+            (" overground station", &[" station"]),
+            (" dlr station", &[" station"]),
+        ];
+        for &(suf, alts) in STATION_EQUIVS {
+            if let Some(stem) = norm.strip_suffix(suf) {
+                if stem.len() >= 3 {
+                    for &alt in alts {
+                        push_u(format!("{stem}{alt}"));
+                    }
+                }
+            }
+        }
+    }
+
+    out
 }
 
-/// Token-aware fuzzy + initial-expansion + subset-containment scorer for local street rescue.
-pub fn score_local_street_rescue(
+/// Lean query-side input canonicalizations for pure TEXSPACE (`.txg` v3) lookup.
+///
+/// Only performs input-syntax recovery (postal spacing/hyphenation, cardinal-to-ordinal street
+/// numbers, user-typed roadway qualifiers like `svrd wb`, short international prefix abbreviations,
+/// single canonical transit base `"<X> station"`, and compound word splits/merges).
+/// All route/highway/ordinal/transit/corridor aliases are pre-indexed at pack time.
+///
+/// Returns `(normalized_lookup, text_score, is_exact, is_coemit)`.
+pub fn txg_query_span_normalizations(sub: &Subsequence) -> Vec<(String, f64, bool, bool)> {
+    let mut out: Vec<(String, f64, bool, bool)> = Vec::new();
+    let mut push_u = |norm: String, score: f64, exact: bool, coemit: bool| {
+        if norm.len() >= 2 && norm != sub.text && !out.iter().any(|(s, _, _, _)| s == &norm) {
+            out.push((norm, score, exact, coemit));
+        }
+    };
+
+    // 1. Postal spacing & hyphenation recovery (Brazilian 8-digit, JP/PT 7-digit, Dutch 6-char).
+    if sub.len == 1 {
+        if sub.text.bytes().all(|b| b.is_ascii_digit()) {
+            if sub.text.len() == 8 {
+                push_u(
+                    format!("{} {}", &sub.text[..5], &sub.text[5..]),
+                    0.98,
+                    false,
+                    true,
+                );
+            } else if sub.text.len() == 7 {
+                push_u(
+                    format!("{} {}", &sub.text[..3], &sub.text[3..]),
+                    0.98,
+                    false,
+                    true,
+                );
+                push_u(
+                    format!("{} {}", &sub.text[..4], &sub.text[4..]),
+                    0.98,
+                    false,
+                    true,
+                );
+            }
+        } else if is_fine_unit_postcode(&sub.text) && sub.text.len() == 6 {
+            let b = sub.text.as_bytes();
+            if b[0..4].iter().all(|c| c.is_ascii_digit())
+                && b[4].is_ascii_alphabetic()
+                && b[5].is_ascii_alphabetic()
+            {
+                push_u(
+                    format!("{} {}", &sub.text[..4], &sub.text[4..]),
+                    0.98,
+                    false,
+                    true,
+                );
+            }
+        }
+    }
+
+    // 2. Germanic decompounding (`"hauptstr"` -> `"hauptstrasse"` / `"haupt str"`).
+    for alias in decompound_street_variants(&sub.text) {
+        push_u(alias, 0.99, true, true);
+    }
+
+    if sub.len >= 2 {
+        // 3. Cardinal -> ordinal numbered streets (`"6 ave"` -> `"6th ave"`, `"42 st"` -> `"42nd st"`)
+        //    and Romance article stripping (`"calle la gallera"` -> `"calle gallera"`).
+        if let Some(ord) = cardinal_to_ordinal_street_variant(&sub.text) {
+            push_u(ord, 0.99, true, true);
+        }
+        if let Some(no_art) = romance_article_strip_variant(&sub.text) {
+            push_u(no_art, 0.99, true, true);
+        }
+
+        // 4. Strip user-typed roadway travel direction / frontage qualifiers (`"e us 290 svrd wb"`
+        //    -> `"e us 290"`) so it hits the pack-time canonical highway attribute in 1 lookup.
+        let toks: Vec<&str> = sub.text.split_whitespace().collect();
+        let mut stripped: Vec<&str> = Vec::with_capacity(toks.len());
+        let mut i = 0;
+        let mut removed_qual = false;
+        while i < toks.len() {
+            let t = toks[i];
+            if matches!(
+                t,
+                "nb" | "sb" | "eb" | "wb" | "northbound" | "southbound" | "eastbound" | "westbound"
+                    | "svrd"
+            ) {
+                removed_qual = true;
+                i += 1;
+                continue;
+            }
+            if matches!(t, "service" | "frontage" | "access")
+                && toks.get(i + 1).copied() == Some("rd")
+            {
+                removed_qual = true;
+                i += 2;
+                continue;
+            }
+            stripped.push(t);
+            i += 1;
+        }
+        if removed_qual && stripped.len() >= 2 {
+            push_u(stripped.join(" "), 0.99, true, true);
+        }
+
+        // 5. Short international street prefix/suffix abbreviations in user input (`"r augusta"` ->
+        //    `"rua augusta"`, `"c mayor"` -> `"calle mayor"`, `"jl ..."` -> `"jalan ..."`,
+        //    Slavic `"ul ..."` -> `"ulitsa ..."` / `"... ulitsa"`, and French/English Montreal
+        //    directional endings `"rue ... w"` -> `"rue ... ouest"`).
+        let mut intl = Vec::new();
+        expand_intl_abbrev_street_variants(&sub.text, &mut intl);
+        if sub.text.starts_with("ul ")
+            || sub.text.starts_with("pr ")
+            || sub.text.starts_with("per ")
+            || sub.text.starts_with("sh ")
+            || sub.text.starts_with("nab ")
+            || sub.text.starts_with("ulitsa ")
+            || sub.text.ends_with(" ulitsa")
+            || sub.text.ends_with(" prospekt")
+        {
+            expand_slavic_street_variants(&sub.text, &mut intl);
+        }
+        if toks.len() >= 3 && matches!(toks[0], "rue" | "blvd" | "ave" | "chemin") {
+            let fr_dir = match toks[toks.len() - 1] {
+                "w" => Some("ouest"),
+                "e" => Some("est"),
+                "n" => Some("nord"),
+                "s" => Some("sud"),
+                _ => None,
+            };
+            if let Some(fd) = fr_dir {
+                let mut alt = toks.clone();
+                let last = alt.len() - 1;
+                alt[last] = fd;
+                intl.push(alt.join(" "));
+            }
+        }
+        for v in intl {
+            push_u(v, 0.99, true, true);
+        }
+
+        // 6. Single canonical transit station base fallback (`"<stem> underground/tube/... station"`
+        //    -> `"<stem> station"`), replacing 6-way query-time station fan-out.
+        const TRANSIT_MODES: &[&str] = &[
+            " london underground station",
+            " underground station",
+            " tube station",
+            " subway station",
+            " metro station",
+            " railway station",
+            " train station",
+            " overground station",
+            " dlr station",
+        ];
+        for &suf in TRANSIT_MODES {
+            if let Some(stem) = sub.text.strip_suffix(suf) {
+                if stem.len() >= 3 {
+                    if stem.ends_with(" station") {
+                        push_u(stem.to_string(), 0.97, false, true);
+                    } else {
+                        push_u(format!("{stem} station"), 0.97, false, true);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    // 7. Compound word split/merge boundary recovery (`"sanfrancisco"` <-> `"san francisco"`).
+    if sub.len == 1
+        && sub.text.len() >= 7
+        && sub.text.len() <= 24
+        && sub.text.bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        const GEO_PREFIXES: &[&str] = &[
+            "san", "santa", "saint", "los", "las", "la", "el", "de", "del", "st", "new", "old",
+            "fort", "mount", "port", "north", "south", "east", "west", "van", "von", "mc", "mac",
+        ];
+        for &pfx in GEO_PREFIXES {
+            if let Some(rest) = sub.text.strip_prefix(pfx) {
+                if rest.len() >= 3 {
+                    push_u(format!("{pfx} {rest}"), 0.96, false, false);
+                }
+            }
+        }
+    } else if (sub.len == 2 || sub.len == 3)
+        && sub.text.bytes().all(|b| b.is_ascii_alphabetic() || b == b' ')
+        && !attr_has_street_suffix(&sub.text)
+    {
+        let merged: String = sub.text.chars().filter(|&c| c != ' ').collect();
+        if merged.len() >= 6 && merged.len() <= 24 {
+            push_u(merged, 0.96, false, false);
+        }
+    }
+
+    out
+}
+
+/// Pure, language-agnostic TEXSPACE Section 5.5 focus-scoped entity matcher.
+///
+/// Evaluates token alignment inside a compact spatial focus using only general structural rules:
+///   1. Directional contradiction veto (`E` vs `W`, `N` vs `S`).
+///   2. Exact token match (`1.0`), typo/phonetic match (`>= 0.84`), and anchored prefix-abbreviation
+///      expansion (`"ch"` -> `"charles"`, `"l"` -> `"louis"`, `"prof"` -> `"professora"`,
+///      `"hosp"` -> `"hospital"`) ONLY when anchored by a distinctive content token (`>= 4` chars).
+///   3. Order-independent token-set scoring (handles surname swaps & omitted given names without
+///      any country- or language-specific word lists).
+pub fn score_focus_entity_match(
     query_toks: &[String],
     cand_norm: &str,
     q_dir: Option<&str>,
@@ -1571,55 +1839,57 @@ pub fn score_local_street_rescue(
         return 0.0;
     }
     let q_joined = query_toks.join(" ");
-    let q_refs: Vec<&str> = query_toks.iter().map(|s| s.as_str()).collect();
+    let jw_full = strsim::jaro_winkler(&q_joined, cand_norm);
     let dir_bonus = if q_dir.is_some() && q_dir == s_dir {
         0.04
     } else {
         0.0
     };
-    let mut best_shortcut = 0.0f64;
-    if let Some(ext) = match_extended_prefix_street_local(&q_refs, &cand_toks) {
-        best_shortcut = best_shortcut.max((ext + dir_bonus).min(0.99));
-    }
-    // Highway/frontage qualifier normalization (`"e us 290 hwy svrd wb"` <-> `"e united states hwy 290"`).
-    let q_stripped = strip_roadway_qualifiers_local(&q_joined);
-    let s_stripped = strip_roadway_qualifiers_local(cand_norm);
-    if !q_stripped.is_empty() && q_stripped == s_stripped {
-        best_shortcut = best_shortcut.max((0.93 + dir_bonus).min(0.99));
-    }
-    let jw_full = strsim::jaro_winkler(&q_joined, cand_norm);
 
-    let is_type = |t: &str| {
+    // Structural affixes and short grammatical connectors (never distinctive proper nouns).
+    let is_struct = |t: &str| {
         is_bare_street_affix(t)
             || is_directional(t)
+            || is_stopword(t)
             || matches!(
                 t,
-                "de" | "la"
-                    | "el"
-                    | "del"
-                    | "du"
-                    | "des"
-                    | "da"
-                    | "do"
-                    | "di"
-                    | "et"
-                    | "le"
-                    | "les"
-                    | "au"
-                    | "aux"
-                    | "d"
-                    | "l"
-                    | "y"
-                    | "e"
-                    | "and"
-                    | "und"
-                    | "of"
-                    | "the"
+                "de" | "du" | "des" | "la" | "le" | "les" | "au" | "aux" | "et" | "en" | "da"
+                    | "do" | "dos" | "das" | "di" | "del" | "el" | "los" | "las" | "al" | "am"
+                    | "im" | "van" | "von" | "der" | "den" | "und" | "and" | "of" | "the" | "y"
+                    | "e" | "d"
             )
     };
 
-    let mut content_matched = 0usize;
-    let mut content_total = 0usize;
+    // Pass 1: check whether at least one distinctive content token (`>= 4` chars or CJK) strongly
+    // anchors the query to this local candidate entity.
+    let mut has_distinctive_anchor = false;
+    for qt in query_toks {
+        if qt.is_empty() || is_struct(qt) {
+            continue;
+        }
+        let is_cjk = crate::contains_cjk(qt);
+        if !is_cjk && qt.len() < 4 {
+            continue;
+        }
+        let anchored = cand_toks.iter().any(|&ct| {
+            qt == ct
+                || (qt.len() >= 4
+                    && ct.len() >= 4
+                    && (strsim::jaro_winkler(qt, ct) >= 0.86
+                        || (strsim::jaro_winkler(qt, ct) >= 0.82
+                            && crate::phonetic_match(qt, ct))))
+        });
+        if anchored {
+            has_distinctive_anchor = true;
+            break;
+        }
+    }
+
+    // Pass 2: score each query token against its best candidate token (order-independent).
+    let mut dist_matched = 0usize;
+    let mut dist_total = 0usize;
+    let mut abbrev_matched = 0usize;
+    let mut abbrev_total = 0usize;
     let mut tok_score_sum = 0.0f64;
     let mut weight_sum = 0.0f64;
 
@@ -1627,50 +1897,106 @@ pub fn score_local_street_rescue(
         if qt.is_empty() {
             continue;
         }
-        let is_t = is_type(qt);
-        let w = if is_t {
-            0.35
-        } else if qt.len() == 1 {
-            0.45
+        let struct_tok = is_struct(qt);
+        let is_cjk = crate::contains_cjk(qt);
+        let is_dist = !struct_tok && (qt.len() >= 4 || is_cjk);
+        let is_abbrev = !struct_tok && !is_cjk && (1..=3).contains(&qt.len());
+
+        let w = if struct_tok {
+            0.30
+        } else if is_abbrev {
+            0.55
         } else {
-            1.2
+            1.25
         };
         weight_sum += w;
-        if !is_t && qt.len() >= 2 {
-            content_total += 1;
+        if is_dist {
+            dist_total += 1;
+        } else if is_abbrev {
+            abbrev_total += 1;
         }
+
         let mut best_t = 0.0f64;
         for &ct in &cand_toks {
             if qt == ct {
                 best_t = 1.0;
                 break;
             }
-            if qt.len() == 1 && !is_t && ct.len() >= 3 && ct.starts_with(qt.as_str()) {
-                best_t = best_t.max(0.90);
-                continue;
+            if !struct_tok && has_distinctive_anchor {
+                // Anchored prefix-abbreviation expansion (`"ch"` -> `"charles"`, `"l"` -> `"louis"`,
+                // `"prof"` -> `"professora"`, `"hosp"` -> `"hospital"`).
+                if qt.len() <= 4 && ct.len() >= qt.len() + 2 && ct.starts_with(qt.as_str()) {
+                    best_t = best_t.max(0.90);
+                    continue;
+                }
+                if ct.len() <= 4 && qt.len() >= ct.len() + 2 && qt.starts_with(ct) {
+                    best_t = best_t.max(0.88);
+                    continue;
+                }
+                // Recover 1-char UTF-8 replacement/diacritic drop in short proper-noun tokens
+                // (`"joo"` -> `"joao"` in `"Rua Joo Brgido"`) when anchored by a long token.
+                if qt.len() == 3
+                    && (3..=5).contains(&ct.len())
+                    && strsim::damerau_levenshtein(qt, ct) == 1
+                {
+                    best_t = best_t.max(0.89);
+                    continue;
+                }
             }
-            if !is_t && qt.len() >= 4 && ct.len() >= 4 {
+            if !struct_tok && qt.len() >= 4 && ct.len() >= 4 {
                 let s = strsim::jaro_winkler(qt, ct);
                 if s >= 0.86 {
                     best_t = best_t.max(s);
+                } else if s >= 0.82 && crate::phonetic_match(qt, ct) {
+                    best_t = best_t.max(0.86);
                 }
             }
         }
-        if !is_t && qt.len() >= 2 && best_t >= 0.86 {
-            content_matched += 1;
+        if is_dist && best_t >= 0.85 {
+            dist_matched += 1;
+        } else if is_abbrev && best_t >= 0.88 {
+            abbrev_matched += 1;
         }
         tok_score_sum += best_t * w;
     }
 
-    if content_total == 0 || content_matched < content_total {
-        return best_shortcut.max(if jw_full >= 0.89 { jw_full } else { 0.0 });
+    let dist_ok = if dist_total == 0 {
+        jw_full >= 0.90
+    } else if dist_total <= 2 {
+        dist_matched == dist_total
+    } else {
+        dist_matched * 4 >= dist_total * 3
+    };
+    let abbrev_ok = abbrev_total == 0 || abbrev_matched == abbrev_total;
+    if !dist_ok || !abbrev_ok {
+        return if jw_full >= 0.91 { jw_full } else { 0.0 };
     }
+
+    // Check candidate precision so a short query never hijacks a long unrelated entity name.
+    let cand_content: Vec<&str> = cand_toks
+        .iter()
+        .copied()
+        .filter(|t| !is_struct(t) && t.len() >= 2)
+        .collect();
+    if cand_content.len() > query_toks.len() + 3 {
+        return 0.0;
+    }
+
     let tok_avg = if weight_sum > 0.0 {
         tok_score_sum / weight_sum
     } else {
         0.0
     };
-    best_shortcut.max((tok_avg.max(jw_full) + dir_bonus).min(0.99))
+    (tok_avg.max(jw_full) + dir_bonus).min(0.99)
+}
+
+/// Token-aware fuzzy + initial-expansion + subset-containment scorer for local street rescue.
+pub fn score_local_street_rescue(
+    query_toks: &[String],
+    cand_norm: &str,
+    q_dir: Option<&str>,
+) -> f64 {
+    score_focus_entity_match(query_toks, cand_norm, q_dir)
 }
 
 /// True if a 2-token `<3-digit> pl` span is actually a Polish `XX-YYY PL` postcode + country tail.

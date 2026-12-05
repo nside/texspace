@@ -262,7 +262,7 @@
       placeholder: 'Address, ZIP, region, YUL, lat,lng, DMS, s2:, h3:, z/x/y, WKT (0 API calls)...',
       samples: [
         { label: '10 Downing St, UK', val: '10 Downing Street, London, SW1A 2AA' },
-        { label: 'SF Border + Unit', val: '4865 Mission St Apt 4B 94112 Oakland' },
+        { label: 'Wrong City Proof', val: '4865 Mission St Apt 4B 94112 Oakland' },
         { label: 'California', val: 'California' },
         { label: 'S2 Cell', val: 's2:80858014' },
         { label: 'H3 Hex', val: '8928308280fffff' },
@@ -508,8 +508,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=28', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=28', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=29', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=29', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;

@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-05 20:29 UTC
+- **Updated:** 2026-12-05 22:16 UTC
 - **Engines tracked:** `texspace` (`.txg` v3 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -8,15 +8,15 @@
 
 | Benchmark / Metric | **texspace (.txg v3)** | Google Maps | ArcGIS World | HERE v7 | Mapbox v6 | Pelias (Geocode.earth) | Photon (OSM) | Report |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| **Third-Party Global Addresses** (440, Top-1) | 95.5% | 93.6% | 95.0% | 90.9% | 87.5% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
+| **Third-Party Global Addresses** (440, Top-1) | 96.4% | 93.6% | 95.0% | 90.9% | 87.5% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
 | **Global Blind Holdout** (440 mixed, Top-1) | 97.5% | 92.5% | 91.6% | 84.3% | 85.9% | — | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | ↳ Global Blind Unmatchable FPR (↓) | 0.0% | 0.0% | 30.0% | 0.0% | 6.7% | — | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
-| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 76.8% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [messy_streets_report.md](messy_streets_report.md) |
-| **Third-Party Non-Address Holdout** (319, Top-1) | 77.4% | 85.3% | 77.4% | 66.8% | 33.2% | 60.2% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
-| ↳ Non-Address Unmatchable FPR (↓) | 7.5% | 0.0% | 62.5% | 27.5% | 22.5% | 47.5% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
+| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 78.2% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [messy_streets_report.md](messy_streets_report.md) |
+| **Third-Party Non-Address Holdout** (319, Top-1) | 76.8% | 85.3% | 77.4% | 66.8% | 33.2% | 60.2% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
+| ↳ Non-Address Unmatchable FPR (↓) | 10.0% | 0.0% | 62.5% | 27.5% | 22.5% | 47.5% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
 | **Global Reverse Geocoding** (120 pts, ≤150m) | 99.2% | 100.0% | 100.0% | 100.0% | 99.2% | 99.2% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
 | ↳ Global Reverse Median Error (↓) | 3.3m | 10.0m | 4.7m | 4.6m | 10.3m | 2.6m | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
-| **Focused Autocomplete** (8 chars, Top-5) | 89.5% | — | 21.1% | 91.2% | 73.7% | 91.2% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
+| **Focused Autocomplete** (8 chars, Top-5) | 87.7% | — | 21.1% | 91.2% | 73.7% | 91.2% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
 | **Focused Autocomplete** (12 chars, Top-5) | 94.7% | — | 57.9% | 96.5% | 68.4% | 93.0% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
 | **Unfocused Autocomplete** (12 chars, Top-5) | 52.6% | — | 33.3% | 57.9% | 40.4% | 52.6% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
 | **Nearby Search** — Radius Invariant (18 cases) | 100.0% | — | 100.0% | 100.0% | 95.8% | 84.3% | — | [nearby_report.md](nearby_report.md) |
@@ -31,10 +31,10 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `na_airport_iata` | 92.5% | 55.0% | 45.0% | 17.5% | 2.5% | 57.5% | — |
 | `na_airport_name` | 85.0% | 97.5% | 82.5% | 40.0% | 12.5% | 90.0% | — |
-| `na_civic_pois` | 68.1% | 85.5% | 81.2% | 82.6% | 26.1% | 36.2% | — |
-| `na_commercial_venues` | 18.4% | 57.9% | 26.3% | 47.4% | 2.6% | 15.8% | — |
+| `na_civic_pois` | 69.6% | 85.5% | 81.2% | 82.6% | 26.1% | 36.2% | — |
+| `na_commercial_venues` | 13.2% | 57.9% | 26.3% | 47.4% | 2.6% | 15.8% | — |
 | `na_global_postcodes` | 86.0% | 100.0% | 98.0% | 88.0% | 66.0% | 78.0% | — |
-| `na_intersections` | 98.0% | 96.0% | 100.0% | 78.0% | 38.0% | 68.0% | — |
+| `na_intersections` | 96.0% | 96.0% | 100.0% | 78.0% | 38.0% | 68.0% | — |
 | `na_neighborhood_admin` | 93.8% | 100.0% | 96.9% | 100.0% | 90.6% | 90.6% | — |
 
 ## Offline Sidecars & Serverless `enrich` (Texspace-Native)

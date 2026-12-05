@@ -5,9 +5,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::Result;
 use texspace_spatial::haversine_meters;
 use texspace_text::{
-    decompound_street_variants, fuzzy_canonicalize_suffix_subseq, is_bare_street_affix,
-    is_international_postal_token, normalize_attribute, romanize_to_latin_variants,
-    strip_directional_affix,
+    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, is_international_postal_token,
+    normalize_attribute, romanize_to_latin_variants, strip_directional_affix,
 };
 use texspace_text::query_parse::*;
 
@@ -71,60 +70,25 @@ pub(super) fn build_query_spans(tokens: &[String], unit_mask: u64, paren_mask: u
         // 1b. Verbatim exact subsequence.
         push_lk(sub.text.clone(), 1.0, true, false);
 
-        // 2. Co-emitted structural street aliases (directional swaps, Romance article drops,
-        //    North American highways + NB/SB/EB/WB/SVRD frontage roads, Germanic decompounding).
-        //    Keep synthetic divided-highway `eastbound`/`westbound`/`northbound`/`southbound`
-        //    aliases below the base highway score when the query did NOT specify `nb`/`sb`/`eb`/`wb`,
-        //    so `5145 N FM 620` prefers `North Farm to Market 620` while still resolving
-        //    `11300 E US 290 Hwy` -> `East United States Highway 290 Westbound`!
-        let query_has_bound = sub.text.split_whitespace().any(|t| {
-            matches!(
-                t,
-                "nb" | "sb" | "eb" | "wb" | "northbound" | "southbound" | "eastbound" | "westbound"
-            )
-        });
-        if sub.len >= 2 {
-            for alias in street_coemit_aliases(&sub.text)
-                .into_iter()
-                .chain(decompound_street_variants(&sub.text))
-            {
-                let is_synthetic_bound = !query_has_bound
-                    && (alias.ends_with(" eastbound")
-                        || alias.ends_with(" westbound")
-                        || alias.ends_with(" northbound")
-                        || alias.ends_with(" southbound"));
-                if is_synthetic_bound {
-                    push_lk(alias, 0.94, false, true);
-                } else {
-                    push_lk(alias, 0.99, true, true);
-                }
-            }
-        } else {
-            for alias in decompound_street_variants(&sub.text) {
-                push_lk(alias, 0.99, true, true);
-            }
+        // 2. Lean pure-TEXSPACE input normalizations (postal spacing, cardinal->ordinal streets,
+        //    user-typed roadway qualifiers like `svrd wb`, short international abbreviations,
+        //    single canonical transit base, Germanic/compound word splits). All route/highway/
+        //    ordinal/transit/corridor aliases live in the `.txg` `ATTR` index at pack time.
+        for (norm, score, exact, coemit) in txg_query_span_normalizations(&sub) {
+            push_lk(norm, score, exact, coemit);
         }
 
-        // 3. Compound variants (transit station aliases, Lithuanian/intl suffixes, merged/split
-        //    compound names, Dutch `2012st` <-> `2012 st`).
-        for cand in generate_compound_variants(&sub, false) {
-            let coemit = cand.contains("bound")
-                || cand.contains("service rd")
-                || cand.contains("station");
-            push_lk(cand, 0.96, false, coemit);
-        }
-
-        // 4. Fuzzy street-suffix canonicalization (`"fell streat"` -> `"fell st"`).
+        // 3. Fuzzy street-suffix canonicalization (`"fell streat"` -> `"fell st"`).
         if let Some(fixed) = fuzzy_canonicalize_suffix_subseq(&sub.text) {
             push_lk(fixed, 0.94, false, false);
         }
 
-        // 5. Stripped directional prefix fallback (`"n mission st"` -> `"mission st"`).
+        // 4. Stripped directional prefix fallback (`"n mission st"` -> `"mission st"`).
         if let Some(stripped) = strip_directional_affix(&sub.text) {
             push_lk(stripped, 0.92, false, false);
         }
 
-        // 6. Non-Latin romanization variants.
+        // 5. Non-Latin romanization variants.
         if !sub.text.is_ascii() {
             for rom in romanize_to_latin_variants(&sub.text) {
                 let rn = normalize_attribute(&rom);

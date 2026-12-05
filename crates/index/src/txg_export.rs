@@ -1,14 +1,20 @@
 //! SQLite-to-TXG v1 converter (`core.db` + optional `parcels.db` -> `<shard>.txg` + `router.txg`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use geo::Geometry;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
-use texspace_spatial::{Footprint, S2Footprint, sqlite_i64_to_cell, wkb};
-use texspace_text::normalize_attribute;
+use texspace_spatial::{
+    Footprint, S2Footprint, cover_point, haversine_meters, sqlite_i64_to_cell, wkb,
+};
+use texspace_text::{
+    are_opposite_directionals, extract_street_directional, normalize_attribute,
+    pack_entity_aliases, strip_street_suffix,
+};
 use texspace_txg::{
     AttrShardRow, Compression, HEADER_SIZE, RouterAdminRow, RouterWriteStats, ShardCatalogEntry,
     ShardHeader, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardSet, ShardWriteStats,
@@ -259,7 +265,22 @@ pub fn export_sqlite_shard_to_txg_with_opts(
             let geometry = if wkb_bytes.is_empty() {
                 None
             } else {
-                wkb::decode_wkb(&wkb_bytes).ok()
+                wkb::decode_wkb(&wkb_bytes).ok().and_then(|g| {
+                    // Reject corrupt giant postal-code bounding boxes (`> 0.6° lat` or `> 0.8° lon`,
+                    // e.g. OA-derived boxes stretched > 100 km by a single outlier address) so
+                    // `pick_postalcode` never assigns a distant state's ZIP to local streets.
+                    if layer == 7 {
+                        use geo::BoundingRect;
+                        if let Some(rect) = g.bounding_rect() {
+                            if (rect.max().y - rect.min().y) > 0.6
+                                || (rect.max().x - rect.min().x) > 0.8
+                            {
+                                return None;
+                            }
+                        }
+                    }
+                    Some(g)
+                })
             };
             // Collect notable global admin places / landmarks for `router.txg` zero-shard autocomplete.
             // Tighten `layer == 10` (Landmark) to `>= 0.72` so 8.9M minor POIs don't bloat `RouterRoot`!
@@ -303,7 +324,6 @@ pub fn export_sqlite_shard_to_txg_with_opts(
 
     // 2. Load attributes + attr_entity_cells postings.
     let mut attr_meta: HashMap<i64, (String, f64, S2Footprint)> = HashMap::new();
-    let mut attr_norms: Vec<String> = Vec::new();
     {
         let mut stmt = conn.prepare("SELECT attr_id, norm, idf, footprint FROM attributes")?;
         let rows = stmt.query_map([], |r| {
@@ -316,7 +336,6 @@ pub fn export_sqlite_shard_to_txg_with_opts(
         for row in rows {
             let (aid, norm, idf, fp_bytes) = row?;
             let fp = S2Footprint::from_bytes(&fp_bytes).unwrap_or_default();
-            attr_norms.push(norm.clone());
             attr_meta.insert(aid, (norm, idf, fp));
         }
     }
@@ -434,6 +453,14 @@ pub fn export_sqlite_shard_to_txg_with_opts(
     } else {
         load_parcels(&conn, &mut addrs)?;
     }
+
+    // 5. Pack-time TEXSPACE attribute enrichment: bake route/highway/transit aliases, collinear
+    //    street corridors, and sparse suffix-stem links directly into `ATTR` footprints & postings
+    //    so query time remains pure spatial-intersection-first TEXSPACE with zero post-hoc hacks.
+    if opts.format_version >= 3 {
+        enrich_txg_texspace_attributes(&entities, &addrs, &mut attrs);
+    }
+    let attr_norms: Vec<String> = attrs.iter().map(|a| a.norm.clone()).collect();
 
     let stats = if opts.format_version >= 3 {
         write_shard_txg_v3(
@@ -904,4 +931,407 @@ pub fn pack_tz_db_to_txg(tz_db: &Path, out_path: &Path) -> Result<texspace_txg::
         std::fs::create_dir_all(parent)?;
     }
     write_tz_txg(out_path, &zones, &polys)
+}
+
+/// Pure pack-time TEXSPACE attribute enrichment:
+///   1. Canonical route/highway/divided-roadway, zero-padded ordinal, directional-swap,
+///      Romance-article, and transit-station aliases (`pack_entity_aliases`).
+///   2. Pure geometric collinear corridor linking (`>= 70%` of street B's addresses within `50 m`
+///      of street A's polyline with `>= 45 m` longitudinal spread -> attach B to A's `ATTR`).
+///   3. Local sparse suffix-stem cross-indexing (alphabetic stems `len >= 5` within `~5.5 km`).
+///
+/// Moves alias/corridor resolution out of query-time heuristics and directly into the `.txg`
+/// `(ATTR -> S2 Footprint + entity postings)` index where TEXSPACE expects it.
+fn enrich_txg_texspace_attributes(
+    entities: &[ShardInputEntity],
+    addrs: &[ShardInputAddr],
+    attrs: &mut Vec<ShardInputAttr>,
+) {
+    if entities.is_empty() {
+        return;
+    }
+
+    // 1. Collect each entity's primary S2 posting cell(s) from existing `attrs`, with point fallback.
+    let mut entity_cells: HashMap<i64, Vec<u64>> = HashMap::with_capacity(entities.len());
+    let mut attr_idx_by_norm: HashMap<String, usize> = HashMap::with_capacity(attrs.len());
+    for (idx, a) in attrs.iter().enumerate() {
+        attr_idx_by_norm.insert(a.norm.clone(), idx);
+        for &(cell, eid) in &a.postings {
+            let v = entity_cells.entry(eid).or_default();
+            if v.len() < 4 && !v.contains(&cell) {
+                v.push(cell);
+            }
+        }
+    }
+    for e in entities {
+        entity_cells.entry(e.orig_entity_id).or_insert_with(|| {
+            cover_point(e.lat, e.lon, 50.0, 1).cells().to_vec()
+        });
+    }
+
+    // Pending `(attr_norm -> Vec<(cell, eid)>)` additions merged in one clean pass at the end.
+    let mut pending: HashMap<String, Vec<(u64, i64)>> = HashMap::new();
+    let mut add_entity_to_attr = |norm: String, eid: i64| {
+        if norm.len() < 2 {
+            return;
+        }
+        if let Some(cells) = entity_cells.get(&eid) {
+            let dst = pending.entry(norm).or_default();
+            for &c in cells {
+                dst.push((c, eid));
+            }
+        }
+    };
+
+    // 2. Pack-time canonical entity aliases (routes, highways, zero-padded ordinals, transit stations,
+    //    Slavic/Baltic affixes) across primary names AND existing `alt_name`/`ref` attributes.
+    let mut ent_norm_by_idx: Vec<String> = Vec::with_capacity(entities.len());
+    let mut ent_layer_by_id: HashMap<i64, u8> = HashMap::with_capacity(entities.len());
+    let mut street_alt_norms: HashMap<i64, Vec<String>> = HashMap::new();
+    for e in entities {
+        ent_layer_by_id.insert(e.orig_entity_id, e.layer);
+        let norm = normalize_attribute(&e.name);
+        if matches!(e.layer, 5 | 6 | 9..=12) && norm.len() >= 2 {
+            for alias in pack_entity_aliases(e.layer, &norm) {
+                add_entity_to_attr(alias, e.orig_entity_id);
+            }
+        }
+        ent_norm_by_idx.push(norm);
+    }
+    for a in attrs.iter() {
+        if a.norm.len() < 2 {
+            continue;
+        }
+        for &(_, eid) in &a.postings {
+            let Some(&layer) = ent_layer_by_id.get(&eid) else {
+                continue;
+            };
+            if matches!(layer, 5 | 6 | 9..=12) {
+                for alias in pack_entity_aliases(layer, &a.norm) {
+                    add_entity_to_attr(alias, eid);
+                }
+                if layer == 9 {
+                    let v = street_alt_norms.entry(eid).or_default();
+                    if v.len() < 4 && !v.contains(&a.norm) {
+                        v.push(a.norm.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Index attached addresses/parcels by street entity ID for geometric corridor & suffix linking.
+    let mut addrs_by_street: HashMap<i64, Vec<(f64, f64)>> = HashMap::new();
+    for a in addrs {
+        addrs_by_street
+            .entry(a.orig_street_id)
+            .or_default()
+            .push((a.lat, a.lon));
+    }
+
+    // 4. Geometric collinear corridor linking (`layer == 9` streets).
+    //    Uses a 0.002° (~220 m) spatial grid for candidate generation and Euclidean corridor geometry:
+    //      - Half-width <= 42 m stays strictly narrower than parallel city-grid blocks (>= 60 m).
+    //      - Longitudinal span >= 50 m (for >= 70% full-street alignment) or >= 120 m inside <= 35 m
+    //        (for named sub-sections of longer corridors) is geometrically impossible for
+    //        perpendicular cross-streets (max chord across +-35 m band = 70 m).
+    const GRID_STEP: f64 = 0.002; // ~222 m
+    let mut addr_grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut street_dirs: Vec<Option<&'static str>> = vec![None; entities.len()];
+    for (idx, e) in entities.iter().enumerate() {
+        if e.layer != 9 {
+            continue;
+        }
+        street_dirs[idx] = extract_street_directional(&ent_norm_by_idx[idx]);
+        let Some(pts) = addrs_by_street.get(&e.orig_entity_id) else {
+            continue;
+        };
+        if pts.len() < 2 {
+            continue;
+        }
+        let step = (pts.len() / 16).max(1);
+        let mut seen_cells: HashSet<(i32, i32)> = HashSet::new();
+        for &(la, lo) in pts.iter().step_by(step).take(16) {
+            let key = ((la / GRID_STEP).floor() as i32, (lo / GRID_STEP).floor() as i32);
+            if seen_cells.insert(key) {
+                addr_grid.entry(key).or_default().push(idx);
+            }
+        }
+    }
+
+    for (a_idx, a_ent) in entities.iter().enumerate() {
+        if a_ent.layer != 9 {
+            continue;
+        }
+        let a_norm = &ent_norm_by_idx[a_idx];
+        if a_norm.len() < 2 {
+            continue;
+        }
+        let Some(geom) = a_ent.geometry.as_ref() else {
+            continue;
+        };
+        let polys = extract_simplified_polylines(geom);
+        if polys.is_empty() || polyline_total_len_m(&polys) < 40.0 {
+            continue;
+        }
+        let a_dir = street_dirs[a_idx];
+
+        // Collect candidate address-bearing streets touching the 3x3 grid around A's polyline.
+        let mut cand_indices: Vec<usize> = Vec::new();
+        let mut seen_cands: HashSet<usize> = HashSet::new();
+        let mut probes = 0usize;
+        'probe: for poly in &polys {
+            let step = (poly.len() / 12).max(1);
+            for &(la, lo) in poly.iter().step_by(step) {
+                let gx = (la / GRID_STEP).floor() as i32;
+                let gy = (lo / GRID_STEP).floor() as i32;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        if let Some(bucket) = addr_grid.get(&(gx + dx, gy + dy)) {
+                            for &b_idx in bucket {
+                                if b_idx != a_idx && seen_cands.insert(b_idx) {
+                                    cand_indices.push(b_idx);
+                                }
+                            }
+                        }
+                    }
+                }
+                probes += 1;
+                if probes >= 32 {
+                    break 'probe;
+                }
+            }
+        }
+
+        let mut linked_count = 0usize;
+        for b_idx in cand_indices {
+            if linked_count >= 3 {
+                break;
+            }
+            let b_norm = &ent_norm_by_idx[b_idx];
+            if b_norm == a_norm {
+                continue;
+            }
+            if let (Some(ad), Some(bd)) = (a_dir, street_dirs[b_idx]) {
+                if are_opposite_directionals(ad, bd) {
+                    continue;
+                }
+            }
+            let b_eid = entities[b_idx].orig_entity_id;
+            let Some(pts) = addrs_by_street.get(&b_eid) else {
+                continue;
+            };
+            let step = (pts.len() / 20).max(1);
+            let mut sampled = 0usize;
+            let mut aligned_42 = 0usize;
+            let mut aligned_35 = 0usize;
+            let (mut min_la42, mut max_la42) = (90.0_f64, -90.0_f64);
+            let (mut min_lo42, mut max_lo42) = (180.0_f64, -180.0_f64);
+            let (mut min_la35, mut max_la35) = (90.0_f64, -90.0_f64);
+            let (mut min_lo35, mut max_lo35) = (180.0_f64, -180.0_f64);
+            for &(la, lo) in pts.iter().step_by(step).take(20) {
+                sampled += 1;
+                let d = point_dist_to_polylines_m(&polys, (la, lo));
+                if d <= 42.0 {
+                    aligned_42 += 1;
+                    min_la42 = min_la42.min(la);
+                    max_la42 = max_la42.max(la);
+                    min_lo42 = min_lo42.min(lo);
+                    max_lo42 = max_lo42.max(lo);
+                }
+                if d <= 35.0 {
+                    aligned_35 += 1;
+                    min_la35 = min_la35.min(la);
+                    max_la35 = max_la35.max(la);
+                    min_lo35 = min_lo35.min(lo);
+                    max_lo35 = max_lo35.max(lo);
+                }
+            }
+            if sampled < 2 {
+                continue;
+            }
+            let full_corridor = aligned_42 * 10 >= sampled * 7
+                && (haversine_meters(min_la42, min_lo42, max_la42, max_lo42) >= 50.0
+                    || (aligned_42 == sampled && sampled >= 3));
+            let sub_corridor = aligned_35 >= 4
+                && haversine_meters(min_la35, min_lo35, max_la35, max_lo35) >= 120.0;
+            if !full_corridor && !sub_corridor {
+                continue;
+            }
+            // Physically collinear corridor verified: attach B directly to A's attribute(s)!
+            add_entity_to_attr(a_norm.clone(), b_eid);
+            for alias in pack_entity_aliases(9, a_norm) {
+                add_entity_to_attr(alias, b_eid);
+            }
+            if let Some(alts) = street_alt_norms.get(&a_ent.orig_entity_id) {
+                for alt in alts {
+                    if alt != a_norm {
+                        add_entity_to_attr(alt.clone(), b_eid);
+                    }
+                }
+            }
+            linked_count += 1;
+        }
+    }
+
+    // 5. Sparse suffix-stem cross-indexing (`layer == 9`, alphabetic stems `>= 5` chars within ~5.5 km).
+    let mut stem_buckets: HashMap<(i32, i32, String), Vec<usize>> = HashMap::new();
+    for (idx, e) in entities.iter().enumerate() {
+        if e.layer != 9 {
+            continue;
+        }
+        let norm = &ent_norm_by_idx[idx];
+        if let Some(stem) = strip_street_suffix(norm) {
+            if stem.len() >= 5 && !stem.bytes().any(|b| b.is_ascii_digit()) {
+                let key = (
+                    (e.lat / 0.05).floor() as i32,
+                    (e.lon / 0.05).floor() as i32,
+                    stem,
+                );
+                stem_buckets.entry(key).or_default().push(idx);
+            }
+        }
+    }
+    for bucket in stem_buckets.into_values() {
+        if bucket.len() < 2 || bucket.len() > 24 {
+            continue;
+        }
+        for &a_idx in &bucket {
+            let a_eid = entities[a_idx].orig_entity_id;
+            let a_addr_cnt = addrs_by_street.get(&a_eid).map_or(0, Vec::len);
+            if a_addr_cnt >= 5 {
+                continue;
+            }
+            let a_norm = &ent_norm_by_idx[a_idx];
+            let a_dir = street_dirs[a_idx];
+            let mut linked = 0usize;
+            for &b_idx in &bucket {
+                if linked >= 2 || b_idx == a_idx || ent_norm_by_idx[b_idx] == *a_norm {
+                    continue;
+                }
+                let b_eid = entities[b_idx].orig_entity_id;
+                if addrs_by_street.get(&b_eid).map_or(0, Vec::len) < 5 {
+                    continue;
+                }
+                if let (Some(ad), Some(bd)) = (a_dir, street_dirs[b_idx]) {
+                    if are_opposite_directionals(ad, bd) {
+                        continue;
+                    }
+                }
+                if haversine_meters(
+                    entities[a_idx].lat,
+                    entities[a_idx].lon,
+                    entities[b_idx].lat,
+                    entities[b_idx].lon,
+                ) <= 5_500.0
+                {
+                    add_entity_to_attr(a_norm.clone(), b_eid);
+                    linked += 1;
+                }
+            }
+        }
+    }
+
+    // 6. Merge all pending pack-time postings & union S2 footprints cleanly into `attrs`.
+    let n_ents = entities.len() as f64;
+    for (norm, mut new_postings) in pending {
+        if new_postings.is_empty() {
+            continue;
+        }
+        new_postings.sort_unstable();
+        new_postings.dedup();
+        let new_cells: Vec<u64> = new_postings.iter().map(|&(c, _)| c).collect();
+        let mut new_fp = S2Footprint::from_raw_cells(new_cells);
+        new_fp.coarsen_to_max_cells(48);
+
+        if let Some(&idx) = attr_idx_by_norm.get(&norm) {
+            let existing = &mut attrs[idx];
+            existing.postings.extend(new_postings);
+            existing.postings.sort_unstable();
+            existing.postings.dedup();
+            let mut merged_fp = existing.footprint.union(&new_fp);
+            merged_fp.coarsen_to_max_cells(48);
+            existing.footprint = merged_fp;
+        } else {
+            let mut uniq_eids: Vec<i64> = new_postings.iter().map(|&(_, eid)| eid).collect();
+            uniq_eids.sort_unstable();
+            uniq_eids.dedup();
+            let idf = ((n_ents + 1.0) / (uniq_eids.len() as f64 + 1.0))
+                .ln()
+                .max(0.5);
+            let idx = attrs.len();
+            attr_idx_by_norm.insert(norm.clone(), idx);
+            attrs.push(ShardInputAttr {
+                norm,
+                idf,
+                footprint: new_fp,
+                postings: new_postings,
+            });
+        }
+    }
+}
+
+fn extract_simplified_polylines(geom: &Geometry<f64>) -> Vec<Vec<(f64, f64)>> {
+    let mut out = Vec::new();
+    let mut push_ls = |ls: &geo::LineString<f64>| {
+        let n = ls.0.len();
+        if n < 2 {
+            return;
+        }
+        let step = (n / 48).max(1);
+        let mut pts: Vec<(f64, f64)> = ls.0.iter().step_by(step).map(|c| (c.y, c.x)).collect();
+        let last = ls.0[n - 1];
+        if pts.last().copied() != Some((last.y, last.x)) {
+            pts.push((last.y, last.x));
+        }
+        if pts.len() >= 2 {
+            out.push(pts);
+        }
+    };
+    match geom {
+        Geometry::LineString(ls) => push_ls(ls),
+        Geometry::MultiLineString(mls) => {
+            for ls in &mls.0 {
+                push_ls(ls);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn polyline_total_len_m(polys: &[Vec<(f64, f64)>]) -> f64 {
+    let mut total = 0.0;
+    for poly in polys {
+        for w in poly.windows(2) {
+            total += haversine_meters(w[0].0, w[0].1, w[1].0, w[1].1);
+        }
+    }
+    total
+}
+
+fn point_dist_to_polylines_m(polys: &[Vec<(f64, f64)>], pt: (f64, f64)) -> f64 {
+    let cos_lat = pt.0.to_radians().cos().abs().max(0.2);
+    let mut best = f64::MAX;
+    for poly in polys {
+        for w in poly.windows(2) {
+            let a = w[0];
+            let b = w[1];
+            let dx = (b.1 - a.1) * cos_lat;
+            let dy = b.0 - a.0;
+            let denom = dx * dx + dy * dy;
+            let t = if denom > 1e-18 {
+                (((pt.1 - a.1) * cos_lat * dx + (pt.0 - a.0) * dy) / denom).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let cla = a.0 + t * (b.0 - a.0);
+            let clo = a.1 + t * (b.1 - a.1);
+            let d = haversine_meters(pt.0, pt.1, cla, clo);
+            if d < best {
+                best = d;
+            }
+        }
+    }
+    best
 }

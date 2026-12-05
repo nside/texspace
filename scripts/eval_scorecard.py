@@ -52,7 +52,7 @@ def first_pct(s: str) -> str:
 
 def canonical_engine(raw: str) -> str:
     k = clean(raw).lower()
-    if k.startswith("texspace txg") or k in ("texspace_txg", "txg_v2"):
+    if k.startswith("texspace txg") or "txg" in k or k in ("texspace_txg", "txg_v2"):
         return "texspace_txg"
     if k.startswith("texspace") or k == "sqlite":
         return "texspace"

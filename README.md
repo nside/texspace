@@ -1,19 +1,28 @@
 # texspace
 
-**Serverless global geocoding from static `.txg` files.**
+**Spatial-first global geocoding from static `.txg` files.**
 
-Forward search, reverse geocoding, autocomplete, address verification, offline IANA timezones, and custom point-in-polygon joins across **450.7M global rooftops** and **77.2M entities** — queried directly from S3/R2 over HTTP `206 Range` requests (`427 KiB` brotli WASM) or memory-mapped on local disk (`10.5 ms` p50 Deflate / `7.9 ms` LZ4, `544 QPS`, `95.5%` Top-1). MIT license, `$0` per request, no Postgres, no Elasticsearch, no `libpostal`.
+Forward search, reverse geocoding, autocomplete, address verification, offline IANA timezones, and custom point-in-polygon joins across **450.7M global rooftops** and **77.2M entities** — queried directly from S3/R2 over HTTP `206 Range` requests (`428 KiB` brotli WASM) or memory-mapped on local disk (`11.0 ms` p50 Deflate / `7.9 ms` LZ4, `544 QPS`, **`96.4%` Top-1**, **`78.2%` GH6 MESSY STREETS**). MIT license, `$0` per request, no Postgres, no Elasticsearch, no `libpostal`.
 
 - **Site & Docs:** [texspace.dev](https://texspace.dev) · [texspace.dev/docs](https://texspace.dev/docs) · In-repo: [`docs/README.md`](docs/README.md)
 - **Live Browser Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
 - **Packages:** [`npm install texspace`](https://www.npmjs.com/package/texspace) · [`cargo install texspace`](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
 
+### Why Spatial-First (TEXSPACE) Beats Parse-First
+
+Traditional open-source geocoders (`libpostal` / Pelias / Nominatim) run an NLP parser to guess `{housenumber, street, city, postcode}` before checking geography — so a wrong city, swapped field, or scraped web string misroutes the lookup. `texspace` implements **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07): **intersect S2 spatial footprints first, verify physical containment, then rank**.
+
+- **Pack-time aliasing & collinear corridors:** Route codes, transit synonyms, directional/ordinal aliases, and collinear corridors are pre-indexed into `.txg` v3 `ATTR` postings once at pack time — zero language-specific query-time word lists.
+- **Explicit conflict proofs:** Querying `4865 Mission St 94112 Oakland` intersects `Mission St` ∩ `94112` on San Francisco parcel `6272-015B` and explicitly returns `conflicting_tokens: ["oakland"]`.
+- **Unified Section 5.5 focus-scoped expansion:** When exact spatial intersections narrow a query to a compact focus, one language-agnostic Hilbert scan recovers surname-only streets (`Via Mattei` → `Via Enrico Mattei`), initials, typos, and local POIs without trigram servers.
+
 | | Verified Fact |
 |---|---|
-| **Accuracy (440-query 9-country civic holdout)** | **95.5%** Top-1 / **96.6%** Top-3 (`14.6 m` med, `99.4 m` P90, ECE `0.032`) vs. ArcGIS `95.0%`, Google `93.6%`, HERE `90.9%`, Mapbox `87.5%`, Pelias `76.6%` |
-| **Footprint & Speed** | 128 static `.txg` v3 shards (`14.0 GB` Deflate with 1-RTT Hilbert reverse, `~$0.21/mo` on R2; `9.2 GB` in v2); **`10.5 ms`** p50 local mmap (`7.9 ms` / `544 QPS` LZ4); `427 KiB` brotli WASM |
+| **Accuracy (440-query 9-country civic holdout)** | **96.4%** Top-1 / **96.8%** Top-3 (`14.0 m` med, `96.7 m` P90, `177.1 m` P95, ECE `0.023`) vs. ArcGIS `95.0%`, Google `93.6%` (`p = 0.0118*`), HERE `90.9%`, Mapbox `87.5%`, Pelias `76.6%` |
+| **Messy Web Addresses (MESSY STREETS Gold)** | **78.2% ±3.2** GH6 / **96.1%** GH4 (`33.2 m` med) — **#1 open-source** ahead of `open-geocode` (`78.0%` / `93.9%`), OpenCage (`68.2%`), Pelias (`67.8%`), Photon (`62.8%`), Nominatim (`55.6%`) |
+| **Footprint & Speed** | 128 static `.txg` v3 shards (`14.2 GB` Deflate with 1-RTT Hilbert reverse, `~$0.21/mo` on R2; `9.2 GB` in v2); **`11.0 ms`** p50 local mmap (`7.9 ms` / `544 QPS` LZ4); `428 KiB` brotli WASM |
 | **Data Rights & Privacy** | **MIT** code + **OSMF Geocoding Guideline** (permanent coordinate storage allowed); in browser `.txg` mode, queries stay in local WASM RAM (only anonymous HTTP 206 byte ranges leave the client) |
-| **Honest Limits** | Long-tail commercial storefronts (`na_commercial_venues`: `18.4%` vs. Google `57.9%`) and noisy scraped web strings (`MESSY STREETS`: `76.8%` vs. Google `88.3%`) still favor commercial Places/web corpora |
+| **Honest Limits** | Long-tail commercial storefronts (`na_commercial_venues`: `13.2%` vs. Google `57.9%`) and heavily corrupted web crawls (`MESSY STREETS`: `78.2%` vs. Google `88.3%`) still favor commercial Places/web corpora |
 
 ---
 
@@ -27,7 +36,7 @@ Sourced strictly from independent municipal and national open-data portals (`eva
 
 | Engine | Cost / 1M | Top-1 | Top-3 | Median err | ≤10 m | ECE (↓) | p50 latency |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v3)** | **$0** | **95.5%** | **96.6%** | **14.6 m** | **44.1%** | **0.032** | **`10.5 ms`** *(local mmap)* |
+| **`texspace` (`.txg` v3)** | **$0** | **96.4%** | **96.8%** | **14.0 m** | **44.8%** | **0.023** | **`11.0 ms`** *(local mmap)* |
 | ArcGIS World | $40–$500 | 95.0% | 96.8% | 12.0 m | 47.7% | 0.040 | `269.2 ms` |
 | Google Maps | $5,000 | 93.6% | 93.9% | 20.9 m | 30.0% | 0.078 | `170.7 ms` |
 | HERE v7 | $830 | 90.9% | 91.1% | 14.6 m | 43.0% | 0.050 | `173.3 ms` |
@@ -35,17 +44,17 @@ Sourced strictly from independent municipal and national open-data portals (`eva
 | Pelias / Geocode Earth | $500–$1,000 | 76.6% | 77.0% | 23.4 m | 35.0% | 0.143 | `258.2 ms` |
 | Photon (OSM) | Self-hosted | 63.2% | 66.6% | 27.1 m | 22.5% | — | `813.5 ms` |
 
-*Exact McNemar tests vs. `texspace` (`.txg` v3): ArcGIS `p = 0.84` (`13` vs `11`, statistical tie), Google `p = 0.18` (`18` vs `10`), HERE `p = 0.0012` (`28` vs `8`), Mapbox `p = 1.2e-6` (`44` vs `9`), Pelias `p = 5.9e-19` (`91` vs `8`), Photon `p = 1.5e-36` (`148` vs `6`). Over HTTP Range, TXG v3 cuts traffic by `-37%` p50 / `-52%` p95 bytes vs. v2 and resolves reverse lookups in `1` RTT / `25.5 KB` p50 (`3.3 m` median across 120 global points).*
+*Exact McNemar tests vs. `texspace` (`.txg` v3): ArcGIS `p = 0.21` (`11` vs `5`), Google `p = 0.0118 *` (`16` vs `4`, statistically significant), HERE `p = 1.9e-5` (`28` vs `4`), Mapbox `p = 8.7e-10` (`42` vs `3`), Pelias `p = 2.7e-23` (`90` vs `3`), Photon `p = 2.0e-39` (`150` vs `4`). Over HTTP Range, TXG v3 cuts traffic by `-37%` p50 / `-52%` p95 bytes vs. v2 and resolves reverse lookups in `1` RTT / `25.5 KB` p50 (`3.3 m` median across 120 global points).*
 
 ### Full 8-Suite Summary
 
 | Suite | `texspace` (`.txg` v3) | Google | ArcGIS | HERE v7 | Mapbox v6 | Pelias |
 |---|---:|---:|---:|---:|---:|---:|
 | **Global Blind Holdout** (440 mixed, Top-1 / FPR ↓) | **97.5%** / `0.0%` | 92.5% / `0.0%` | 91.6% / `30.0%` | 84.3% / `0.0%` | 85.9% / `6.7%` | — |
-| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6 km) | **76.8%** | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% |
-| **Non-Address Holdout** (319, Top-1 / FPR ↓) | **77.4%** / `7.5%` | 85.3% / `0.0%` | 77.4% / `62.5%` | 66.8% / `27.5%` | 33.2% / `22.5%` | 60.2% / `47.5%` |
+| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6 km) | **78.2%** *(96.1% GH4)* | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% |
+| **Non-Address Holdout** (319, Top-1 / ECE ↓) | **76.8%** / `0.095` | 85.3% / `0.273` | 77.4% / `0.199` | 66.8% / `0.214` | 33.2% / `0.199` | 60.2% / `0.308` |
 | **Global Reverse** (120 pts, ≤150 m / med ↓) | **99.2%** / `3.3 m` | 100.0% / `10.0 m` | 100.0% / `4.7 m` | 100.0% / `4.6 m` | 99.2% / `10.3 m` | 99.2% / `2.6 m` |
-| **Focused Autocomplete** (8c / 12c, Top-5) | **89.5%** / **94.7%** | — | 21.1% / 57.9% | 91.2% / 96.5% | 73.7% / 68.4% | 91.2% / 93.0% |
+| **Focused Autocomplete** (8c / 12c, Top-5) | **87.7%** / **94.7%** | — | 21.1% / 57.9% | 91.2% / 96.5% | 73.7% / 68.4% | 91.2% / 93.0% |
 | **Unfocused Autocomplete** (12c, Top-5) | **52.6%** | — | 33.3% | 57.9% | 40.4% | 52.6% |
 | **Viewport-Focused Local** (84 cases, Top-1) | **92.9%** | 63.1% | 95.2% | 86.9% | 60.7% | — |
 | **Nearby Search** (18 cases, Radius / Cat / R@15) | `100%` / `89.3%` / `27.0%` | — | `100%` / `100%` / `24.5%` | `100%` / `98.8%` / `27.9%` | `95.8%` / `100%` / `2.9%` | `84.3%` / `100%` / `33.3%` |
@@ -54,8 +63,8 @@ Private `TXGO` overlay fusion hits **100.0% recall (40/40)** with `0` radius vio
 
 ### Where `texspace` does not win
 
-- **Long-tail commercial venues & business directories:** On the `na_commercial_venues` slice, `texspace` scores `18.4%` vs. Google `57.9%` and HERE `47.4%`. Open datasets do not include user ratings, phone numbers, photos, or real-time restaurant hours. If you need a consumer business directory, keep a commercial Places API for that slice and use `texspace` for addresses, territories, and private site overlays.
-- **Unstructured scraped web addresses (`MESSY STREETS`):** At `76.8%` GH6 on Paper Table 4 (1,000 verbatim web addresses), `texspace` leads open-source baselines (OpenCage `68.2%`, Pelias `67.8%`, Photon `62.8%`, Nominatim `55.6%`), while commercial APIs with proprietary messy-web corpora still lead (`81.0%–88.3%`).
+- **Long-tail commercial venues & business directories:** On the `na_commercial_venues` slice, `texspace` scores `13.2%` vs. Google `57.9%` and HERE `47.4%`. Open datasets do not include user ratings, phone numbers, photos, or real-time restaurant hours. If you need a consumer business directory, keep a commercial Places API for that slice and use `texspace` for addresses, territories, and private site overlays.
+- **Unstructured scraped web addresses (`MESSY STREETS`):** At `78.2%` GH6 / `96.1%` GH4 on Paper Table 4 (`78.03%` GH6 across all 10,000 Gold queries), `texspace` leads all open-source geocoders (`open-geocode` `78.0%` / `93.9%`, OpenCage `68.2%`, Pelias `67.8%`, Photon `62.8%`, Nominatim `55.6%`), while commercial APIs with proprietary messy-web corpora still lead (`81.0%–88.3%`).
 - **Sparse open-data regions & unannotated Japanese Kanji:** All 128 shards include rooftop points (`450.7M` total), but regions with sparser upstream OSM/Overture/OpenAddresses coverage fall back to curved street interpolation. Japanese Kanji without Kana or upstream `name:en` aliases still depend on upstream transliterations.
 
 ---
@@ -126,7 +135,7 @@ Install from crates.io or grab a binary from [GitHub Releases](https://github.co
 cargo install texspace
 ```
 
-Query remote `.txg` v3 archives immediately with zero download, or point `serve`, `batch`, and `mcp` at a local `.txg` v3 directory (`mmap`, `10.5 ms` p50 Deflate / `7.9 ms` LZ4, `544 QPS`):
+Query remote `.txg` v3 archives immediately with zero download, or point `serve`, `batch`, and `mcp` at a local `.txg` v3 directory (`mmap`, `11.0 ms` p50 Deflate / `7.9 ms` LZ4, `544 QPS`):
 
 ```bash
 # Query global static archive over HTTP Range (zero download)
@@ -211,13 +220,13 @@ Parse-first geocoders (`libpostal` / Pelias / Nominatim) guess `{housenumber, st
 query
   -> normalize text, extract sub-premise/PO box, fast-path coords, DMS, S2, H3, Plus Codes
   -> router (router.txg TXR3): boot-resident postal prefixes + top admins + RoaringBitmap shard postings
-  -> contiguous subsequence mapping + in-RAM S2 CellUnion DFS intersection
-  -> focus-scoped Hilbert rescue (street typos/initials, suffix-swap & coincident aliases, local POIs/transit)
+  -> contiguous subsequence mapping + in-RAM S2 CellUnion DFS intersection (pack-time aliases, routes & collinear corridors)
+  -> unified language-agnostic Section 5.5 focus-scoped Hilbert expansion (surname-only streets, typos & local POIs)
   -> pooled rooftop/parcel lookup -> curved polyline interpolation with setback & locality containment
-  -> depth-3 GBDT ranker + Platt confidence calibration
+  -> depth-3 GBDT ranker + Platt confidence calibration + explicit conflicting_tokens
 ```
 
-All deployments run the same static **`.txg` v3 (`TXR3` / `TXS3`)** archive format ([`TXG_SPEC.md`](TXG_SPEC.md)): Hilbert-clustered immutable columnar files (`router.txg` + 128 `shards/*.txg` + `tz.txg` + `layers/*.txg`) with boot-resident router tables, bucketed `POST` pages, SoA entity/address blocks, 1-RTT Hilbert `RGEO` reverse tiles, and Deflate (CDN) or lossless LZ4 (local NVMe `mmap`) block compression.
+All deployments run the same static **`.txg` v3 (`TXR3` / `TXS3`)** archive format ([`TXG_SPEC.md`](TXG_SPEC.md)): Hilbert-clustered immutable columnar files (`router.txg` + 128 `shards/*.txg` + `tz.txg` + `layers/*.txg`) with boot-resident router tables, pack-time alias/corridor enrichment, bucketed `POST` pages, SoA entity/address blocks, 1-RTT Hilbert `RGEO` reverse tiles, and Deflate (CDN) or lossless LZ4 (local NVMe `mmap`) block compression.
 
 ### Measured Footprint & Throughput
 
@@ -225,8 +234,8 @@ Measured across all 128 planet shards (`450.7M` rooftops, `77.2M` entities) on A
 
 | Deployment | Storage | Server RAM | Latency / Throughput |
 |---|---:|---:|---|
-| **Browser / Edge WASM + CDN `.txg` v3** | `14.0 GB` on R2/S3 (`427 KiB` br WASM) | `0 MB` | HTTP 206 Range (`-37%` p50 / `-52%` p95 bytes vs. v2; `1` RTT / `25.5 KB` reverse) |
-| **Local `mmap` `.txg` v3 (Deflate)** | `14.0 GB` | `~128 MB–4 GB` | `10.5 ms` p50 search · `3.3 m` reverse median · zero DB servers |
+| **Browser / Edge WASM + CDN `.txg` v3** | `14.2 GB` on R2/S3 (`428 KiB` br WASM) | `0 MB` | HTTP 206 Range (`-37%` p50 / `-52%` p95 bytes vs. v2; `1` RTT / `25.5 KB` reverse) |
+| **Local `mmap` `.txg` v3 (Deflate)** | `14.2 GB` | `~128 MB–4 GB` | `11.0 ms` p50 search · `3.3 m` reverse median · zero DB servers |
 | **Local `mmap` `.txg` v3 (LZ4 repack)** | `~17.5 GB` | `~128 MB–4 GB` | `7.9 ms` p50 search · `544 QPS` batch · `2.1 ms` warm reverse |
 | **Single Region `.txg` v3 (e.g. `us_ca`)** | `~290 MB` | `~64 MB` | `<5 ms` search on a laptop or small VPS |
 | **Offline Mobile (`world_base` + metro)** | `16–236 MB` (`4–58 MB` zstd) | `~25 MB` RSS | 51 pre-built metro packs (iOS Swift / Android Kotlin) |

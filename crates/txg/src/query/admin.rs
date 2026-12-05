@@ -73,18 +73,37 @@ pub(super) fn resolve_txg_admin_for_point(
 }
 
 fn pick_postalcode(locals: &[TxgAdmin], lat: f64, lon: f64) -> Option<String> {
-    let mut best: Option<(bool, f64, &TxgAdmin)> = None;
+    let mut best: Option<(bool, f64, f64, &TxgAdmin)> = None;
     for a in locals.iter().filter(|a| a.layer == LAYER_POSTALCODE) {
-        let contains = a.geometry.as_ref().is_some_and(|g| geom_contains_point(g, lat, lon));
         let d = haversine_meters(lat, lon, a.lat, a.lon);
+        let (contains, area) = match a.geometry.as_ref() {
+            Some(g) if d <= 30_000.0 => {
+                let area = geom_bbox_area(g);
+                if area <= 0.45 && geom_contains_point(g, lat, lon) {
+                    (true, area)
+                } else {
+                    (false, area)
+                }
+            }
+            _ => (false, f64::INFINITY),
+        };
         if !contains && d > 1_200.0 {
             continue;
         }
-        if best.is_none_or(|(pc, pd, _)| (contains && !pc) || (contains == pc && d < pd)) {
-            best = Some((contains, d, a));
+        let better = match best {
+            None => true,
+            Some((pc, parea, pd, _)) => {
+                (contains && !pc)
+                    || (contains == pc
+                        && ((contains && area < parea * 0.5)
+                            || (!(contains && parea < area * 0.5) && d < pd)))
+            }
+        };
+        if better {
+            best = Some((contains, area, d, a));
         }
     }
-    best.map(|(_, _, pc)| pc.name.clone())
+    best.map(|(_, _, _, pc)| pc.name.clone())
 }
 
 fn pick_neighbourhood(locals: &[TxgAdmin], lat: f64, lon: f64, has_locality: bool) -> Option<String> {

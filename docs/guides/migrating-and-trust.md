@@ -18,13 +18,13 @@ Accuracy numbers below come from our strictly independent **440-query, 9-country
 
 | Dimension | `texspace` (Static `.txg` v3) | `texspace` (Local `mmap`) | Google Maps / Places | HERE v7 | Mapbox v6 | Pelias / Geocode Earth | Nominatim |
 |---|---|---|---|---|---|---|---|
-| **Holdout Top-1 Accuracy** | **95.5%** (`14.6 m` p50) | **95.5%** (`14.6 m` p50) | 93.6% (`20.9 m`) | 90.9% (`14.6 m`) | 87.5% (`19.6 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
+| **Holdout Top-1 Accuracy** | **96.4%** (`14.0 m` p50) | **96.4%** (`14.0 m` p50) | 93.6% (`20.9 m`) | 90.9% (`14.6 m`) | 87.5% (`19.6 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
 | **Reverse Geocoding (120 pts)** | **99.2%** (`3.3 m` med) | **99.2%** (`3.3 m` med) | 100.0% (`10.0 m`) | 100.0% (`4.6 m`) | 99.2% (`10.3 m`) | 99.2% (`2.6 m`) | — |
 | **Focused Autocomplete (12ch)** | **94.7%** Top-5 | **94.7%** Top-5 | — | 96.5% Top-5 | 68.4% Top-5 | 93.0% Top-5 | — |
-| **MESSY STREETS (1,000 web, GH6)** | **76.8%** | **76.8%** | 88.3% | 85.1% | 81.0% | 67.8% | 55.6% |
+| **MESSY STREETS (1,000 web, GH6)** | **78.2%** *(96.1% GH4)* | **78.2%** *(96.1% GH4)* | 88.3% | 85.1% | 81.0% | 67.8% | 55.6% |
 | **Cost per 1M Lookups** | **~$0.21** *(R2 storage)* | **$0** *(single $30/mo VPS)* | $5,000 *(Places: $2.83–$17/1k)* | $830 | $750–$5,000 | $500–$1,000 *(or 128 GB cluster)* | Free *(64–128 GB RAM box)* |
 | **Server RAM Required** | **0 MB** *(runs in browser/edge)* | **128 MB–4 GB** *(mmap)* | Managed API | Managed API | Managed API | 64–128 GB | 64–128 GB |
-| **Planet Storage** | **14.0 GB** *(`.txg` v3 on S3/R2)* | **14.0 GB** *(Deflate)* / **~17.5 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
+| **Planet Storage** | **14.2 GB** *(`.txg` v3 on S3/R2)* | **14.2 GB** *(Deflate)* / **~17.5 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
 | **Setup Time** | **0 sec** *(point to URL)* | **~5 min** *(sync `.txg` shards)* | API key + billing | API key + billing | API key + billing | 18–48 hrs indexing | 24–72 hrs indexing |
 | **Permanent Coordinate Storage** | **Yes** *(MIT + OSMF Guideline)* | **Yes** *(MIT + OSMF Guideline)* | Restricted (§3.2.3(a)) | Restricted (enterprise) | Paid Permanent tier only | Yes | Yes |
 | **Customer PII Sent to 3rd Party** | **None** *(anonymous Range reads)* | **None** *(inside your VPC)* | Every request logged | Every request logged | Every request logged | None *(self-hosted)* | None *(self-hosted)* |
@@ -137,7 +137,7 @@ Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overtu
 
 ### How fresh is the geographic data?
 
-- **Monthly planet releases:** Updated `.txg` and SQLite shards are published monthly with SHA-256 manifests (`texspace update --db <dir>` performs incremental atomic upgrades).
+- **Monthly planet releases:** Updated `.txg` v3 shards are published monthly with SHA-256 manifests (`texspace update --db <dir>` performs incremental atomic upgrades).
 - **Minutely live OpenStreetMap sync (self-hosted):** Run `texspace serve --db <dir> --osm-sync minute` to stream official OpenStreetMap `.osc.gz` diffs with zero-downtime hot reload.
 - **Instant private additions:** Add newly built subdivisions, private depots, or temporary venues immediately via `geo.mountGeoJSON()` or `texspace pack-overlay`.
 

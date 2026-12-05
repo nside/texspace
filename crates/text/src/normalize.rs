@@ -146,12 +146,35 @@ pub fn tokenize(input: &str) -> Vec<String> {
         return tokenize_multilingual_cjk(input);
     }
 
+    // Pre-NFKC cleanup for international house-number markers (`n°415`, `nº 12`, `№15`) before
+    // NFKC/deunicode turns `°` into `"deg"` (`"n°415"` -> `"ndeg415"`) or glues `º` (`"no415"`).
+    let pre_nfkc: std::borrow::Cow<'_, str> =
+        if input.contains('°') || input.contains('º') || input.contains('№') {
+            let mut s = String::with_capacity(input.len() + 8);
+            let mut chars = input.chars().peekable();
+            while let Some(c) = chars.next() {
+                if matches!(c, 'n' | 'N') && matches!(chars.peek(), Some('°' | 'º')) {
+                    chars.next();
+                    s.push_str(" no ");
+                } else if c == '№' {
+                    s.push_str(" no ");
+                } else if matches!(c, '°' | 'º') {
+                    s.push(' ');
+                } else {
+                    s.push(c);
+                }
+            }
+            std::borrow::Cow::Owned(s)
+        } else {
+            std::borrow::Cow::Borrowed(input)
+        };
+
     // Step 1 & 2: NFKC + strip apostrophes/okina so Hawaiian words stay intact.
     // Normalize all whitespace, control chars (`\n`, `\r`, `\t`), and zero-width separators to
     // ASCII space BEFORE calling `deunicode`, which otherwise drops ASCII control characters once
     // it leaves its leading-ASCII fast path (gluing multiline international addresses together).
-    let mut cleaned = String::with_capacity(input.len());
-    for ch in nfkc_chars(input) {
+    let mut cleaned = String::with_capacity(pre_nfkc.len());
+    for ch in nfkc_chars(&pre_nfkc) {
         match ch {
             '\'' | '\u{2018}' | '\u{2019}' | '\u{02BB}' | '\u{02BC}' | '`' => {}
             '\u{200B}' | '\u{FEFF}' => cleaned.push(' '),
@@ -362,6 +385,12 @@ fn canonicalize_web_address_tokens(tokens: &mut Vec<String>) {
             && tokens[idx].bytes().all(|b| b.is_ascii_digit())
             && !tokens[idx].starts_with('0')
         {
+            // Never corrupt a US ZIP+4 extension (`"23451-4544"` -> `["23451", "4544"]`) into `"04544"`.
+            let prev_is_5digit_zip = tokens[idx - 1].len() == 5
+                && tokens[idx - 1].bytes().all(|b| b.is_ascii_digit());
+            if prev_is_5digit_zip {
+                continue;
+            }
             let before_us = tokens
                 .get(idx + 1)
                 .is_some_and(|nx| matches!(nx.as_str(), "usa" | "us"))
@@ -420,7 +449,13 @@ fn push_split_alnum_token(raw: &str, followed_by_punct_or_end: bool, tokens: &mu
         let camel_word_glue = starts_title_word
             && j >= start + 3
             && b[j - 3..j].iter().all(|c| c.is_ascii_lowercase());
-        if digit_to_word || camel_word_glue {
+        // Split web-glued trailing `"PO"` (`"StreetPO Box 189"` -> `"street"`, `"po"`).
+        let trailing_po_glue = j + 2 == n
+            && b[j] == b'P'
+            && b[j + 1] == b'O'
+            && j >= start + 3
+            && b[j - 3..j].iter().all(|c| c.is_ascii_lowercase());
+        if digit_to_word || camel_word_glue || trailing_po_glue {
             let lower = raw[start..j].to_ascii_lowercase();
             tokens.push(canonicalize_token(&lower).to_string());
             start = j;
@@ -931,17 +966,37 @@ pub fn is_bare_street_affix(tok: &str) -> bool {
             | "via"
             | "viale"
             | "corso"
+            | "piazza"
+            | "piazzale"
+            | "vicolo"
+            | "strada"
+            | "contrada"
             | "paseo"
+            | "carretera"
+            | "chemin"
             | "travessa"
             | "estrada"
             | "rodovia"
             | "ul"
+            | "ulitsa"
+            | "prospekt"
+            | "pereulok"
+            | "shosse"
+            | "bulvar"
+            | "naberezhnaya"
+            | "ploschad"
+            | "ulica"
+            | "aleja"
             | "jalan"
             | "jln"
             | "cad"
+            | "caddesi"
             | "sok"
+            | "sokak"
+            | "sokagi"
             | "allee"
             | "gasse"
+            | "strasse"
             | "straat"
             | "gracht"
             | "laan"
@@ -949,6 +1004,9 @@ pub fn is_bare_street_affix(tok: &str) -> bool {
             | "gatan"
             | "gade"
             | "vej"
+            | "gatve"
+            | "tanav"
+            | "iela"
             | "n"
             | "s"
             | "e"

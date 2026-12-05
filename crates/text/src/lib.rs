@@ -31,10 +31,11 @@ pub use query_parse::{
     is_fine_unit_postcode, is_generic_facility_phrase, is_house_number_adjacent,
     is_house_number_prefix, is_housenumber_modifier, is_likely_zip_token,
     is_polish_postcode_pl_tail, is_prefix_generic_facility_phrase, is_single_unit_letter,
-    is_unit_designator, is_zip_plus4_extension,
-    parse_adjacent_house_range, postcode_concordance, score_local_street_rescue,
-    should_skip_attr_span, spaced_fine_postcode_glued, street_coemit_aliases,
-    try_hyphenated_zone_prefix, PostcodeConcordance,
+    is_unit_designator, is_zip_plus4_extension, pack_entity_aliases,
+    parse_adjacent_house_range, postcode_concordance, score_focus_entity_match,
+    score_local_street_rescue, should_skip_attr_span, spaced_fine_postcode_glued,
+    street_coemit_aliases, try_hyphenated_zone_prefix, txg_query_span_normalizations,
+    PostcodeConcordance,
 };
 pub use ranker::{evaluate_gbdt, score_and_calibrate, GbdtNode, RankFeatures, NUM_RANK_FEATURES};
 pub use romanize::{has_non_latin_script, romanize_to_latin_variants};

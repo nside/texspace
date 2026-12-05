@@ -39,7 +39,7 @@ pub(super) fn unpack_house_hit(
             apn: (!a.apn.is_empty()).then(|| a.apn.clone()),
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
             locality_override: a.locality_override,
-            precision_boost: 3.8,
+            precision_boost: 4.6,
         },
         Some(HouseHit::Rooftop(a)) => ResolvedHouse {
             lat: a.lat,
@@ -49,7 +49,7 @@ pub(super) fn unpack_house_hit(
             apn: None,
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
             locality_override: a.locality_override,
-            precision_boost: 3.4,
+            precision_boost: 4.2,
         },
         Some(HouseHit::Interpolated { lat, lon, postcode }) => ResolvedHouse {
             lat,
@@ -59,7 +59,7 @@ pub(super) fn unpack_house_hit(
             apn: None,
             postcode,
             locality_override: NO_ADMIN,
-            precision_boost: if is_rescued { 1.9 } else { 2.1 },
+            precision_boost: if is_rescued { 2.4 } else { 2.7 },
         },
         Some(HouseHit::StreetSnap { lat, lon }) if allow_street_snap_as_interp => ResolvedHouse {
             lat,
@@ -69,7 +69,7 @@ pub(super) fn unpack_house_hit(
             apn: None,
             postcode: None,
             locality_override: NO_ADMIN,
-            precision_boost: if is_rescued { 1.5 } else { 1.8 },
+            precision_boost: if is_rescued { 0.7 } else { 0.9 },
         },
         Some(HouseHit::StreetSnap { lat, lon }) => ResolvedHouse {
             lat,
@@ -216,12 +216,21 @@ pub(super) fn collect_conflicting_tokens(
     covered_mask: u64,
     unit_mask: u64,
 ) -> Vec<String> {
+    // Ignore duplicate occurrences of a token already covered elsewhere in the query (common in
+    // Schema.org web strings like `"Lunenburg, NS B0J2C0 Lunenburg NS B0J2C0"`).
+    let covered_toks: Vec<&str> = tokens
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i < 64 && (covered_mask & (1u64 << i)) != 0)
+        .map(|(_, t)| t.as_str())
+        .collect();
     tokens
         .iter()
         .enumerate()
         .filter(|&(i, t)| {
             i < 64
                 && ((covered_mask | unit_mask) & (1u64 << i)) == 0
+                && !covered_toks.contains(&t.as_str())
                 && !is_zip_plus4_extension(tokens, i)
                 && !is_house_number_prefix(tokens, i)
                 && !texspace_text::is_stopword(t)

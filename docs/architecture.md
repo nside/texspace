@@ -42,9 +42,9 @@ Because `"4865 Mission St"`, `"94112"`, and `"San Francisco"` share an S2 spatia
 
 ---
 
-## 2. Hilbert-Clustered Static Archives (`TXG` v2)
+## 2. Hilbert-Clustered Static Archives (`TXG` v3)
 
-All 77.2M entities and 450M+ rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`):
+All 77.2M entities and 450M+ rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`), with route codes, transit synonyms, directional/ordinal aliases, and collinear corridors indexed once at **pack time** rather than expanded heuristically at query time:
 
 - **Single-hop fence directories:** Every `router.txg` and `<shard>.txg` embeds a compressed Root Block (`bytes 0..root_end`) mapping alphabetically sorted fence keys and Hilbert cell ranges directly to fixed byte offsets. Once the root is cached, every lookup resolves straight to a `16–32 KB` leaf block with **zero intermediate B-tree RTTs**.
 - **Precomputed full-resolution admin hierarchy (`ENT_FLAG_SAME_PARENTS`):** At pack time, full-resolution point-in-polygon admin containment (`[country, region, county, locality]`) is precomputed onto every entity and cross-border rooftop (`ADDR_FLAG_CUSTOM_LOCALITY`). Along the Hilbert curve, ~98% of consecutive entities inherit their predecessor's parent vector in 0 bytes — guaranteeing that cross-border arterials like Mission St (San Francisco / Daly City) never suffer polygon-simplification drift.
@@ -96,7 +96,7 @@ Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-
 
 | Engine | Mode | Top-1 Pass | Top-3 Pass | Median Error | Misses | Latency (p50) | Cost / 1M |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v3, 14.0 GB)** | **0 servers / HTTP 206 or mmap** | **95.5%** | **96.6%** | **14.6 m** | **0.0%** | **10.5 ms** *(Deflate mmap; LZ4: 7.9 ms / 544 QPS; CDN: 166 KB / 3 RTTs)* | **$0** |
+| **`texspace` (`.txg` v3, 14.2 GB)** | **0 servers / HTTP 206 or mmap** | **96.4%** | **96.8%** | **14.0 m** | **0.0%** | **11.0 ms** *(Deflate mmap; LZ4: 7.9 ms / 544 QPS; CDN: 166 KB / 3 RTTs)* | **$0** |
 | ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 269.2 ms | $40–$500 |
 | Google Maps | Paid API | 93.6% | 93.9% | 20.9 m | 0.0% | 170.7 ms | $5,000 |
 | HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 173.3 ms | $830 |

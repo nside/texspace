@@ -32,8 +32,9 @@ pub(super) struct Interp {
 pub(super) struct ShardInterpPlan {
     pub(super) interp_entities: Vec<(Interp, Vec<Vec<u32>>)>,
     pub(super) entity_ids: Vec<u32>,
-    pub(super) rescue_s2_cells: Vec<u64>,
-    pub(super) rescue_poi_s2_cells: Vec<u64>,
+    /// Compact S2 Hilbert focus cells for TEXSPACE Section 5.5 lazy local expansion.
+    pub(super) focus_expansion_cells: Vec<u64>,
+    pub(super) focus_expansion_is_address: bool,
 }
 
 
@@ -66,11 +67,17 @@ pub(super) fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<I
             .then_with(|| amrs[b].exact.cmp(&amrs[a].exact))
             .then_with(|| amrs[b].row.idf_q8.cmp(&amrs[a].row.idf_q8))
     });
-    order.truncate(48);
+    // Deduplicate identical `row.norm` spans caused by repeated Schema.org fields
+    // (e.g. `"Virginia Beach, VA ... Virginia Beach, Virginia Virginia Beach VA"` or
+    // `"Tallinn ... Tallinn ... Tallinn"`), keeping the best occurrence of each distinct
+    // normalized attribute so repeated city/state tokens never starve the street AMR out of DFS!
+    let mut seen_order_norms: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    order.retain(|&idx| seen_order_norms.insert(amrs[idx].row.norm.as_str()));
+    order.truncate(64);
 
     let mut out: Vec<Interp> = Vec::new();
     let mut states = 0usize;
-    let max_states = 1_500usize;
+    let max_states = 2_000usize;
 
     #[allow(clippy::too_many_arguments)]
     fn dfs(
@@ -97,7 +104,7 @@ pub(super) fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<I
                 focus_area_sr: fp.area_steradians(),
             });
         }
-        if cur_indices.len() >= 6 {
+        if cur_indices.len() >= 9 {
             return;
         }
         for k in pos..order.len() {
@@ -162,8 +169,8 @@ pub(super) fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<I
             .then_with(|| b.idf_sum.total_cmp(&a.idf_sum))
             .then_with(|| a.focus_area_sr.total_cmp(&b.focus_area_sr))
     });
-    // Keep up to 4 distinct interpretations per identical token bitmask so diverse co-emitted
-    // highway/transit/street aliases and postcode/commune combinations all survive into Stage 4!
+    // Keep up to 4 distinct interpretations per identical token bitmask so intersection
+    // cross-street directional variants and diverse subset interpretations aren't crowded out!
     let mut mask_counts: HashMap<u64, usize> = HashMap::new();
     let mut deduped: Vec<Interp> = Vec::with_capacity(max_results);
     for interp in out {
@@ -227,7 +234,10 @@ pub(super) fn compute_interp_anchor(
             continue;
         }
         let area_sr = amr.row.footprint.area_steradians().max(1e-11);
-        let is_fine_pc = is_fine_unit_postcode(&amr.row.norm) || (area_sr > 0.0 && area_sr < 4.0e-9);
+        // Only treat genuine urban unit postcodes (UK full, urban CA `1-9`, NL 6-char) as
+        // 100 m fine unit anchors — never rural point postcodes whose S2 point cell happens
+        // to be small (`< 4e-9` sr).
+        let is_fine_pc = is_fine_unit_postcode(&amr.row.norm);
         let group_has_loc = hids.iter().filter_map(|id| ent_map.get(id)).any(|e| {
             matches!(e.layer, LAYER_LOCALITY | LAYER_MACROHOOD)
         });
@@ -261,6 +271,31 @@ pub(super) fn compute_interp_anchor(
         .map(|(_, _, pt)| pt)
         .or_else(|| interp.focus.approx_center());
     (anchor, fine_unit_pt)
+}
+
+/// Append fallback base stems for suffixed/compound building numbers (e.g. `"11d"` -> `"11"`,
+/// Russian `"88k4s3"` -> `"88k4"`, `"88"`) AFTER exact candidates so exact matches always win.
+pub(super) fn push_hn_stem_fallbacks(hn: &str, out: &mut Vec<String>) {
+    let mut push_u = |s: String| {
+        if !s.is_empty() && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    let bytes = hn.as_bytes();
+    let lead_digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    if lead_digits == 0 || lead_digits == bytes.len() {
+        return;
+    }
+    let rest = &bytes[lead_digits..];
+    // Compound building/corpus/structure (`88k4s3` -> `88k4`, `88`).
+    if let Some(second_alpha) = rest.iter().skip(1).position(|b| b.is_ascii_alphabetic()) {
+        let cut = lead_digits + 1 + second_alpha;
+        if cut > lead_digits + 1 {
+            push_u(hn[..cut].to_string());
+        }
+    }
+    // Single unit/letter or compound tail (`11d` -> `11`, `88k4` -> `88`).
+    push_u(hn[..lead_digits].to_string());
 }
 
 pub(super) fn collect_street_hn_candidates(
@@ -308,10 +343,11 @@ pub(super) fn collect_street_hn_candidates(
         try_hyphenated_zone_prefix(tokens, tok_idx, &eff_hn, covered_mask)
     {
         push_u(zone_hn);
-        push_u(eff_hn);
+        push_u(eff_hn.clone());
     } else {
-        push_u(eff_hn);
+        push_u(eff_hn.clone());
     }
+    push_hn_stem_fallbacks(&eff_hn, &mut out);
     out
 }
 
@@ -505,9 +541,19 @@ pub(super) fn resolve_house_pooled<'a>(
         }
     }
 
-    // 3. Snap bare street polyline onto `fine_unit_center` / `anchor_center` when close (e.g.
-    //    Manhattan `6th Ave` inside `10014`, Saint-Ouen `Rue Jean-Jacques Rousseau` inside `93400`),
-    //    before falling back to a postcode-conflicting exact rooftop in another city!
+    // 3. Before snapping blindly to a bare street polyline, keep a genuine SamePrefix exact
+    //    rooftop/parcel on the matched street (e.g. Canadian urban plaza postcode slightly offset
+    //    along the same boulevard, within <= 8 km) ahead of a house-number-less `StreetSnap`!
+    if let Some((_, _, d, exact)) = best_exact {
+        let pc_conc = postcode_concordance(&exact.postcode, query_postcodes);
+        if pc_conc != PostcodeConcordance::Conflict && (anchor_center.is_none() || d <= 8_000.0) {
+            return Some(if exact.is_parcel {
+                HouseHit::Parcel(exact)
+            } else {
+                HouseHit::Rooftop(exact)
+            });
+        }
+    }
     if !segs.is_empty() {
         let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
         if anchor_center.is_none_or(|(ala, alo)| haversine_meters(ala, alo, lat, lon) <= 2_500.0) {
@@ -661,6 +707,16 @@ fn clean_sorted_anchors_txg<'a>(
                     return None;
                 }
             }
+            // Reject extreme endpoint numeric-jump outliers (e.g. a single mis-tagged `43012` at
+            // the end of a `420..934` street) that otherwise block clean endpoint extrapolation.
+            if (i == 0 || i + 1 == sorted.len()) && sorted.len() >= 4 {
+                let adj = if i == 0 { sorted[1] } else { sorted[i - 1] };
+                if (a.0 - adj.0).abs() > 5_000
+                    && haversine_meters(a.1, a.2, adj.1, adj.2) > 500.0
+                {
+                    return None;
+                }
+            }
             let lo = i.saturating_sub(2);
             let hi = (i + 2).min(sorted.len() - 1);
             let has_consistent_neighbor = (lo..=hi).any(|j| {
@@ -668,7 +724,7 @@ fn clean_sorted_anchors_txg<'a>(
                     return false;
                 }
                 let nb = sorted[j];
-                let max_d = ((a.0 - nb.0).abs() as f64 * 15.0).max(600.0);
+                let max_d = ((a.0 - nb.0).abs() as f64 * 15.0).clamp(600.0, 5_000.0);
                 haversine_meters(a.1, a.2, nb.1, nb.2) <= max_d
             });
             has_consistent_neighbor.then_some(a)
@@ -850,33 +906,15 @@ fn find_capped_extrapolation_txg(
         }
         best.map(|(_, pt)| pt).unwrap_or((la, lo))
     };
-    if pos == 0 {
-        let a = cleaned[0];
-        let ref_idx = cleaned.len().min(8) - 1;
-        let b = cleaned[ref_idx];
-        let delta = a.0 - target;
-        let span = b.0 - a.0;
-        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
-            let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
-            let frac = (delta as f64) / (span as f64);
-            let extrap_m = step_dist * frac;
-            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
-                let eff_frac = if extrap_m > 600.0 {
-                    frac * (600.0 / extrap_m)
-                } else {
-                    frac
-                };
-                let (la, lo) = snap_if_close(
-                    a.1 - eff_frac * (b.1 - a.1),
-                    a.2 - eff_frac * (b.2 - a.2),
-                );
-                return Some((la, lo, (!a.3.is_empty()).then(|| a.3.to_string())));
-            }
+    // Allow capped extrapolation from the nearest valid side either at the ends (`pos == 0` /
+    // `pos == len`) OR across an unbridgeable numeric gap (`> 2_500`) where bracketing aborted.
+    let try_below = |slice: &[&(i64, f64, f64, &str)]| -> Option<(f64, f64, Option<String>)> {
+        if slice.len() < 2 {
+            return None;
         }
-    } else if pos == cleaned.len() {
-        let b = cleaned[cleaned.len() - 1];
-        let ref_idx = cleaned.len().saturating_sub(8);
-        let a = cleaned[ref_idx];
+        let b = slice[slice.len() - 1];
+        let ref_idx = slice.len().saturating_sub(8);
+        let a = slice[ref_idx];
         let delta = target - b.0;
         let span = b.0 - a.0;
         if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
@@ -896,8 +934,94 @@ fn find_capped_extrapolation_txg(
                 return Some((la, lo, (!b.3.is_empty()).then(|| b.3.to_string())));
             }
         }
+        None
+    };
+    let try_above = |slice: &[&(i64, f64, f64, &str)]| -> Option<(f64, f64, Option<String>)> {
+        if slice.len() < 2 {
+            return None;
+        }
+        let a = slice[0];
+        let ref_idx = slice.len().min(8) - 1;
+        let b = slice[ref_idx];
+        let delta = a.0 - target;
+        let span = b.0 - a.0;
+        if delta > 0 && delta <= max_delta && span > 0 && span <= 4_000 {
+            let step_dist = haversine_meters(a.1, a.2, b.1, b.2);
+            let frac = (delta as f64) / (span as f64);
+            let extrap_m = step_dist * frac;
+            if extrap_m <= 750.0 || (extrap_m <= 1_500.0 && delta <= total_span / 4) {
+                let eff_frac = if extrap_m > 600.0 {
+                    frac * (600.0 / extrap_m)
+                } else {
+                    frac
+                };
+                let (la, lo) = snap_if_close(
+                    a.1 - eff_frac * (b.1 - a.1),
+                    a.2 - eff_frac * (b.2 - a.2),
+                );
+                return Some((la, lo, (!a.3.is_empty()).then(|| a.3.to_string())));
+            }
+        }
+        None
+    };
+    if pos == 0 {
+        return try_above(cleaned);
+    }
+    if pos == cleaned.len() {
+        return try_below(cleaned);
+    }
+    if cleaned[pos].0 - cleaned[pos - 1].0 > 2_500 {
+        let d_lo = target - cleaned[pos - 1].0;
+        let d_hi = cleaned[pos].0 - target;
+        if d_lo <= d_hi {
+            return try_below(&cleaned[..pos]).or_else(|| try_above(&cleaned[pos..]));
+        } else {
+            return try_above(&cleaned[pos..]).or_else(|| try_below(&cleaned[..pos]));
+        }
     }
     None
+}
+
+/// Partition street entities into spatially connected physical-street clusters (`<= max_link_m`),
+/// preventing cross-city pooling of same-named streets in different boroughs/towns (e.g. two
+/// distinct `Devonshire Road`s 15 km apart in London or `Hauptstraße`s 10 km apart).
+pub(super) fn cluster_street_segments<'a>(
+    segs: Vec<&'a TxgEntity>,
+    max_link_m: f64,
+) -> Vec<Vec<&'a TxgEntity>> {
+    let n = segs.len();
+    if n <= 1 {
+        return if n == 0 { Vec::new() } else { vec![segs] };
+    }
+    let mut visited = vec![false; n];
+    let mut clusters: Vec<Vec<&'a TxgEntity>> = Vec::new();
+    let mut queue: Vec<usize> = Vec::new();
+    for i in 0..n {
+        if visited[i] {
+            continue;
+        }
+        visited[i] = true;
+        queue.clear();
+        queue.push(i);
+        let mut comp: Vec<&'a TxgEntity> = Vec::new();
+        let mut head = 0;
+        while head < queue.len() {
+            let cur = queue[head];
+            head += 1;
+            comp.push(segs[cur]);
+            for j in 0..n {
+                if !visited[j]
+                    && haversine_meters(segs[cur].lat, segs[cur].lon, segs[j].lat, segs[j].lon)
+                        <= max_link_m
+                {
+                    visited[j] = true;
+                    queue.push(j);
+                }
+            }
+        }
+        clusters.push(comp);
+    }
+    clusters
 }
 
 fn resolve_interpolated_txg(
@@ -930,30 +1054,4 @@ fn resolve_interpolated_txg(
 
     find_capped_extrapolation_txg(&same_clean, target, segs)
         .or_else(|| find_capped_extrapolation_txg(&any_clean, target, segs))
-}
-
-/// Minimum distance in meters from `pt` to any polyline segment (or centroid fallback) of `segs`.
-pub(super) fn min_dist_to_txg_polylines(segs: &[&TxgEntity], pt: (f64, f64)) -> Option<f64> {
-    let mut best: Option<f64> = None;
-    for st in segs {
-        let mut had_poly = false;
-        for poly in st.polyline_segments() {
-            if poly.len() < 2 {
-                continue;
-            }
-            had_poly = true;
-            if let Some((_, d, _)) = project_point_on_slice(poly, pt) {
-                if best.is_none_or(|b| d < b) {
-                    best = Some(d);
-                }
-            }
-        }
-        if !had_poly {
-            let d = haversine_meters(st.lat, st.lon, pt.0, pt.1);
-            if best.is_none_or(|b| d < b) {
-                best = Some(d);
-            }
-        }
-    }
-    best
 }
