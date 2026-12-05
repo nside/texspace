@@ -89,7 +89,7 @@
     run_sync, step_enrich, step_nearby, step_search, step_verify,
 };
 
-let source = FileRangeSource::new(&quot;data/txg_planet_v2&quot;);
+let source = FileRangeSource::new(&quot;data/txg_planet_v3&quot;);
 let target = TxgTarget::Routed { router_path: &quot;router.txg&quot;.into() };
 let mut cache = TxgCache::new();
 

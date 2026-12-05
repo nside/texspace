@@ -614,7 +614,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         from: PathBuf,
 
-        /// Output path for `tz.txg` (e.g. `data/txg_planet_v2/tz.txg`)
+        /// Output path for `tz.txg` (e.g. `data/txg_planet_v3/tz.txg`)
         #[arg(long, short = 'o')]
         out: PathBuf,
     },
@@ -669,7 +669,7 @@ pub(crate) enum Commands {
 
     /// Query a local directory or remote HTTP/HTTPS `.txg` archive directly via HTTP `Range:` requests (zero server).
     Txg {
-        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg` or `https://shards.texspace.dev/txg/v2`)
+        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg_planet_v3` or `https://shards.texspace.dev/txg/v3`)
         #[arg(long)]
         txg: String,
 

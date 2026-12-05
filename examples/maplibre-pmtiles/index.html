@@ -141,7 +141,7 @@
 
   <div class="hud">
     <div>
-      <div id="status">0 backend servers · 0 API keys · 450M rooftops (8.8 GB static TXG v2)</div>
+      <div id="status">0 backend servers · 0 API keys · 450M rooftops (static TXG v3)</div>
       <div class="hud-sub" id="sub">Addresses, ZIPs, regions (boundaries), IATA (YUL), lat,lng, DMS, s2:, h3:, z/x/y, WKT · Click anywhere to reverse</div>
     </div>
     <div class="hud-links">
@@ -153,7 +153,7 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { TexspaceControl } from "https://cdn.jsdelivr.net/npm/texspace@0.7.1/maplibre.js";
+    import { TexspaceControl } from "https://texspace.dev/sdk/maplibre.js?v=0.8.0";
 
     const map = new maplibregl.Map({
       container: "map",
@@ -237,7 +237,7 @@
       if (open) updateInspector(lastPoint.lat, lastPoint.lon);
     });
 
-    const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v2", {
+    const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v3", {
       maplibre: maplibregl,
       placeholder: "Address, ZIP, region, YUL, lat,lng, s2:, h3:, z/x/y...",
       flyTo: true,

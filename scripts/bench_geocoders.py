@@ -1064,7 +1064,7 @@ def main() -> None:
     )
     parser.add_argument("--texspace-bin", type=Path, default=Path("./target/release/texspace"))
     parser.add_argument("--texspace-db", type=Path, default=Path("data/global"))
-    parser.add_argument("--texspace-txg-db", type=Path, default=Path("data/txg_planet_v2"))
+    parser.add_argument("--texspace-txg-db", type=Path, default=Path("data/txg_planet_v3"))
     parser.add_argument("--threads", type=int, default=1, help="Worker threads for texspace batch (0 = all cores)")
     parser.add_argument("--cache", type=Path, default=Path("eval/cache/competitors_global.sqlite"))
     parser.add_argument("--per-category", type=int, default=None, help="Cap queries per slice (for fast API runs)")

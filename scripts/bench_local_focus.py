@@ -396,7 +396,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Viewport-focused local geocoding benchmark")
     ap.add_argument("--bin", type=Path, default=Path("./target/release/texspace"))
     ap.add_argument("--sqlite-db", type=Path, default=Path("data/global"))
-    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v2"))
+    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v3"))
     ap.add_argument("--competitors", type=str, default="google,arcgis,mapbox,pelias")
     ap.add_argument("--cache", type=Path, default=Path("eval/cache/competitors_tasks.sqlite"))
     ap.add_argument("--workers", type=int, default=8)

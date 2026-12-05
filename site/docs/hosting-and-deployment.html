@@ -131,7 +131,7 @@ function getGeo(env: Env) {
   if (!cachedGeo) {
     cachedGeo = Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;, {
       wasm: wasmModule,
-      transport: r2BucketTransport(env.TXG_BUCKET, &quot;txg/v2&quot;),
+      transport: r2BucketTransport(env.TXG_BUCKET, &quot;txg/v3&quot;),
       cache: false,
     });
   }

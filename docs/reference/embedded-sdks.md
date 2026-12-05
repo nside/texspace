@@ -24,7 +24,7 @@ use texspace_txg::{
     run_sync, step_enrich, step_nearby, step_search, step_verify,
 };
 
-let source = FileRangeSource::new("data/txg_planet_v2");
+let source = FileRangeSource::new("data/txg_planet_v3");
 let target = TxgTarget::Routed { router_path: "router.txg".into() };
 let mut cache = TxgCache::new();
 

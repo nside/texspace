@@ -187,7 +187,7 @@ export default {
   async fetch(request: Request, env: Env) {
     const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
       wasm: wasmModule,
-      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v2"),
+      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v3"),
     });
     const q = new URL(request.url).searchParams.get("text") || "";
     return Response.json(await geo.search(q));

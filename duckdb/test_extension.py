@@ -73,7 +73,7 @@ print("timezone Tokyo:", tz_json.get("tzid"), tz_json.get("abbreviation"))
 assert tz_json.get("tzid") == "Asia/Tokyo"
 
 # Optional end-to-end verification against local mmap `.txg` directory when present.
-TXG_DIR = ROOT / "data" / "txg_planet_v2"
+TXG_DIR = ROOT / "data" / "txg_planet_v3"
 if (TXG_DIR / "router.txg").is_file():
     txg_str = str(TXG_DIR)
     txg_rows = con.execute(

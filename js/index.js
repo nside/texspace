@@ -217,7 +217,7 @@ function buildTransport(baseUrl, options) {
 /**
  * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
  */
-export function r2BucketTransport(bucket, prefix = "txg/v2") {
+export function r2BucketTransport(bucket, prefix = "txg/v3") {
   const cleanPrefix = String(prefix || "").replace(/^\/+|\/+$/g, "");
   return async (req) => {
     const key = cleanPrefix ? `${cleanPrefix}/${req.path}` : req.path;

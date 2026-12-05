@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload packed TXG v2 archives (`router.txg` + `shards/*.txg`) to Cloudflare R2 in parallel."""
+"""Upload packed TXG v3 archives (`router.txg` + `shards/*.txg`) to Cloudflare R2 in parallel."""
 
 from __future__ import annotations
 
@@ -64,9 +64,9 @@ def upload_one(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Upload TXG v2 archives to Cloudflare R2")
+    ap = argparse.ArgumentParser(description="Upload TXG v3 archives to Cloudflare R2")
     ap.add_argument("--src", type=Path, required=True, help="Directory containing router.txg and shards/*.txg")
-    ap.add_argument("--prefix", default="txg/v2", help="R2 key prefix (default: txg/v2)")
+    ap.add_argument("--prefix", default="txg/v3", help="R2 key prefix (default: txg/v3)")
     ap.add_argument("--jobs", type=int, default=12, help="Parallel upload workers")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()

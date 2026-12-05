@@ -14,9 +14,7 @@ import {
   resolveGeoipFocus,
 } from "./element.js";
 
-const planetDir = fs.existsSync(path.resolve("../data/txg_planet_v3"))
-  ? path.resolve("../data/txg_planet_v3")
-  : path.resolve("../data/txg_planet_v2");
+const planetDir = path.resolve("../data/txg_planet_v3");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
 const cliBin = path.resolve("../target/release/texspace");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "texspace_sdk_test_"));
