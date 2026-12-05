@@ -1144,10 +1144,8 @@
       return inside;
     }
 
-    function shardZstdMb(s) {
-      // Empirical per-layer zstd-6 ratios calibrated to the 128-shard --with-all release
-      // (core ~2.82x, buildings ~3.60x, parcels ~2.60x -> 86.4 GB total with router/geoip/tz).
-      return (s.core_mb || 0) / 2.82 + (s.bldg_mb || 0) / 3.60 + (s.parcel_mb || 0) / 2.60;
+    function shardTxgMb(s) {
+      return typeof s.txg_mb === 'number' ? s.txg_mb : (s.core_mb || 0) / 5.0;
     }
 
     function updateSummary() {
@@ -1155,13 +1153,17 @@
         ? [selectedShard]
         : projectedShards.filter((s) => matchPreset(s, activePreset));
       const totalEnt = list.reduce((a, s) => a + (s.entities || 0), 0);
-      const shardsCompGb = list.reduce((a, s) => a + shardZstdMb(s), 0) / 1000;
-      const routerExtra = (!selectedShard && activePreset === 'planet') ? 0.71 : 0;
-      const sidecarExtra = 0.084; // geoip.db.zst (~77 MB) + tz.db.zst (~7 MB)
-      const compGb = shardsCompGb + routerExtra + sidecarExtra;
+      const shardsMb = list.reduce((a, s) => a + shardTxgMb(s), 0);
+      const routerExtraMb = list.length > 1 ? 331.2 : 0; // router.txg (331.2 MB) for multi-shard routing
+      const totalGb = (shardsMb + routerExtraMb) / 1000;
       const target = selectedShard ? selectedShard.id : activePreset;
       if (cmdText) {
-        cmdText.innerHTML = `<span class="prompt">$</span> texspace pull <strong>${escapeHtml(target)}</strong> --with-all --out ./texspace-data`;
+        if (list.length === 1) {
+          const id = escapeHtml(list[0].id);
+          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v3/shards/${id}.txg</strong> "Main St"`;
+        } else {
+          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v3</strong> "10 Downing Street, London"`;
+        }
       }
       if (statCount) statCount.textContent = `${list.length} shard${list.length === 1 ? '' : 's'}`;
       if (statEntities) {
@@ -1169,7 +1171,7 @@
           ? `${(totalEnt / 1e6).toFixed(1)}M entities`
           : `${Math.round(totalEnt / 1e3).toLocaleString()}K entities`;
       }
-      if (statSize) statSize.textContent = compGb >= 1 ? `~${compGb.toFixed(1)} GB zstd` : `~${Math.max(12, Math.round(compGb * 1000))} MB zstd`;
+      if (statSize) statSize.textContent = totalGb >= 1 ? `${totalGb.toFixed(1)} GB .txg` : `${Math.max(1, Math.round(shardsMb))} MB .txg`;
     }
 
     function render() {
@@ -1281,14 +1283,14 @@
         render();
       }
       if (best && tooltip) {
-        const compMb = Math.round(shardZstdMb(best));
-        const compLabel = compMb >= 1000 ? `~${(compMb / 1000).toFixed(1)} GB zstd` : `~${compMb} MB zstd`;
+        const mb = shardTxgMb(best);
+        const sizeLabel = mb >= 1000 ? `${(mb / 1000).toFixed(2)} GB .txg` : `${Math.round(mb)} MB .txg`;
         tooltip.style.display = 'block';
         tooltip.style.left = `${Math.min(rectW - 255, Math.max(10, relX + 12))}px`;
         tooltip.style.top = `${Math.max(10, relY - 10)}px`;
         tooltip.innerHTML = `
           <div style="color:var(--accent);font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
-          <div>${best.entities.toLocaleString()} entities &middot; ${compLabel}</div>
+          <div>${best.entities.toLocaleString()} entities &middot; ${sizeLabel}</div>
           <div style="color:var(--muted);font-size:10.5px;">click to select</div>
         `;
       } else if (tooltip) {

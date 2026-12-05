@@ -1,0 +1,14 @@
+name = "texspace-shards-range"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Attach directly in front of the R2 custom domain for /txg/* so every HTTP 206 Range
+# request reads ONLY the requested slice from R2 and caches that individual slice at the
+# Cloudflare edge (avoiding whole-file 50-461 MB cache-fill stalls and the >512 MB HTTP 200 bypass).
+routes = [
+  { pattern = "shards.texspace.dev/txg/*", zone_name = "texspace.dev" }
+]
+
+[[r2_buckets]]
+binding = "SHARDS_BUCKET"
+bucket_name = "texspace-shards"
