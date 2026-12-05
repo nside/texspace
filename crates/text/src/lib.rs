@@ -5,6 +5,8 @@ pub mod phonetic;
 pub mod query_parse;
 pub mod ranker;
 pub mod romanize;
+pub mod translit;
+mod translit_data;
 pub mod trigram;
 pub mod unit;
 

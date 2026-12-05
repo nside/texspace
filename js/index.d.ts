@@ -369,7 +369,7 @@ export interface OpenOptions {
 }
 
 export interface WarmSearchItem {
-  type?: "search";
+  type?: "search" | "verify" | "autocomplete";
   query: string;
   limit?: number;
   focus?: [number, number];
@@ -390,13 +390,47 @@ export interface WarmTimezoneItem {
   timestamp?: number;
 }
 
+export interface WarmLayerItem {
+  type: "layer";
+  layerPath: string;
+  lat: number;
+  lon: number;
+  includeGeometry?: boolean;
+  maxMatches?: number;
+}
+
+export interface WarmEnrichItem {
+  type: "enrich";
+  lat: number;
+  lon: number;
+  reverse?: boolean;
+  timezone?: boolean;
+  spatial?: boolean;
+  tzPath?: string;
+  timestamp?: number;
+  layers?: string[];
+  includeGeometry?: boolean;
+}
+
+export interface WarmNearbyItem extends NearbyOptions {
+  type: "nearby";
+}
+
 export interface WarmPrefetchItem {
   type: "prefetch";
   lat?: number;
   lon?: number;
 }
 
-export type WarmItem = string | WarmSearchItem | WarmReverseItem | WarmTimezoneItem | WarmPrefetchItem;
+export type WarmItem =
+  | string
+  | WarmSearchItem
+  | WarmReverseItem
+  | WarmTimezoneItem
+  | WarmLayerItem
+  | WarmEnrichItem
+  | WarmNearbyItem
+  | WarmPrefetchItem;
 
 export interface WarmOptions {
   /** Optional `AbortSignal` to cancel background warming cleanly. */

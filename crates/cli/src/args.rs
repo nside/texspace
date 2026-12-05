@@ -576,8 +576,35 @@ pub(crate) enum Commands {
         #[arg(long)]
         router_only: bool,
 
+        /// TXG archive format version (`v2` or `v3`; `v3` adds SoA columnar blocks, bucketed POST pages, contiguous `ADMIN_NAMES`, Hilbert `RGEO` 1-RTT reverse, and boot-resident router tables)
+        #[arg(long, default_value = "v3")]
+        format: String,
+
+        /// Block compression codec (`deflate` for CDN/browser, `lz4` for local NVMe `mmap`, `none` for uncompressed)
+        #[arg(long, default_value = "deflate")]
+        codec: String,
+
         /// Parallel worker threads
         #[arg(long, default_value_t = 4)]
+        jobs: usize,
+    },
+
+    /// Losslessly repack an existing TXG v2/v3 file or directory (`router.txg` + `shards/*.txg`) to a different compression codec (`lz4`, `deflate`, `none`).
+    RepackTxg {
+        /// Source `.txg` file or TXG directory containing `router.txg` + `shards/*.txg`
+        #[arg(long, short = 'i')]
+        input: PathBuf,
+
+        /// Destination `.txg` file or TXG directory
+        #[arg(long, short = 'o')]
+        out: PathBuf,
+
+        /// Target block compression codec (`lz4`, `deflate`, `none`)
+        #[arg(long, default_value = "lz4")]
+        codec: String,
+
+        /// Parallel worker threads
+        #[arg(long, short = 'j', default_value_t = 4)]
         jobs: usize,
     },
 

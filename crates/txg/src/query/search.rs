@@ -21,184 +21,368 @@ use super::router::*;
 use super::search_stages::*;
 use super::types::*;
 
+type Stage1Routed = (Vec<(String, Option<u32>)>, Vec<TxgHit>);
+
+/// Stateful Sans-I/O forward-search session that preserves parsed tokens/spans and completed
+/// stage outputs across `Step::NeedRanges` wakeups — eliminating `O(R²)` stage re-execution!
+pub struct SearchSession {
+    target: TxgTarget,
+    query: String,
+    trimmed: String,
+    opts: TxgQueryOptions,
+    limit: usize,
+    tokens: Vec<String>,
+    unit_display: Option<String>,
+    unit_mask: u64,
+    spans: Vec<SpanCandidate>,
+    query_postcodes: Vec<String>,
+    is_intersection_query: bool,
+    direct_hit: Option<TxgHit>,
+    stage1: Option<Stage1Routed>,
+    stage2: Option<Vec<(String, std::sync::Arc<ShardRoot>)>>,
+    stage3: Option<AttrMacroStage>,
+    stage4: Option<Vec<ShardInterpPlan>>,
+    stage5: Option<EntityStage>,
+}
+
+impl SearchSession {
+    pub fn new(target: TxgTarget, query: &str, opts: TxgQueryOptions) -> Self {
+        let limit = if opts.limit == 0 { 5 } else { opts.limit };
+        let trimmed = query.trim().to_string();
+        if trimmed.is_empty() {
+            return Self {
+                target,
+                query: query.to_string(),
+                trimmed,
+                opts,
+                limit,
+                tokens: Vec::new(),
+                unit_display: None,
+                unit_mask: 0,
+                spans: Vec::new(),
+                query_postcodes: Vec::new(),
+                is_intersection_query: false,
+                direct_hit: None,
+                stage1: None,
+                stage2: None,
+                stage3: None,
+                stage4: None,
+                stage5: None,
+            };
+        }
+        if let Some(loc) = parse_direct_location(&trimmed) {
+            let geometry = loc
+                .polygon
+                .as_ref()
+                .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
+            let hit = TxgHit {
+                label: loc.label,
+                name: trimmed.clone(),
+                lat: loc.lat,
+                lon: loc.lon,
+                layer: loc.kind.to_string(),
+                match_level: loc.kind.to_string(),
+                confidence: 0.99,
+                score: 12.0,
+                shard_id: "direct".to_string(),
+                housenumber: None,
+                unit: None,
+                apn: None,
+                postcode: None,
+                highlights: Vec::new(),
+                matched_tokens: vec![trimmed.clone()],
+                conflicting_tokens: Vec::new(),
+                components: None,
+                bbox: loc.bbox,
+                polygon: loc.polygon,
+                geometry,
+                zoom: loc.zoom,
+                properties: None,
+            };
+            return Self {
+                target,
+                query: query.to_string(),
+                trimmed,
+                opts,
+                limit,
+                tokens: Vec::new(),
+                unit_display: None,
+                unit_mask: 0,
+                spans: Vec::new(),
+                query_postcodes: Vec::new(),
+                is_intersection_query: false,
+                direct_hit: Some(hit),
+                stage1: None,
+                stage2: None,
+                stage3: None,
+                stage4: None,
+                stage5: None,
+            };
+        }
+        let tokens = tokenize(&trimmed);
+        let sub_premise = extract_sub_premise(&trimmed, &tokens);
+        let unit_display = sub_premise.as_ref().map(|u| u.display.clone());
+        let unit_mask =
+            expand_unit_mask(&tokens, sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0));
+        let paren_mask = compute_mid_paren_mask(&trimmed, &tokens);
+        let spans = build_query_spans(&tokens, unit_mask, paren_mask);
+        let query_postcodes = extract_query_postcodes(&tokens, unit_mask);
+        let is_intersection_query = has_intersection_connector(&trimmed, &tokens);
+        Self {
+            target,
+            query: query.to_string(),
+            trimmed,
+            opts,
+            limit,
+            tokens,
+            unit_display,
+            unit_mask,
+            spans,
+            query_postcodes,
+            is_intersection_query,
+            direct_hit: None,
+            stage1: None,
+            stage2: None,
+            stage3: None,
+            stage4: None,
+            stage5: None,
+        }
+    }
+
+    pub fn step(&mut self, cache: &mut TxgCache) -> Result<Step<TxgSearchResponse>> {
+        if let Some(hit) = self.direct_hit.clone() {
+            return Ok(Step::Done(TxgSearchResponse {
+                query: self.query.clone(),
+                count: 1,
+                results: vec![hit],
+                range_stats: cache.take_query_stats(),
+            }));
+        }
+        if self.trimmed.is_empty() || self.tokens.is_empty() {
+            return Ok(Step::Done(TxgSearchResponse {
+                query: self.query.clone(),
+                count: 0,
+                results: Vec::new(),
+                range_stats: cache.take_query_stats(),
+            }));
+        }
+
+        let mut missing: Vec<RangeReq> = Vec::new();
+        let focus_pt = self.opts.focus_lat.zip(self.opts.focus_lon);
+
+        // Stage 1: Resolve target shard(s) + collect mounted overlay hits in parallel.
+        if self.stage1.is_none() {
+            let overlay_hits =
+                collect_overlay_search_hits(cache, &self.trimmed, &self.opts, false, &mut missing)?;
+            let target_shards: Vec<(String, Option<u32>)> = match &self.target {
+                TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
+                TxgTarget::Routed { router_path } => {
+                    let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
+                        return Ok(Step::NeedRanges(missing));
+                    };
+                    let Some(routed) = route_query_shards(
+                        router_path,
+                        &router,
+                        cache,
+                        &self.tokens,
+                        &self.spans,
+                        focus_pt,
+                        &mut missing,
+                    )?
+                    else {
+                        if let Some((fla, flo)) = focus_pt {
+                            if let Some(sd) = pick_shard_for_point(&router.shards, fla, flo) {
+                                let _ = cache.ensure_shard(
+                                    &sd.rel_path,
+                                    Some(sd.shard_root_end),
+                                    &mut missing,
+                                );
+                            }
+                        }
+                        return Ok(Step::NeedRanges(missing));
+                    };
+                    routed
+                }
+            };
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            self.stage1 = Some((target_shards, overlay_hits));
+        }
+
+        // Stage 2: Load shard root(s) in parallel.
+        if self.stage2.is_none() {
+            let target_shards = &self.stage1.as_ref().unwrap().0;
+            let mut roots: Vec<(String, std::sync::Arc<ShardRoot>)> =
+                Vec::with_capacity(target_shards.len());
+            for (sp, hint) in target_shards {
+                if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
+                    roots.push((sp.clone(), root));
+                }
+            }
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            self.stage2 = Some(roots);
+        }
+
+        let roots = self.stage2.as_ref().unwrap();
+
+        // Stage 3: Load candidate ATTR blocks + ADMIN_NAMES (TXS3) / ADMIN_MACRO across selected shards in parallel.
+        if self.stage3.is_none() {
+            let stage3 = stage_load_attrs_and_macros(
+                roots,
+                &self.tokens,
+                self.unit_mask,
+                &self.spans,
+                cache,
+                &mut missing,
+            )?;
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            self.stage3 = Some(stage3);
+        }
+
+        let attr_stage = self.stage3.as_ref().unwrap();
+        let global_query_zip_mask =
+            compute_global_zip_mask(&self.tokens, self.unit_mask, &attr_stage.shard_attr_hits);
+
+        // Stage 4: Run TEXSPACE S2 CellUnion DFS + materialize posting entity IDs per shard.
+        if self.stage4.is_none() {
+            let plans = stage_plan_interps(
+                roots,
+                &attr_stage.shard_attr_hits,
+                &self.tokens,
+                self.unit_mask,
+                focus_pt,
+                cache,
+                &mut missing,
+            )?;
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            self.stage4 = Some(plans);
+        }
+
+        let shard_plans = self.stage4.as_ref().unwrap();
+
+        // Stage 5: Load all needed ENTS Hilbert blocks (+ speculative ADDR/local-ADMIN prefetch) in parallel.
+        if self.stage5.is_none() {
+            let ent_stage = stage_load_entities(
+                roots,
+                shard_plans,
+                &attr_stage.shard_attr_hits,
+                &self.tokens,
+                self.unit_mask,
+                global_query_zip_mask,
+                cache,
+                &mut missing,
+            )?;
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            self.stage5 = Some(ent_stage);
+        }
+
+        let ent_stage = self.stage5.as_ref().unwrap();
+
+        // Stage 6: Plan and load all ADDR + local ADMIN blocks in 1 parallel RTT.
+        let addr_stage = stage_load_addrs_and_locals(
+            roots,
+            shard_plans,
+            &ent_stage.shard_entities,
+            &attr_stage.shard_attr_hits,
+            &ent_stage.shard_rescue_streets,
+            &self.tokens,
+            self.unit_mask,
+            global_query_zip_mask,
+            self.is_intersection_query,
+            cache,
+            &mut missing,
+        )?;
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
+        }
+
+        let overlay_hits = self.stage1.as_ref().unwrap().1.clone();
+        score_and_finalize_search(
+            &self.query,
+            &self.trimmed,
+            &self.tokens,
+            self.unit_display.as_deref(),
+            self.unit_mask,
+            &self.query_postcodes,
+            global_query_zip_mask,
+            self.is_intersection_query,
+            focus_pt,
+            self.limit,
+            roots,
+            shard_plans,
+            attr_stage,
+            ent_stage,
+            addr_stage,
+            overlay_hits,
+            cache,
+        )
+    }
+}
+
+/// Drive a stateful [`SearchSession`] synchronously against any [`crate::RangeSource`].
+pub fn search_sync<S: crate::RangeSource>(
+    cache: &mut TxgCache,
+    source: &S,
+    target: &TxgTarget,
+    query: &str,
+    opts: &TxgQueryOptions,
+) -> Result<TxgSearchResponse> {
+    let mut session = SearchSession::new(target.clone(), query, opts.clone());
+    super::cache::run_sync(cache, source, |c| session.step(c))
+}
+
 pub fn step_search(
     target: &TxgTarget,
     cache: &mut TxgCache,
     query: &str,
     opts: &TxgQueryOptions,
 ) -> Result<Step<TxgSearchResponse>> {
-    let limit = if opts.limit == 0 { 5 } else { opts.limit };
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Ok(Step::Done(TxgSearchResponse {
-            query: query.to_string(),
-            count: 0,
-            results: Vec::new(),
-            range_stats: cache.take_query_stats(),
-        }));
-    }
+    let mut session = SearchSession::new(target.clone(), query, opts.clone());
+    session.step(cache)
+}
 
-    // Fast-path 1: direct coordinates, S2/H3 cells, Slippy tiles, quadkeys, geohashes, Plus Codes,
-    // DMS/DDM, WKT, `geo:` URIs, and map URLs (0 Range requests!).
-    if let Some(loc) = parse_direct_location(trimmed) {
-        let geometry = loc
-            .polygon
-            .as_ref()
-            .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
-        let hit = TxgHit {
-            label: loc.label,
-            name: trimmed.to_string(),
-            lat: loc.lat,
-            lon: loc.lon,
-            layer: loc.kind.to_string(),
-            match_level: loc.kind.to_string(),
-            confidence: 0.99,
-            score: 12.0,
-            shard_id: "direct".to_string(),
-            housenumber: None,
-            unit: None,
-            apn: None,
-            postcode: None,
-            highlights: Vec::new(),
-            matched_tokens: vec![trimmed.to_string()],
-            conflicting_tokens: Vec::new(),
-            components: None,
-            bbox: loc.bbox,
-            polygon: loc.polygon,
-            geometry,
-            zoom: loc.zoom,
-            properties: None,
-        };
-        return Ok(Step::Done(TxgSearchResponse {
-            query: query.to_string(),
-            count: 1,
-            results: vec![hit],
-            range_stats: cache.take_query_stats(),
-        }));
-    }
-
-    // Tokenize intact (preserves token positions for paren bridging, sub-premise masking, and
-    // deferred house-number adjacency matching!).
-    let tokens = tokenize(trimmed);
-    if tokens.is_empty() {
-        return Ok(Step::Done(TxgSearchResponse {
-            query: query.to_string(),
-            count: 0,
-            results: Vec::new(),
-            range_stats: cache.take_query_stats(),
-        }));
-    }
-    let sub_premise = extract_sub_premise(trimmed, &tokens);
-    let unit_display = sub_premise.as_ref().map(|u| u.display.clone());
-    let unit_mask = expand_unit_mask(&tokens, sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0));
-    let paren_mask = compute_mid_paren_mask(trimmed, &tokens);
-    let spans = build_query_spans(&tokens, unit_mask, paren_mask);
-    let query_postcodes = extract_query_postcodes(&tokens, unit_mask);
-
-    // Stage 1: Resolve target shard(s) + collect mounted overlay hits in parallel!
-    let mut missing: Vec<RangeReq> = Vec::new();
-    let overlay_hits = collect_overlay_search_hits(cache, trimmed, opts, false, &mut missing)?;
-    let target_shards: Vec<(String, Option<u32>)> = match target {
-        TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
-        TxgTarget::Routed { router_path } => {
-            let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
-                return Ok(Step::NeedRanges(missing));
-            };
-            let Some(routed) = route_query_shards(
-                router_path,
-                &router,
-                cache,
-                &tokens,
-                &spans,
-                opts.focus_lat.zip(opts.focus_lon),
-                &mut missing,
-            )?
-            else {
-                // Speculative RTT overlap: when the caller supplied a `focus` coordinate and we're
-                // already waiting on `router.txg` ATTR blocks, piggyback the enclosing focus shard's
-                // root header in the exact same parallel RTT!
-                if let Some((fla, flo)) = opts.focus_lat.zip(opts.focus_lon) {
-                    if let Some(sd) = pick_shard_for_point(&router.shards, fla, flo) {
-                        let _ = cache.ensure_shard(&sd.rel_path, Some(sd.shard_root_end), &mut missing);
-                    }
-                }
-                return Ok(Step::NeedRanges(missing));
-            };
-            routed
-        }
-    };
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
-
-    // Stage 2: Load shard root(s) in parallel.
-    let mut roots: Vec<(String, ShardRoot)> = Vec::new();
-    for (sp, hint) in &target_shards {
-        if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
-            roots.push((sp.clone(), root));
-        }
-    }
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
-
-
-    // Stage 3: Load candidate ATTR blocks + ADMIN_MACRO across selected shards in parallel.
-    let AttrMacroStage { shard_attr_hits, shard_macros } =
-        stage_load_attrs_and_macros(&roots, &tokens, &spans, cache, &mut missing)?;
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
-
-    // Stage 4: Run TEXSPACE S2 CellUnion DFS + materialize posting entity IDs per shard.
-    let focus_pt = opts.focus_lat.zip(opts.focus_lon);
-    let shard_plans = stage_plan_interps(
-        &roots,
-        &shard_attr_hits,
-        &tokens,
-        unit_mask,
-        focus_pt,
-        cache,
-        &mut missing,
-    )?;
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
-
-    // Stage 5: Load all needed ENTS Hilbert blocks (including rescue neighborhoods) in parallel.
-    let EntityStage { shard_entities, shard_rescue_streets } =
-        stage_load_entities(&roots, &shard_plans, cache, &mut missing)?;
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
-
-    let global_query_zip_mask = compute_global_zip_mask(&tokens, unit_mask, &shard_attr_hits);
-
-    // Stage 6: Plan and load all ADDR + local ADMIN blocks in 1 parallel RTT.
-    let is_intersection_query = has_intersection_connector(trimmed, &tokens);
+#[allow(clippy::too_many_arguments)]
+fn score_and_finalize_search(
+    query: &str,
+    trimmed: &str,
+    tokens: &[String],
+    unit_display: Option<&str>,
+    unit_mask: u64,
+    query_postcodes: &[String],
+    global_query_zip_mask: u64,
+    is_intersection_query: bool,
+    focus_pt: Option<(f64, f64)>,
+    limit: usize,
+    roots: &[(String, std::sync::Arc<ShardRoot>)],
+    shard_plans: &[ShardInterpPlan],
+    attr_stage: &AttrMacroStage,
+    ent_stage: &EntityStage,
+    addr_stage: AddrAndLocalStage,
+    overlay_hits: Vec<TxgHit>,
+    cache: &mut TxgCache,
+) -> Result<Step<TxgSearchResponse>> {
+    let unit_display: Option<String> = unit_display.map(str::to_string);
+    let shard_attr_hits = &attr_stage.shard_attr_hits;
+    let shard_macros = &attr_stage.shard_macros;
+    let shard_entities = &ent_stage.shard_entities;
     let AddrAndLocalStage {
         addr_by_street,
         admin_locals_by_shard,
         rescued_streets_by_shard,
-    } = stage_load_addrs_and_locals(
-        &roots,
-        &shard_plans,
-        &shard_entities,
-        &shard_attr_hits,
-        &shard_rescue_streets,
-        &tokens,
-        unit_mask,
-        global_query_zip_mask,
-        is_intersection_query,
-        cache,
-        &mut missing,
-    )?;
-    if !missing.is_empty() {
-        return Ok(Step::NeedRanges(missing));
-    }
+    } = addr_stage;
+    let _ = trimmed;
 
     // Stage 7: Score, resolve pooled rooftops/parcels/interpolations, enrich labels, and rank!
-    let meaningful_count = count_meaningful_tokens(&tokens, unit_mask).max(1) as f64;
+    let meaningful_count = count_meaningful_tokens(tokens, unit_mask).max(1) as f64;
     let mut candidates: Vec<TxgHit> = Vec::new();
 
     for (si, plan) in shard_plans.iter().enumerate() {
@@ -225,7 +409,7 @@ pub fn step_search(
 
             let (anchor_center, fine_unit_center) =
                 compute_interp_anchor(interp, per_amr_hids, amrs, ent_map);
-            let unmapped_hns = extract_unmapped_house_numbers(&tokens, interp.mask | unit_mask);
+            let unmapped_hns = extract_unmapped_house_numbers(tokens, interp.mask | unit_mask);
 
             let matched_toks: Vec<String> = interp
                 .amr_indices
@@ -349,7 +533,7 @@ pub fn step_search(
                     comps.street = Some(name.clone());
                     let label = format_address_label(&name, &comps);
                     let conflicting_toks =
-                        collect_conflicting_tokens(&tokens, interp.mask, unit_mask);
+                        collect_conflicting_tokens(tokens, interp.mask, unit_mask);
                     let ix_has_admin_amr = all_matched_ents.iter().any(|e| {
                         matches!(
                             e.layer,
@@ -369,7 +553,7 @@ pub fn step_search(
                     let pc_adj = postcode_score_adjust(
                         None,
                         comps.postcode.as_deref(),
-                        &query_postcodes,
+                        query_postcodes,
                     );
                     let (score, confidence) = score_candidate(&ScoreInputs {
                         coverage,
@@ -430,7 +614,7 @@ pub fn step_search(
                 for (&amr_idx, group) in interp.amr_indices.iter().zip(entities_per_amr.iter()) {
                     let amr = &amrs[amr_idx];
                     let (q_dir, dir_outside) =
-                        extract_query_directional(&tokens, amr.start, amr.len);
+                        extract_query_directional(tokens, amr.start, amr.len);
 
                     // Group sibling street segments by normalized street name (retaining E/W/N/S!).
                     let mut buckets: BTreeMap<String, Vec<&TxgEntity>> = BTreeMap::new();
@@ -448,13 +632,13 @@ pub fn step_search(
 
                     let has_leading_hn = unmapped_hns.iter().any(|(idx, lh)| {
                         *idx < amr.start
-                            && is_house_number_adjacent(&tokens, *idx, amr.start, amr.len)
+                            && is_house_number_adjacent(tokens, *idx, amr.start, amr.len)
                             && lh.len() <= 5
                             && (*idx >= 64 || (query_zip_mask & (1u64 << *idx)) == 0)
                     });
 
                     for (tok_idx, hn) in &unmapped_hns {
-                        if !is_house_number_adjacent(&tokens, *tok_idx, amr.start, amr.len) {
+                        if !is_house_number_adjacent(tokens, *tok_idx, amr.start, amr.len) {
                             continue;
                         }
                         if *tok_idx >= amr.start + amr.len
@@ -465,11 +649,11 @@ pub fn step_search(
                             continue;
                         }
                         let (eff_hn, unit_extra) =
-                            effective_housenumber_for_street(&tokens, *tok_idx, hn, amr.start);
+                            effective_housenumber_for_street(tokens, *tok_idx, hn, amr.start);
                         let range_opt =
-                            parse_adjacent_house_range(&tokens, *tok_idx, amr.start, 200);
+                            parse_adjacent_house_range(tokens, *tok_idx, amr.start, 200);
                         let hn_cands = collect_street_hn_candidates(
-                            &tokens,
+                            tokens,
                             *tok_idx,
                             hn,
                             amr.start,
@@ -485,7 +669,7 @@ pub fn step_search(
                             }
                         }
                         if let Some((_, prev_idx)) = try_hyphenated_zone_prefix(
-                            &tokens,
+                            tokens,
                             *tok_idx,
                             &eff_hn,
                             interp.mask | unit_mask,
@@ -529,7 +713,7 @@ pub fn step_search(
                             }
 
                             let conflicting_toks =
-                                collect_conflicting_tokens(&tokens, full_mask, unit_mask);
+                                collect_conflicting_tokens(tokens, full_mask, unit_mask);
                             let group_has_macro_admin = group.iter().any(|e| {
                                 matches!(
                                     e.layer,
@@ -564,7 +748,7 @@ pub fn step_search(
                                     &segs,
                                     &hn_cands,
                                     &pooled_addrs,
-                                    &query_postcodes,
+                                    query_postcodes,
                                     anchor_center,
                                     fine_unit_center,
                                 ),
@@ -615,7 +799,7 @@ pub fn step_search(
                             let pc_adj = postcode_score_adjust(
                                 hit.postcode.as_deref(),
                                 comps.postcode.as_deref(),
-                                &query_postcodes,
+                                query_postcodes,
                             );
                             let fine_unit_adj =
                                 fine_unit_proximity_adjust(fine_unit_center, hit.lat, hit.lon);
@@ -1081,7 +1265,23 @@ pub fn step_search(
                         comps.postcode = Some(primary.name.clone());
                     }
                     let conflicting_toks =
-                        collect_conflicting_tokens(&tokens, interp.mask, unit_mask);
+                        collect_conflicting_tokens(tokens, interp.mask, unit_mask);
+                    // Reward entities whose canonical name explicitly contains uncovered query
+                    // words (e.g. `"Clapham Common tube station"` covering `"station"` over the
+                    // park `"Clapham Common"`).
+                    let name_uncovered_bonus = if !conflicting_toks.is_empty()
+                        && !is_container(primary.layer)
+                    {
+                        let pnorm = normalize_attribute(&primary.name);
+                        let pwords: Vec<&str> = pnorm.split_whitespace().collect();
+                        let matched_extra = conflicting_toks
+                            .iter()
+                            .filter(|ct| pwords.contains(&ct.as_str()))
+                            .count();
+                        ((matched_extra as f64) * 0.35).min(0.70)
+                    } else {
+                        0.0
+                    };
                     let coverage =
                         (interp.mask.count_ones() as f64).min(meaningful_count) / meaningful_count;
                     let label = format_address_label(&primary.name, &comps);
@@ -1098,7 +1298,7 @@ pub fn step_search(
                         } else {
                             compactness
                         },
-                        entity_prior: ent_bonus * 0.45,
+                        entity_prior: ent_bonus * 0.45 + name_uncovered_bonus,
                         precision_boost: 0.0,
                         admin_agree,
                         anchor_bonus: ent_anchor_bonus,
@@ -1116,7 +1316,11 @@ pub fn step_search(
                         popularity: primary.popularity(),
                         num_amrs: interp.amr_indices.len(),
                         is_rescued: false,
-                        is_overture: primary.source == SOURCE_OVERTURE,
+                        is_overture: primary.source == SOURCE_OVERTURE
+                            && matches!(
+                                primary.layer,
+                                LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE
+                            ),
                         has_unmapped_hn: !unmapped_hns.is_empty(),
                     });
                     candidates.push(TxgHit {
@@ -1152,7 +1356,7 @@ pub fn step_search(
         //     already loaded in `macros` are always considered with their exact polygon `bbox` even
         //     when a spilled ATTR posting list only materialized the first 48 Hilbert-ordered streets!
         if tokens.len() <= 4
-            && extract_unmapped_house_numbers(&tokens, unit_mask).is_empty()
+            && extract_unmapped_house_numbers(tokens, unit_mask).is_empty()
             && !attr_has_street_suffix(&normalize_attribute(trimmed))
         {
             let q_norm = normalize_attribute(trimmed);
@@ -1160,7 +1364,7 @@ pub fn step_search(
                 && tokens[0].len() == 3
                 && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
             if !is_iata && q_norm.len() >= 3 {
-                for admin in macros {
+                for admin in macros.iter() {
                     let admin_norm = normalize_attribute(&admin.name);
                     let exact_admin = admin_norm == q_norm;
                     let fuzzy_admin = !exact_admin
@@ -1299,7 +1503,7 @@ pub fn step_search(
                 &[st],
                 &hn_cands,
                 &addrs,
-                &query_postcodes,
+                query_postcodes,
                 *rescue_anchor,
                 None,
             );
@@ -1323,7 +1527,7 @@ pub fn step_search(
                 comps.postcode = hit.postcode.clone();
             }
             let pc_adj =
-                postcode_score_adjust(hit.postcode.as_deref(), comps.postcode.as_deref(), &query_postcodes);
+                postcode_score_adjust(hit.postcode.as_deref(), comps.postcode.as_deref(), query_postcodes);
             // Reject fuzzy street rescues that actively contradict the query's postcode (e.g.
             // fake street in Austin 78704 fuzzy-matching `Alder Drive` in Anna 75409!).
             if pc_adj < -1.0 {
@@ -1393,6 +1597,7 @@ pub fn step_search(
     }
 
     candidates.extend(overlay_hits);
+    apply_txg_intra_shard_grounding_guard(&mut candidates);
     let results = dedup_ranked_hits(candidates, limit);
 
     Ok(Step::Done(TxgSearchResponse {
@@ -1401,6 +1606,148 @@ pub fn step_search(
         results,
         range_stats: cache.take_query_stats(),
     }))
+}
+
+/// Intra-shard grounded-locality guard mirroring `texspace-engine`'s `apply_intra_shard_grounding_guard`:
+/// prevents an ungrounded remote street inside the same shard from outranking a true local city/postcode
+/// when another candidate in the candidate pool cleanly grounds one or more unmatched locality/postcode tokens.
+fn apply_txg_intra_shard_grounding_guard(results: &mut [TxgHit]) {
+    use std::collections::{HashMap, HashSet};
+
+    let is_broad_attr = |a: &str| -> bool {
+        (a.len() == 2 && a.bytes().all(|b| b.is_ascii_alphabetic()))
+            || matches!(
+                a,
+                "usa"
+                    | "united states"
+                    | "united kingdom"
+                    | "great britain"
+                    | "france"
+                    | "germany"
+                    | "deutschland"
+                    | "spain"
+                    | "espana"
+                    | "italy"
+                    | "italia"
+                    | "canada"
+                    | "australia"
+                    | "russia"
+                    | "rossiia"
+                    | "england"
+                    | "scotland"
+                    | "wales"
+                    | "poland"
+                    | "polska"
+            )
+    };
+    let mut grounded_local: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    for r in results.iter() {
+        if r.confidence < 0.25 {
+            continue;
+        }
+        if matches!(
+            r.layer.as_str(),
+            "locality" | "macrohood" | "postalcode"
+        ) {
+            for t in &r.matched_tokens {
+                if is_broad_attr(t) {
+                    continue;
+                }
+                for tok in t.split_whitespace() {
+                    if !is_broad_attr(tok)
+                        && ((tok.chars().count() >= 4
+                            && !tok.bytes().any(|b| b.is_ascii_digit()))
+                            || (tok.len() == 5 && tok.bytes().all(|b| b.is_ascii_digit()))
+                            || texspace_text::is_international_postal_token(tok))
+                    {
+                        grounded_local
+                            .entry(tok.to_string())
+                            .or_default()
+                            .push((r.lat, r.lon));
+                    }
+                }
+            }
+        } else if r.matched_tokens.len() >= 2
+            && matches!(
+                r.layer.as_str(),
+                "street" | "address" | "parcel" | "venue" | "landmark"
+            )
+        {
+            let pnorm = normalize_attribute(&r.name);
+            for a in &r.matched_tokens {
+                if is_broad_attr(a) || *a == pnorm || texspace_text::attr_has_street_suffix(a) {
+                    continue;
+                }
+                for tok in a.split_whitespace() {
+                    if !is_broad_attr(tok)
+                        && ((tok.chars().count() >= 4
+                            && !tok.bytes().any(|b| b.is_ascii_digit()))
+                            || (tok.len() == 5 && tok.bytes().all(|b| b.is_ascii_digit()))
+                            || texspace_text::is_international_postal_token(tok))
+                    {
+                        grounded_local
+                            .entry(tok.to_string())
+                            .or_default()
+                            .push((r.lat, r.lon));
+                    }
+                }
+            }
+        }
+    }
+    if grounded_local.is_empty() {
+        return;
+    }
+    let far_drop = |la: f64, lo: f64, tok: &str, thresh_m: f64| -> bool {
+        grounded_local.get(tok).is_some_and(|coords| {
+            coords
+                .iter()
+                .all(|&(gla, glo)| haversine_meters(la, lo, gla, glo) > thresh_m)
+        })
+    };
+    for r in results.iter_mut() {
+        if !matches!(
+            r.layer.as_str(),
+            "address"
+                | "parcel"
+                | "street"
+                | "venue"
+                | "landmark"
+                | "campus"
+                | "locality"
+                | "macrohood"
+                | "neighbourhood"
+                | "microhood"
+                | "county"
+                | "region"
+                | "country"
+        ) {
+            continue;
+        }
+        let unique_specific: HashSet<&str> = r
+            .matched_tokens
+            .iter()
+            .map(String::as_str)
+            .filter(|a| !is_broad_attr(a))
+            .collect();
+        let dropped_15 = r
+            .conflicting_tokens
+            .iter()
+            .filter(|u| far_drop(r.lat, r.lon, u, 15_000.0))
+            .count();
+        let dropped_35 = r
+            .conflicting_tokens
+            .iter()
+            .filter(|u| far_drop(r.lat, r.lon, u, 35_000.0))
+            .count();
+        if unique_specific.len() <= 1 {
+            if dropped_15 >= 2 || dropped_35 >= 1 {
+                let cnt = dropped_15.max(dropped_35) as f64;
+                r.score -= (3.2 + 0.8 * cnt).min(5.5);
+            }
+        } else if dropped_35 >= 2 {
+            r.score -= (3.2 + 0.8 * (dropped_35 as f64)).min(5.5);
+        }
+    }
 }
 
 fn has_intersection_connector(raw: &str, tokens: &[String]) -> bool {
@@ -1437,9 +1784,27 @@ fn collect_txg_street_intersections<'a>(
                 continue;
             }
             let mut best: Option<(f64, f64, f64)> = None;
-            // 1. Exact polyline-vs-polyline crossing or T-junction projection.
-            if ea.polyline.len() >= 2 && eb.polyline.len() >= 2 {
-                best = closest_polyline_pair(&ea.polyline, &eb.polyline);
+            // 1. Exact multi-segment polyline-vs-polyline crossing or T-junction projection.
+            for sa in ea.polyline_segments() {
+                if sa.len() < 2 {
+                    continue;
+                }
+                for sb in eb.polyline_segments() {
+                    if sb.len() < 2 {
+                        continue;
+                    }
+                    if let Some(cand) = closest_polyline_pair(sa, sb) {
+                        if best.is_none_or(|cur| cand.2 < cur.2) {
+                            best = Some(cand);
+                        }
+                        if cand.2 == 0.0 {
+                            break;
+                        }
+                    }
+                }
+                if best.is_some_and(|b| b.2 == 0.0) {
+                    break;
+                }
             }
             // 2. Rooftop address-cloud corner matching (handles long MultiLineString streets
             //    whose simplified polyline only retained one sub-segment!).
@@ -1460,29 +1825,35 @@ fn collect_txg_street_intersections<'a>(
                         }
                     }
                 }
-                // Cross-check rooftops against opposite polyline too!
+                // Cross-check rooftops against opposite polyline segments too!
                 if best.is_none_or(|b| b.2 > 20.0) {
                     if let Some(aa) = addrs_a {
-                        if eb.polyline.len() >= 2 {
-                            let step_a = (aa.len() / 200).max(1);
-                            for a in aa.iter().step_by(step_a) {
-                                for sb in eb.polyline.windows(2) {
-                                    let (pla, plo, d) = project_point_to_seg((a.lat, a.lon), sb[0], sb[1]);
-                                    if best.is_none_or(|cur| d < cur.2) {
-                                        best = Some(((a.lat + pla) * 0.5, (a.lon + plo) * 0.5, d));
+                        let step_a = (aa.len() / 200).max(1);
+                        for seg_b in eb.polyline_segments() {
+                            if seg_b.len() >= 2 {
+                                for a in aa.iter().step_by(step_a) {
+                                    for sb in seg_b.windows(2) {
+                                        let (pla, plo, d) =
+                                            project_point_to_seg((a.lat, a.lon), sb[0], sb[1]);
+                                        if best.is_none_or(|cur| d < cur.2) {
+                                            best = Some(((a.lat + pla) * 0.5, (a.lon + plo) * 0.5, d));
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     if let Some(ab) = addrs_b {
-                        if ea.polyline.len() >= 2 {
-                            let step_b = (ab.len() / 200).max(1);
-                            for b in ab.iter().step_by(step_b) {
-                                for sa in ea.polyline.windows(2) {
-                                    let (pla, plo, d) = project_point_to_seg((b.lat, b.lon), sa[0], sa[1]);
-                                    if best.is_none_or(|cur| d < cur.2) {
-                                        best = Some(((b.lat + pla) * 0.5, (b.lon + plo) * 0.5, d));
+                        let step_b = (ab.len() / 200).max(1);
+                        for seg_a in ea.polyline_segments() {
+                            if seg_a.len() >= 2 {
+                                for b in ab.iter().step_by(step_b) {
+                                    for sa in seg_a.windows(2) {
+                                        let (pla, plo, d) =
+                                            project_point_to_seg((b.lat, b.lon), sa[0], sa[1]);
+                                        if best.is_none_or(|cur| d < cur.2) {
+                                            best = Some(((b.lat + pla) * 0.5, (b.lon + plo) * 0.5, d));
+                                        }
                                     }
                                 }
                             }

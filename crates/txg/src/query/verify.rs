@@ -41,15 +41,16 @@ pub fn step_verify(
         }));
     };
 
-    let (status, deliverable) = match top.match_level.as_str() {
-        "parcel" => ("verified_parcel", true),
+    let (status, base_deliverable) = match top.match_level.as_str() {
+        "parcel" | "parcel_apn" => ("verified_parcel", true),
         "rooftop" => ("verified_rooftop", true),
-        "interpolated" => ("verified_interpolated", true),
+        "interpolated" => ("interpolated", true),
         "street" => ("street_only", false),
         "postalcode" => ("postcode_only", false),
         "locality" | "macrohood" | "neighbourhood" => ("locality_only", false),
         _ => ("unverified", false),
     };
+    let deliverable = base_deliverable && top.confidence >= 0.60;
     let comps = top.components.clone().unwrap_or_default();
     let mut corrections: Vec<String> = Vec::new();
     if top.unit.is_some() {
@@ -67,7 +68,7 @@ pub fn step_verify(
 
     Ok(Step::Done(TxgVerifyResponse {
         query: query.to_string(),
-        verified: deliverable && top.confidence >= 0.60,
+        verified: deliverable,
         deliverable,
         status: status.to_string(),
         precision: top.match_level.clone(),
@@ -110,7 +111,7 @@ pub fn step_prefetch(
             };
             Ok(Step::Done(TxgPrefetchResponse {
                 router_loaded: false,
-                shard_id: Some(root.shard_id),
+                shard_id: Some(root.shard_id.clone()),
                 shard_path: Some(shard_path.clone()),
                 macro_admins_loaded: macros.len(),
                 range_stats: cache.take_query_stats(),
@@ -153,7 +154,7 @@ pub fn step_prefetch(
             };
             Ok(Step::Done(TxgPrefetchResponse {
                 router_loaded: true,
-                shard_id: Some(root.shard_id),
+                shard_id: Some(root.shard_id.clone()),
                 shard_path: Some(sp),
                 macro_admins_loaded: macros.len(),
                 range_stats: cache.take_query_stats(),

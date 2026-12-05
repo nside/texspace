@@ -223,42 +223,11 @@ pub(crate) fn run_batch_txg(
     limit: usize,
     stats: bool,
 ) -> Result<()> {
-    use std::path::Path;
-    use texspace_txg::{
-        FileRangeSource, TxgCache, TxgQueryOptions, TxgTarget, run_sync, step_search,
-    };
+    use texspace_txg::{TxgCache, TxgLocalEngine, TxgQueryOptions};
 
     let t0 = Instant::now();
-    let (base_dir, target) = if db.file_name().and_then(|s| s.to_str()) == Some("router.txg") {
-        (
-            db.parent().unwrap_or(Path::new(".")).to_path_buf(),
-            TxgTarget::Routed {
-                router_path: "router.txg".to_string(),
-            },
-        )
-    } else if db
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
-    {
-        let name = db
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("shard.txg")
-            .to_string();
-        (
-            db.parent().unwrap_or(Path::new(".")).to_path_buf(),
-            TxgTarget::SingleShard { shard_path: name },
-        )
-    } else {
-        (
-            db.clone(),
-            TxgTarget::Routed {
-                router_path: "router.txg".to_string(),
-            },
-        )
-    };
-    let src = FileRangeSource::new(&base_dir);
+    let engine = TxgLocalEngine::open(&db)?;
+    let _ = engine.warm_router();
     let txg_opts = TxgQueryOptions {
         limit,
         ..TxgQueryOptions::default()
@@ -307,7 +276,7 @@ pub(crate) fn run_batch_txg(
         let geocode_one = |cache: &mut TxgCache, rec: &csv::StringRecord| -> Vec<String> {
             let q = rec.get(q_col_idx).unwrap_or("");
             let mut out_row: Vec<String> = rec.iter().map(String::from).collect();
-            match run_sync(cache, &src, |c| step_search(&target, c, q, &txg_opts)) {
+            match engine.search_with_cache(cache, q, &txg_opts) {
                 Ok(resp) => {
                     if let Some(top) = resp.results.first() {
                         out_row.push(format!("{:.6}", top.lat));
@@ -331,11 +300,11 @@ pub(crate) fn run_batch_txg(
         let out_rows: Vec<Vec<String>> = match &pool {
             Some(tp) => tp.install(|| {
                 rows.par_iter()
-                    .map_init(TxgCache::new, |c, rec| geocode_one(c, rec))
+                    .map_init(|| engine.make_cache(), |c, rec| geocode_one(c, rec))
                     .collect()
             }),
             None => {
-                let mut c = TxgCache::new();
+                let mut c = engine.make_cache();
                 rows.iter().map(|rec| geocode_one(&mut c, rec)).collect()
             }
         };
@@ -367,7 +336,7 @@ pub(crate) fn run_batch_txg(
             let secs = t0.elapsed().as_secs_f64().max(1e-6);
             let qps = n as f64 / secs;
             eprintln!(
-                "[batch TXG CSV] geocoded {n} rows in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
+                "[batch TXG mmap CSV] geocoded {n} rows in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
                 qps * 60.0
             );
         }
@@ -405,7 +374,7 @@ pub(crate) fn run_batch_txg(
     let n = lines_in.len();
     let eval_one = |cache: &mut TxgCache, (id, query): &(String, String)| -> Result<serde_json::Value> {
         let qt0 = Instant::now();
-        let resp = run_sync(cache, &src, |c| step_search(&target, c, query, &txg_opts))?;
+        let resp = engine.search_with_cache(cache, query, &txg_opts)?;
         let ms = qt0.elapsed().as_secs_f64() * 1000.0;
         let mut val = serde_json::json!({
             "query": query,
@@ -423,11 +392,11 @@ pub(crate) fn run_batch_txg(
         Some(tp) => tp.install(|| {
             lines_in
                 .par_iter()
-                .map_init(TxgCache::new, |c, item| eval_one(c, item))
+                .map_init(|| engine.make_cache(), |c, item| eval_one(c, item))
                 .collect()
         }),
         None => {
-            let mut c = TxgCache::new();
+            let mut c = engine.make_cache();
             lines_in.iter().map(|item| eval_one(&mut c, item)).collect()
         }
     };
@@ -447,7 +416,7 @@ pub(crate) fn run_batch_txg(
         let secs = t0.elapsed().as_secs_f64().max(1e-6);
         let qps = n as f64 / secs;
         eprintln!(
-            "[batch TXG NDJSON] geocoded {n} queries in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
+            "[batch TXG mmap NDJSON] geocoded {n} queries in {secs:.2}s ({qps:.0} q/s | {:.0} addr/min)",
             qps * 60.0
         );
     }

@@ -1,14 +1,83 @@
 # texspace
 
-**Serverless planet-scale geocoding.** Query 450M global rooftops directly from **9.2 GB of static files** — in the browser, at the edge (Cloudflare Workers), offline on iOS/Android, or locally in Rust, JavaScript/TypeScript, Python, and DuckDB — with no servers, no Elasticsearch or PostgreSQL, no `libpostal`, and zero per-request fees.
+**Open-source geocoding from 9.2 GB of static files.**
 
-Implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) over Hilbert-clustered `.txg` HTTP Range archives ([`TXG_SPEC.md`](TXG_SPEC.md)) and memory-mapped SQLite shards with S2 cell geometry, built from OpenStreetMap, Overture Maps, OpenAddresses, Wikidata (CC0), and public cadastre parcels.
+Forward search, reverse geocoding, autocomplete, address verification, offline IANA timezones, and custom point-in-polygon joins across **450.7M global rooftops** and **77.2M entities** — directly from S3/R2 over HTTP Range requests (`394 KiB` brotli WASM), memory-mapped on local disk (`8.1 ms` p50, `510 QPS`), or over full SQLite shards (`95.7%` Top-1, `3.54B` buildings, `20.3M` parcel polygons). MIT license, `$0` per request, no Postgres, no Elasticsearch, no `libpostal`.
 
-- **Developer Documentation & Interactive Sandboxes:** [texspace.dev/docs](https://texspace.dev/docs) · In-repo docs: [`docs/README.md`](docs/README.md)
-- **Live Working Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
-- **Packages & Releases:** [npmjs.com/package/texspace](https://www.npmjs.com/package/texspace) (`npm install texspace`) · [crates.io/crates/texspace](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
+- **Site & Docs:** [texspace.dev](https://texspace.dev) · [texspace.dev/docs](https://texspace.dev/docs) · In-repo: [`docs/README.md`](docs/README.md)
+- **Live Browser Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
+- **Packages:** [`npm install texspace`](https://www.npmjs.com/package/texspace) · [`cargo install texspace`](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
 
-## Quickstart (Serverless — Zero Servers, Zero Download)
+| | Verified Fact |
+|---|---|
+| **Accuracy (440-query 9-country civic holdout)** | **95.7%** SQLite / **94.5%** `.txg` Top-1 (`13.4 m` / `15.6 m` med, ECE `0.018`) vs. ArcGIS `95.0%`, Google `93.6%`, HERE `90.9%`, Mapbox `87.5%`, Pelias `76.6%` |
+| **Footprint & Speed** | `9.17 GB` whole-planet static `.txg` (`~$0.14/mo` on R2); **`8.1 ms`** p50 / **`510 QPS`** local mmap (TXG v3 LZ4 preview: **`7.9 ms`** / **`544 QPS`**, **`2.1 ms`** warm reverse); `394 KiB` brotli WASM |
+| **Data Rights & Privacy** | **MIT** code + **OSMF Geocoding Guideline** (permanent coordinate storage allowed); in browser `.txg` mode, queries stay in local WASM RAM (only anonymous HTTP 206 byte ranges leave the client) |
+| **Honest Limits** | Commercial business directories (`na_commercial_venues`: `10.5%`–`15.8%` vs. Google `57.9%`) and noisy scraped web strings (`MESSY STREETS`: `76.5%` / `74.1%` vs. Google `88.3%`) still favor commercial Places/web corpora |
+
+---
+
+## Benchmarks
+
+Every number below is reproducible locally from [`eval/`](eval/) (`python3 scripts/eval_scorecard.py`). Full methodology, per-country slices, and statistical tests live in [`eval/COMPETITOR_SCORECARD.md`](eval/COMPETITOR_SCORECARD.md).
+
+### Blind Global Civic Addresses (440 queries, 9 countries, 5 continents)
+
+Sourced strictly from independent municipal and national open-data portals (`eval/third_party_global_holdout.json`) — zero records sampled from Overture, OSM, or OpenAddresses, and zero country bias.
+
+| Engine | Cost / 1M | Top-1 | Top-3 | Median err | ≤10 m | ECE (↓) | p50 latency |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`texspace` (SQLite, local)** | **$0** | **95.7%** | **96.6%** | **13.4 m** | **45.5%** | **0.018** | `18.4 ms` |
+| ArcGIS World | $40–$500 | 95.0% | 96.8% | 12.0 m | 47.7% | 0.040 | `269.2 ms` |
+| **`texspace` (`.txg` v2, 9.2 GB)** | **$0** | **94.5%** | **95.9%** | **15.6 m** | **43.6%** | **0.038** | **`8.1 ms`** *(local mmap)* |
+| Google Maps | $5,000 | 93.6% | 93.9% | 20.9 m | 30.0% | 0.078 | `170.7 ms` |
+| HERE v7 | $830 | 90.9% | 91.1% | 14.6 m | 43.0% | 0.050 | `173.3 ms` |
+| Mapbox v6 | $750–$5,000 | 87.5% | 90.0% | 19.6 m | 37.5% | 0.262 | `206.0 ms` |
+| Pelias / Geocode Earth | $500–$1,000 | 76.6% | 77.0% | 23.4 m | 35.0% | 0.143 | `258.2 ms` |
+| Photon (OSM) | Self-hosted | 63.2% | 66.6% | 27.1 m | 22.5% | — | `813.5 ms` |
+
+*Exact McNemar tests vs. `texspace` (SQLite): ArcGIS `p = 0.65` (`11` vs `8`, statistical tie), Google `p = 0.078` (`15` vs `6`), HERE `p = 5.1e-4` (`28` vs `7`), Mapbox `p = 1.7e-8` (`40` vs `4`), Pelias `p = 5.9e-21` (`89` vs `5`), Photon `p = 8.0e-37` (`149` vs `6`). On the 17-shard holdout subset covering all 440 queries, `.txg` v3 matches `94.5%` Top-1 while cutting median error to `14.5 m`, reducing HTTP Range bytes by `-37%` p50 / `-52%` p95 (and `1` RTT / `25.5 KB` p50 on reverse), and running at `7.9 ms` p50 / `544 QPS` (`2.1 ms` warm reverse) on local LZ4 `mmap`.*
+
+### Full 8-Suite Summary
+
+| Suite | `texspace` (SQLite) | `texspace` (TXG v2) | Google | ArcGIS | HERE v7 | Mapbox v6 | Pelias |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Global Blind Holdout** (440 mixed, Top-1 / FPR ↓) | **98.2%** / `0.0%` | **97.0%** / `0.0%` | 92.5% / `0.0%` | 91.6% / `30.0%` | 84.3% / `0.0%` | 85.9% / `6.7%` | — |
+| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6 km) | **76.5%** | **74.1%** | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% |
+| **Non-Address Holdout** (319, Top-1 / FPR ↓) | **79.6%** / `10.0%` | **77.1%** / `12.5%` | 85.3% / `0.0%` | 77.4% / `62.5%` | 66.8% / `27.5%` | 33.2% / `22.5%` | 60.2% / `47.5%` |
+| **Global Reverse** (120 pts, ≤150 m / med ↓) | **100.0%** / `3.3 m` | **99.2%** / `8.5 m` | 100.0% / `10.0 m` | 100.0% / `4.7 m` | 100.0% / `4.6 m` | 99.2% / `10.3 m` | 99.2% / `2.6 m` |
+| **Focused Autocomplete** (8c / 12c, Top-5) | **93.0%** / **94.7%** | **89.5%** / **96.5%** | — | 21.1% / 57.9% | 91.2% / 96.5% | 73.7% / 68.4% | 91.2% / 93.0% |
+| **Unfocused Autocomplete** (12c, Top-5) | **54.4%** | **57.9%** | — | 33.3% | 57.9% | 40.4% | 52.6% |
+| **Viewport-Focused Local** (84 cases, Top-1) | **94.0%** | **91.7%** | 63.1% | 95.2% | 86.9% | 60.7% | — |
+| **Nearby Search** (18 cases, Radius / Cat / R@15) | `100%` / `93.3%` / **39.7%** | `100%` / `89.3%` / `27.0%` | — | `100%` / `100%` / `24.5%` | `100%` / `98.8%` / `27.9%` | `95.8%` / `100%` / `2.9%` | `84.3%` / `100%` / `33.3%` |
+
+Private `TXGO` overlay fusion hits **100.0% recall (40/40)** with `0` radius violations and `0` distance-order violations. Offline timezone and spatial `enrich` achieve **100.0%** parity (`114/114`), **100.0%** `zoneinfo` winter/summer DST match (`228/228`), and **100.0%** `world_countries` (`109/109`) / `us_states` (`27/27`) / ocean (`5/5`) PIP accuracy.
+
+### Where `texspace` does not win
+
+- **Long-tail commercial venues & business directories:** On the `na_commercial_venues` slice, `texspace` scores `10.5%` (SQLite) / `15.8%` (TXG) vs. Google `57.9%` and HERE `47.4%`. Open datasets do not include user ratings, phone numbers, photos, or real-time restaurant hours. If you need a consumer business directory, keep a commercial Places API for that slice and use `texspace` for addresses, territories, and private site overlays.
+- **Unstructured scraped web addresses (`MESSY STREETS`):** At `76.5%` (SQLite) / `74.1%` (TXG) GH6 on Paper Table 4 (1,000 verbatim web addresses), `texspace` leads open-source baselines (OpenCage `68.2%`, Pelias `67.8%`, Photon `62.8%`, Nominatim `55.6%`), while commercial APIs with proprietary messy-web corpora still lead (`81.0%–88.3%`).
+- **Sparse open-data regions & unannotated Japanese Kanji:** All 128 shards include rooftop points (`450.7M` total), but regions with sparser upstream OSM/Overture/OpenAddresses coverage fall back to building-snapped or curved interpolation. Japanese Kanji without Kana or upstream `name:en` aliases still depend on upstream transliterations.
+
+---
+
+## Cost, Storage Rights & Privacy
+
+| Dimension | `texspace` (Static `.txg`) | `texspace` (Self-Hosted) | Google Maps | HERE v7 | Mapbox v6 | Nominatim / Pelias |
+|---|---|---|---|---|---|---|
+| **1M lookups / mo** | **~$0.14** *(R2 storage, $0 egress)* | **~$30** *(1 VPS)* | $5,000 | $830 | $750–$5,000 | $150–$400 *(64–128 GB box)* |
+| **10M lookups / mo** | **~$0.14–$14** *(R2 storage + Class B)* | **~$30–$60** | $50,000 | $8,300 | $7,500–$50,000 | $300–$1,200 |
+| **Store coordinates permanently?** | **Yes** *(MIT + OSMF Guideline)* | **Yes** *(MIT + OSMF Guideline)* | Restricted (§3.2.3(a)) | Enterprise tier | Permanent tier only | Yes |
+| **Customer PII sent to 3rd party** | **None** *(anonymous byte ranges)* | **None** *(your VPC)* | Logged per request | Logged per request | Logged per request | None |
+| **Time to running planet** | **0 sec** *(point to URL)* | **~15 min** (`texspace pull`) | API key + billing | API key + billing | API key + billing | 18–72 hrs indexing |
+
+*Under the official OpenStreetMap Foundation Geocoding Guideline, storing geocoded coordinates linked to your own records is a Collective Database / Produced Work and does not trigger ODbL share-alike obligations on your customer data. Standard attribution is required ([`ATTRIBUTION.md`](ATTRIBUTION.md)).*
+
+---
+
+## Quickstart
+
+### 1. Browser, Edge Workers & Node.js (Zero Servers)
 
 ```bash
 npm install texspace
@@ -20,12 +89,12 @@ import { Texspace } from "texspace";
 // Queries 450M global rooftops over HTTP 206 Partial Content Range requests (no backend server)
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v2");
 
-const uk   = await geo.search("10 Dwoning Street, London"); // typo-tolerant!
+const uk   = await geo.search("10 Dwoning Street, London"); // typo-tolerant
 const ver  = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
 const ac   = await geo.autocomplete("2750 Mid", { focus: [37.4419, -122.1430] });
 const near = await geo.nearby("stations within 2km of 10 Downing Street, London");
 
-// Parallel reverse + IANA timezone + custom static polygon layers (TXGL) in one call
+// Parallel reverse + IANA timezone + spatial grids + custom polygon layers (TXGL)
 const enr  = await geo.enrich(37.72047, -122.43765, {
   reverse: true,
   timezone: true,
@@ -34,10 +103,10 @@ const enr  = await geo.enrich(37.72047, -122.43765, {
 });
 ```
 
-Or drop a zero-API-fee checkout input (`<texspace-address-input>` / `<TexspaceAddressInput />`) or **MapLibre GL + PMTiles** control onto any page:
+Drop-in checkout form autofill (`<texspace-address-input>` / `<TexspaceAddressInput />`) or MapLibre GL JS control:
 
 ```html
-<!-- Plain HTML / Shopify / Rails (auto-fills sibling <form> fields + GeoIP proximity) -->
+<!-- Plain HTML / Shopify / Rails (auto-fills sibling <form> fields) -->
 <script type="module" src="https://cdn.jsdelivr.net/npm/texspace/element.js"></script>
 <texspace-address-input name="street" verify placeholder="Start typing your address..."></texspace-address-input>
 ```
@@ -48,61 +117,41 @@ import { TexspaceControl } from "texspace/maplibre";
 map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v2", { reverseOnClick: true }), "top-left");
 ```
 
-Or query, pack custom polygon layers (`TXGL`), or pack private overlays (`TXGO`) from the Rust CLI:
+### 2. CLI, Local HTTP Server, Bulk CSV & MCP
 
-```bash
-texspace txg --txg https://shards.texspace.dev/txg/v2 "4865 Mision St, San Francisco, CA 94112"
-texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg
-texspace pack-overlay -i stores.csv --name stores -o stores.txg
-```
-
-> **Verified Serverless Benchmarks (9.2 GB `.txg` v2, 0 servers):** **94.5% Top-1 / 95.9% Top-3** (`15.6 m` median, `0.0%` misses, p50 `255 KB` / `4 RTTs` warm) on the strictly blind 440-query 5-continent third-party civic holdout (vs. Google Maps `93.6%`, HERE v7 `90.9%`, Mapbox `87.5%`, Pelias `76.6%`, Photon `63.2%`), **96.5%** focused / **57.9%** unfocused 12-char autocomplete (tying HERE v7 at `10.6 ms` p50), and **72.3% GH6** on MESSY STREETS Table 4 — see [`eval/COMPETITOR_SCORECARD.md`](eval/COMPETITOR_SCORECARD.md).
-
-## Developer Documentation
-
-Full interactive docs & live sandboxes live at **[texspace.dev/docs](https://texspace.dev/docs)** (built directly from [`docs/`](docs/README.md)):
-
-| Product Use Case / Guide | Covers |
-|---|---|
-| **[Checkout & Address Verification](docs/use-cases/checkout-autocomplete.md)** | `<texspace-address-input>`, `<TexspaceAddressInput />`, form autofill, GeoIP bias & deliverability checks |
-| **[Store Locators & Nearby Search](docs/use-cases/store-locators.md)** | Mount your own locations (`mountGeoJSON`, `pack-overlay`) + natural-language `"within Xkm of"` search |
-| **[Interactive Maps & Search](docs/use-cases/interactive-maps.md)** | Drop-in `TexspaceControl` for MapLibre GL JS + click-to-reverse + PMTiles |
-| **[Territory & Data Enrichment](docs/use-cases/territory-enrichment.md)** | Pack custom GeoJSON boundaries (`pack-layer`) + parallel reverse, timezone & point-in-polygon joins |
-| **[Private Batch CSV & Warehouse SQL](docs/use-cases/batch-and-analytics.md)** | Client-side browser CSV, DuckDB native SQL extension, Python & CLI bulk geocoding |
-| **[AI Agents & MCP Tools](docs/use-cases/ai-agents-mcp.md)** | Local pure-Rust MCP server (9 tools for Claude/Cursor), `/llms.txt` & `?format=compact` |
-| **[Offline Mobile & Air-Gapped Apps](docs/use-cases/offline-mobile.md)** | 51 global metro packs for iOS Swift, Android Kotlin & `.txw.zst` browser bundles |
-| **[5-Minute Quickstart](docs/quickstart.md)** & **[Guides](docs/README.md)** | [Migration, Comparisons & Security/Licensing](docs/guides/migrating-and-trust.md) · [Address Search & Typos](docs/guides/address-search-and-typos.md) · [Coordinates & Spatial Grids](docs/guides/coordinates-and-grids.md) · [Hosting & Self-Hosting](docs/guides/deployment-and-self-hosting.md) |
-| **[Technical Reference](docs/README.md)** | [JS/TS SDK](docs/reference/js-sdk.md) · [CLI](docs/reference/cli.md) · [HTTP REST API](docs/reference/http-api.md) · [Embedded SDKs](docs/reference/embedded-sdks.md) |
-| **[Architecture](docs/architecture.md) & [`TXG_SPEC.md`](TXG_SPEC.md)** | Spatial-first S2 intersection, fuzzy typo rescue, Hilbert clustering & binary wire formats |
-
-## Quickstart (Self-Hosted & Offline Mobile)
-
-Install the CLI from crates.io (or grab a pre-built binary from [GitHub Releases](https://github.com/nside/texspace/releases)):
+Install from crates.io or grab a binary from [GitHub Releases](https://github.com/nside/texspace/releases):
 
 ```bash
 cargo install texspace
 ```
 
-Pull either compact mobile city packs (`5–44 MB` compressed) or full server shards from `shards.texspace.dev`:
+Query remote `.txg` archives immediately, or point `serve`, `batch`, and `mcp` at either a **9.2 GB local `.txg` directory** (`mmap`, `8.1 ms` p50, `510 QPS`) or **SQLite shards** (adds `3.54B` building footprints, `20.3M` parcels, GeoIP, and minutely OSM sync):
 
 ```bash
-# Compact offline mobile packs (world base + one city, ~37 MB total)
+# Query global static archive over HTTP Range (zero download)
+texspace txg --txg https://shards.texspace.dev/txg/v2 "4865 Mision St, San Francisco, CA 94112"
+
+# Pack custom polygon layers (TXGL) or private site overlays (TXGO) into static files
+texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg
+texspace pack-overlay -i stores.csv --name stores -o stores.txg
+
+# Serve Pelias-compatible HTTP API, bulk CSV, or 9-tool stdio MCP from local mmap .txg OR SQLite
+texspace serve --db data/txg_planet --port 4000
+texspace batch --db data/txg_planet --input addresses.csv --output geocoded.csv --threads 0
+texspace mcp --db data/txg_planet
+
+# Pull regional or full SQLite shards + sidecars, or compact offline mobile city packs
 texspace pull --mobile world_base,sf_city --out data/mobile
-texspace query --db data/mobile "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
-
-# Or pull a regional server shard (e.g. California + buildings + parcels + GeoIP + timezone)
 texspace pull us_ca --with-buildings --with-parcels --with-geoip --with-tz --out data/us_ca
-texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact
-
-# Or pull the full 128-shard planet with all optional sidecars (buildings, parcels, GeoIP, timezone)
 texspace pull planet --with-all --out data/planet
-
-# Incrementally update any existing data directory (SHA-256 diff + atomic swap)
 texspace update --db data/planet --check
-texspace update --db data/planet --prune-delta
+
+# Pack SQLite shards into TXG v3 (Deflate for CDN, or lossless LZ4 repack for local NVMe mmap)
+texspace pack-txg --from data/global -o data/txg_v3 --format v3 --codec deflate
+texspace repack-txg -i data/txg_v3 -o data/txg_v3_lz4 --codec lz4
 ```
 
-Example output:
+Example compact output (`texspace query --db data/us_ca "4865 Mission St Apt 4B, San Francisco, CA 94112" --compact`):
 
 ```json
 {
@@ -118,65 +167,7 @@ Example output:
 }
 ```
 
-## How it works
-
-Parse-first geocoders (`libpostal` / Pelias / Nominatim) label tokens into `{housenumber, street, city, postcode}` before checking geography, so swapped fields or a wrong city can misroute the lookup. `texspace` intersects spatial footprints first:
-
-```text
-query
-  -> normalize text, extract sub-premise/PO box, fast-path coords & Plus Codes
-  -> router.db: RoaringBitmap shard postings + global admin/landmark trigrams
-  -> per-shard subsequence mapping + in-RAM S2 CellUnion DFS intersection
-  -> 4-tier address lookup: parcel -> rooftop -> building-snapped -> interpolated
-  -> GBDT ranker + Platt confidence calibration
-```
-
-1. **Spatial footprints (`crates/spatial`):** Entities and normalized attributes are stored as S2 `CellUnion` coverings in SQLite `WITHOUT ROWID` tables using sign-bit-flipped Hilbert keys for B-tree range scans.
-2. **Sharding & routing (`crates/index`, `crates/engine/src/router.rs`):** The global index is split across 128 read-only mmap SQLite shards (`core.db`, optional `parcels.db` and `buildings.db` sidecars) behind a `2.82 GB` `router.db` (`38.5M` attributes, `20.2M` APNs, `3.8M` admin places), plus optional sibling `geoip.db` (offline IPv4/IPv6 + ASN), `tz.db` (offline IANA timezone polygons + embedded TZif v2/v3 DST rules), and live `osm_delta.db` (atomic hot-reloading OSM diffs with tombstone suppression). Mobile packs skip `router.db` and auto-mount loose `*.db` files in `multi_pack` mode.
-3. **Subsequence search, romanization & lazy rescue (`crates/text/src/romanize.rs`, `crates/engine/src/subsequence.rs`, `resolve.rs`, `rescue.rs`):** Contiguous query token spans (`u64` bitmasks) are looked up exact-first, intersected via bounded galloping S2 union in RAM, and lazily expanded inside spatial focuses for typos, omitted suffixes/given names, Double Metaphone phonetic variants, and automatic non-Latin romanization (Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, Thai).
-4. **Address resolution & conflation (`crates/index/src/reader.rs`, `crates/engine/src/router.rs`):** Resolves house numbers in order: parcel polygon, exact rooftop point, building-snapped interpolation (using S2-L16 building footprints), then curved polyline interpolation — with locality-polygon containment guards, coincident alias-street fallback, and deterministic multi-source conflation promoting overlapping rooftop hits to authoritative Tier-1 parcel polygons.
-
-## Resource usage
-
-Measured on a single Hetzner CPX42 (8 vCPU, 16 GB RAM, NVMe) hosting all 128 planet shards (`450.3M` rooftops, `74.8M` entities) + `parcels.db` + `buildings.db` + `geoip.db` + `tz.db`, and on Apple Silicon for mobile packs:
-
-| Scope | Packs / Shards | Min RAM | Disk (raw / zstd) | Notes |
-|---|---:|---:|---:|---|
-| Mobile (`world_base` + city) | 1–5 packs | ~10 MB dirty (~25 MB RSS) | 16–236 MB / 4–58 MB per metro | iOS Swift & Android Kotlin SDKs (`mobile/`) |
-| State / Metro (`us_ca`, `gb_lon`) | 1 shard | 256 MB | 0.2–1.0 GB | Single laptop or small VPS |
-| Continent (`us` or `eu`) | 30–52 shards | 2 GB | 25–35 GB | 4 vCPU NVMe VPS |
-| Full planet (core + router) | 128 shards + `router.db` | 4 GB (16 GB rec.) | 66.5 GB / 23.1 GB | ~65 MB idle heap; OS page cache handles hot pages |
-| Full planet (`--with-all`) | +128 buildings (`3.54B`), 14 parcels, GeoIP, TZ | 4 GB (16 GB rec.) | 291.1 GB / 86.4 GB | 128/128 building sidecars, `20.94M` parcel polygons, GeoIP & IANA TZ |
-
-On the 8-vCPU full-planet box, `/v1/geoip` runs at `~0.02 ms` (15–40 µs), `/v1/timezone` `<0.3 ms`, `/v1/reverse` around `1.3–1.9 ms` p50, `/v1/autocomplete` `3.5–4.9 ms` p50, `/v1/search` `21–24 ms` p50, and parallel `/v1/batch` ~111 queries/sec.
-
-## Interfaces
-
-### CLI & HTTP server
-
-```bash
-texspace query --db data/global "10 Downing Street, London, SW1A 2AA"
-texspace structured --db data/global --housenumber 4865 --street "Mission St" --postalcode 94112
-texspace reverse --db data/global --lat -33.25232 --lon 151.48382
-texspace autocomplete --db data/global "4865 Miss" --focus-lat 37.72 --focus-lon -122.44
-texspace nearby --db data/global "hospitals within 3km of SFO"
-texspace geoip --db data/global 8.8.8.8 2606:4700:4700::1111
-texspace timezone --db data/global --lat 37.7749 --lon -122.4194
-texspace pull --list
-texspace update --db data/global --check
-texspace update --db data/global --prune-delta
-texspace sync-osm --db data/global --source minute --watch
-texspace apply-osc --db data/global local_diff.osc.gz
-texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
-texspace build-overlay --input depots.csv -o depots.db
-texspace build-geoip --city-csv dbip-city-lite.csv --asn-tsv ip2asn-combined.tsv -o data/global/geoip.db
-texspace build-tz --tsv tz_polygons.tsv -o data/global/tz.db
-texspace serve --db data/global --port 4000 --osm-sync minute
-```
-
-`texspace serve` exposes Pelias-compatible GeoJSON endpoints (`/v1/search`, `/v1/search/structured`, `/v1/verify`, `/v1/reverse`, `/v1/autocomplete` with checkout `highlights` & structured `components`, `/v1/nearby`, `/v1/batch`), offline GeoIP endpoints (`/v1/geoip`, `/v1/geoip/batch`, plus default origin-IP proximity sorting when `geoip.db` is loaded — configurable server-wide via `--no-ip-focus` / `--ip-focus false` / `TEXSPACE_IP_FOCUS=false` and per request via `focus.ip=off|auto|<ip>` or `focus.point.lat`/`lon`), offline IANA Timezone endpoints (`/v1/timezone`, `/v1/timezone/batch`, also enriching GeoIP results automatically with `timezone`), a compact JSON mode (`?format=compact`), OpenAPI 3.1 (`/openapi.json`), zero-downtime `SIGHUP` + file-watch hot-reload after `texspace update`, and a MapLibre demo UI at `/`. Passing `--osm-sync minute|hour|day` (or running `texspace sync-osm` externally) atomically swaps `<db>/osm_delta.db` and hot-reloads live traffic with zero downtime. A stdio MCP server with 9 tools (`texspace mcp --db <path>`), a pure-Rust Browser WASM engine (`crates/wasm`, `texspace pack-wasm`), Python wheels (`python/pyproject.toml`), and multi-arch Docker images (`ghcr.io/nside/texspace`) are included.
-
-### Rust, Python, and C ABI
+### 3. Rust, Python, DuckDB SQL, Mobile & Docker
 
 ```rust
 use texspace_engine::{QueryOptions, TexspaceEngine};
@@ -190,90 +181,118 @@ let tz = engine.timezone(37.7749, -122.4194, None)?;
 ```python
 from texspace import TexspaceEngine
 
-with TexspaceEngine("data/global") as geo:
+with TexspaceEngine("data/global") as geo:  # accepts SQLite shard dirs or local .txg dirs
     print(geo.search("10 Downing Street, London, SW1A 2AA"))
     print(geo.reverse(-33.25232, 151.48382))
     print(geo.geoip("8.8.8.8"))
     print(geo.timezone(37.7749, -122.4194))
 ```
 
-Pre-built `libtexspace_ffi` libraries, `include/texspace.h`, and native DuckDB extensions (`texspace.duckdb_extension`) are attached to each release.
-
-### DuckDB SQL extension
-
 ```sql
 LOAD 'texspace.duckdb_extension';
 
 SELECT id, g.label, g.lat, g.lon, g.match_level, g.confidence, g.apn
-FROM (
-  SELECT id, texspace_geocode('data/global', address) AS g
-  FROM my_addresses
-);
+FROM (SELECT id, texspace_geocode('data/global', address) AS g FROM my_addresses);
 ```
 
-See [duckdb/README.md](duckdb/README.md) for all 6 vectorized SQL functions (`texspace_geocode`, `texspace_geocode_json`, `texspace_reverse`, `texspace_geoip`, `texspace_timezone`, `texspace_version`).
-
-### Offline mobile packs (iOS & Android)
-
-51 pre-built packs (`world_base` + 50 metros) are hosted at `https://shards.texspace.dev/mobile/latest.json`, or you can extract a custom bounding box with `texspace pack-mobile`. Both `mobile/ios/` (Swift Package / `XCFramework`) and `mobile/android/` (Kotlin + JNI) include a pure-Rust zstd unpacker inside `libtexspace_ffi` and geo-aware pack selection (`ensureEngine(forLat:lon:)`). See [mobile/README.md](mobile/README.md) for setup details.
-
 ```bash
-# Auto-pick the local metro pack from GPS coordinates
+# Auto-pick the nearest offline mobile pack (51 packs: world_base + 50 metros, iOS Swift & Android Kotlin)
 texspace pull --mobile --near 37.7749,-122.4194 --out data/mobile
+
+# Docker (multi-arch ghcr.io/nside/texspace)
+docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=us_ca ghcr.io/nside/texspace
 ```
 
-### Docker
+See [`duckdb/README.md`](duckdb/README.md) for all 6 vectorized SQL functions and [`mobile/README.md`](mobile/README.md) for iOS `XCFramework` and Android JNI setup.
 
-```bash
-docker build -t texspace .
-docker run -p 4000:4000 -v texspace_data:/data -e TEXSPACE_PULL_PRESET=us_ca texspace
+---
+
+## How It Works
+
+Parse-first geocoders (`libpostal` / Pelias / Nominatim) guess `{housenumber, street, city, postcode}` roles before checking geography, so swapped fields, omitted commas, or a wrong city misroute the lookup. `texspace` implements TEXSPACE (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07) by intersecting spatial footprints first:
+
+```text
+query
+  -> normalize text, extract sub-premise/PO box, fast-path coords, DMS, S2, H3, Plus Codes
+  -> router (router.txg / router.db): RoaringBitmap shard postings + global admin/landmark trigrams
+  -> contiguous subsequence mapping + in-RAM S2 CellUnion DFS intersection
+  -> focus-scoped lazy rescue (typos, phonetics, omitted suffixes, automatic non-Latin romanization)
+  -> 4-tier address lookup: parcel polygon -> rooftop -> building-snapped -> curved interpolation
+  -> depth-3 GBDT ranker + Platt confidence calibration
 ```
 
-## Workspace layout
+Two storage formats share the same query semantics and ranking model:
 
-| Crate | Role |
+1. **Static `.txg` archives (`crates/txg`, [`TXG_SPEC.md`](TXG_SPEC.md)):** Hilbert-clustered immutable files (`router.txg` + 128 `shards/*.txg`, `9.17 GB` total in v2; `TXG v3` adds boot-resident router tables, bucketed `POST` pages, SoA columnar blocks, Hilbert `RGEO` 1-RTT reverse tiles, and optional LZ4 compression). Queried identically over **HTTP 206 Range** in browser/edge WASM (`394 KiB` brotli; `358 KiB` TXG-only) or over **local `mmap`** with a 16-shard lock-free `SharedBlockCache` (`8.1 ms` p50 / `510 QPS` on v2; `7.9 ms` p50 / `544 QPS` on v3 LZ4).
+2. **Partitioned SQLite shards (`crates/index`, `crates/engine`):** 128 read-only mmap SQLite shards behind `router.db` (`38.6M` attributes), with optional `buildings.db` (`3.54B` footprints across `128/128` shards), `parcels.db` (`20.27M` cadastral polygons across `14` shards: `ca_bc`, 6 French Etalab shards, `us_az`, `us_ca`, `us_dc`, `us_hi`, `us_ny`, `us_pa`, `us_tx`), `geoip.db` (offline IPv4/IPv6 + ASN + optional origin-IP focus), `tz.db` (444 IANA polygons + TZif v2/v3 DST), and live hot-reloading `osm_delta.db` (`--osm-sync minute|hour|day`).
+
+### Measured Footprint & Throughput
+
+Measured across all 128 planet shards (`450.7M` rooftops, `77.2M` entities) and Apple Silicon / 8-vCPU NVMe hardware:
+
+| Deployment | Disk (raw / compressed) | Min RAM | Latency / Throughput |
+|---|---:|---:|---|
+| **Browser / Edge WASM + CDN `.txg` v2** | `9.17 GB` on R2/S3 (`394 KiB` br WASM) | `0 MB` server | HTTP 206 Range (`v3`: `-37%` p50 / `-52%` p95 bytes; `1` RTT / `25.5 KB` reverse) |
+| **Local `mmap` `.txg` (planet)** | `9.17 GB` (Deflate) / `~11.8 GB` (LZ4) | `~128 MB–4 GB` | `8.1 ms` p50 · `510 QPS` (`v3` LZ4: `7.9 ms` · `544 QPS` · `2.1 ms` warm reverse) |
+| **Offline Mobile (`world_base` + city)** | `16–236 MB` / `4–58 MB` zstd | `~25 MB` RSS | 51 pre-built metro packs (iOS Swift / Android Kotlin) |
+| **Single State / Metro SQLite (`us_ca`)** | `0.2–1.0 GB` | `256 MB` | `<5 ms` search on a laptop or small VPS |
+| **Full Planet SQLite (core + router)** | `66.5 GB` / `23.1 GB` zstd | `4 GB` (`16 GB` rec.) | `~65 MB` idle heap · `18.4 ms` p50 search · `5.0 ms` p50 reverse (`3.3 m` med) |
+| **Full Planet SQLite (`--with-all`)** | `291.4 GB` / `86.4 GB` zstd | `4 GB` (`16 GB` rec.) | `+3.54B` buildings, `20.27M` parcels, GeoIP (`0.015 ms`), TZ (`0.05 ms`) |
+
+`texspace serve` exposes Pelias-compatible GeoJSON (`/v1/search`, `/v1/search/structured`, `/v1/verify`, `/v1/reverse`, `/v1/autocomplete`, `/v1/nearby`, `/v1/batch`, `/v1/geoip`, `/v1/timezone`), `?format=compact`, OpenAPI 3.1 (`/openapi.json`), `/llms.txt`, an embedded MapLibre demo at `/`, and `SIGHUP` + file-watch zero-downtime reloads.
+
+---
+
+## Documentation
+
+Full guides and reference live at **[texspace.dev/docs](https://texspace.dev/docs)** (built from [`docs/`](docs/README.md)):
+
+| Guide | Covers |
+|---|---|
+| **[5-Minute Quickstart](docs/quickstart.md)** | First browser, CLI, and self-hosted queries |
+| **[Checkout & Address Verification](docs/use-cases/checkout-autocomplete.md)** | `<texspace-address-input>`, React wrapper, form autofill & deliverability |
+| **[Store Locators & Nearby Search](docs/use-cases/store-locators.md)** | `mountGeoJSON`, `pack-overlay` (`TXGO`) & `"within Xkm of"` search |
+| **[Interactive Maps](docs/use-cases/interactive-maps.md)** | `TexspaceControl` for MapLibre GL JS + click-to-reverse + PMTiles |
+| **[Territory & Data Enrichment](docs/use-cases/territory-enrichment.md)** | `pack-layer` (`TXGL`) + parallel reverse, timezone & PIP joins |
+| **[Batch CSV & Warehouse SQL](docs/use-cases/batch-and-analytics.md)** | Browser CSV, DuckDB SQL extension, Python & parallel CLI bulk geocoding |
+| **[AI Agents & MCP](docs/use-cases/ai-agents-mcp.md)** | 9-tool pure-Rust stdio MCP server, `/llms.txt` & `?format=compact` |
+| **[Offline Mobile & Air-Gapped](docs/use-cases/offline-mobile.md)** | 51 metro packs for iOS Swift, Android Kotlin & `.txw.zst` browser bundles |
+| **[Migration, Comparisons & Trust](docs/guides/migrating-and-trust.md)** | Switching from Google/Mapbox/Pelias/Nominatim, ODbL/MIT legal FAQ & PII proof |
+| **[Reference & Internals](docs/README.md)** | [JS/TS SDK](docs/reference/js-sdk.md) · [CLI](docs/reference/cli.md) · [HTTP API](docs/reference/http-api.md) · [Embedded SDKs](docs/reference/embedded-sdks.md) · [Architecture](docs/architecture.md) · [`TXG_SPEC.md`](TXG_SPEC.md) |
+
+---
+
+## Workspace Layout
+
+| Crate / Dir | Role |
 |---|---|
 | [`crates/spatial`](crates/spatial) | S2 `CellUnion` footprints, galloping intersection, Hilbert key encoding, WKB/WKT codecs |
-| [`crates/text`](crates/text) | Text normalization, CJK segmentation, German decompounding, sub-premise/PO box parsing, Plus Codes, Double Metaphone, trigrams |
-| [`crates/ingest`](crates/ingest) | Importers for Overture Maps, OSM PBF, WOF, OpenAddresses, GeoNames, parcels, and custom CSV overlays |
-| [`crates/index`](crates/index) | Partitioned SQLite builder, reader, `router.db`, mobile pack extractor, integrity audit |
-| [`crates/engine`](crates/engine) | Thread-local mmap reader pool, TEXSPACE DFS, focus-scoped rescue, 4-tier address lookup, GBDT ranker, reverse/autocomplete/nearby |
-| [`crates/cli`](crates/cli) | `texspace` CLI, Axum HTTP server, embedded MapLibre demo UI, stdio MCP server |
-| [`crates/ffi`](crates/ffi) | C ABI (`cdylib` + `staticlib`), thread-safe cached-engine Rayon batch helpers, `ruzstd` decompression, Python ctypes bindings ([`python/texspace`](python/texspace)) |
-| [`duckdb/`](duckdb) | Native DuckDB C-API loadable extension (`texspace.duckdb_extension`) exposing 6 vectorized SQL functions |
+| [`crates/text`](crates/text) | Normalization, compact deterministic transliterator, non-Latin romanization, CJK/German tokenization, sub-premise/PO box parsing, Plus Codes, Double Metaphone, GBDT ranker |
+| [`crates/txg`](crates/txg) | Static `.txg` v2/v3 (`TXR3`/`TXS3`) archive writer, Deflate + pure-Rust LZ4 codec & lossless repacker, Sans-I/O HTTP-Range + local `mmap` `TxgLocalEngine`, `TXGL` polygon layers, `TXGO` overlays, `tz.txg` |
+| [`crates/wasm`](crates/wasm) | Pure-Rust WebAssembly engine (`TxgClient` HTTP-Range + optional `TexspaceWasm` offline `.txw.zst` bundles) |
+| [`crates/ingest`](crates/ingest) | Importers for Overture Maps, OSM PBF, WOF, OpenAddresses, GeoNames, Wikidata, parcels, live OSM `.osc.gz` diff sync, and custom overlays |
+| [`crates/index`](crates/index) | Partitioned SQLite builder, reader, `router.db`, `geoip.db`, `tz.db`, mobile pack extractor, TXG exporter, integrity audit |
+| [`crates/engine`](crates/engine) | Thread-local mmap SQLite pool, TEXSPACE DFS, focus-scoped rescue, 4-tier address lookup, reverse/autocomplete/nearby/verify |
+| [`crates/cli`](crates/cli) | `texspace` CLI, Axum HTTP server (`serve`), parallel `batch`, stdio `mcp` server, `pull`/`update`, TXG/layer/overlay packers |
+| [`crates/ffi`](crates/ffi) | C ABI (`cdylib` + `staticlib`, SQLite + local `.txg`), Rayon batch helpers, Python ctypes bindings ([`python/texspace`](python/texspace)) |
+| [`js/`](js) · [`duckdb/`](duckdb) · [`mobile/`](mobile) | Zero-dep npm package (`texspace`), native DuckDB SQL extension (6 functions), iOS Swift & Android Kotlin SDKs |
 
-## Live updates, romanization & coverage notes
-
-- **One-command incremental DB updates (`texspace update`):** `texspace pull` records installed presets, shards, optional sidecars, and verified compressed SHA-256 digests in `<db>/.texspace-manifest.json`. Running `texspace update --db <dir>` (or `--check` for a dry-run) diffs local state against `latest.json`, downloads and atomically swaps **only** changed or newly added shards/sidecars (with per-file resumable checkpointing, automatic regional `router.db` rebuild, optional `--prune-delta` to clear stale `osm_delta.db` after monthly upgrades, `file://` local mirror support, and seamless auto-inference for existing pre-v0.3.0 directories).
-- **Live incremental OSM diff replication:** `texspace sync-osm` (or `texspace serve --osm-sync minute|hour|day`) streams official OpenStreetMap `.osc.gz` changefiles in pure Rust and atomically hot-reloads `<db>/osm_delta.db` (including `<delete>` tombstones against immutable base shards) with zero server downtime. Offline `.osc` / `.osc.gz` files can also be applied via `texspace apply-osc`.
-- **Automatic non-Latin romanization:** `crates/text/src/romanize.rs` deterministically romanizes Chinese Hanzi (Pinyin), Japanese Kana (Hepburn), Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai at both index build time and focus-scoped query time (so native-only streets like `建国门外大街` in Beijing or `Тверская улица` in Moscow resolve when queried in Latin script even without upstream `name:en`). Japanese Kanji readings without Kana/aliases still depend on upstream `name:en` where available.
-- **Global rooftop & cadastral parcel coverage:** All **128 / 128** planet shards carry rooftop address coverage (**416.2M** rooftop points total, zero zero-rooftop shards) combining Overture Maps, OpenAddresses, and Geofabrik OSM PBF extracts (`scripts/enrich_osm_addresses.py` across 44 global regions). Twelve shards also bundle `parcels.db` cadastral polygon sidecars (**18.56M** polygons across Texas StratMap `us_tx`, NYC MapPLUTO `us_ny`, Washington DC `us_dc`, California `us_ca`, Hawaii `us_hi`, Vancouver `ca_bc`, and all 6 French shards via Cadastre Etalab; extensible via `texspace build-parcels` and `scripts/build_parcels.py`). Regions with sparser upstream OSM `addr:*` tagging can be supplemented with custom overlays (`texspace build-overlay`).
-
-## Tests & evaluation
+## Running Tests & Evaluations
 
 ```bash
-# Offline unit, integration & property-fuzz tests
-cargo test --offline
+# Offline unit, integration & property-fuzz tests across the workspace
+cargo test --workspace --offline
 
-# Verify shard integrity
+# Verify local shard integrity
 texspace audit --db data/global --check
+
+# Regenerate the unified 8-suite scorecard (external competitor responses are locally cached)
+python3 scripts/eval_scorecard.py
 ```
 
-Evaluation scripts and query sets live under [`eval/`](eval/) and [`scripts/`](scripts/) (`scripts/bench_global.py`, `scripts/bench_geocoders.py`, `scripts/eval_scorecard.py`). On the strictly untouched 440-query, 9-country, 5-continent third-party civic holdout (`eval/third_party_global_holdout.json`, sourced exclusively from independent municipal/national open-data portals with zero Overture/OSM/OpenAddresses sampling and zero country bias):
+See [`ROADMAP.md`](ROADMAP.md) for completed milestones and upcoming work (72.9M commercial places `TXGP` sidecar, messy-web improvements, incremental `TXGD` CDN deltas, and sub-linear R-tree `TXGL v2`).
 
-- **`texspace` ($0, offline):** `95.5%` Top-1, `96.6%` Top-3, `13.6 m` median error (`45.2%` ≤10 m, `89.1%` ≤100 m, `111.4 m` P90, `221.4 m` P95), ECE `0.017`, Brier `0.039`, `18.6 ms` p50.
-- **ArcGIS ($40–$500/1M):** `95.0%` Top-1 (McNemar exact `p = 0.82`, `11` vs `9` tie), `96.8%` Top-3, `12.0 m` median error (`112.0 m` P90, `280.8 m` P95), ECE `0.040`, Brier `0.047`, `269.2 ms` p50.
-- **`texspace` TXG v2 ($0, 9.2 GB CDN):** `94.5%` Top-1, `95.9%` Top-3, `15.6 m` median error, ECE `0.038`, `32.3 ms` p50.
-- **Google Maps ($5,000/1M):** `93.6%` Top-1 (`texspace` +1.9 pp, `15` vs `7`, `p = 0.13`), `93.9%` Top-3, `20.9 m` median error (`30.0%` ≤10 m), ECE `0.078`, Brier `0.067`, `170.7 ms` p50.
-- **HERE v7 ($830/1M):** `90.9%` Top-1 (`texspace` +4.6 pp, `28` vs `8`, `p = 0.0012`), `91.1%` Top-3, `14.6 m` median error, ECE `0.050`, `173.3 ms` p50.
-- **Mapbox v6 ($750–$5,000/1M):** `87.5%` Top-1 (`texspace` +8.0 pp, `p = 3.11e-8`), `90.0%` Top-3, `19.6 m` median error, ECE `0.262`, `206.0 ms` p50.
-- **Geocode Earth / Pelias ($500–$1,000/1M):** `76.6%` Top-1 (`texspace` +18.9 pp, `p = 4.70e-20`), `77.0%` Top-3, `23.4 m` median error, ECE `0.143`, `258.2 ms` p50.
+## License & Data Attribution
 
-Across our full 7-suite [`eval/COMPETITOR_SCORECARD.md`](eval/COMPETITOR_SCORECARD.md), `texspace` also achieves **`100.0%` ≤150 m (`3.3 m` median)** on Global Reverse Geocoding (vs. HERE `4.6 m`, ArcGIS `4.7 m`, Google `10.0 m`), **`93.0%` / `94.7%`** focused autocomplete (`96.5%` TXG v2 @ 12 chars, tying HERE v7), **`57.9%`** unfocused 12-char autocomplete (TXG v2, tying HERE v7 at `10.6 ms` p50), **`79.3%`** on the 319-query Non-Address Holdout (beats ArcGIS `77.4%` and HERE `66.8%`, `100.0%` neighborhoods, `98.0%` intersections), **`94.0%`** on Viewport-Focused Local Geocoding, and **`39.2%` Recall@15 / `100%` radius invariant** on Nearby Search.
-
-We also benchmark out-of-the-box verbatim web addresses on **MESSY STREETS** (Gaere & von Wangenheim, ACM SIGSPATIAL '26; `python3 scripts/bench_messy_streets.py`): on Paper Table 4 (10 runs × 100 Gold web addresses), `texspace` scores `100.0%` CRR, `99.6%` GH1, `95.5%` GH4, `76.5%` GH6 (median `36.6 m`), outperforming OpenCage (`68.2%` GH6), Pelias (`67.8%`), Photon (`62.8%`), and Nominatim (`55.6%`) — see [`eval/messy_streets_report.md`](eval/messy_streets_report.md).
-
-## License & data attribution
-
-- Source code: licensed under the [MIT License](LICENSE).
-- Pre-built shards, GeoIP & Timezone (`texspace pull`, `geoip.db`, `tz.db`): compiled from open geospatial, cadastral, timezone & IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), Wikidata (CC0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [ATTRIBUTION.md](ATTRIBUTION.md).
+- **Source code:** [MIT License](LICENSE).
+- **Pre-built archives & shards:** Compiled from open geospatial, cadastral, timezone, and IP datasets — Overture Maps Foundation (CDLA-Permissive-2.0 / ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), Wikidata (CC0), US National Address Database (Public Domain), Who's On First (CC0), Cadastre de France / Etalab (Licence Ouverte 2.0), TxGIO StratMap, NYC MapPLUTO, Open Data DC, City of Vancouver Open Data (OGL-Vancouver), DB-IP City Lite (CC-BY-4.0), IPtoASN (PDDL-1.0), timezone-boundary-builder (ODbL-1.0), and IANA TZDB (Public Domain). See [`ATTRIBUTION.md`](ATTRIBUTION.md).

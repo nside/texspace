@@ -644,9 +644,28 @@ async fn main() -> Result<()> {
             out,
             shards,
             router_only,
+            format,
+            codec,
             jobs,
         } => {
-            txg_cli::run_pack_txg(&from, &out, shards.as_deref(), router_only, jobs)?;
+            txg_cli::run_pack_txg(
+                &from,
+                &out,
+                shards.as_deref(),
+                router_only,
+                &format,
+                &codec,
+                jobs,
+            )?;
+        }
+
+        Commands::RepackTxg {
+            input,
+            out,
+            codec,
+            jobs,
+        } => {
+            txg_cli::run_repack_txg(&input, &out, &codec, jobs)?;
         }
 
         Commands::PackTzTxg { from, out } => {

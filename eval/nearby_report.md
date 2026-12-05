@@ -7,8 +7,8 @@
 
 | Engine | Queries | Anchor Pass | Radius Invariant | Category Precision | Third-Party Recall@15 | Centroid-Polluted Cases | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **sqlite** | 18 | 100.0% (12/12) | 100.0% (267/267) | 93.3% (249/267) | 39.2% (80/204) | 0/18 | 23.5 |
-| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 89.3% (241/270) | 27.0% (55/204) | 0/18 | 66.8 |
+| **sqlite** | 18 | 100.0% (12/12) | 100.0% (267/267) | 93.3% (249/267) | 39.7% (81/204) | 0/18 | 23.2 |
+| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 89.3% (241/270) | 27.0% (55/204) | 0/18 | 49.8 |
 | **arcgis** | 18 | given GT | 100.0% (270/270) | 100.0% (270/270) | 24.5% (50/204) | 0/18 | 942.1 |
 | **here** | 18 | given GT | 100.0% (242/242) | 98.8% (239/242) | 27.9% (57/204) | 3/18 | 191.6 |
 | **mapbox** | 18 | given GT | 95.8% (23/24) | 100.0% (24/24) | 2.9% (6/204) | 0/18 | 88.0 |
@@ -23,8 +23,8 @@
 
 ## Private `TXGO` Overlay Nearby Fusion
 
-- **Recall:** **97.5%** (39/40 expected sites across 8 hub×category queries)
-- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `21.0 ms`
+- **Recall:** **100.0%** (40/40 expected sites across 8 hub×category queries)
+- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `20.4 ms`
 
 ## Per-Case Breakdown
 
@@ -33,7 +33,7 @@
 | `nl_lon_downing_stations` | relational | 15 (12.2m / 4/13) | 15 (9.3m / 4/13) | London Hetrhow Terminal 5, Westminster tube station, Euston Station |
 | `nl_lon_british_museum_stations` | relational | 15 (6.2m / 5/18) | 15 (6.2m / 4/18) | St Pancreas Internationl Station, London Heathrow International Airport - Terminal 5, British Museum tube station |
 | `nl_lon_tower_bridge_stations` | relational | 15 (10.5m / 2/15) | 15 (10.5m / 2/15) | London Bridge Train Station/Underground, Big Bus Tour Station, Tower Hill Underground Station |
-| `nl_lon_baker_stations` | relational | 15 (4.5m / 6/10) | 15 (4.5m / 6/10) | Baker Street tube station, Kings. Cross Station, Regent's Park London Underground Station |
+| `nl_lon_baker_stations` | relational | 15 (4.5m / 7/10) | 15 (4.5m / 6/10) | Baker Street tube station, Kings. Cross Station, Regent's Park London Underground Station |
 | `nl_mad_sol_museums` | relational | 15 (10.3m / 20/38) | 15 (10.3m / 9/38) | Museo del Jamón, Arthemisia Museum, Casita-Museo del Ratón Pérez |
 | `nl_mad_retiro_libraries` | relational | 15 (10.3m / 1/9) | 15 (10.3m / 1/9) | Biblioteca Olmeda De Las Fuentes, Ayuntamiento de Madrid. Biblioteca Técnica, Biblioteca Pública Municipal Iván de Vargas |
 | `nl_chi_millennium_parks` | relational | 15 (27.0m / —) | 15 (27.0m / —) | Quincy Park, Morton Arboretum, D'Angelo Park |

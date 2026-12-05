@@ -10,8 +10,8 @@
 | Curated edge-case TZID accuracy (`tz.txg` TXG v2) | **100.0%** (34/34) |
 | SQLite vs TXG v2 exact TZID parity (all 114 pts) | **100.0%** (114/114) |
 | Python `zoneinfo` UTC/DST offset exact match (winter + summer) | **100.0%** (228/228) |
-| SQLite `tz.db` internal latency p50 / p95 | **0.050 ms** / 0.078 ms |
-| TXG `tz.txg` cold CLI latency p50 / p95 | **6.1 ms** / 9.0 ms |
+| SQLite `tz.db` internal latency p50 / p95 | **0.051 ms** / 0.285 ms |
+| TXG `tz.txg` cold CLI latency p50 / p95 | **5.8 ms** / 8.8 ms |
 
 ## 2. Serverless `TXGL` Spatial Joins & Combined `enrich`
 
@@ -21,7 +21,7 @@
 | `us_states.txg` exact US state/DC match | **100.0%** (27/27) |
 | Open-ocean zero false polygon match | **100.0%** (5/5) |
 | Spatial grid encodings (S2 + H3 + Geohash + Plus Code) | **100.0%** (114/114) |
-| Combined `enrich` cold CLI latency p50 / p95 | **22.8 ms** / 48.0 ms |
+| Combined `enrich` cold CLI latency p50 / p95 | **18.9 ms** / 42.6 ms |
 
 ## 3. Offline GeoIP (`geoip.db`)
 
@@ -31,7 +31,7 @@
 | Public ASN populated | **100.0%** (15/15) |
 | Fixed-country IP accuracy | **83.3%** (10/12) |
 | Private/loopback bogon detection | **100.0%** (5/5) |
-| Internal lookup latency p50 / p95 | **0.014 ms** / 0.046 ms |
+| Internal lookup latency p50 / p95 | **0.539 ms** / 0.972 ms |
 
 GeoIP mismatches:
 - `2001:4860:4860::8888`: expected US, got CA

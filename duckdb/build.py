@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DUCKDB_DIR = ROOT / "duckdb"
 THIRD_PARTY = DUCKDB_DIR / "third_party"
+
+
+def detect_workspace_version() -> str:
+    cargo_toml = ROOT / "Cargo.toml"
+    if cargo_toml.exists():
+        m = re.search(
+            r'\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"',
+            cargo_toml.read_text(encoding="utf-8"),
+            re.MULTILINE | re.DOTALL,
+        )
+        if m:
+            return f"v{m.group(1)}"
+    return "v0.8.0"
 
 
 def detect_duckdb_platform() -> str:
@@ -34,7 +48,7 @@ def detect_duckdb_platform() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build texspace.duckdb_extension")
     parser.add_argument("--platform", default=detect_duckdb_platform())
-    parser.add_argument("--version", default="v0.3.0")
+    parser.add_argument("--version", default=detect_workspace_version())
     parser.add_argument("--c-api-version", default="v1.2.0")
     parser.add_argument("--skip-cargo", action="store_true")
     parser.add_argument("--offline", action="store_true")

@@ -122,6 +122,9 @@ pub(super) fn route_shards(
         }
     }
 
+    let full_non_unit_mask: u64 = (0..tokens.len().min(64))
+        .fold(0u64, |acc, idx| acc | (1u64 << idx))
+        & !unit_skip_mask;
     let mut prominent_admin_shards: Vec<usize> = Vec::new();
     let mut shard_has_postal = vec![false; n];
     // Deduplicate identical repeated query subsequences (common in web-scraped addresses like
@@ -136,6 +139,7 @@ pub(super) fn route_shards(
         if !seen_routed_texts.insert(sub.text.clone()) {
             continue;
         }
+        let is_full_query_span = full_non_unit_mask != 0 && sub.mask == full_non_unit_mask;
         // For `<3-letter IATA> airport` (e.g. `"BIO airport"`, `"OVB airport"`), skip generic
         // `"airport"` once the 3-letter IATA code matched so Finland's `"Lentokenttä"` doesn't win routing.
         if iata_direct_matched && sub.len == 1 && sub.text == "airport" {
@@ -198,10 +202,13 @@ pub(super) fn route_shards(
                 }
             }
             // Router v3 prominence tiebreak: ONLY skip when `top_shards` is a full 4-way tie on a
-            // country-wide attribute spanning >=16 shards (e.g. `"united states"` tied at `252` across
-            // all 52 US states). When `top_shards` has <4 shards (e.g. `"helsinki"` in 3 border-overlapping
-            // Nordic shards out of 15 total shards) OR genuinely contrasts prominence, ALWAYS apply it!
-            let is_uniform_country_tie = shard_cnt >= 16
+            // partial country-wide attribute spanning >=16 shards (e.g. `"united states"` inside
+            // `"100 Main St, United States"` where other tokens select the state). When the span
+            // covers the entire query (`"france"`, `"germany"`, `"united states"`), ALWAYS apply
+            // `top_shards` so actual country shards (`pop = 252`) beat alphabetical foreign streets
+            // and remote focus-point collisions!
+            let is_uniform_country_tie = !is_full_query_span
+                && shard_cnt >= 16
                 && entry.top_shards.len() >= 4
                 && entry.top_shards[0].1
                     <= entry
@@ -212,11 +219,18 @@ pub(super) fn route_shards(
                         .saturating_add(6);
             let has_prominence_contrast = !entry.top_shards.is_empty() && !is_uniform_country_tie;
             if shard_cnt > 1 && has_prominence_contrast {
+                let top_scale = if is_full_query_span
+                    && entry.top_shards.first().is_some_and(|t| t.1 >= 245)
+                {
+                    2.40
+                } else {
+                    1.80
+                };
                 for &(sid, pop_u8) in &entry.top_shards {
                     let i = sid as usize;
                     if i < n && allowed.contains(sid) {
                         let p = pop_u8 as f64 / 255.0;
-                        shard_selective_score[i] += p * p * 1.80 * subspan_factor;
+                        shard_selective_score[i] += p * p * top_scale * subspan_factor;
                     }
                 }
                 if subspan_factor >= 0.5 {

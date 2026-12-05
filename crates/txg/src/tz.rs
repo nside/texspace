@@ -370,7 +370,7 @@ pub fn step_timezone(
         .collect();
 
     // Fetch all candidate polygon blocks + their zones' TZif blobs in 1 parallel RTT!
-    let mut loaded_polys: Vec<(u16, Polygon<f64>)> = Vec::with_capacity(cands.len());
+    let mut loaded_polys: Vec<(u16, std::sync::Arc<Polygon<f64>>)> = Vec::with_capacity(cands.len());
     for (_, zone_idx, blk) in &cands {
         if let Some(poly) = cache.get_tz_poly(tz_path, root.compression, *blk, &mut missing)? {
             loaded_polys.push((*zone_idx, poly));
@@ -394,18 +394,18 @@ pub fn step_timezone(
         }
     }
 
-    let (tzid, tzif_bytes) = if let Some(zi) = matched_zone_idx {
+    let (tzid, tzif_bytes): (String, std::sync::Arc<Vec<u8>>) = if let Some(zi) = matched_zone_idx {
         let zm = &root.zones[zi as usize];
         let tzif = if zm.tzif_block.is_empty() {
-            Vec::new()
+            std::sync::Arc::new(Vec::new())
         } else {
             cache
                 .get_tz_tzif(tz_path, root.compression, zm.tzif_block, &mut missing)?
-                .unwrap_or_default()
+                .unwrap_or_else(|| std::sync::Arc::new(Vec::new()))
         };
         (zm.tzid.clone(), tzif)
     } else {
-        (nautical_tzid(lon), Vec::new())
+        (nautical_tzid(lon), std::sync::Arc::new(Vec::new()))
     };
 
     let ev = evaluate_zone(&tzid, &tzif_bytes, unix_ts);

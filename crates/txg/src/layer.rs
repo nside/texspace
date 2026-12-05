@@ -619,27 +619,21 @@ pub(crate) fn step_layer_lookup_inner(
         return Ok(None);
     };
 
-    // Include a small ~750 m bbox margin so coastal/border points clipped slightly by polygon
-    // simplification can fall back cleanly to the closest enclosing boundary when strict PIP misses.
-    const COASTAL_PAD_DEG: f64 = 0.008;
-    let cands: Vec<LayerFeatureMeta> = root
+    // Pass 1 (strict bbox): only fetch polygons whose strict bounding box contains `(lat, lon)`!
+    // Prevents over-fetching neighboring polygons on interior points.
+    let strict_cands: Vec<LayerFeatureMeta> = root
         .features
         .iter()
-        .filter(|f| {
-            lat >= f.min_lat - COASTAL_PAD_DEG
-                && lat <= f.max_lat + COASTAL_PAD_DEG
-                && lon >= f.min_lon - COASTAL_PAD_DEG
-                && lon <= f.max_lon + COASTAL_PAD_DEG
-        })
+        .filter(|f| lat >= f.min_lat && lat <= f.max_lat && lon >= f.min_lon && lon <= f.max_lon)
         .cloned()
         .collect();
 
-    let mut decoded: Vec<(LayerFeatureMeta, DecodedLayerFeature)> = Vec::new();
-    for meta in cands {
+    let mut decoded: Vec<(LayerFeatureMeta, std::sync::Arc<DecodedLayerFeature>)> = Vec::new();
+    for meta in &strict_cands {
         if let Some(feat) =
             cache.get_layer_feature(layer_path, root.compression, meta.block, missing)?
         {
-            decoded.push((meta, feat));
+            decoded.push((meta.clone(), feat));
         }
     }
     if !missing.is_empty() {
@@ -668,12 +662,7 @@ pub(crate) fn step_layer_lookup_inner(
     };
 
     for (meta, feat) in &decoded {
-        if lat >= meta.min_lat
-            && lat <= meta.max_lat
-            && lon >= meta.min_lon
-            && lon <= meta.max_lon
-            && feat.polygons.iter().any(|p| p.contains(&pt))
-        {
+        if feat.polygons.iter().any(|p| p.contains(&pt)) {
             matches.push(make_match(meta, feat));
             if max_matches > 0 && matches.len() >= max_matches {
                 break;
@@ -681,10 +670,37 @@ pub(crate) fn step_layer_lookup_inner(
         }
     }
 
-    // Coastal / simplified-border fallback: if strict PIP returned 0 hits, snap to the nearest
-    // polygon exterior strictly within 750 m (prevents coastal clipping like Lower Manhattan or
-    // Four Corners while preserving 0 false positives on open-ocean points).
-    if matches.is_empty() && !decoded.is_empty() {
+    // Pass 2 (conditional coastal / simplified-border fallback): ONLY when strict PIP missed,
+    // fetch padded neighbor candidates (with `1/cos(lat)` longitude scaling) and snap strictly
+    // within 750 m of an exterior ring.
+    if matches.is_empty() {
+        const COASTAL_PAD_DEG: f64 = 0.008;
+        let lon_pad = COASTAL_PAD_DEG / lat.to_radians().cos().abs().max(0.05);
+        let pad_cands: Vec<LayerFeatureMeta> = root
+            .features
+            .iter()
+            .filter(|f| {
+                let in_strict =
+                    lat >= f.min_lat && lat <= f.max_lat && lon >= f.min_lon && lon <= f.max_lon;
+                !in_strict
+                    && lat >= f.min_lat - COASTAL_PAD_DEG
+                    && lat <= f.max_lat + COASTAL_PAD_DEG
+                    && lon >= f.min_lon - lon_pad
+                    && lon <= f.max_lon + lon_pad
+            })
+            .cloned()
+            .collect();
+        for meta in pad_cands {
+            if let Some(feat) =
+                cache.get_layer_feature(layer_path, root.compression, meta.block, missing)?
+            {
+                decoded.push((meta, feat));
+            }
+        }
+        if !missing.is_empty() {
+            return Ok(None);
+        }
+
         let mut best: Option<(f64, usize)> = None;
         for (idx, (_, feat)) in decoded.iter().enumerate() {
             let mut min_d = f64::INFINITY;
@@ -704,7 +720,7 @@ pub(crate) fn step_layer_lookup_inner(
         }
     }
 
-    Ok(Some((root.layer_name, root.description, matches)))
+    Ok(Some((root.layer_name.clone(), root.description.clone(), matches)))
 }
 
 /// Sans-I/O point-in-polygon lookup against any static `TXGL` polygon archive (`1–2` RTTs cold, `0–1` warm).

@@ -14,12 +14,19 @@ categories = ["wasm", "science::geo"]
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["offline-txw"]
+offline-txw = ["dep:ruzstd"]
+
 [dependencies]
-ruzstd = "0.9"
+ruzstd = { version = "0.9", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true
 texspace-spatial.workspace = true
 texspace-text.workspace = true
-texspace-txg.workspace = true
+texspace-txg = { workspace = true, default-features = false }
 wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]

@@ -21,6 +21,9 @@ pub fn run_mcp_server(
     geoip_path: Option<PathBuf>,
     tz_path: Option<PathBuf>,
 ) -> Result<()> {
+    if crate::eval::is_txg_path(&db_path) {
+        return run_mcp_server_txg(db_path, overlays, tz_path);
+    }
     let mut engine = TexspaceEngine::open_with_overlays(&db_path, &overlays)?;
     if let Some(gp) = geoip_path {
         engine.attach_geoip(&gp)?;
@@ -62,6 +65,232 @@ pub fn run_mcp_server(
         }
     }
     Ok(())
+}
+
+/// Zero-SQLite `mmap` TXG v2/v3 MCP JSON-RPC 2.0 server (`texspace mcp --db <txg_dir>`).
+fn run_mcp_server_txg(
+    txg_path: PathBuf,
+    overlays: Vec<PathBuf>,
+    tz_path: Option<PathBuf>,
+) -> Result<()> {
+    let ov_strs: Vec<String> = overlays
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let tz_str = tz_path.map(|p| p.to_string_lossy().into_owned());
+    let engine = texspace_txg::TxgLocalEngine::open(&txg_path)?
+        .with_overlays(ov_strs)
+        .with_tz_path(tz_str);
+    let (shards, version) = engine.warm_router()?;
+    let stdin = io::stdin();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                });
+                serde_json::to_writer(&mut stdout, &err_resp)?;
+                writeln!(stdout)?;
+                stdout.flush()?;
+                continue;
+            }
+        };
+        if let Some(resp) = handle_mcp_request_txg(&engine, shards, version, &req) {
+            serde_json::to_writer(&mut stdout, &resp)?;
+            writeln!(stdout)?;
+            stdout.flush()?;
+        }
+    }
+    Ok(())
+}
+
+pub fn handle_mcp_request_txg(
+    engine: &texspace_txg::TxgLocalEngine,
+    shards: usize,
+    version: u8,
+    req: &Value,
+) -> Option<Value> {
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let id = req.get("id").cloned();
+    if id.is_none() || method.starts_with("notifications/") {
+        return None;
+    }
+    let id = id.unwrap();
+    let result = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": MCP_PROTOCOL_VERSION,
+            "capabilities": { "tools": { "listChanged": false } },
+            "serverInfo": { "name": "texspace", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "texspace zero-SQLite mmap TXG geocoding server."
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": mcp_tool_catalog() })),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let outcome: Result<Value, String> = match tool_name {
+                "geocode_search" => {
+                    let q = args.get("query").and_then(Value::as_str).unwrap_or("");
+                    let opts = texspace_txg::TxgQueryOptions {
+                        limit: args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize,
+                        focus_lat: args.get("focus_lat").and_then(Value::as_f64),
+                        focus_lon: args.get("focus_lon").and_then(Value::as_f64),
+                    };
+                    engine
+                        .search(q, &opts)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "geocode_structured" => {
+                    let sq = texspace_txg::TxgStructuredQuery {
+                        housenumber: args.get("housenumber").and_then(Value::as_str).map(String::from),
+                        street: args
+                            .get("street")
+                            .or_else(|| args.get("address"))
+                            .and_then(Value::as_str)
+                            .map(String::from),
+                        unit: args.get("unit").and_then(Value::as_str).map(String::from),
+                        neighbourhood: args.get("neighbourhood").and_then(Value::as_str).map(String::from),
+                        locality: args.get("locality").and_then(Value::as_str).map(String::from),
+                        county: args.get("county").and_then(Value::as_str).map(String::from),
+                        region: args.get("region").and_then(Value::as_str).map(String::from),
+                        postcode: args
+                            .get("postalcode")
+                            .or_else(|| args.get("postcode"))
+                            .and_then(Value::as_str)
+                            .map(String::from),
+                        country: args.get("country").and_then(Value::as_str).map(String::from),
+                    };
+                    let opts = texspace_txg::TxgQueryOptions {
+                        limit: args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize,
+                        ..Default::default()
+                    };
+                    engine
+                        .structured(&sq, &opts)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "geocode_reverse" => {
+                    let lat = args.get("lat").and_then(Value::as_f64).unwrap_or(0.0);
+                    let lon = args.get("lon").and_then(Value::as_f64).unwrap_or(0.0);
+                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize;
+                    engine
+                        .reverse(lat, lon, limit)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "geocode_autocomplete" => {
+                    let q = args
+                        .get("text")
+                        .or_else(|| args.get("query"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let opts = texspace_txg::TxgQueryOptions {
+                        limit: args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize,
+                        focus_lat: args.get("focus_lat").and_then(Value::as_f64),
+                        focus_lon: args.get("focus_lon").and_then(Value::as_f64),
+                    };
+                    engine
+                        .autocomplete(q, &opts)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "geocode_nearby" => {
+                    let req = texspace_txg::TxgNearbyRequest {
+                        query: args.get("query").and_then(Value::as_str).map(String::from),
+                        category: args.get("what").and_then(Value::as_str).map(String::from),
+                        lat: args.get("lat").and_then(Value::as_f64),
+                        lon: args.get("lon").and_then(Value::as_f64),
+                        radius_m: args.get("radius_m").and_then(Value::as_f64).unwrap_or(2_000.0),
+                        limit: args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                        include_planet: true,
+                        include_overlays: true,
+                        focus_lat: None,
+                        focus_lon: None,
+                        direction: args.get("direction").and_then(Value::as_str).map(String::from),
+                    };
+                    engine
+                        .nearby(&req)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "geocode_batch" => {
+                    let list: Vec<String> = args
+                        .get("queries")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| v.as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(1) as usize;
+                    let opts = texspace_txg::TxgQueryOptions {
+                        limit,
+                        ..Default::default()
+                    };
+                    let results: Vec<Value> = list
+                        .par_iter()
+                        .map_init(
+                            || engine.make_cache(),
+                            |cache, q| {
+                                let r = engine.search_with_cache(cache, q, &opts).ok();
+                                json!({ "query": q, "results": r.map(|x| x.results).unwrap_or_default() })
+                            },
+                        )
+                        .collect();
+                    Ok(json!({ "count": results.len(), "results": results }))
+                }
+                "geocode_timezone" => {
+                    let lat = args.get("lat").and_then(Value::as_f64).unwrap_or(f64::NAN);
+                    let lon = args.get("lon").and_then(Value::as_f64).unwrap_or(f64::NAN);
+                    let ts = args.get("timestamp").and_then(Value::as_i64);
+                    engine
+                        .timezone(lat, lon, ts)
+                        .map(|r| serde_json::to_value(r).unwrap_or_else(|_| json!({})))
+                        .map_err(|e| e.to_string())
+                }
+                "index_info" => Ok(json!({
+                    "backend": "txg_mmap",
+                    "txg_version": version,
+                    "shards": shards,
+                    "timezone_loaded": engine.has_timezone(),
+                    "cached_blocks": engine.shared_cache().cached_blocks(),
+                })),
+                other => Err(format!("Unsupported tool '{other}' in TXG mode")),
+            };
+            Ok(match outcome {
+                Ok(payload) => {
+                    let text = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                    json!({
+                        "content": [{ "type": "text", "text": text }],
+                        "structuredContent": payload,
+                        "isError": false
+                    })
+                }
+                Err(msg) => json!({
+                    "content": [{ "type": "text", "text": msg }],
+                    "isError": true
+                }),
+            })
+        }
+        other => Err((-32601, format!("Method not found: {other}"))),
+    };
+    Some(match result {
+        Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
+        Err((code, msg)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": msg } }),
+    })
 }
 
 /// Pure, hermetic MCP JSON-RPC 2.0 request dispatcher (returns `None` for notifications).

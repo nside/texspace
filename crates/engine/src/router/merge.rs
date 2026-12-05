@@ -290,7 +290,12 @@ pub(super) fn merge_and_dedupe_results(mut all_results: Vec<SearchResult>, limit
         }
     }
 
-    all_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+    all_results.sort_unstable_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.entity_id.cmp(&b.entity_id))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     let mut deduped: Vec<SearchResult> = Vec::with_capacity(limit);
     let mut deduped_norms: Vec<String> = Vec::with_capacity(limit);
     for cand in all_results {

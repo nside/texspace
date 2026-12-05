@@ -9,9 +9,8 @@
 //!   - Greek (`Οδός Ερμού` -> `"odos ermou"`, `"ermou st"`, `"ermou"`)
 //!   - Arabic, Hebrew, Thai, Devanagari (`שדרות רוטשילד`, `شارع الرشيد`, `ถนนสุขุมวิท`)
 
-use deunicode::deunicode;
-
 use crate::normalize_attribute;
+use crate::translit::to_ascii;
 
 /// Fast-path detector: returns `true` only when `s` contains non-Latin script characters
 /// (CJK/Hanzi/Kana/Hangul, Cyrillic, Greek, Arabic, Hebrew, Thai, Indic, Georgian, Armenian).
@@ -285,7 +284,7 @@ fn normalize_cyrillic_latin(lat: &str) -> String {
 }
 
 fn join_pinyin_syllables(raw: &str) -> String {
-    let dec = deunicode(raw);
+    let dec = to_ascii(raw);
     let mut out = String::with_capacity(dec.len());
     for ch in dec.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -296,7 +295,7 @@ fn join_pinyin_syllables(raw: &str) -> String {
 }
 
 fn clean_deunicode_joined(raw: &str) -> String {
-    let dec = deunicode(raw);
+    let dec = to_ascii(raw);
     let mut out = String::with_capacity(dec.len());
     for ch in dec.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -307,7 +306,7 @@ fn clean_deunicode_joined(raw: &str) -> String {
 }
 
 fn clean_deunicode_spaced(raw: &str) -> String {
-    let dec = deunicode(raw);
+    let dec = to_ascii(raw);
     let mut out = String::with_capacity(dec.len());
     let mut prev_space = true;
     for ch in dec.chars() {
@@ -462,7 +461,7 @@ fn romanize_japanese_kana(raw: &str) -> String {
             }
         } else {
             double_next = false;
-            let dec = deunicode(&ch.to_string());
+            let dec = to_ascii(&ch.to_string());
             for dc in dec.chars() {
                 if dc.is_ascii_alphanumeric() {
                     out.push(dc.to_ascii_lowercase());

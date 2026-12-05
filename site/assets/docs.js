@@ -1,4 +1,4 @@
-import { Texspace } from "/sdk/index.js?v=24";
+import { Texspace } from "/sdk/index.js?v=26";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v2";
 
@@ -369,7 +369,7 @@ async function initSandboxes() {
     const outEl = document.getElementById("sb-checkout-out");
     const inputEl = document.getElementById("sb-checkout-input");
     try {
-      await import("/sdk/element.js?v=24");
+      await import("/sdk/element.js?v=26");
       const syncTheme = () => {
         const t = document.documentElement.getAttribute("data-theme") || "dark";
         if (inputEl) inputEl.setAttribute("theme", t);
@@ -575,6 +575,62 @@ async function initSandboxes() {
         runSpatialSandbox();
       });
     });
+  }
+
+  // Non-blocking idle + hover pre-warming for any interactive TXG sandbox present on this docs page
+  const warmItems = [];
+  if (checkoutBox) {
+    checkoutBox.querySelectorAll("[data-sb-checkout]").forEach((chip) => {
+      const q = chip.dataset.sbCheckout;
+      if (!q) return;
+      const item = { type: "verify", query: q };
+      warmItems.push(item);
+      const trigger = () => getClient().then((g) => g.warm([item], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      chip.addEventListener("pointerenter", trigger);
+      chip.addEventListener("focus", trigger);
+    });
+  }
+  if (searchBtn) {
+    document.querySelectorAll("[data-sb-search]").forEach((chip) => {
+      const q = chip.dataset.sbSearch;
+      const mode = chip.dataset.sbMode || "search";
+      if (!q) return;
+      const item = { type: mode === "verify" ? "verify" : mode === "autocomplete" ? "autocomplete" : "search", query: q, limit: mode === "autocomplete" ? 4 : 3 };
+      warmItems.push(item);
+      const trigger = () => getClient().then((g) => g.warm([item], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      chip.addEventListener("pointerenter", trigger);
+      chip.addEventListener("focus", trigger);
+    });
+  }
+  if (enrBtn) {
+    document.querySelectorAll("[data-sb-enr]").forEach((chip) => {
+      const [la, lo] = String(chip.dataset.sbEnr || "").split(",").map(Number);
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) return;
+      const item = { type: "enrich", lat: la, lon: lo, reverse: true, timezone: true, spatial: false, layers: ["layers/us_states.txg", "layers/world_countries.txg"] };
+      warmItems.push(item);
+      const trigger = () => getClient().then((g) => g.warm([item], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      chip.addEventListener("pointerenter", trigger);
+      chip.addEventListener("focus", trigger);
+    });
+  }
+  if (nbBtn) {
+    document.querySelectorAll("[data-sb-nb]").forEach((chip) => {
+      const q = chip.dataset.sbNb;
+      if (!q) return;
+      const item = { type: "nearby", query: q, limit: 5, include_planet: true, include_overlays: true };
+      warmItems.push(item);
+      const trigger = () => getClient().then((g) => g.warm([item], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      chip.addEventListener("pointerenter", trigger);
+      chip.addEventListener("focus", trigger);
+    });
+  }
+  if (warmItems.length > 0) {
+    const startWarm = () => getClient().then((g) => g.warm(warmItems, { respectSaveData: true, delayMs: 100 })).catch(() => {});
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(startWarm, { timeout: 1800 });
+    } else {
+      setTimeout(startWarm, 600);
+    }
   }
 }
 

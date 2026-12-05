@@ -251,9 +251,9 @@ function normalizeWarmItem(item) {
   }
   if (!item || typeof item !== "object") return null;
   const type = item.type || "search";
-  if (type === "search") {
+  if (type === "search" || type === "verify" || type === "autocomplete") {
     const q = String(item.query || "").trim();
-    return q ? { type: "search", query: q, limit: item.limit ?? 3, focus: item.focus } : null;
+    return q ? { type, query: q, limit: item.limit ?? (type === "autocomplete" ? 5 : 3), focus: item.focus } : null;
   }
   if (type === "reverse") {
     const lat = Number(item.lat);
@@ -269,6 +269,59 @@ function normalizeWarmItem(item) {
       ? { type: "timezone", lat, lon, tzPath: item.tzPath || "tz.txg", timestamp: item.timestamp }
       : null;
   }
+  if (type === "layer") {
+    const layerPath = String(item.layerPath || item.layer || "").trim();
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return layerPath && Number.isFinite(lat) && Number.isFinite(lon)
+      ? {
+          type: "layer",
+          layerPath,
+          lat,
+          lon,
+          includeGeometry: Boolean(item.includeGeometry ?? item.geometry ?? false),
+          maxMatches: item.maxMatches ?? item.limit ?? 16,
+        }
+      : null;
+  }
+  if (type === "enrich") {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? {
+          type: "enrich",
+          lat,
+          lon,
+          reverse: item.reverse ?? true,
+          timezone: item.timezone ?? true,
+          spatial: item.spatial ?? false,
+          tzPath: item.tzPath || item.tz_path || null,
+          timestamp: item.timestamp,
+          layers: Array.isArray(item.layers) ? item.layers.map(String) : [],
+          includeGeometry: Boolean(item.includeGeometry ?? item.include_geometry ?? false),
+        }
+      : null;
+  }
+  if (type === "nearby") {
+    const q = item.query != null ? String(item.query).trim() : null;
+    const lat = item.lat !== undefined && item.lat !== null ? Number(item.lat) : null;
+    const lon = item.lon !== undefined && item.lon !== null ? Number(item.lon) : null;
+    if (!q && (!Number.isFinite(lat) || !Number.isFinite(lon))) return null;
+    const [fla, flo] = Array.isArray(item.focus) ? item.focus : [item.focus_lat, item.focus_lon];
+    return {
+      type: "nearby",
+      query: q || null,
+      category: item.category ?? null,
+      lat: Number.isFinite(lat) ? lat : null,
+      lon: Number.isFinite(lon) ? lon : null,
+      radius_m: Number(item.radius_m ?? item.radiusM ?? item.radius ?? 2000),
+      limit: Number(item.limit ?? 10),
+      include_planet: item.include_planet ?? item.includePlanet ?? true,
+      include_overlays: item.include_overlays ?? item.includeOverlays ?? true,
+      focus_lat: Number.isFinite(fla) ? Number(fla) : null,
+      focus_lon: Number.isFinite(flo) ? Number(flo) : null,
+    };
+  }
   if (type === "prefetch") {
     return {
       type: "prefetch",
@@ -280,15 +333,25 @@ function normalizeWarmItem(item) {
 }
 
 function warmItemKey(norm) {
-  if (norm.type === "search") {
+  if (norm.type === "search" || norm.type === "verify" || norm.type === "autocomplete") {
     const f = Array.isArray(norm.focus) ? `@${norm.focus[0].toFixed(2)},${norm.focus[1].toFixed(2)}` : "";
-    return `s:${norm.query.toLowerCase()}${f}`;
+    return `${norm.type}:${norm.query.toLowerCase()}${f}`;
   }
   if (norm.type === "reverse") {
     return `r:${norm.lat.toFixed(4)},${norm.lon.toFixed(4)}`;
   }
   if (norm.type === "timezone") {
     return `tz:${norm.tzPath}:${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}`;
+  }
+  if (norm.type === "layer") {
+    return `ly:${norm.layerPath}:${norm.lat.toFixed(4)},${norm.lon.toFixed(4)}:${norm.includeGeometry ? 1 : 0}`;
+  }
+  if (norm.type === "enrich") {
+    return `enr:${norm.lat.toFixed(4)},${norm.lon.toFixed(4)}:${norm.layers.join(",")}:${norm.includeGeometry ? 1 : 0}`;
+  }
+  if (norm.type === "nearby") {
+    const loc = norm.query ? norm.query.toLowerCase() : `${norm.lat?.toFixed(4)},${norm.lon?.toFixed(4)}`;
+    return `nb:${loc}:${norm.category || ""}:${norm.radius_m}:${norm.include_planet ? 1 : 0}`;
   }
   return `pf:${Number.isFinite(norm.lat) ? norm.lat.toFixed(2) : ""},${Number.isFinite(norm.lon) ? norm.lon.toFixed(2) : ""}`;
 }
@@ -727,6 +790,14 @@ export class Texspace {
             const [fla, flo] = norm.focus ?? [NaN, NaN];
             return warmClient.stepSearchJson(norm.query, norm.limit, fla, flo);
           }
+          if (norm.type === "verify") {
+            const [fla, flo] = norm.focus ?? [NaN, NaN];
+            return warmClient.stepVerifyJson(norm.query, fla, flo);
+          }
+          if (norm.type === "autocomplete") {
+            const [fla, flo] = norm.focus ?? [NaN, NaN];
+            return warmClient.stepAutocompleteJson(norm.query, norm.limit, fla, flo);
+          }
           if (norm.type === "reverse") {
             return warmClient.stepReverseJson(norm.lat, norm.lon, norm.limit);
           }
@@ -736,6 +807,45 @@ export class Texspace {
                 ? Number(norm.timestamp)
                 : Math.floor(Date.now() / 1000);
             return warmClient.stepTimezoneJson(norm.tzPath, norm.lat, norm.lon, ts);
+          }
+          if (norm.type === "layer") {
+            return warmClient.stepLayerLookupJson(
+              norm.layerPath,
+              norm.lat,
+              norm.lon,
+              norm.includeGeometry,
+              norm.maxMatches
+            );
+          }
+          if (norm.type === "enrich") {
+            const payload = JSON.stringify({
+              reverse: norm.reverse,
+              timezone: norm.timezone,
+              spatial: norm.spatial,
+              tz_path: norm.tzPath,
+              timestamp:
+                norm.timestamp !== undefined && norm.timestamp !== null
+                  ? Number(norm.timestamp)
+                  : Math.floor(Date.now() / 1000),
+              layers: norm.layers,
+              include_geometry: norm.includeGeometry,
+            });
+            return warmClient.stepEnrichJson(norm.lat, norm.lon, payload);
+          }
+          if (norm.type === "nearby") {
+            const payload = JSON.stringify({
+              query: norm.query,
+              category: norm.category,
+              lat: norm.lat,
+              lon: norm.lon,
+              radius_m: norm.radius_m,
+              limit: norm.limit,
+              include_planet: norm.include_planet,
+              include_overlays: norm.include_overlays,
+              focus_lat: norm.focus_lat,
+              focus_lon: norm.focus_lon,
+            });
+            return warmClient.stepNearbyJson(payload);
           }
           return warmClient.stepPrefetchJson(norm.lat, norm.lon);
         };

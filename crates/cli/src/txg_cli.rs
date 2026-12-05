@@ -6,11 +6,12 @@ use std::time::Instant;
 
 use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
-use texspace_index::{pack_directory_to_txg, repack_router_txg};
+use texspace_index::{TxgPackOptions, pack_directory_to_txg_with_opts, repack_router_txg};
 use texspace_txg::{
-    FileRangeSource, RangeReq, RangeSource, TxgCache, TxgEnrichSpec, TxgNearbyRequest,
-    TxgQueryOptions, TxgTarget, run_sync, step_autocomplete, step_enrich, step_layer_lookup,
-    step_nearby, step_reverse, step_search, step_timezone, step_verify,
+    Compression, MmapRangeSource, RangeReq, RangeSource, TxgCache, TxgEnrichSpec,
+    TxgNearbyRequest, TxgQueryOptions, TxgTarget, repack_router_codec, repack_shard_codec,
+    run_sync, search_sync, step_autocomplete, step_enrich, step_layer_lookup, step_nearby,
+    step_reverse, step_timezone, step_verify,
 };
 
 /// Parallel HTTP `206 Partial Content` Range transport backed by `curl`.
@@ -71,13 +72,34 @@ impl RangeSource for HttpRangeSource {
     }
 }
 
+fn parse_txg_codec(s: &str) -> Result<Compression> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "deflate" | "zlib" => Ok(Compression::Deflate),
+        "lz4" => Ok(Compression::Lz4),
+        "none" | "raw" => Ok(Compression::None),
+        other => bail!("unsupported TXG codec '{other}' (expected deflate|lz4|none)"),
+    }
+}
+
+fn parse_txg_format(s: &str) -> Result<u8> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "v2" | "2" => Ok(2),
+        "v3" | "3" => Ok(3),
+        other => bail!("unsupported TXG format '{other}' (expected v2|v3)"),
+    }
+}
+
 pub fn run_pack_txg(
     from: &Path,
     out: &Path,
     shards: Option<&str>,
     router_only: bool,
+    format: &str,
+    codec: &str,
     jobs: usize,
 ) -> Result<()> {
+    let format_version = parse_txg_format(format)?;
+    let compression = parse_txg_codec(codec)?;
     let filter: Option<Vec<String>> = shards.map(|s| {
         s.split(',')
             .map(|x| x.trim().to_string())
@@ -103,13 +125,19 @@ pub fn run_pack_txg(
         }
         return Ok(());
     }
-    let report = pack_directory_to_txg(from, out, filter.as_deref(), jobs)?;
+    let opts = TxgPackOptions {
+        format_version,
+        compression,
+    };
+    let report = pack_directory_to_txg_with_opts(from, out, filter.as_deref(), jobs, opts)?;
     if report.router.is_some() {
         let _ = sync_manifest_router(out)?;
     }
     println!(
-        "Packed {} TXG shard(s) + router.txg into {} in {:.2}s ({:.2} MB total)",
+        "Packed {} TXG v{} ({:?}) shard(s) + router.txg into {} in {:.2}s ({:.2} MB total)",
         report.shards.len(),
+        format_version,
+        compression,
         out.display(),
         report.elapsed_secs,
         report.total_bytes as f64 / 1e6,
@@ -139,6 +167,82 @@ pub fn run_pack_txg(
             s.elapsed_secs,
         );
     }
+    Ok(())
+}
+
+pub fn run_repack_txg(input: &Path, out: &Path, codec: &str, jobs: usize) -> Result<()> {
+    let target_codec = parse_txg_codec(codec)?;
+    let t0 = Instant::now();
+    if input.is_file() {
+        let (in_b, out_b, _) = repack_shard_codec(input, out, target_codec)?;
+        println!(
+            "Repacked {} -> {} ({:?}) in {:.2}s ({:.2} MB -> {:.2} MB, {:.2}x)",
+            input.display(),
+            out.display(),
+            target_codec,
+            t0.elapsed().as_secs_f64(),
+            in_b as f64 / 1e6,
+            out_b as f64 / 1e6,
+            (out_b as f64) / (in_b.max(1) as f64),
+        );
+        return Ok(());
+    }
+
+    let in_shards = input.join("shards");
+    let out_shards = out.join("shards");
+    std::fs::create_dir_all(&out_shards)?;
+    let mut shard_files: Vec<std::path::PathBuf> = std::fs::read_dir(&in_shards)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("txg"))
+        .collect();
+    shard_files.sort();
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.max(1))
+        .build()?;
+    let results: Result<Vec<(String, u64, u64, u32)>> = pool.install(|| {
+        shard_files
+            .par_iter()
+            .map(|p| {
+                let fname = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("shard.txg");
+                let rel = format!("shards/{fname}");
+                let dst = out_shards.join(fname);
+                let (ib, ob, new_root_end) = repack_shard_codec(p, &dst, target_codec)?;
+                Ok((rel, ib, ob, new_root_end))
+            })
+            .collect()
+    });
+    let rows = results?;
+    let mut updated_ends = std::collections::HashMap::with_capacity(rows.len());
+    let mut total_in = 0u64;
+    let mut total_out = 0u64;
+    for (rel, ib, ob, end) in rows {
+        total_in += ib;
+        total_out += ob;
+        updated_ends.insert(rel, end);
+    }
+
+    let in_router = input.join("router.txg");
+    if in_router.exists() {
+        let (rib, rob) =
+            repack_router_codec(&in_router, &out.join("router.txg"), target_codec, &updated_ends)?;
+        total_in += rib;
+        total_out += rob;
+    }
+
+    println!(
+        "Repacked {} shard(s) + router.txg -> {} ({:?}) in {:.2}s ({:.2} MB -> {:.2} MB, {:.2}x)",
+        updated_ends.len(),
+        out.display(),
+        target_codec,
+        t0.elapsed().as_secs_f64(),
+        total_in as f64 / 1e6,
+        total_out as f64 / 1e6,
+        (total_out as f64) / (total_in.max(1) as f64),
+    );
     Ok(())
 }
 
@@ -206,7 +310,7 @@ pub fn run_txg_query(
         match mode {
             "search" => {
                 let q = query.ok_or_else(|| anyhow!("query text required for search mode"))?;
-                let resp = run_sync(cache, &wrapper, |c| step_search(&target, c, q, &opts))?;
+                let resp = search_sync(cache, &wrapper, &target, q, &opts)?;
                 Ok(serde_json::to_value(resp)?)
             }
             "verify" => {
@@ -316,7 +420,7 @@ pub fn run_txg_query(
         } else {
             p
         };
-        let fs = FileRangeSource::new(base);
+        let fs = MmapRangeSource::new(base);
         execute(&fs, &mut cache)?
     };
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;

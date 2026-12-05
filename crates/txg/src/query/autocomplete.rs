@@ -114,9 +114,9 @@ pub fn step_autocomplete(
                     f.block,
                     &mut missing,
                 )? {
-                    for r in rows {
+                    for r in rows.iter() {
                         if r.name_norm.starts_with(&norm_pref) {
-                            admin_hits.push(r);
+                            admin_hits.push(r.clone());
                         }
                     }
                 }
@@ -133,10 +133,10 @@ pub fn step_autocomplete(
                         f.block,
                         &mut missing,
                     )? {
-                        for r in rows {
+                        for r in rows.iter() {
                             if r.name_norm.starts_with(actx) {
                                 ctx_shard_mask |= 1u128 << (r.shard_idx as u32).min(127);
-                                ctx_admin_rows.push(r);
+                                ctx_admin_rows.push(r.clone());
                             }
                         }
                     }
@@ -269,8 +269,12 @@ pub fn step_autocomplete(
         }));
     }
 
+    // Fix 1-char street prefix (`"60 L"`, `"14 C"`): previously `prefix_variants` was empty for
+    // `len == 1`, causing 7/19 focused 4-char autocomplete cases to return EMPTY_RESULTS!
     let prefix_variants = if street_prefix.len() >= 2 {
         expand_autocomplete_prefix_variants(&street_prefix)
+    } else if !street_prefix.is_empty() {
+        vec![street_prefix.clone()]
     } else {
         Vec::new()
     };
@@ -292,7 +296,7 @@ pub fn step_autocomplete(
                 // Unfocused global typeahead: union shard bitmasks across all prefix variants
                 // (partial suffixes, Romance connectors) and rank candidate shards by metro
                 // density (`address_count + 4*entity_count / area`) instead of shard ID 0!
-                let mut bm = 0u128;
+                let mut bm = crate::v3::ShardSet::default();
                 let mut seen_router_blocks: HashSet<u64> = HashSet::new();
                 for vp in &prefix_variants {
                     for f in find_str_prefix_fences(&router.attr_fences, vp, 2) {
@@ -305,9 +309,9 @@ pub fn step_autocomplete(
                             f.block,
                             &mut missing,
                         )? {
-                            for r in rows {
+                            for r in rows.iter() {
                                 if prefix_variants.iter().any(|p| r.attr_norm.starts_with(p)) {
-                                    bm |= r.shard_mask;
+                                    bm.union_with(&r.shard_set);
                                 }
                             }
                         }
@@ -323,9 +327,9 @@ pub fn step_autocomplete(
                                 f.block,
                                 &mut missing,
                             )? {
-                                for r in rows {
+                                for r in rows.iter() {
                                     if r.name_norm.starts_with(ctx.as_str()) {
-                                        admin_matches.push(r);
+                                        admin_matches.push(r.clone());
                                     }
                                 }
                             }
@@ -338,8 +342,8 @@ pub fn step_autocomplete(
                 let mut chosen: Vec<usize> = Vec::new();
                 if !admin_matches.is_empty() {
                     admin_matches.sort_by(|a, b| {
-                        let a_in = bm == 0 || ((bm >> (a.shard_idx as u32).min(127)) & 1) != 0;
-                        let b_in = bm == 0 || ((bm >> (b.shard_idx as u32).min(127)) & 1) != 0;
+                        let a_in = bm.is_empty() || bm.contains(a.shard_idx);
+                        let b_in = bm.is_empty() || bm.contains(b.shard_idx);
                         b_in.cmp(&a_in)
                             .then_with(|| b.pop_q8.cmp(&a.pop_q8))
                             .then_with(|| a.name_norm.len().cmp(&b.name_norm.len()))
@@ -355,9 +359,11 @@ pub fn step_autocomplete(
                             }
                         }
                     }
-                } else if bm != 0 {
-                    let mut cand_idxs: Vec<usize> = (0..router.shards.len().min(128))
-                        .filter(|&i| ((bm >> (i as u32)) & 1) != 0)
+                } else if !bm.is_empty() {
+                    let mut cand_idxs: Vec<usize> = bm
+                        .iter()
+                        .map(|i| i as usize)
+                        .filter(|&i| i < router.shards.len())
                         .collect();
                     cand_idxs.sort_unstable_by(|&a, &b| {
                         shard_prominence(&router.shards[b])
@@ -392,7 +398,7 @@ pub fn step_autocomplete(
     }
 
     // Stage 2A: Load shard roots for all target shards in one batch.
-    let mut loaded_roots: Vec<(String, ShardRoot)> =
+    let mut loaded_roots: Vec<(String, std::sync::Arc<ShardRoot>)> =
         Vec::with_capacity(target_shards.len());
     for (sp, hint) in &target_shards {
         if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
@@ -409,10 +415,10 @@ pub fn step_autocomplete(
     // Stage 2B: Fetch ATTR prefix blocks + ADMIN_MACRO + viewport-local ENTS across target shards.
     struct ShardStage1 {
         shard_path: String,
-        root: ShardRoot,
+        root: std::sync::Arc<ShardRoot>,
         matching_attrs: Vec<AttrRow>,
         used_fallback: bool,
-        macros: Vec<TxgAdmin>,
+        macros: std::sync::Arc<Vec<TxgAdmin>>,
         viewport_ents: Vec<TxgEntity>,
     }
 
@@ -429,16 +435,16 @@ pub fn step_autocomplete(
                 if let Some(rows) =
                     cache.get_shard_attr_block(&shard_path, root.compression, f.block, &mut missing)?
                 {
-                    for r in rows {
+                    for r in rows.iter() {
                         if prefix_variants.iter().any(|p| r.norm.starts_with(p)) {
                             if let Some(ref ffp) = focus_fp {
                                 if r.footprint.overlaps(ffp) {
-                                    matching_attrs.push(r);
+                                    matching_attrs.push(r.clone());
                                 } else if fallback_attrs.len() < 32 {
-                                    fallback_attrs.push(r);
+                                    fallback_attrs.push(r.clone());
                                 }
                             } else {
-                                matching_attrs.push(r);
+                                matching_attrs.push(r.clone());
                             }
                         }
                     }
@@ -457,14 +463,44 @@ pub fn step_autocomplete(
         });
         matching_attrs.truncate(16);
 
-        let macros = cache
-            .get_shard_admin_block(
-                &shard_path,
-                root.compression,
-                root.macro_admin_block,
-                &mut missing,
-            )?
-            .unwrap_or_default();
+        let macros = if root.version >= 3
+            && !root.admin_names_block.is_empty()
+            && leading_hn.is_some()
+        {
+            cache
+                .get_shard_admin_names(
+                    &shard_path,
+                    root.compression,
+                    root.admin_names_block,
+                    &mut missing,
+                )?
+                .map(|entries| {
+                    std::sync::Arc::new(
+                        entries
+                            .iter()
+                            .map(|an| TxgAdmin {
+                                s2_cell: 0,
+                                layer: an.layer,
+                                pop_q8: an.pop_q8,
+                                lat: 0.0,
+                                lon: 0.0,
+                                name: an.name.clone(),
+                                geometry: None,
+                            })
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            cache
+                .get_shard_admin_block(
+                    &shard_path,
+                    root.compression,
+                    root.macro_admin_block,
+                    &mut missing,
+                )?
+                .unwrap_or_default()
+        };
 
         // Fast viewport-local Hilbert `ENTS` scan whenever `focus_pt` is set (BOTH leading house
         // number AND place/POI/street prefixes!): guarantees nearby streets, parks, airports, and
@@ -490,7 +526,7 @@ pub fn step_autocomplete(
                 if let Some(rows) =
                     cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
                 {
-                    for e in rows {
+                    for e in rows.iter() {
                         if leading_hn.is_some() {
                             if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
                                 continue;
@@ -521,7 +557,7 @@ pub fn step_autocomplete(
                                             .is_some_and(|nd| nd.starts_with(np)))
                             });
                         if ok {
-                            viewport_ents.push(e);
+                            viewport_ents.push(e.clone());
                         }
                     }
                 }
@@ -544,8 +580,8 @@ pub fn step_autocomplete(
     // Stage 2C: Collect postings -> ENTS blocks across all target shards.
     struct ShardStage2 {
         shard_path: String,
-        root: ShardRoot,
-        macros: Vec<TxgAdmin>,
+        root: std::sync::Arc<ShardRoot>,
+        macros: std::sync::Arc<Vec<TxgAdmin>>,
         ents: Vec<TxgEntity>,
     }
     let mut stage2_hids: Vec<(ShardStage1, Vec<u32>)> = Vec::with_capacity(stage1.len());
@@ -591,7 +627,7 @@ pub fn step_autocomplete(
                             pb.block,
                             &mut missing,
                         )? {
-                            for (c, hid) in pairs {
+                            for &(c, hid) in pairs.iter() {
                                 if focus_ranges
                                     .as_ref()
                                     .is_none_or(|fr| cell_overlaps_ranges(c, fr))
@@ -599,6 +635,40 @@ pub fn step_autocomplete(
                                     cand_hids.push(hid);
                                     if cand_hids.len() >= 48 {
                                         break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                AttrPostings::SpilledPages(pages) => {
+                    let mut chunks = 0usize;
+                    for p in pages {
+                        if let Some(ref fr) = focus_ranges {
+                            if !block_overlaps_ranges(p.first_s2_cell, p.last_s2_cell, fr) {
+                                continue;
+                            }
+                        }
+                        chunks += 1;
+                        if chunks > 2 {
+                            break;
+                        }
+                        if let Some(lists) = cache.get_shard_post_page(
+                            &s1.shard_path,
+                            s1.root.compression,
+                            p.page,
+                            &mut missing,
+                        )? {
+                            if let Some(pairs) = lists.get(p.sub_idx as usize) {
+                                for &(c, hid) in pairs {
+                                    if focus_ranges
+                                        .as_ref()
+                                        .is_none_or(|fr| cell_overlaps_ranges(c, fr))
+                                    {
+                                        cand_hids.push(hid);
+                                        if cand_hids.len() >= 48 {
+                                            break;
+                                        }
                                     }
                                 }
                             }
@@ -629,9 +699,9 @@ pub fn step_autocomplete(
                         ef,
                         &mut missing,
                     )? {
-                        for e in rows {
+                        for e in rows.iter() {
                             if cand_hids.binary_search(&e.hilbert_id).is_ok() {
-                                ents.push(e);
+                                ents.push(e.clone());
                             }
                         }
                     }
@@ -671,9 +741,9 @@ pub fn step_autocomplete(
     }
 
     // Stage 2D: Fetch ADDR blocks + local ADMIN blocks across all target shards.
+    type ShardStage3 = (ShardStage2, HashMap<u32, Vec<TxgAddr>>, Vec<TxgAdmin>);
     let hn_key_opt = leading_hn.as_deref().map(hn_sort_key);
-    let mut stage3: Vec<(ShardStage2, HashMap<u32, Vec<TxgAddr>>, Vec<TxgAdmin>)> =
-        Vec::with_capacity(stage2.len());
+    let mut stage3: Vec<ShardStage3> = Vec::with_capacity(stage2.len());
     for s2 in stage2 {
         let mut addr_map: HashMap<u32, Vec<TxgAddr>> = HashMap::new();
         let mut locals: Vec<TxgAdmin> = Vec::new();
@@ -692,9 +762,9 @@ pub fn step_autocomplete(
                         af.block,
                         &mut missing,
                     )? {
-                        for a in rows {
+                        for a in rows.iter() {
                             if a.street_hilbert_id == e.hilbert_id {
-                                rows_out.push(a);
+                                rows_out.push(a.clone());
                             }
                         }
                     }
@@ -715,7 +785,7 @@ pub fn step_autocomplete(
                             af.block,
                             &mut missing,
                         )? {
-                            locals.extend(rows);
+                            locals.extend(rows.iter().cloned());
                         }
                     }
                 }

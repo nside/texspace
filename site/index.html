@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Serverless Planet-Scale Geocoding</title>
-  <meta name="description" content="Serverless planet-scale geocoding in Rust and WebAssembly. Query 450M global rooftops directly from 9.2 GB of static files in the browser, Cloudflare Workers, offline mobile, or local disk — no servers, no Postgres or Elasticsearch, no per-request fees." />
+  <title>texspace — Serverless Global Geocoding From 9.2 GB of Static Files</title>
+  <meta name="description" content="Open-source Rust and WebAssembly geocoder. Query 450M global addresses from 9.2 GB of static files over HTTP Range or local mmap — 95.7% / 94.5% Top-1 on 440 blind global civic addresses, MIT license, $0 per request." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -12,17 +12,21 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — Serverless Planet-Scale Geocoding" />
-  <meta property="og:description" content="Query 450M global rooftops directly from 9.2 GB of static files — in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. Zero servers, zero per-request fees." />
+  <meta property="og:title" content="texspace — Serverless Global Geocoding From 9.2 GB of Static Files" />
+  <meta property="og:description" content="Query 450M global addresses from 9.2 GB of static files in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. MIT license, $0 per request." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
+  <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
+  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=26" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=11" />
+  <link rel="stylesheet" href="./assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
 <body>
@@ -32,42 +36,49 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.7.1 &middot; 128 shards</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.8.0 &middot; MIT &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
-        <a href="/docs">Docs</a>
-        <a href="#use-cases">Use Cases</a>
         <a href="#benchmarks">Benchmarks</a>
-        <a href="/checkout">Checkout UI</a>
-        <a href="/batch">Batch CSV</a>
+        <a href="#cost-terms">Cost &amp; Terms</a>
+        <a href="#use-cases">Prototypes</a>
+        <a href="#architecture">How It Works</a>
+        <a href="/docs">Docs</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
 
       <div class="header-actions">
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
-        <a href="/demo" class="btn btn-primary btn-sm">Full Map Demo &rarr;</a>
+        <a href="/demo" class="btn btn-primary btn-sm">Map Demo &rarr;</a>
       </div>
     </div>
   </header>
 
   <main>
-    <!-- HERO: ARCHITECTURAL SPLIT + LIVE INTERACTIVE MAPLIBRE WORKBENCH -->
+    <!-- HERO: DIRECT TECHNICAL FACT + LIVE IN-BROWSER HTTP-RANGE WORKBENCH -->
     <section class="hero">
       <div class="wrap hero-wrap">
       <div class="hero-split">
-        <!-- Left column: Concise pitch + Install + Live API Controls & JSON -->
+        <!-- Left column: Plain pitch + Install + Live Workbench -->
         <div class="hero-left">
           <div class="hero-intro">
-            <h1>Serverless planet-scale geocoding.</h1>
+            <div class="hero-eyebrow mono">MIT License &middot; Rust + WebAssembly &middot; 450M global rooftops</div>
+            <h1>Serverless global geocoding from 9.2&nbsp;GB of static files.</h1>
             <p class="lead">
-              Query 450M global rooftops directly from 9.2 GB of static files &mdash; in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. No servers, no Postgres or Elasticsearch, no per-request fees.
+              Forward search, reverse geocoding, autocomplete, verification, timezones, and point-in-polygon joins directly from S3/R2 over HTTP Range requests &mdash; or memory-mapped on local disk. No Postgres, no Elasticsearch, no <code>libpostal</code>, no per-request fees.
             </p>
 
             <div class="cmd-bar mono">
               <span class="prompt">$</span>
               <code id="hero-install-cmd">npm install texspace</code>
               <button class="copy-btn" data-copy="#hero-install-cmd">Copy</button>
+            </div>
+
+            <div class="hero-subline mono">
+              <span>or <code>cargo install texspace</code></span>
+              <span>394 KiB brotli WASM</span>
+              <a href="#benchmarks">Read the evals &darr;</a>
             </div>
           </div>
 
@@ -96,11 +107,11 @@
           </div>
         </div>
 
-        <!-- Right column: Real live interactive MapLibre GL vector/raster map -->
+        <!-- Right column: Real live interactive MapLibre GL map -->
         <div class="hero-map-pane">
           <div id="hero-map" class="hero-map" aria-label="Interactive live geocoding map — click anywhere to reverse geocode"></div>
           <div class="map-overlay-top mono">
-            <span id="map-hint">Click map to reverse-geocode &amp; inspect timezone</span>
+            <span id="map-hint">Live in your browser &mdash; open DevTools Network to inspect raw HTTP 206 byte ranges</span>
             <a id="pg-open-demo" href="/demo?q=10%20Downing%20Street%2C%20London">Full demo &nearr;</a>
           </div>
           <div class="map-overlay-bottom mono">
@@ -113,181 +124,50 @@
       </div>
     </section>
 
-    <!-- 01 USE CASES & LIVE PROTOTYPES -->
-    <section id="use-cases" class="section">
+    <!-- MEASURED FACTS STRIP -->
+    <section class="fact-strip" aria-label="Verified benchmark and footprint facts">
+      <div class="wrap">
+        <div class="fact-grid">
+          <div class="fact-cell">
+            <div class="fact-val mono">95.7% <span class="fact-unit">/ 94.5%</span></div>
+            <div class="fact-label">Blind 9-country address Top-1</div>
+            <div class="fact-note">SQLite / 9.2 GB .txg on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6%, HERE 90.9%, Mapbox 87.5%.</div>
+          </div>
+          <div class="fact-cell">
+            <div class="fact-val mono">9.2 GB <span class="fact-unit">static</span></div>
+            <div class="fact-label">Whole world on S3 or R2</div>
+            <div class="fact-note">128 Hilbert-clustered shards (~$0.14/mo R2 storage). Browser/edge HTTP 206 Range; 1 RTT / 25.5 KB p50 reverse in TXG v3.</div>
+          </div>
+          <div class="fact-cell">
+            <div class="fact-val mono">8.1 ms <span class="fact-unit">&middot; 510 QPS</span></div>
+            <div class="fact-label">Local mmap throughput</div>
+            <div class="fact-note">Zero-SQLite mmap .txg v2 p50 and all-core batch QPS on 440 queries (TXG v3 LZ4: 7.9 ms / 544 QPS, 2.1 ms warm reverse).</div>
+          </div>
+          <div class="fact-cell">
+            <div class="fact-val mono">$0 <span class="fact-unit">/ 1M lookups</span></div>
+            <div class="fact-label">Permanent storage allowed</div>
+            <div class="fact-note">MIT code + OSMF Geocoding Guideline. Store coordinates in your own database; customer addresses never leave client/VPC.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 BENCHMARKS & HONEST TRADEOFFS -->
+    <section id="benchmarks" class="section">
       <div class="wrap">
         <div class="sec-head">
           <span class="sec-idx mono">01</span>
           <div>
-            <h2>What you can build (with live working prototypes)</h2>
+            <h2>Evaluations &amp; honest tradeoffs</h2>
             <p>
-              Replace billed geocoding APIs, PostGIS boundary servers, and online-only mobile SDKs with one open-source MIT engine. Every use case below runs live in your browser with zero API keys.
-            </p>
-          </div>
-        </div>
-
-        <div class="home-uc-grid">
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/checkout-autocomplete">
-              <span class="home-uc-tag">E-Commerce &amp; Forms</span>
-              <h3>Checkout &amp; Address Verification</h3>
-              <p>Drop-in HTML/React autocomplete with sibling form autofill, unit extraction, and rooftop deliverability checks.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: Google Places, Smarty</span>
-              <a class="home-uc-proto" href="/checkout">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/store-locators">
-              <span class="home-uc-tag">Retail &amp; Logistics</span>
-              <h3>Store Locators &amp; Nearby Search</h3>
-              <p>Mount your own private stores, warehouses, or EV chargers in RAM or S3 and query distances without Algolia or PostGIS.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: Algolia Geo, PostGIS</span>
-              <a class="home-uc-proto" href="/locator">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/interactive-maps">
-              <span class="home-uc-tag">Maps &amp; Visualization</span>
-              <h3>Interactive Maps &amp; Search</h3>
-              <p>Add a viewport-biased search bar and click-to-reverse geocoding to MapLibre GL JS in 3 lines for $0/mo.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: Mapbox Search JS</span>
-              <a class="home-uc-proto" href="https://nside.github.io/texspace/" target="_blank" rel="noopener">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/territory-enrichment">
-              <span class="home-uc-tag">Territories &amp; Risk</span>
-              <h3>Territory &amp; Data Enrichment</h3>
-              <p>Check delivery zones, sales territories, flood maps, states, and IANA timezones in one call &mdash; zero PostGIS servers.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: PostGIS PIP, Carto</span>
-              <a class="home-uc-proto" href="/enrich">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/batch-and-analytics">
-              <span class="home-uc-tag">Data Engineering &amp; Privacy</span>
-              <h3>Private Batch CSV &amp; DuckDB SQL</h3>
-              <p>Geocode sensitive CSVs in-browser (0 rows uploaded) or run vectorized offline DuckDB SQL with permanent MIT storage.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: ToS-restricted batch APIs</span>
-              <a class="home-uc-proto" href="/batch">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card">
-            <a class="home-uc-main" href="/docs/ai-agents-mcp">
-              <span class="home-uc-tag">AI &amp; Tool Use</span>
-              <h3>AI Agents &amp; MCP Tools</h3>
-              <p>Ground Claude, Cursor, or LLM workflows with 9 local MCP tools, conflict guardrails, and ~70% smaller compact JSON.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">Replaces: Hallucinated coords</span>
-              <a class="home-uc-proto" href="/agents">Live prototype &nearr;</a>
-            </div>
-          </div>
-
-          <div class="home-uc-card home-uc-wide">
-            <a class="home-uc-main" href="/docs/offline-mobile">
-              <span class="home-uc-tag">Mobile &amp; Air-Gapped Field Ops</span>
-              <h3>Offline Mobile Apps (iOS Swift, Android Kotlin &amp; 949 KB Air-Gapped Web)</h3>
-              <p>Ship 5&ndash;35 MB downloadable metro packs (~10 MB RAM) for delivery drivers, aviation, and offline apps &mdash; test 85,142 San Francisco rooftops completely offline right in your browser.</p>
-            </a>
-            <div class="home-uc-foot">
-              <span class="home-uc-replaces">51 global metro packs ready to download</span>
-              <a class="home-uc-proto" href="/offline">Try 100% Offline Prototype &nearr;</a>
-            </div>
-          </div>
-        </div>
-
-        <div class="home-uc-trust-bar">
-          <span><strong>Evaluating for production or legal sign-off?</strong> Compare Google Maps, HERE, Mapbox, Pelias &amp; Nominatim, review MIT/ODbL permanent storage rules &amp; HIPAA/GDPR privacy proof, or copy 3-minute migration recipes.</span>
-          <a class="inline-link mono" href="/docs/migrating-and-trust">Migration, Comparisons &amp; Trust FAQ &rarr;</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 02 ARCHITECTURE -->
-    <section id="architecture" class="section">
-      <div class="wrap">
-        <div class="sec-head">
-          <span class="sec-idx mono">02</span>
-          <div>
-            <h2>Spatial-first architecture</h2>
-            <p>
-              Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) label tokens into fields before checking geography, so swapped fields or a wrong city misroute queries. <code>texspace</code> intersects S2 spatial footprints first.
-            </p>
-          </div>
-        </div>
-
-        <pre class="pipeline-box mono" aria-label="Query execution pipeline">query
-  &rarr; normalize text, extract sub-premise / PO box, fast-path WGS84 coords &amp; Plus Codes
-  &rarr; router.db: RoaringBitmap postings narrow 128 global shards to 1&ndash;2 shards (&lt;0.4 ms)
-  &rarr; per-shard subsequence mapping + in-RAM S2 CellUnion galloping intersection
-  &rarr; 4-tier lookup: parcel polygon &rarr; rooftop &rarr; building-snapped &rarr; street interpolation
-  &rarr; compiled depth-3 GBDT ranker + Platt confidence calibration + conflict diagnostics</pre>
-
-        <div class="spec-grid">
-          <div class="spec-cell">
-            <div class="spec-num mono">01.1</div>
-            <h3>S2 CellUnion joins</h3>
-            <p>
-              Entities and attributes are indexed as S2 cell coverings in SQLite <code>WITHOUT ROWID</code> tables with Hilbert-ordered keys. Intersecting spans in RAM verifies physical co-location before scoring.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">01.2</div>
-            <h3>Mmap SQLite + zero-downtime reload</h3>
-            <p>
-              Shards are immutable read-only <code>mmap</code> files (<code>core.db</code>, optional <code>buildings.db</code> and <code>parcels.db</code>). <code>--osm-sync minute</code> streams official OSM diffs into <code>osm_delta.db</code>, and <code>SIGHUP</code> / file-watch hot-reloads updated shards after <code>texspace update</code> with zero downtime.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">01.3</div>
-            <h3>Deterministic romanization &amp; verification</h3>
-            <p>
-              Chinese Pinyin, Japanese Hepburn Kana, Korean Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliterate offline, while <code>/v1/verify</code> and checkout <code>/v1/autocomplete</code> return deliverability grades, postal lines, structured components, correction flags, and highlight spans.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">01.4</div>
-            <h3>Origin-IP proximity, GeoIP &amp; Timezone</h3>
-            <p>
-              Sibling <code>geoip.db</code> (DB-IP City Lite + IPtoASN) and 16 MB <code>tz.db</code> (444 IANA zones + RFC 8536 TZif v2/v3 rules) sort ambiguous queries by caller IP proximity by default (configurable via <code>--no-ip-focus</code> or <code>focus.ip=off|&lt;ip&gt;</code>) and evaluate DST/local times offline.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 03 BENCHMARKS & FOOTPRINT -->
-    <section id="benchmarks" class="section">
-      <div class="wrap">
-        <div class="sec-head">
-          <span class="sec-idx mono">03</span>
-          <div>
-            <h2>Benchmarks &amp; resource footprint</h2>
-            <p>
-              Measured across 7 independent global benchmark suites &mdash; starting with our 440-query, 9-country civic holdout sourced exclusively from municipal and national open-data portals (zero Overture, OSM, or OpenAddresses sampling; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">unified scorecard &amp; scripts</a>).
+              Every query file and scoring script lives in <a class="inline-link" href="https://github.com/nside/texspace/tree/main/eval" target="_blank" rel="noopener"><code>eval/</code></a> so you can re-run or audit every row locally. Our primary address benchmark samples 440 addresses across 9 countries and 5 continents exclusively from independent municipal and national open-data portals (zero Overture, OSM, or OpenAddresses records; zero country bias).
             </p>
           </div>
         </div>
 
         <div class="table-wrap">
           <div class="table-bar mono">
-            <span>ACCURACY &amp; CALIBRATION &mdash; 440 THIRD-PARTY CIVIC ADDRESSES (US, UK, CA, AU, FR, NL, ES, BR, TW)</span>
+            <span>THIRD-PARTY GLOBAL CIVIC ADDRESSES &mdash; 440 QUERIES (US, UK, CA, AU, FR, NL, ES, BR, TW)</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
@@ -305,21 +185,21 @@
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace</strong> <span class="muted">($0, offline)</span></td>
+                  <td><strong>texspace (SQLite)</strong> <span class="muted">($0, self-hosted)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>95.5%</strong><span class="bar"><i style="width:95.5%"></i></span></div>
+                    <div class="bar-cell"><strong>95.7%</strong><span class="bar"><i style="width:95.7%"></i></span></div>
                   </td>
                   <td class="num"><strong>96.6%</strong></td>
-                  <td class="num"><strong>13.6 m</strong></td>
+                  <td class="num"><strong>13.4 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>45.2%</strong><span class="bar"><i style="width:90.4%"></i></span></div>
+                    <div class="bar-cell"><strong>45.5%</strong><span class="bar"><i style="width:91.0%"></i></span></div>
                   </td>
-                  <td class="num"><strong>0.017</strong></td>
-                  <td class="num"><strong>18.6 ms</strong></td>
-                  <td class="num muted">baseline (#1)</td>
+                  <td class="num"><strong>0.018</strong></td>
+                  <td class="num"><strong>18.4 ms</strong></td>
+                  <td class="num muted">baseline</td>
                 </tr>
                 <tr>
-                  <td>ArcGIS <span class="muted">($40&ndash;$500/1M)</span></td>
+                  <td>ArcGIS World <span class="muted">($40&ndash;$500/1M)</span></td>
                   <td class="num">
                     <div class="bar-cell">95.0%<span class="bar dim"><i style="width:95.0%"></i></span></div>
                   </td>
@@ -330,10 +210,10 @@
                   </td>
                   <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num muted">+0.5 pp (tie)</td>
+                  <td class="num muted">+0.7 pp (stat. tie)</td>
                 </tr>
                 <tr class="row-hi">
-                  <td><strong>texspace TXG v2</strong> <span class="muted">(9.2 GB CDN, $0)</span></td>
+                  <td><strong>texspace (.txg)</strong> <span class="muted">(9.2 GB static, $0)</span></td>
                   <td class="num">
                     <div class="bar-cell"><strong>94.5%</strong><span class="bar"><i style="width:94.5%"></i></span></div>
                   </td>
@@ -343,8 +223,8 @@
                     <div class="bar-cell"><strong>43.6%</strong><span class="bar"><i style="width:87.2%"></i></span></div>
                   </td>
                   <td class="num"><strong>0.038</strong></td>
-                  <td class="num"><strong>32.3 ms</strong> <span class="muted">(4 RTTs)</span></td>
-                  <td class="num hi-text">0 servers &middot; 255 KB</td>
+                  <td class="num"><strong>8.1 ms</strong> <span class="muted">(mmap)</span></td>
+                  <td class="num hi-text">3&ndash;4 RTTs over CDN</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -358,7 +238,7 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+1.9 pp (15 vs 7)</td>
+                  <td class="num hi-text">+2.1 pp (15 vs 6, p = 0.078)</td>
                 </tr>
                 <tr>
                   <td>HERE v7 <span class="muted">($830/1M)</span></td>
@@ -372,7 +252,7 @@
                   </td>
                   <td class="num">0.050</td>
                   <td class="num">173.3 ms</td>
-                  <td class="num hi-text">+4.6 pp (p = 0.0012)</td>
+                  <td class="num hi-text">+4.8 pp (p = 5.1e-4)</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -386,10 +266,10 @@
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+8.0 pp (p &lt; 1e-7)</td>
+                  <td class="num hi-text">+8.2 pp (p = 1.7e-8)</td>
                 </tr>
                 <tr>
-                  <td>Geocode Earth <span class="muted">($500/1M)</span></td>
+                  <td>Pelias / Geocode Earth <span class="muted">($500/1M)</span></td>
                   <td class="num">
                     <div class="bar-cell">76.6%<span class="bar dim"><i style="width:76.6%"></i></span></div>
                   </td>
@@ -400,10 +280,10 @@
                   </td>
                   <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+18.9 pp (p &lt; 1e-19)</td>
+                  <td class="num hi-text">+19.1 pp (p = 5.9e-21)</td>
                 </tr>
                 <tr>
-                  <td>Photon <span class="muted">(OSM)</span></td>
+                  <td>Photon <span class="muted">(OSM / OpenSearch)</span></td>
                   <td class="num">
                     <div class="bar-cell">63.2%<span class="bar dim"><i style="width:63.2%"></i></span></div>
                   </td>
@@ -414,50 +294,59 @@
                   </td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">813.5 ms</td>
-                  <td class="num hi-text">+32.3 pp (p &lt; 1e-35)</td>
+                  <td class="num hi-text">+32.5 pp (p = 8.0e-37)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
-            <strong>MESSY STREETS (ACM SIGSPATIAL &rsquo;26, 1,000 Paper Table 4 verbatim web addresses):</strong> Self-hosted <code>texspace</code> scores <strong>76.5% GH6</strong> (<code>95.5%</code> GH4, <code>99.6%</code> GH1, <code>36.6 m</code> median), and serverless <strong>9.2 GB TXG v2</strong> scores <strong>72.3% GH6</strong> &mdash; both outperforming OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) (<a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/messy_streets_report.md" target="_blank" rel="noopener">SQLite report</a> &middot; <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">Full 7-suite scorecard</a>).<br />
-            <strong>Tradeoffs:</strong> Commercial APIs retain deeper long-tail business/POI catalogs (commercial venues), and rooftop density tracks upstream open address and OSM coverage per country. All evaluation queries and scoring scripts live in <code>eval/</code>.
+            <strong>TXG v3 (preview, 17 holdout shards covering all 440 queries):</strong> Matches TXG v2 Top-1 at <strong>94.5%</strong> while cutting median error to <strong>14.5 m</strong> (<code>0</code> misses), cutting HTTP Range traffic by <strong>-37% p50 / -52% p95 bytes</strong>, reaching <strong>1 RTT / 25.5 KB p50</strong> on reverse (<code>6.3 m</code> med, <code>100%</code> &le;150 m on 100 addr pts + <code>7/7</code> landmarks), and running at <strong>7.9 ms p50 / 544 QPS</strong> (<code>2.1 ms</code> warm reverse) on local LZ4 <code>mmap</code>.
           </div>
         </div>
 
-        <div class="table-wrap" style="margin-top: 28px;">
+        <div class="table-wrap" style="margin-top: 24px;">
           <div class="table-bar mono">
-            <span>CROSS-SUITE COMPETITOR SCORECARD &mdash; REVERSE, AUTOCOMPLETE, NON-ADDRESS, LOCAL FOCUS &amp; NEARBY</span>
+            <span>7 ADDITIONAL BENCHMARK SUITES (8 TOTAL) &mdash; MIXED HOLDOUT, MESSY WEB, POIS, REVERSE, AUTOCOMPLETE, LOCAL FOCUS &amp; NEARBY</span>
           </div>
           <div class="table-scroll">
-            <table class="data-table">
+            <table class="data-table compact">
               <thead>
                 <tr>
                   <th>Benchmark Suite</th>
-                  <th class="num">texspace (SQLite)</th>
-                  <th class="num">texspace (TXG v2)</th>
-                  <th class="num">Google Maps</th>
+                  <th class="num">texspace<br /><span class="muted">(SQLite)</span></th>
+                  <th class="num">texspace<br /><span class="muted">(.txg v2)</span></th>
+                  <th class="num">Google<br /><span class="muted">Maps</span></th>
                   <th class="num">ArcGIS</th>
                   <th class="num">HERE v7</th>
-                  <th class="num">Mapbox v6</th>
+                  <th class="num">Mapbox<br /><span class="muted">v6</span></th>
                   <th class="num">Pelias</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>Global Blind Holdout</strong> <span class="muted">(440 mixed, Top-1)</span></td>
-                  <td class="num hi-text"><strong>98.2%</strong></td>
-                  <td class="num hi-text"><strong>97.0%</strong></td>
-                  <td class="num">92.5%</td>
-                  <td class="num">91.6%</td>
-                  <td class="num">84.3%</td>
-                  <td class="num">85.9%</td>
+                  <td><strong>Global Blind Holdout</strong><span class="suite-sub">440 mixed / 30 unmatchable FPR</span></td>
+                  <td class="num hi-text"><strong>98.2%</strong> <span class="muted">(0%)</span></td>
+                  <td class="num hi-text"><strong>97.0%</strong> <span class="muted">(0%)</span></td>
+                  <td class="num">92.5% <span class="muted">(0%)</span></td>
+                  <td class="num">91.6% <span class="muted">(30%)</span></td>
+                  <td class="num">84.3% <span class="muted">(0%)</span></td>
+                  <td class="num">85.9% <span class="muted">(6.7%)</span></td>
                   <td class="num muted">&mdash;</td>
                 </tr>
                 <tr>
-                  <td><strong>Non-Address Holdout</strong> <span class="muted">(319 POIs/airports/intersections)</span></td>
-                  <td class="num hi-text"><strong>79.3%</strong></td>
-                  <td class="num"><strong>76.8%</strong></td>
+                  <td><strong>MESSY STREETS Gold</strong><span class="suite-sub">1,000 web strings, GH6 &plusmn;0.6 km</span></td>
+                  <td class="num"><strong>76.5%</strong></td>
+                  <td class="num"><strong>74.1%</strong></td>
+                  <td class="num">88.3%</td>
+                  <td class="num">85.3%</td>
+                  <td class="num">85.1%</td>
+                  <td class="num">81.0%</td>
+                  <td class="num">67.8%</td>
+                </tr>
+                <tr>
+                  <td><strong>Non-Address Holdout</strong><span class="suite-sub">319 POIs, airports &amp; intersections</span></td>
+                  <td class="num"><strong>79.6%</strong></td>
+                  <td class="num"><strong>77.1%</strong></td>
                   <td class="num">85.3%</td>
                   <td class="num">77.4%</td>
                   <td class="num">66.8%</td>
@@ -465,7 +354,7 @@
                   <td class="num">60.2%</td>
                 </tr>
                 <tr>
-                  <td><strong>Global Reverse Geocoding</strong> <span class="muted">(120 pts, &le;150 m / med)</span></td>
+                  <td><strong>Global Reverse</strong><span class="suite-sub">120 pts, &le;150 m / median err</span></td>
                   <td class="num hi-text"><strong>100% / 3.3 m</strong></td>
                   <td class="num"><strong>99.2% / 8.5 m</strong></td>
                   <td class="num">100% / 10.0 m</td>
@@ -475,9 +364,9 @@
                   <td class="num">99.2% / 2.6 m</td>
                 </tr>
                 <tr>
-                  <td><strong>Focused Autocomplete</strong> <span class="muted">(8 / 12 chars, Top-5)</span></td>
+                  <td><strong>Focused Autocomplete</strong><span class="suite-sub">8 / 12 chars, Top-5 recall</span></td>
                   <td class="num hi-text"><strong>93.0% / 94.7%</strong></td>
-                  <td class="num hi-text"><strong>87.7% / 96.5%</strong></td>
+                  <td class="num hi-text"><strong>89.5% / 96.5%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">21.1% / 57.9%</td>
                   <td class="num">91.2% / 96.5%</td>
@@ -485,7 +374,7 @@
                   <td class="num">91.2% / 93.0%</td>
                 </tr>
                 <tr>
-                  <td><strong>Unfocused Autocomplete</strong> <span class="muted">(12 chars, Top-5)</span></td>
+                  <td><strong>Unfocused Autocomplete</strong><span class="suite-sub">12 chars, Top-5 recall</span></td>
                   <td class="num"><strong>54.4%</strong></td>
                   <td class="num hi-text"><strong>57.9%</strong></td>
                   <td class="num muted">&mdash;</td>
@@ -495,7 +384,7 @@
                   <td class="num">52.6%</td>
                 </tr>
                 <tr>
-                  <td><strong>Viewport-Focused Local</strong> <span class="muted">(84 streets/homonyms/chains)</span></td>
+                  <td><strong>Viewport-Focused Local</strong><span class="suite-sub">84 streets, homonyms &amp; chains</span></td>
                   <td class="num hi-text"><strong>94.0%</strong></td>
                   <td class="num"><strong>91.7%</strong></td>
                   <td class="num">63.1%</td>
@@ -505,8 +394,8 @@
                   <td class="num muted">&mdash;</td>
                 </tr>
                 <tr>
-                  <td><strong>Nearby Search</strong> <span class="muted">(18 cases, Recall@15 / Radius)</span></td>
-                  <td class="num hi-text"><strong>39.2% / 100%</strong></td>
+                  <td><strong>Nearby Search</strong><span class="suite-sub">18 cases, Recall@15 / Radius</span></td>
+                  <td class="num hi-text"><strong>39.7% / 100%</strong></td>
                   <td class="num"><strong>27.0% / 100%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">24.5% / 100%</td>
@@ -518,39 +407,325 @@
             </table>
           </div>
           <div class="table-foot">
-            Non-address highlights (<code>texspace</code> SQLite): <strong>100.0%</strong> neighborhoods/admin (ties Google &amp; HERE), <strong>98.0%</strong> street intersections (beats Google <code>96.0%</code> &amp; HERE <code>78.0%</code>), <strong>95.0%</strong> IATA airports, and <strong>10.0%</strong> unmatchable hallucination FPR (vs. HERE <code>27.5%</code>, Pelias <code>47.5%</code>, ArcGIS <code>62.5%</code>). <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">View full scorecard &rarr;</a>
+            <strong>Additional verified invariants:</strong> <code>100.0%</code> IANA timezone edge cases (<code>34/34</code>) and <code>zoneinfo</code> winter+summer DST parity (<code>228/228</code>); <code>100.0%</code> <code>world_countries</code> (<code>109/109</code>) and <code>us_states</code> (<code>27/27</code>) static polygon joins; <code>100.0%</code> private <code>TXGO</code> overlay nearby recall (<code>40/40</code>, 0 order/radius violations); <code>100.0%</code> neighborhoods &amp; <code>98.0%</code> street intersections on Non-Address Holdout. <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">Full scorecard &amp; reproduction scripts &rarr;</a>
           </div>
         </div>
 
-        <div class="table-wrap" style="margin-top: 28px;">
+        <div class="tradeoff-grid">
+          <div class="tradeoff-card">
+            <div class="tradeoff-head pro mono">Where texspace works well</div>
+            <ul class="tradeoff-list">
+              <li><strong>Civic &amp; delivery addresses:</strong> Matches ArcGIS and outperforms Google Maps, HERE, Mapbox, and Pelias on our 9-country blind rooftop holdout with tight confidence calibration (ECE <code>0.018</code>).</li>
+              <li><strong>Checkout autofill, reverse &amp; enrichment:</strong> Ties HERE on 12-char autocomplete (<code>96.5%</code>), hits <code>3.3 m</code> reverse median (<code>5.0 ms</code> SQLite p50), and bundles timezone + custom GeoJSON polygon joins in the same call.</li>
+              <li><strong>Private data &amp; warehouse batch:</strong> Geocode sensitive CSVs or DuckDB tables at <code>510&ndash;544 QPS</code> locally or zero-upload in-browser without violating geocoder storage clauses.</li>
+              <li><strong>Predictable hosting:</strong> <code>9.2 GB</code> static files on R2/S3 or a single 4&ndash;16 GB VPS instead of 64&ndash;128 GB Postgres/Elasticsearch clusters.</li>
+            </ul>
+          </div>
+          <div class="tradeoff-card">
+            <div class="tradeoff-head con mono">Where commercial APIs still lead</div>
+            <ul class="tradeoff-list">
+              <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> scores <code>10.5%</code> (TXG <code>15.8%</code>) vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, reviews, and live hours.</li>
+              <li><strong>Noisy scraped web strings (MESSY STREETS):</strong> <code>texspace</code> beats OpenCage (<code>68.2%</code>), Pelias (<code>67.8%</code>), Photon (<code>62.8%</code>), and Nominatim (<code>55.6%</code>) at <code>76.5%</code> / <code>74.1%</code> GH6, but trails Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>).</li>
+              <li><strong>Regional rooftop gaps:</strong> Rooftop density follows upstream OSM, Overture, and open civic registries &mdash; dense in North America, Western Europe, Australia, Brazil, and Taiwan; sparser where no open address registry exists (custom overlays can fill local gaps).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 COST, PRIVACY & STORAGE TERMS -->
+    <section id="cost-terms" class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-idx mono">02</span>
+          <div>
+            <h2>Cost, privacy &amp; permanent storage</h2>
+            <p>
+              Published list prices and Terms of Service constraints for common geocoding stacks. Figures reflect standard public pricing tiers as of 2026 without custom enterprise volume discounts.
+            </p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
           <div class="table-bar mono">
-            <span>PLANET DEPLOYMENT FOOTPRINT &mdash; SERVERLESS CDN VS. SELF-HOSTED</span>
+            <span>UNIT ECONOMICS &amp; DATA RIGHTS AT 1M AND 10M LOOKUPS / MONTH</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Engine</th>
-                  <th>Server RAM</th>
-                  <th>Planet Storage</th>
-                  <th>Setup</th>
-                  <th>Runtime stack</th>
+                  <th>Stack</th>
+                  <th class="num">1M req/mo</th>
+                  <th class="num">10M req/mo</th>
+                  <th>Permanent DB storage?</th>
+                  <th>Addresses sent to 3rd party?</th>
+                  <th>Infrastructure</th>
                 </tr>
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace (serverless)</strong></td>
-                  <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>9.2 GB</strong> <span class="muted">(static R2 / S3)</span></td>
-                  <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
-                  <td>Static CDN + HTTP 206 Range (WASM / JS / Rust)</td>
+                  <td><strong>texspace (.txg static)</strong></td>
+                  <td class="num hi-text"><strong>~$0.14/mo</strong></td>
+                  <td class="num hi-text"><strong>~$0.14&ndash;$14/mo</strong></td>
+                  <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
+                  <td><strong>No</strong> <span class="muted">(anonymous byte ranges)</span></td>
+                  <td>9.2 GB on R2/S3, 0 servers</td>
                 </tr>
                 <tr class="row-hi">
                   <td><strong>texspace (self-hosted)</strong></td>
+                  <td class="num hi-text"><strong>~$15&ndash;$30/mo</strong></td>
+                  <td class="num hi-text"><strong>~$30/mo</strong></td>
+                  <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
+                  <td><strong>No</strong> <span class="muted">(inside your VPC)</span></td>
+                  <td>1 Rust binary, 4&ndash;16 GB RAM</td>
+                </tr>
+                <tr>
+                  <td>Google Maps Geocoding</td>
+                  <td class="num">$5,000/mo</td>
+                  <td class="num">$50,000/mo</td>
+                  <td>Restricted <span class="muted">(&sect;3.2.3(a))</span></td>
+                  <td>Yes</td>
+                  <td>Managed API</td>
+                </tr>
+                <tr>
+                  <td>HERE v7</td>
+                  <td class="num">$830/mo</td>
+                  <td class="num">$8,300/mo</td>
+                  <td>Enterprise tier only</td>
+                  <td>Yes</td>
+                  <td>Managed API</td>
+                </tr>
+                <tr>
+                  <td>Mapbox v6</td>
+                  <td class="num">$750&ndash;$5k/mo</td>
+                  <td class="num">$7.5k&ndash;$50k/mo</td>
+                  <td>Permanent tier ($5k/1M)</td>
+                  <td>Yes</td>
+                  <td>Managed API</td>
+                </tr>
+                <tr>
+                  <td>Pelias / Nominatim <span class="muted">(self-hosted)</span></td>
+                  <td class="num">~$150&ndash;$400/mo</td>
+                  <td class="num">~$300&ndash;$600/mo</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                  <td>64&ndash;128 GB RAM, 300 GB&ndash;1 TB disk</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.14/mo</code> for 9.2 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 LIVE PROTOTYPES -->
+    <section id="use-cases" class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-idx mono">03</span>
+          <div>
+            <h2>What you can build (7 live prototypes, zero API keys)</h2>
+            <p>
+              Each page below runs live directly against static files or local WASM &mdash; inspect the Network tab to verify zero backend calls and zero uploaded PII.
+            </p>
+          </div>
+        </div>
+
+        <div class="home-uc-grid">
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/checkout-autocomplete">
+              <span class="home-uc-tag">E-Commerce &amp; Forms</span>
+              <h3>Checkout &amp; Address Verification</h3>
+              <p>Drop-in HTML Web Component and React input with sibling form autofill, unit extraction, typo repair, and rooftop deliverability checks.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Google Places, Smarty</span>
+              <a class="home-uc-proto" href="/checkout">Open /checkout &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/store-locators">
+              <span class="home-uc-tag">Retail &amp; Logistics</span>
+              <h3>Store Locators &amp; Nearby Search</h3>
+              <p>Mount your own stores, warehouses, or chargers via GeoJSON or static <code>TXGO</code> overlays and run radius or directional queries.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Algolia Geo, PostGIS</span>
+              <a class="home-uc-proto" href="/locator">Open /locator &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/interactive-maps">
+              <span class="home-uc-tag">Maps &amp; Visualization</span>
+              <h3>Interactive Maps &amp; Search</h3>
+              <p>Viewport-biased search bar and click-to-reverse control for MapLibre GL JS + PMTiles in 3 lines of JavaScript.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: Mapbox Search JS</span>
+              <a class="home-uc-proto" href="https://nside.github.io/texspace/" target="_blank" rel="noopener">Open MapLibre demo &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/territory-enrichment">
+              <span class="home-uc-tag">Territories &amp; Risk</span>
+              <h3>Territory &amp; Data Enrichment</h3>
+              <p>Pack custom GeoJSON polygons (delivery zones, flood maps, districts) into static files and join with reverse + IANA timezone in parallel.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Replaces: PostGIS PIP servers</span>
+              <a class="home-uc-proto" href="/enrich">Open /enrich &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/batch-and-analytics">
+              <span class="home-uc-tag">Data Engineering &amp; Privacy</span>
+              <h3>Private Batch CSV &amp; DuckDB SQL</h3>
+              <p>Geocode sensitive CSVs inside the browser (0 rows leave the device) or run Rayon-parallel vectorized SQL directly in DuckDB.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Permanent storage allowed</span>
+              <a class="home-uc-proto" href="/batch">Open /batch &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card">
+            <a class="home-uc-main" href="/docs/ai-agents-mcp">
+              <span class="home-uc-tag">Tool Use &amp; MCP</span>
+              <h3>Local MCP Tools for Coding &amp; Agents</h3>
+              <p>9 read-only stdio MCP tools (search, structured, reverse, nearby, batch, GeoIP, timezone) with explicit conflict tokens and calibrated confidence.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">Works on SQLite or mmap .txg</span>
+              <a class="home-uc-proto" href="/agents">Open /agents &nearr;</a>
+            </div>
+          </div>
+
+          <div class="home-uc-card home-uc-wide">
+            <a class="home-uc-main" href="/docs/offline-mobile">
+              <span class="home-uc-tag">Mobile &amp; Air-Gapped Field Ops</span>
+              <h3>Offline Mobile Apps (iOS Swift, Android Kotlin &amp; 949 KB Offline Web Pack)</h3>
+              <p>51 pre-built city/metro packs (<code>3.5&ndash;57 MB</code> compressed, ~10 MB dirty RAM) for delivery, aviation, and offline apps &mdash; or test 85,142 San Francisco rooftops in airplane mode right in your browser.</p>
+            </a>
+            <div class="home-uc-foot">
+              <span class="home-uc-replaces">51 metro packs + 31.7 MB world_base.db</span>
+              <a class="home-uc-proto" href="/offline">Open /offline &nearr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 HOW IT WORKS -->
+    <section id="architecture" class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-idx mono">04</span>
+          <div>
+            <h2>How it works</h2>
+            <p>
+              Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) tag tokens into <code>{street, city, postcode}</code> before checking geography, so a wrong city or swapped field misroutes the lookup. <code>texspace</code> implements <a class="inline-link" href="https://dl.acm.org/doi/10.1145/1341012.1341055" target="_blank" rel="noopener">TEXSPACE (ACMGIS &rsquo;07)</a>: intersect S2 spatial footprints first, resolve house numbers against physical co-location, then rank.
+            </p>
+          </div>
+        </div>
+
+        <pre class="pipeline-box mono" aria-label="Query execution pipeline">query
+  &rarr; normalize text, transliterate non-Latin scripts, extract sub-premise / PO box, fast-path coords &amp; S2/H3/Plus Codes
+  &rarr; router: narrow 128 global shards to 1&ndash;2 candidate shards (RoaringBitmap / TXR3 boot postal+admin tables)
+  &rarr; per-shard contiguous token spans + in-RAM S2 CellUnion galloping intersection + focus-scoped typo rescue
+  &rarr; 4-tier address lookup: cadastral parcel polygon &rarr; exact rooftop &rarr; building-snapped &rarr; curved polyline interpolation
+  &rarr; compiled depth-3 GBDT ranker + Platt confidence calibration + explicit conflicting_tokens</pre>
+
+        <div class="arch-modes">
+          <div class="arch-mode">
+            <div class="arch-mode-tag mono">Mode A &middot; Static .txg archives (9.2 GB planet)</div>
+            <h3>HTTP 206 Range in browsers/edge &amp; zero-syscall mmap locally</h3>
+            <p>
+              Hilbert-clustered binary blocks (Deflate for CDN/browser, pure-Rust LZ4 for local NVMe via <code>texspace repack-txg</code>). The exact same directory runs zero-server in JS/WASM over HTTP 206 Range and locally across <code>texspace serve</code>, <code>batch</code>, <code>mcp</code>, Python, DuckDB, and C ABI via process-wide <code>mmap</code> + a 16-shard lock-free block cache (<code>7.9&ndash;8.1 ms</code> p50, <code>510&ndash;544 QPS</code>, &le;129 FDs total).
+            </p>
+          </div>
+          <div class="arch-mode">
+            <div class="arch-mode-tag mono">Mode B &middot; Full SQLite shards (66.5 GB core / 291 GB --with-all)</div>
+            <h3>Add 3.54B building footprints, 20.3M parcels &amp; minutely OSM diffs</h3>
+            <p>
+              Read-only mmap SQLite shards (<code>core.db</code> + optional <code>buildings.db</code>, <code>parcels.db</code> across 14 regions, offline <code>geoip.db</code>, and 444-zone <code>tz.db</code>). Supports minutely OpenStreetMap <code>.osc.gz</code> replication (<code>--osm-sync minute</code>) and zero-downtime <code>SIGHUP</code> hot reload after incremental <code>texspace update</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="spec-grid">
+          <div class="spec-cell">
+            <div class="spec-num mono">04.1</div>
+            <h3>Spatial-first S2 CellUnion joins</h3>
+            <p>
+              Attributes carry S2 cell coverings ordered along the Hilbert curve. Intersecting candidate token spans in RAM verifies physical overlap before scoring, catching wrong-city inputs like <code>4865 Mission St 94112 Oakland</code>.
+            </p>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-num mono">04.2</div>
+            <h3>TXG v3 columnar blocks &amp; 1-RTT reverse</h3>
+            <p>
+              TXG v3 adds SoA columnar blocks, boot-resident postal/admin tables, multi-segment polylines, and Hilbert <code>RGEO</code> tiles that cut HTTP Range traffic by 37&ndash;52% and resolve reverse lookups in 1 RTT (<code>25.5 KB</code> p50 over CDN; <code>2.1 ms</code> warm mmap / <code>9.4 ms</code> cold CLI on LZ4).
+            </p>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-num mono">04.3</div>
+            <h3>Offline romanization &amp; compact WASM</h3>
+            <p>
+              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), shrinking browser WASM to 358&ndash;394 KiB brotli.
+            </p>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-num mono">04.4</div>
+            <h3>Built-in GeoIP, IANA Timezone &amp; Verify</h3>
+            <p>
+              Offline IPv4/IPv6 + ASN (<code>geoip.db</code>), 444 IANA zones with RFC 8536 TZif v2/v3 DST rules (<code>tz.db</code> / <code>tz.txg</code>), and <code>/v1/verify</code> delivering structured postal lines, grades, and correction flags.
+            </p>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top: 24px;">
+          <div class="table-bar mono">
+            <span>PLANET DEPLOYMENT FOOTPRINT &mdash; MEASURED RESOURCE USAGE</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Engine / Mode</th>
+                  <th>Server RAM</th>
+                  <th>Planet Disk</th>
+                  <th>Setup</th>
+                  <th>Runtime Stack</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-hi">
+                  <td><strong>texspace (.txg over CDN)</strong></td>
+                  <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
+                  <td><strong>9.2 GB</strong> <span class="muted">(static R2 / S3)</span></td>
+                  <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
+                  <td>Static HTTP 206 Range + WASM / JS / Rust</td>
+                </tr>
+                <tr class="row-hi">
+                  <td><strong>texspace (.txg local mmap)</strong></td>
+                  <td><strong>1&ndash;8 GB</strong> <span class="muted">(shared cache)</span></td>
+                  <td><strong>9.2&ndash;12 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
+                  <td><strong>~2 min sync</strong></td>
+                  <td>1 Rust binary + mmap (.txg), 0 DB processes</td>
+                </tr>
+                <tr class="row-hi">
+                  <td><strong>texspace (SQLite core / all)</strong></td>
                   <td><strong>4&ndash;16 GB</strong> <span class="muted">(65 MB idle heap)</span></td>
-                  <td><strong>~100 GiB NVMe</strong></td>
+                  <td><strong>66.5 GB</strong> <span class="muted">(291 GB --with-all)</span></td>
                   <td><strong>~15 min pull</strong></td>
-                  <td>1 static Rust binary + mmap SQLite</td>
+                  <td>1 Rust binary + mmap SQLite + live OSM sync</td>
                 </tr>
                 <tr>
                   <td>Nominatim</td>
@@ -577,80 +752,7 @@
             </table>
           </div>
           <div class="table-foot mono">
-            Single-node timings (128 shards): /v1/geoip ~0.05 ms &middot; /v1/timezone ~0.07 ms &middot; /v1/reverse 1.9 ms &middot; /v1/autocomplete 4.9 ms &middot; /v1/search 23 ms &middot; /v1/batch ~111 QPS.<br />
-            Smaller footprints: 1 state/metro shard runs in 256 MB RAM &middot; iOS/Android FFI library is 4.5 MB (~10 MB peak dirty RAM).
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 04 PRE-BUILT SHARDS & MOBILE PACKS -->
-    <section id="shards" class="section">
-      <div class="wrap">
-        <div class="sec-head">
-          <span class="sec-idx mono">04</span>
-          <div>
-            <h2>Pre-built shards &amp; offline mobile packs</h2>
-            <p>
-              Stream SHA-256 verified zstd SQLite shards directly from Cloudflare R2 &mdash; pull a single metro, a country, or the full 128-shard planet. Click any preset or region on the map.
-            </p>
-          </div>
-        </div>
-
-        <div class="atlas-shell">
-          <div class="atlas-toolbar">
-            <div class="preset-pills" role="group" aria-label="Shard presets">
-              <button class="preset-pill active" data-preset="planet">Planet (128)</button>
-              <button class="preset-pill" data-preset="us">US (52)</button>
-              <button class="preset-pill" data-preset="eu">Europe (31)</button>
-              <button class="preset-pill" data-preset="apac">APAC (19)</button>
-              <button class="preset-pill" data-preset="gb">UK &amp; IE (6)</button>
-              <button class="preset-pill" data-preset="us_ca">California</button>
-              <button class="preset-pill" data-preset="us_hi">Hawaii</button>
-            </div>
-            <span class="mono atlas-proj">Equal Earth &middot; click any shard polygon</span>
-          </div>
-
-          <div class="atlas-canvas-wrap">
-            <canvas id="atlas-canvas" width="1120" height="530" aria-label="Interactive Equal Earth map of 128 texspace shards"></canvas>
-            <div id="atlas-tooltip" class="atlas-tooltip mono"></div>
-          </div>
-
-          <div class="atlas-bottom">
-            <div class="atlas-cmd-wrap">
-              <div id="atlas-cmd-text" class="atlas-cmd mono"><span class="prompt">$</span> texspace pull <strong>planet</strong> --with-buildings --out ./texspace-data</div>
-              <div class="atlas-stats mono">
-                <span id="atlas-stat-count">128 shards</span>
-                <span>&middot;</span>
-                <span id="atlas-stat-entities">74.0M entities</span>
-                <span>&middot;</span>
-                <span id="atlas-stat-size">~35.2 GB zstd</span>
-              </div>
-            </div>
-            <button class="copy-btn" data-copy="#atlas-cmd-text">Copy</button>
-          </div>
-        </div>
-
-        <div class="mobile-row">
-          <div>
-            <h3>Offline mobile packs (iOS Swift &amp; Android Kotlin)</h3>
-            <p>
-              51 pre-built city/metro SQLite packs (<code>3.5&ndash;57 MB</code> zstd) plus a <code>31.7 MB</code> <code>world_base.db</code> gazetteer. Native <code>XCFramework</code> and Android JNI libraries include pure-Rust zstd unpacking and GPS-based pack selection with no on-device router rebuild.
-            </p>
-          </div>
-          <div class="mobile-row-right">
-            <div class="cmd-bar mono">
-              <span class="prompt">$</span>
-              <code id="mobile-pull-cmd">texspace pull --mobile --near 37.7749,-122.4194 -o ./mobile</code>
-              <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
-            </div>
-            <div class="mobile-links mono">
-              <a class="inline-link" href="/offline">Live 100% Offline Prototype &amp; 51-Pack Explorer &nearr;</a>
-              <span class="muted">&middot;</span>
-              <a class="inline-link" href="/docs/offline-mobile">Offline Mobile Guide</a>
-              <span class="muted">&middot;</span>
-              <a class="inline-link" href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">XCFramework &amp; JNI</a>
-            </div>
+            Single-region footprints: 1 state/metro SQLite shard runs in 256 MB RAM (0.2&ndash;1.0 GB disk) &middot; iOS/Android FFI library is 4.5 MB (~10 MB dirty RAM).
           </div>
         </div>
       </div>
@@ -664,7 +766,7 @@
           <div>
             <h2>Interfaces</h2>
             <p>
-              One engine across CLI, Pelias-compatible HTTP endpoints (plus <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Rust crate, Python wheel / C ABI, native DuckDB SQL extension, Browser WASM, Swift, Kotlin, and stdio MCP.
+              One engine across JavaScript/TypeScript, HTML Web Component, React, MapLibre GL JS, CLI, Pelias-compatible HTTP REST (with <code>/v1/verify</code>, <code>/v1/geoip</code>, <code>/v1/timezone</code>, and <code>/openapi.json</code>), Browser WASM, DuckDB SQL, Rust, Python, Swift, Kotlin, and stdio MCP.
             </p>
           </div>
         </div>
@@ -688,7 +790,7 @@
 
           <div id="pane-txg" class="code-pane active">
             <button class="copy-btn" data-copy="#code-txg">Copy</button>
-<pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — zero-server planet geocoding via static HTTP 206 Range requests</span>
+<pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — query 450M global addresses over static HTTP 206 Range requests</span>
 <span class="tok-k">import</span> { Texspace } <span class="tok-k">from</span> <span class="tok-s">'texspace'</span>;
 
 <span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v2'</span>);
@@ -702,7 +804,7 @@
 
           <div id="pane-element" class="code-pane">
             <button class="copy-btn" data-copy="#code-element">Copy</button>
-<pre id="code-element" class="mono"><span class="tok-c">&lt;!-- Zero-dependency Web Component: $0 Google Places Autocomplete replacement (live demo: /checkout) --&gt;</span>
+<pre id="code-element" class="mono"><span class="tok-c">&lt;!-- Zero-dependency Web Component with sibling &lt;form&gt; autofill (live demo: /checkout) --&gt;</span>
 &lt;<span class="tok-k">script</span> type=<span class="tok-s">"module"</span> src=<span class="tok-s">"https://cdn.jsdelivr.net/npm/texspace/element.js"</span>&gt;&lt;/<span class="tok-k">script</span>&gt;
 
 &lt;<span class="tok-k">form</span>&gt;
@@ -736,7 +838,7 @@
 
           <div id="pane-maplibre" class="code-pane">
             <button class="copy-btn" data-copy="#code-maplibre">Copy</button>
-<pre id="code-maplibre" class="mono"><span class="tok-c">// 100% serverless MapLibre GL + PMTiles map + 450M-rooftop geocoder (0 API keys, 0 servers)</span>
+<pre id="code-maplibre" class="mono"><span class="tok-c">// MapLibre GL JS + PMTiles map + 450M-rooftop geocoder (0 API keys, 0 backend servers)</span>
 <span class="tok-k">import</span> maplibregl <span class="tok-k">from</span> <span class="tok-s">'maplibre-gl'</span>;
 <span class="tok-k">import</span> { TexspaceControl } <span class="tok-k">from</span> <span class="tok-s">'texspace/maplibre'</span>;
 
@@ -749,30 +851,30 @@ map.<span class="tok-f">addControl</span>(
 
           <div id="pane-cli" class="code-pane">
             <button class="copy-btn" data-copy="#code-cli">Copy</button>
-<pre id="code-cli" class="mono"><span class="tok-c"># Forward search, reverse geocode, offline GeoIP, and IANA timezone</span>
-texspace query    --db data/global <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span> --compact
-texspace reverse  --db data/global --lat 51.5034 --lon -0.1276 --compact
-texspace geoip    --db data/global 8.8.8.8 2606:4700:4700::1111
-texspace timezone --db data/global --lat 37.7749 --lon -122.4194
+<pre id="code-cli" class="mono"><span class="tok-c"># Query remote static .txg archive directly (zero local download)</span>
+texspace txg --txg https://shards.texspace.dev/txg/v2 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
 
-<span class="tok-c"># Parallel bulk CSV geocoding across all CPU cores</span>
-texspace batch --db data/global --input addresses.csv --output geocoded.csv --threads 0
+<span class="tok-c"># Or run locally on SQLite shards OR zero-SQLite mmap .txg (serve, batch, mcp, eval)</span>
+texspace batch --db data/txg_planet --input addresses.csv --output geocoded.csv --threads 0
+texspace serve --db data/txg_planet --port 4000
+texspace serve --db data/global --port 4000 --osm-sync minute
 
-<span class="tok-c"># Incremental SHA-256 shard update &amp; HTTP API with minutely OSM diff sync</span>
-texspace update --db data/global --prune-delta
-texspace serve  --db data/global --port 4000 --osm-sync minute</pre>
+<span class="tok-c"># Pack TXG v3 archives (Deflate for CDN, LZ4 for local NVMe mmap) &amp; custom polygon layers</span>
+texspace pack-txg --from data/global -o data/txg_v3 --format v3 --codec deflate
+texspace repack-txg -i data/txg_v3 -o data/txg_v3_lz4 --codec lz4
+texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg</pre>
           </div>
 
           <div id="pane-http" class="code-pane">
             <button class="copy-btn" data-copy="#code-http">Copy</button>
-<pre id="code-http" class="mono"><span class="tok-c"># Forward search (origin-IP proximity sorted by default; override via focus.ip=off|&lt;ip&gt;)</span>
+<pre id="code-http" class="mono"><span class="tok-c"># Pelias-compatible GeoJSON or ?format=compact (origin-IP proximity sorted by default)</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/search?text=Main+Street&amp;format=compact&amp;size=3"</span>
 
 <span class="tok-c"># Address verification, deliverability grading, formatted lines &amp; checkout autocomplete</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/verify?text=1735+Market+St+Floor+52+Philadelphia+PA+19103"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/autocomplete?text=4865+Miss&amp;focus.point.lat=37.72&amp;focus.point.lon=-122.44&amp;format=compact"</span>
 
-<span class="tok-c"># Reverse geocode, GeoIP (+ auto-enriched IANA timezone), and IANA timezone</span>
+<span class="tok-c"># Reverse geocode, offline GeoIP (+ timezone), and IANA timezone</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/reverse?point.lat=51.5034&amp;point.lon=-0.1276&amp;format=compact"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/geoip?ip=8.8.8.8"</span>
 curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,-122.4194"</span></pre>
@@ -780,7 +882,7 @@ curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,
 
           <div id="pane-wasm" class="code-pane">
             <button class="copy-btn" data-copy="#code-wasm">Copy</button>
-<pre id="code-wasm" class="mono"><span class="tok-c">// 100% client-side offline geocoding in browsers (~380 KB gzipped WASM + 951 KB SF city pack)</span>
+<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (394 KiB brotli WASM + 949 KB SF city pack)</span>
 <span class="tok-k">import</span> init, { TexspaceWasm } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
 
 <span class="tok-k">await</span> <span class="tok-f">init</span>();
@@ -803,6 +905,7 @@ console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122
   <span class="tok-k">FROM</span> <span class="tok-f">read_csv</span>(<span class="tok-s">'customers.csv'</span>)
 );
 
+<span class="tok-c">-- Works on both SQLite shards and mmap .txg directories!</span>
 <span class="tok-c">-- Also: texspace_reverse(db, lat, lon), texspace_geoip(db, ip), texspace_timezone(db, lat, lon)</span></pre>
           </div>
 
@@ -817,13 +920,15 @@ console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122
     <span class="tok-k">let</span> tz   = engine.timezone(37.7749, -122.4194, None)?;
     println!(<span class="tok-s">"{:?} | {:?} | {}"</span>, resp.results.first().map(|r| &amp;r.label), ip.city, tz.tzid);
     Ok(())
-}</pre>
+}
+<span class="tok-c">// Zero-SQLite mmap TXG: texspace_txg::TxgLocalEngine::open("data/txg_planet")</span></pre>
           </div>
 
           <div id="pane-python" class="code-pane">
             <button class="copy-btn" data-copy="#code-python">Copy</button>
 <pre id="code-python" class="mono"><span class="tok-k">from</span> texspace <span class="tok-k">import</span> TexspaceEngine
 
+<span class="tok-c"># Accepts SQLite shard directories OR local mmap .txg directories</span>
 <span class="tok-k">with</span> TexspaceEngine(<span class="tok-s">"data/global"</span>) <span class="tok-k">as</span> geo:
     print(geo.search(<span class="tok-s">"10 Downing Street, London"</span>))
     print(geo.reverse(51.5034, -0.1276))
@@ -865,8 +970,81 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
     }
   }
 }
-<span class="tok-c">// 9 read-only tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete,</span>
+<span class="tok-c">// Works with SQLite shards OR zero-SQLite mmap .txg archives.</span>
+<span class="tok-c">// 9 tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete,</span>
 <span class="tok-c">// geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info</span></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 PRE-BUILT SHARDS & MOBILE PACKS -->
+    <section id="shards" class="section">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-idx mono">06</span>
+          <div>
+            <h2>Pre-built shards &amp; offline mobile packs</h2>
+            <p>
+              Download a single state/metro, a continent, or all 128 global shards (SHA-256 verified) from Cloudflare R2 &mdash; or point your app directly at the <code>9.2 GB</code> static <code>.txg</code> mirror. Click any preset or region below.
+            </p>
+          </div>
+        </div>
+
+        <div class="atlas-shell">
+          <div class="atlas-toolbar">
+            <div class="preset-pills" role="group" aria-label="Shard presets">
+              <button class="preset-pill active" data-preset="planet">Planet (128)</button>
+              <button class="preset-pill" data-preset="us">US (52)</button>
+              <button class="preset-pill" data-preset="eu">Europe (33)</button>
+              <button class="preset-pill" data-preset="apac">APAC (24)</button>
+              <button class="preset-pill" data-preset="gb">UK (5)</button>
+              <button class="preset-pill" data-preset="us_ca">California</button>
+              <button class="preset-pill" data-preset="us_hi">Hawaii</button>
+            </div>
+            <span class="mono atlas-proj">Equal Earth &middot; click any shard polygon</span>
+          </div>
+
+          <div class="atlas-canvas-wrap">
+            <canvas id="atlas-canvas" width="1120" height="530" aria-label="Interactive Equal Earth map of 128 texspace shards"></canvas>
+            <div id="atlas-tooltip" class="atlas-tooltip mono"></div>
+          </div>
+
+          <div class="atlas-bottom">
+            <div class="atlas-cmd-wrap">
+              <div id="atlas-cmd-text" class="atlas-cmd mono"><span class="prompt">$</span> texspace pull <strong>planet</strong> --with-all --out ./texspace-data</div>
+              <div class="atlas-stats mono">
+                <span id="atlas-stat-count">128 shards</span>
+                <span>&middot;</span>
+                <span id="atlas-stat-entities">77.2M entities</span>
+                <span>&middot;</span>
+                <span id="atlas-stat-size">~86.4 GB zstd</span>
+              </div>
+            </div>
+            <button class="copy-btn" data-copy="#atlas-cmd-text">Copy</button>
+          </div>
+        </div>
+
+        <div class="mobile-row">
+          <div>
+            <h3>Offline mobile packs (iOS Swift &amp; Android Kotlin)</h3>
+            <p>
+              51 pre-built city/metro SQLite packs (<code>3.5&ndash;57 MB</code> zstd) plus a <code>31.7 MB</code> <code>world_base.db</code> gazetteer. Native <code>XCFramework</code> and Android JNI libraries include pure-Rust zstd unpacking and GPS-based pack selection with no on-device router rebuild.
+            </p>
+          </div>
+          <div class="mobile-row-right">
+            <div class="cmd-bar mono">
+              <span class="prompt">$</span>
+              <code id="mobile-pull-cmd">texspace pull --mobile --near 37.7749,-122.4194 -o ./mobile</code>
+              <button class="copy-btn" data-copy="#mobile-pull-cmd">Copy</button>
+            </div>
+            <div class="mobile-links mono">
+              <a class="inline-link" href="/offline">100% Offline Prototype &amp; 51-Pack Explorer &nearr;</a>
+              <span class="muted">&middot;</span>
+              <a class="inline-link" href="/docs/offline-mobile">Offline Mobile Guide</a>
+              <span class="muted">&middot;</span>
+              <a class="inline-link" href="https://github.com/nside/texspace/releases" target="_blank" rel="noopener">XCFramework &amp; JNI</a>
+            </div>
           </div>
         </div>
       </div>
@@ -897,8 +1075,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
 
   <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./assets/shards-data.js?v=6"></script>
+  <script src="./assets/shards-data.js?v=7"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=25"></script>
+  <script src="./assets/app.js?v=29"></script>
 </body>
 </html>

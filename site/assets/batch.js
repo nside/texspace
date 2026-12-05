@@ -4,8 +4,8 @@
  */
 
 const TXG_BASE = "https://shards.texspace.dev/txg/v2";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=24", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=24", import.meta.url).href;
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=26", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=26", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,10 Downing Street, London, SW1A 2AA
@@ -89,7 +89,7 @@ function getBrowserCache() {
     cachePromise = Promise.resolve(null);
     return cachePromise;
   }
-  cachePromise = window.caches.open("texspace-txg-v2-202612").catch(() => null);
+  cachePromise = window.caches.open("texspace-txg-v2").catch(() => null);
   return cachePromise;
 }
 
@@ -796,10 +796,14 @@ async function warmBatchRoots() {
     } finally {
       warmClient.free();
     }
+    // Gently warm the 16-row sample CSV on idle so clicking "Load & Geocode Sample" finishes in milliseconds.
+    if (!running && !addrInput.value.trim()) {
+      warmSampleQueries({ delayMs: 80 }).catch(() => {});
+    }
   } catch (_) {}
 }
 
-async function warmSampleQueries() {
+async function warmSampleQueries({ delayMs = 0 } = {}) {
   if (sampleWarmStarted || running) return;
   sampleWarmStarted = true;
   sampleWarmAbort = new AbortController();
@@ -816,6 +820,9 @@ async function warmSampleQueries() {
         try {
           await runStep(warmClient, (c) => c.stepSearchJson(q, 1, NaN, NaN));
         } catch (_) {}
+        if (delayMs > 0 && !signal.aborted && !running) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
       }
     } finally {
       warmClient.free();

@@ -412,13 +412,23 @@ pub fn execute_nearby(engine: &TexspaceEngine, req: &NearbyQuery) -> Result<Near
         .as_deref()
         .map(build_what_matcher);
     let include_streets = what_clean.as_deref().is_some_and(|w| {
-        w.contains("street")
-            || w.contains("st")
-            || w.contains("road")
-            || w.contains("rd")
-            || w.contains("ave")
-            || w.contains("blvd")
-            || w.contains("hwy")
+        w.split_whitespace().any(|tok| {
+            matches!(
+                tok,
+                "street"
+                    | "streets"
+                    | "st"
+                    | "road"
+                    | "roads"
+                    | "rd"
+                    | "ave"
+                    | "avenue"
+                    | "blvd"
+                    | "boulevard"
+                    | "hwy"
+                    | "highway"
+            )
+        })
     });
 
     let layers: Vec<Layer> = if include_streets {

@@ -56,6 +56,20 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
             continue;
         }
 
+        // Reject obvious social/URL spam (`Number10.gov.uk`, `Tour Eiffel Paris France,,`, `http://...`).
+        let name_lower = name.to_ascii_lowercase();
+        if name.contains(",,")
+            || name_lower.contains("http://")
+            || name_lower.contains("https://")
+            || name_lower.contains("www.")
+            || name_lower.ends_with(".com")
+            || name_lower.ends_with(".org")
+            || name_lower.ends_with(".gov")
+            || name_lower.ends_with(".gov.uk")
+        {
+            continue;
+        }
+
         let brand_raw = cols.get(7).map(|s| s.trim()).unwrap_or("");
         let has_brand = !brand_raw.is_empty();
         let Some(layer) = keep_and_classify_overture_category(category, name, conf, has_brand) else {
@@ -105,17 +119,22 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                 }
             }
         }
-        // Optional canonical brand alias (`brand.names.primary`, 8th column) so branded branches
-        // (`"Hilton San Francisco Union Square"` -> `"hilton"`, `"Tesco Express"` -> `"tesco"`,
-        // `"Starbucks UK"` -> `"starbucks"`) resolve cleanly inside a local viewport without
-        // heuristic prefix hacking.
+        // Optional canonical brand alias (`brand.names.primary`, 8th column) plus name-based
+        // parent-brand extraction for flagship hospitality/retail chains whose Overture `brand`
+        // column is empty (`"DoubleTree by Hilton Hotel SF Airport"` -> `"hilton"`, `"doubletree"`).
+        let mut brand_forms: Vec<String> = Vec::new();
         if has_brand {
             let bn = normalize_attribute(brand_raw);
-            let mut brand_forms = vec![bn.clone()];
+            brand_forms.push(bn.clone());
+            // Note: `normalize_attribute` strips `&`, so `"Hilton Hotels & Resorts"` becomes
+            // `"hilton hotels resorts"`! Match both stripped and `"and"` variants cleanly.
             for suf in [
-                " hotels & resorts",
+                " hotels resorts",
                 " hotels and resorts",
-                " hotel & resort",
+                " hotel resort",
+                " hotel and resort",
+                " garden inn",
+                " grand vacations",
                 " hotels",
                 " hotel",
                 " express",
@@ -137,16 +156,39 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
                     }
                 }
             }
-            for form in brand_forms {
-                if form.chars().count() >= 2
-                    && (!form.is_ascii() || form.len() >= 3)
-                    && !form.chars().all(|c| c.is_ascii_digit() || c == ' ')
-                    && !is_junk_attribute(&form)
-                    && !is_bare_street_affix(&form)
-                    && !is_generic_brand_word(&form)
-                {
-                    attrs.push(form);
-                }
+        }
+        // Parent-brand family extraction from normalized place name when brand is empty or sub-brand.
+        for &(needle, parent_brand) in &[
+            ("by hilton", "hilton"),
+            ("hilton ", "hilton"),
+            ("doubletree", "hilton"),
+            ("hampton inn", "hilton"),
+            ("home2 suites", "hilton"),
+            ("embassy suites", "hilton"),
+            ("waldorf astoria", "hilton"),
+            ("by marriott", "marriott"),
+            ("courtyard by marriott", "marriott"),
+            ("marriott ", "marriott"),
+            ("hyatt ", "hyatt"),
+            ("starbucks", "starbucks"),
+            ("mcdonalds", "mcdonalds"),
+            ("7 eleven", "7 eleven"),
+            ("tesco ", "tesco"),
+            ("carrefour ", "carrefour"),
+        ] {
+            if norm.contains(needle) {
+                brand_forms.push(parent_brand.to_string());
+            }
+        }
+        for form in brand_forms {
+            if form.chars().count() >= 2
+                && (!form.is_ascii() || form.len() >= 3)
+                && !form.chars().all(|c| c.is_ascii_digit() || c == ' ')
+                && !is_junk_attribute(&form)
+                && !is_bare_street_affix(&form)
+                && !is_generic_brand_word(&form)
+            {
+                attrs.push(form);
             }
         }
         attrs.sort();
@@ -287,7 +329,11 @@ pub fn read_overture_divisions_tsv(path: &Path) -> Result<Vec<RawEntity>> {
             Layer::Country => 0.92,
             Layer::Region => 0.80,
             Layer::County => 0.55,
-            Layer::Locality => 0.55,
+            Layer::Locality => {
+                // Separate Overture `localadmin` (US civil townships like `Center`, `Washington`)
+                // below incorporated `locality` cities so townships never eclipse cities in PIP.
+                if subtype == "localadmin" { 0.44 } else { 0.55 }
+            }
             Layer::Macrohood => 0.42,
             Layer::Neighbourhood => 0.36,
             Layer::Microhood => 0.30,
@@ -378,10 +424,20 @@ pub fn read_overture_postcodes_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         if pc_norm.len() < 3 || pc_norm.len() > 12 {
             continue;
         }
-        // Skip absurdly wide bogus postcodes (> 2.5 deg span)
-        if (max_la - min_la) > 2.5 || (max_lo - min_lo) > 2.5 {
-            continue;
-        }
+        // Clamp outlier-inflated postcode bboxes around the median/mean centroid instead of
+        // silently dropping them (prevents deleting 574 major postcodes like `99709` AK with
+        // 12,558 rooftops at 65°N or `75758` TX with 5,668 rooftops and 1 mislocated address!).
+        let (min_la, max_la) = if (max_la - min_la) > 2.5 {
+            ((lat - 0.35).max(-89.9), (lat + 0.35).min(89.9))
+        } else {
+            (min_la, max_la)
+        };
+        let (min_lo, max_lo) = if (max_lo - min_lo) > 2.5 {
+            let half_lo = (0.35 / lat.to_radians().cos().abs().max(0.25)).min(1.2);
+            ((lon - half_lo).max(-180.0), (lon + half_lo).min(180.0))
+        } else {
+            (min_lo, max_lo)
+        };
 
         let mut attrs = vec![pc_norm.clone()];
         // Index compact spaceless form (`"sw1a 1aa"` -> `"sw1a1aa"`, `"m5v 3l9"` -> `"m5v3l9"`, `"150 0002"` -> `"1500002"`).
@@ -673,8 +729,24 @@ fn keep_and_classify_overture_category(
     {
         return None;
     }
-    if c.contains("university") || c.contains("college") || c.contains("airport") {
+    if c.contains("university") || c.contains("college") {
         return Some(Layer::Campus);
+    }
+    // Gate Overture airports behind high confidence (`>= 0.95`) — OSM + Wikidata already have
+    // authoritative global airport coverage, while low-conf Overture rows include social check-in
+    // typos (`"London Hetrhow Terminal 5"` misplaced in central London).
+    if c.contains("airport") {
+        return (conf >= 0.95).then_some(Layer::Campus);
+    }
+    // Gate Overture transit/rail stations behind `conf >= 0.95` to filter out social check-in spam
+    // (`"St Pancreas Internationl Station"`, `"York Train Station"` on King's Cross platform).
+    if c.contains("train_station")
+        || c.contains("railway_station")
+        || c.contains("metro_station")
+        || c.contains("transit_station")
+        || c.contains("subway")
+    {
+        return (conf >= 0.95).then_some(Layer::Landmark);
     }
     if c.contains("school")
         || c.contains("academy")
@@ -733,14 +805,9 @@ fn keep_and_classify_overture_category(
         || c.contains("fire_station")
         || c.contains("police")
         || c.contains("post_office")
-        || c.contains("train_station")
-        || c.contains("railway_station")
-        || c.contains("metro_station")
-        || c.contains("transit_station")
         || c.contains("bus_station")
         || c.contains("light_rail")
         || c.contains("tram_station")
-        || c.contains("subway")
         || c.contains("ferry")
     {
         return Some(Layer::Landmark);
@@ -834,6 +901,7 @@ fn keep_and_classify_overture_category(
     if conf >= 0.85
         && (c.contains("hotel")
             || c.contains("resort")
+            || (c.contains("lodging") && (has_brand || name.to_ascii_lowercase().contains("hilton") || name.to_ascii_lowercase().contains("marriott") || name.to_ascii_lowercase().contains("hyatt") || name.to_ascii_lowercase().contains("doubletree") || name.to_ascii_lowercase().contains("hampton")))
             || c.contains("shopping_center")
             || c.contains("mall")
             || c.contains("theater")

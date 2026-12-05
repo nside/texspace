@@ -518,6 +518,9 @@ fn category_exclude_terms(filter: &str) -> &'static [&'static str] {
             "museum" | "museums" => {
                 return &["shop", "shops", "store", "gift", "cafe", "hotel", "parking", "apartments"];
             }
+            "warehouse" | "warehouses" | "depot" | "depots" | "hub" | "hubs" => {
+                return &["hotel", "inn", "motel", "hostel", "suites", "resort", "apartments"];
+            }
             _ => {}
         }
     }
@@ -734,7 +737,7 @@ pub fn step_nearby(
             }
         };
 
-        let mut loaded_roots: Vec<(String, ShardRoot)> = Vec::new();
+        let mut loaded_roots: Vec<(String, std::sync::Arc<ShardRoot>)> = Vec::new();
         for (sp, hint) in shard_specs {
             if let Some(root) = cache.ensure_shard(&sp, hint, &mut missing)? {
                 loaded_roots.push((sp, root));
@@ -757,15 +760,37 @@ pub fn step_nearby(
                     }
                 }
             }
-            let macros = cache
-                .get_shard_admin_block(sp, root.compression, root.macro_admin_block, &mut missing)?
-                .unwrap_or_default();
+            let macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
+                cache
+                    .get_shard_admin_names(sp, root.compression, root.admin_names_block, &mut missing)?
+                    .map(|entries| {
+                        std::sync::Arc::new(
+                            entries
+                                .iter()
+                                .map(|an| crate::format::TxgAdmin {
+                                    s2_cell: 0,
+                                    layer: an.layer,
+                                    pop_q8: an.pop_q8,
+                                    lat: 0.0,
+                                    lon: 0.0,
+                                    name: an.name.clone(),
+                                    geometry: None,
+                                })
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                cache
+                    .get_shard_admin_block(sp, root.compression, root.macro_admin_block, &mut missing)?
+                    .unwrap_or_default()
+            };
             let mut ents: Vec<TxgEntity> = Vec::new();
             for ef in ent_fences {
                 if let Some(rows) =
                     cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)?
                 {
-                    ents.extend(rows);
+                    ents.extend(rows.iter().cloned());
                 }
             }
             if !missing.is_empty() {

@@ -7,9 +7,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use texspace_engine::{QueryOptions, TexspaceEngine};
 use texspace_spatial::haversine_meters;
-use texspace_txg::{
-    run_sync, step_search, FileRangeSource, TxgCache, TxgQueryOptions, TxgTarget,
-};
+use texspace_txg::{TxgLocalEngine, TxgQueryOptions};
 
 pub fn is_txg_path(p: &Path) -> bool {
     p.join("router.txg").is_file()
@@ -118,66 +116,40 @@ pub fn run_eval(
     );
 
     let run_results: Vec<EvalRunResult> = if txg_mode {
-        let (base_dir, target) =
-            if db_path.file_name().and_then(|s| s.to_str()) == Some("router.txg") {
-                (
-                    db_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
-                    TxgTarget::Routed {
-                        router_path: "router.txg".to_string(),
-                    },
-                )
-            } else if db_path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
-            {
-                let name = db_path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("shard.txg")
-                    .to_string();
-                (
-                    db_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
-                    TxgTarget::SingleShard { shard_path: name },
-                )
-            } else {
-                (
-                    db_path.to_path_buf(),
-                    TxgTarget::Routed {
-                        router_path: "router.txg".to_string(),
-                    },
-                )
-            };
+        let engine = TxgLocalEngine::open(db_path)?;
+        let _ = engine.warm_router();
         let txg_opts = TxgQueryOptions {
             limit: top_k.max(5),
             ..TxgQueryOptions::default()
         };
-        let src = FileRangeSource::new(&base_dir);
         fixture
             .queries
             .par_iter()
-            .map_init(TxgCache::new, |cache, q| -> Result<EvalRunResult> {
-                let t0 = Instant::now();
-                let resp = run_sync(cache, &src, |c| step_search(&target, c, &q.query, &txg_opts))?;
-                let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                let hits = resp
-                    .results
-                    .into_iter()
-                    .map(|r| EvalHit {
-                        lat: r.lat,
-                        lon: r.lon,
-                        label: r.label,
-                        match_type: r.match_level,
+            .map_init(
+                || engine.make_cache(),
+                |cache, q| -> Result<EvalRunResult> {
+                    let t0 = Instant::now();
+                    let resp = engine.search_with_cache(cache, &q.query, &txg_opts)?;
+                    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    let hits = resp
+                        .results
+                        .into_iter()
+                        .map(|r| EvalHit {
+                            lat: r.lat,
+                            lon: r.lon,
+                            label: r.label,
+                            match_type: r.match_level,
+                        })
+                        .collect();
+                    Ok(EvalRunResult {
+                        results: hits,
+                        total_ms: ms,
+                        dfs_ms: ms,
+                        rtt_rounds: Some(resp.range_stats.rtt_rounds),
+                        bytes_fetched: Some(resp.range_stats.bytes_fetched),
                     })
-                    .collect();
-                Ok(EvalRunResult {
-                    results: hits,
-                    total_ms: ms,
-                    dfs_ms: ms,
-                    rtt_rounds: Some(resp.range_stats.rtt_rounds),
-                    bytes_fetched: Some(resp.range_stats.bytes_fetched),
-                })
-            })
+                },
+            )
             .collect::<Result<Vec<_>>>()?
     } else {
         let engine = TexspaceEngine::open(db_path)?;

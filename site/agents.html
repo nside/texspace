@@ -17,10 +17,11 @@
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/styles.css?v=11" />
+  <link rel="stylesheet" href="/assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -412,7 +413,40 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
       return `Grounded top hit: "${top.label}" at (${top.lat}, ${top.lon}) · match_level=${top.match_level || top.layer} · confidence=${top.confidence ?? "—"}.`;
     }
 
-    async function runTool() {
+    const prefetchCache = new Map();
+    const PREFETCH_TTL_MS = 60_000;
+
+    function fetchScenarioPair(compactUrl, fullUrl) {
+      const key = `${compactUrl}||${fullUrl || ""}`;
+      const existing = prefetchCache.get(key);
+      if (existing && (existing.inflight || Date.now() - existing.ts < PREFETCH_TTL_MS)) {
+        return existing.promise;
+      }
+      const t0 = performance.now();
+      const promise = Promise.all([
+        fetch(compactUrl).then(async (r) => ({ status: r.status, text: await r.text() })),
+        fullUrl ? fetch(fullUrl).then((r) => r.text()) : Promise.resolve(null),
+      ]).then(([c, fText]) => {
+        const ms = (performance.now() - t0).toFixed(0);
+        const entry = { inflight: false, ts: Date.now(), status: c.status, cText: c.text, fText, ms, promise: null };
+        entry.promise = Promise.resolve(entry);
+        prefetchCache.set(key, entry);
+        return entry;
+      }).catch((err) => {
+        prefetchCache.delete(key);
+        throw err;
+      });
+      prefetchCache.set(key, { inflight: true, ts: Date.now(), promise });
+      return promise;
+    }
+
+    function warmScenario(sc) {
+      if (!sc) return;
+      const { compactUrl, fullUrl } = buildUrls(sc.tool, sc.arg);
+      fetchScenarioPair(compactUrl, fullUrl).catch(() => {});
+    }
+
+    async function runTool({ usePrefetch = false } = {}) {
       const tool = toolSel.value;
       const raw = argIn.value.trim();
       if (!raw) return;
@@ -430,14 +464,21 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
       runBtn.disabled = true;
       decEl.textContent = "Executing live tool call...";
       try {
-        const t0 = performance.now();
-        const [cResp, fResp] = await Promise.all([
-          fetch(compactUrl),
-          fullUrl ? fetch(fullUrl) : Promise.resolve(null),
-        ]);
-        const cText = await cResp.text();
-        const fText = fResp ? await fResp.text() : null;
-        const ms = (performance.now() - t0).toFixed(0);
+        let cText, fText, ms, status;
+        if (usePrefetch) {
+          const entry = await fetchScenarioPair(compactUrl, fullUrl);
+          ({ cText, fText, ms, status } = entry);
+        } else {
+          const t0 = performance.now();
+          const [cResp, fResp] = await Promise.all([
+            fetch(compactUrl),
+            fullUrl ? fetch(fullUrl) : Promise.resolve(null),
+          ]);
+          cText = await cResp.text();
+          fText = fResp ? await fResp.text() : null;
+          ms = (performance.now() - t0).toFixed(0);
+          status = cResp.status;
+        }
 
         const cJson = JSON.parse(cText);
         const cBytes = new TextEncoder().encode(cText).length;
@@ -455,7 +496,7 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
           tokSaved.textContent = "Minimal JSON";
         }
 
-        resLbl.textContent = `Live Tool Response (${ms} ms · HTTP ${cResp.status})`;
+        resLbl.textContent = `Live Tool Response (${ms} ms · HTTP ${status})`;
         resEl.textContent = JSON.stringify(cJson, null, 2);
         decEl.textContent = summarizeGuardrail(tool, cJson);
       } catch (err) {
@@ -467,29 +508,43 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
       }
     }
 
-    runBtn.addEventListener("click", runTool);
-    argIn.addEventListener("keydown", (e) => e.key === "Enter" && runTool());
+    runBtn.addEventListener("click", () => runTool({ usePrefetch: false }));
+    argIn.addEventListener("keydown", (e) => e.key === "Enter" && runTool({ usePrefetch: false }));
     toolSel.addEventListener("change", () => {
       if (toolSel.value === "geocode_reverse" || toolSel.value === "geocode_timezone") {
         if (!argIn.value.includes(",")) argIn.value = "37.72047, -122.43765";
       } else if (toolSel.value === "geocode_geoip") {
         argIn.value = "8.8.8.8";
       }
-      runTool();
+      runTool({ usePrefetch: false });
     });
 
     document.querySelectorAll("[data-sc]").forEach((btn) => {
+      const sc = SCENARIOS[btn.dataset.sc];
+      btn.addEventListener("pointerenter", () => warmScenario(sc));
+      btn.addEventListener("focus", () => warmScenario(sc));
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-sc]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
-        const sc = SCENARIOS[btn.dataset.sc];
         toolSel.value = sc.tool;
         argIn.value = sc.arg;
-        runTool();
+        runTool({ usePrefetch: true });
       });
     });
 
-    runTool();
+    runTool({ usePrefetch: true }).then(() => {
+      const rest = Object.entries(SCENARIOS)
+        .filter(([k]) => k !== "verify_conflict")
+        .map(([, sc]) => sc);
+      const schedule = () => {
+        for (const sc of rest) warmScenario(sc);
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(schedule, { timeout: 1200 });
+      } else {
+        setTimeout(schedule, 300);
+      }
+    });
   </script>
 </body>
 </html>

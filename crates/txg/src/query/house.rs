@@ -543,27 +543,32 @@ pub(super) fn snap_street_to_anchor(
     let project_onto_segs = |ala: f64, alo: f64| -> Option<(f64, (f64, f64))> {
         let mut best: Option<(f64, (f64, f64))> = None;
         for st in segs {
-            if st.polyline.len() >= 2 {
-                let cos_lat = ala.to_radians().cos().abs().max(0.2);
-                for w in st.polyline.windows(2) {
-                    let (a_la, a_lo) = w[0];
-                    let (b_la, b_lo) = w[1];
-                    let dx = (b_lo - a_lo) * cos_lat;
-                    let dy = b_la - a_la;
-                    let denom = dx * dx + dy * dy;
-                    let t = if denom > 1e-18 {
-                        (((alo - a_lo) * cos_lat * dx + (ala - a_la) * dy) / denom).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let pla = a_la + t * (b_la - a_la);
-                    let plo = a_lo + t * (b_lo - a_lo);
-                    let d = haversine_meters(ala, alo, pla, plo);
-                    if best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, (pla, plo)));
+            let mut had_seg = false;
+            let cos_lat = ala.to_radians().cos().abs().max(0.2);
+            for poly_seg in st.polyline_segments() {
+                if poly_seg.len() >= 2 {
+                    had_seg = true;
+                    for w in poly_seg.windows(2) {
+                        let (a_la, a_lo) = w[0];
+                        let (b_la, b_lo) = w[1];
+                        let dx = (b_lo - a_lo) * cos_lat;
+                        let dy = b_la - a_la;
+                        let denom = dx * dx + dy * dy;
+                        let t = if denom > 1e-18 {
+                            (((alo - a_lo) * cos_lat * dx + (ala - a_la) * dy) / denom).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        let pla = a_la + t * (b_la - a_la);
+                        let plo = a_lo + t * (b_lo - a_lo);
+                        let d = haversine_meters(ala, alo, pla, plo);
+                        if best.is_none_or(|(bd, _)| d < bd) {
+                            best = Some((d, (pla, plo)));
+                        }
                     }
                 }
-            } else {
+            }
+            if !had_seg {
                 let d = haversine_meters(ala, alo, st.lat, st.lon);
                 if best.is_none_or(|(bd, _)| d < bd) {
                     best = Some((d, (st.lat, st.lon)));

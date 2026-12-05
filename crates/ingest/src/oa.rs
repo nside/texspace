@@ -65,7 +65,21 @@ pub fn read_openaddresses_dir(path: &Path) -> Result<Vec<RawAddress>> {
             let raw_num = rec.get(i_num).unwrap_or("").trim();
             let raw_st = rec.get(i_st).unwrap_or("").trim();
             let hn = normalize_housenumber(raw_num);
-            let st_norm = normalize_attribute(raw_st);
+            // Strip embedded sub-premises (`GALILEE RD STE 100`, `PACIFIC ST APT 116`,
+            // `BEECHWOOD ST CND 134`, `#4B`) from raw OA `STREET` strings so rooftops attach to
+            // the canonical street entity instead of spawning orphan synthetic streets!
+            let st_toks = texspace_text::tokenize(raw_st);
+            let st_norm = if let Some(sp) = texspace_text::extract_sub_premise(raw_st, &st_toks) {
+                st_toks
+                    .iter()
+                    .enumerate()
+                    .filter(|&(idx, _)| idx >= 64 || (sp.token_mask & (1u64 << idx)) == 0)
+                    .map(|(_, t)| t.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                normalize_attribute(raw_st)
+            };
             if hn.is_empty() || is_junk_attribute(&st_norm) {
                 continue;
             }

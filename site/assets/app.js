@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.4.0'} · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.8.0'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -408,6 +408,33 @@
         confidence: 0.98,
       }],
     },
+    verify: {
+      query: '1735 Market Street, 52nd Floor Philadelphia PA 19103',
+      verified: true,
+      deliverable: true,
+      status: 'verified_parcel',
+      precision: 'parcel',
+      match_level: 'parcel',
+      confidence: 0.99,
+      label: '1735 Market Street, Philadelphia, 19103, Pennsylvania',
+      formatted_lines: [
+        '1735 Market Street Floor 52',
+        'Philadelphia, Pennsylvania 19103',
+      ],
+      components: {
+        housenumber: '1735',
+        street: 'Market Street',
+        unit: 'Floor 52',
+        locality: 'Philadelphia',
+        region: 'Pennsylvania',
+        postcode: '19103',
+      },
+      coordinates: { lat: 39.953629, lon: -75.169471 },
+      apn: '001N100193',
+      corrections: ['extracted_unit'],
+      conflicting_tokens: [],
+      ms: 5.2,
+    },
     reverse: {
       count: 1,
       ms: 1.9,
@@ -481,8 +508,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=24', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=24', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=26', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=26', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -553,8 +580,7 @@
       }
     }
 
-    const TXG_CACHE_NAME = 'texspace-txg-v2-20261204';
-    const TXG_ASSET_VER = '20261204';
+    const TXG_CACHE_NAME = 'texspace-txg-v2';
 
     function getTxgBrowserCache() {
       if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
@@ -578,8 +604,8 @@
     function fetchTxgRange(r) {
       const baseUrl = 'https://shards.texspace.dev/txg/v2';
       const end = r.offset + r.len - 1;
-      const url = `${baseUrl}/${r.path}?v=${TXG_ASSET_VER}`;
-      const cacheKey = `${url}&txg_range=${r.offset}-${end}`;
+      const url = `${baseUrl}/${r.path}`;
+      const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
 
       const memHit = txgMemGet(cacheKey);
       if (memHit) return Promise.resolve(memHit);
@@ -748,6 +774,33 @@
       renderSamples();
     }
 
+    const apiPrefetchCache = new Map();
+    const API_PREFETCH_TTL_MS = 60_000;
+
+    function prefetchApiPath(path) {
+      if (!path || !path.startsWith('/')) return;
+      const existing = apiPrefetchCache.get(path);
+      if (existing && (existing.inflight || Date.now() - existing.ts < API_PREFETCH_TTL_MS)) return;
+      const t0 = performance.now();
+      const entry = {
+        inflight: true,
+        ts: Date.now(),
+        promise: fetch(`${API_BASE}${path}`)
+          .then(async (resp) => {
+            const dt = Math.round(performance.now() - t0);
+            const data = await resp.json();
+            const done = { inflight: false, ts: Date.now(), status: resp.status, dt, data };
+            apiPrefetchCache.set(path, done);
+            return done;
+          })
+          .catch(() => {
+            apiPrefetchCache.delete(path);
+            return null;
+          }),
+      };
+      apiPrefetchCache.set(path, entry);
+    }
+
     function renderSamples() {
       const ep = ENDPOINTS[currentEp];
       input.placeholder = ep.placeholder;
@@ -760,12 +813,20 @@
           const triggerWarm = () => warmTxgValues([s.val], { respectSaveData: false, delayMs: 0 }).catch(() => {});
           b.addEventListener('pointerenter', triggerWarm);
           b.addEventListener('focus', triggerWarm);
+        } else if (currentEp === 'wasm') {
+          const triggerWasm = () => ensureWasmEngine().catch(() => {});
+          b.addEventListener('pointerenter', triggerWasm);
+          b.addEventListener('focus', triggerWasm);
+        } else {
+          const triggerApi = () => prefetchApiPath(ep.buildUrl(s.val));
+          b.addEventListener('pointerenter', triggerApi);
+          b.addEventListener('focus', triggerApi);
         }
         b.addEventListener('click', () => {
           samplesEl.querySelectorAll('.wb-chip').forEach((c) => c.classList.remove('active'));
           b.classList.add('active');
           input.value = s.val;
-          runQuery();
+          runQuery({ allowPrefetch: true });
         });
         samplesEl.appendChild(b);
       });
@@ -815,7 +876,7 @@
       }
     }
 
-    async function runQuery() {
+    async function runQuery({ allowPrefetch = false } = {}) {
       const seq = ++querySeq;
       const epName = currentEp;
       const ep = ENDPOINTS[epName];
@@ -833,13 +894,8 @@
         try {
           const client = await ensureTxgClient();
           if (seq !== querySeq) return;
-          const focus =
-            visitorFocus ||
-            (await Promise.race([
-              visitorFocusPromise,
-              new Promise((resolve) => setTimeout(() => resolve(null), 200)),
-            ]));
-          if (seq !== querySeq) return;
+          // Use visitorFocus if already resolved, without stalling the initial query on /v1/geoip.
+          const focus = visitorFocus;
           const focusLat = focus ? focus.lat : NaN;
           const focusLon = focus ? focus.lon : NaN;
           const t0 = performance.now();
@@ -865,9 +921,11 @@
           } else if (pt) {
             focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
           }
-          if (!visitorPrefetched && focus) {
+          if (!visitorPrefetched) {
             visitorPrefetched = true;
-            prefetchVisitorShardIdle(focus.lat, focus.lon).catch(() => {});
+            visitorFocusPromise.then((f) => {
+              if (f) prefetchVisitorShardIdle(f.lat, f.lon).catch(() => {});
+            });
           }
           if (!txgSamplesWarmStarted) {
             txgSamplesWarmStarted = true;
@@ -875,11 +933,11 @@
             const remaining = ENDPOINTS.txg.samples
               .map((s) => s.val)
               .filter((v) => v.trim().toLowerCase() !== val.trim().toLowerCase());
-            const scheduleWarm = () => warmTxgValues(remaining, { respectSaveData: true, delayMs: 120 }).catch(() => {});
+            const scheduleWarm = () => warmTxgValues(remaining, { respectSaveData: true, delayMs: 80 }).catch(() => {});
             if (typeof window.requestIdleCallback === 'function') {
-              window.requestIdleCallback(scheduleWarm, { timeout: 2000 });
+              window.requestIdleCallback(scheduleWarm, { timeout: 1500 });
             } else {
-              setTimeout(scheduleWarm, 700);
+              setTimeout(scheduleWarm, 400);
             }
           }
         } catch (err) {
@@ -891,7 +949,7 @@
       }
 
       if (epName === 'wasm') {
-        statusEl.textContent = wasmEnginePromise ? 'running offline...' : 'loading 951 KB SF WASM pack...';
+        statusEl.textContent = wasmEnginePromise ? 'running offline...' : 'loading 949 KB SF WASM pack...';
         try {
           const eng = await ensureWasmEngine();
           if (seq !== querySeq) return;
@@ -914,6 +972,25 @@
         return;
       }
 
+      if (allowPrefetch) {
+        const cached = apiPrefetchCache.get(path);
+        if (cached && (cached.inflight || Date.now() - cached.ts < API_PREFETCH_TTL_MS)) {
+          statusEl.textContent = 'fetching...';
+          const resolved = cached.inflight ? await cached.promise : cached;
+          if (seq !== querySeq) return;
+          if (resolved && resolved.data) {
+            statusEl.textContent = `${resolved.status} · ${resolved.dt} ms`;
+            outEl.innerHTML = highlightJson(resolved.data);
+            const pt = ep.extractCoords(resolved.data);
+            if (pt) {
+              focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
+              if (!pt.tz) fetchTzTag(pt.lat, pt.lon);
+            }
+            return;
+          }
+        }
+      }
+
       statusEl.textContent = 'fetching...';
 
       controller = new AbortController();
@@ -934,23 +1011,40 @@
       } catch (err) {
         if (seq !== querySeq || (err && err.name === 'AbortError')) return;
         const sample = FALLBACK_DATA[epName];
-        statusEl.textContent = 'cached sample';
-        outEl.innerHTML = highlightJson(sample);
+        if (sample) {
+          statusEl.textContent = 'cached sample';
+          outEl.innerHTML = highlightJson(sample);
+          const pt = ep.extractCoords(sample);
+          if (pt) focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
+        } else {
+          statusEl.textContent = 'request error';
+          outEl.textContent = String(err);
+        }
       }
     }
 
     document.querySelectorAll('.wb-tab').forEach((tab) => {
+      const epName = tab.getAttribute('data-ep') || 'search';
+      const warmTab = () => {
+        if (epName === 'wasm') {
+          ensureWasmEngine().catch(() => {});
+        } else if (epName !== 'txg') {
+          const ep = ENDPOINTS[epName];
+          if (ep?.samples?.[0]) prefetchApiPath(ep.buildUrl(ep.samples[0].val));
+        }
+      };
+      tab.addEventListener('pointerenter', warmTab);
+      tab.addEventListener('focus', warmTab);
       tab.addEventListener('click', () => {
-        const epName = tab.getAttribute('data-ep') || 'search';
         setTab(epName);
         input.value = ENDPOINTS[epName].samples[0].val;
-        runQuery();
+        runQuery({ allowPrefetch: true });
       });
     });
 
-    runBtn.addEventListener('click', runQuery);
+    runBtn.addEventListener('click', () => runQuery({ allowPrefetch: false }));
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') runQuery();
+      if (e.key === 'Enter') runQuery({ allowPrefetch: false });
     });
 
     initHeroMap((lat, lon) => {
@@ -1003,15 +1097,17 @@
     const statEntities = document.getElementById('atlas-stat-entities');
     const statSize = document.getElementById('atlas-stat-size');
 
-    const EU_PREFIXES = ['gb_', 'de_', 'fr_', 'nl_', 'be_', 'ch_', 'at_', 'es_', 'it_', 'pl_', 'se_', 'dk_', 'ie_', 'cz_', 'eu_'];
-    const APAC_PREFIXES = ['jp_', 'au_', 'kr_', 'tw_', 'sg_', 'nz_', 'in_', 'cn_', 'sea_', 'oceania_'];
+    // Keep preset shard matching aligned with `scripts/publish_r2.py:build_presets()`
+    // so the atlas shard count and emitted `texspace pull <preset>` command match R2 manifest.json.
+    const EU_PREFIXES = ['gb_', 'ie_', 'de_', 'fr_', 'nl_', 'be_', 'ch_', 'at_', 'it_', 'es_', 'pl_', 'dk_', 'se_', 'cz_', 'eu_', 'ru_'];
+    const APAC_PREFIXES = ['jp_', 'kr_', 'tw_', 'sg_', 'au_', 'nz_', 'cn_', 'in_', 'sea_', 'asia_'];
 
     function matchPreset(shard, preset) {
       if (preset === 'planet') return true;
       if (preset === 'us') return shard.id.startsWith('us_');
       if (preset === 'eu') return EU_PREFIXES.some((p) => shard.id.startsWith(p));
       if (preset === 'apac') return APAC_PREFIXES.some((p) => shard.id.startsWith(p));
-      if (preset === 'gb') return shard.id.startsWith('gb_') || shard.id === 'ie_ie';
+      if (preset === 'gb') return shard.id.startsWith('gb_');
       return shard.id === preset;
     }
 
@@ -1048,21 +1144,31 @@
       return inside;
     }
 
+    function shardZstdMb(s) {
+      // Empirical per-layer zstd-6 ratios calibrated to the 128-shard --with-all release
+      // (core ~2.82x, buildings ~3.60x, parcels ~2.60x -> 86.4 GB total with router/geoip/tz).
+      return (s.core_mb || 0) / 2.82 + (s.bldg_mb || 0) / 3.60 + (s.parcel_mb || 0) / 2.60;
+    }
+
     function updateSummary() {
       const list = selectedShard
         ? [selectedShard]
         : projectedShards.filter((s) => matchPreset(s, activePreset));
       const totalEnt = list.reduce((a, s) => a + (s.entities || 0), 0);
-      const rawGb = list.reduce((a, s) => a + (s.core_mb || 0) + (s.bldg_mb || 0), 0) / 1000;
-      const routerExtra = (!selectedShard && activePreset === 'planet') ? 0.6 : 0;
-      const compGb = rawGb / 3.06 + routerExtra;
+      const shardsCompGb = list.reduce((a, s) => a + shardZstdMb(s), 0) / 1000;
+      const routerExtra = (!selectedShard && activePreset === 'planet') ? 0.71 : 0;
+      const sidecarExtra = 0.084; // geoip.db.zst (~77 MB) + tz.db.zst (~7 MB)
+      const compGb = shardsCompGb + routerExtra + sidecarExtra;
       const target = selectedShard ? selectedShard.id : activePreset;
-      const withBldg = list.some((s) => s.bldg_mb > 0);
       if (cmdText) {
-        cmdText.innerHTML = `<span class="prompt">$</span> texspace pull <strong>${escapeHtml(target)}</strong>${withBldg ? ' --with-buildings' : ''} --out ./texspace-data`;
+        cmdText.innerHTML = `<span class="prompt">$</span> texspace pull <strong>${escapeHtml(target)}</strong> --with-all --out ./texspace-data`;
       }
       if (statCount) statCount.textContent = `${list.length} shard${list.length === 1 ? '' : 's'}`;
-      if (statEntities) statEntities.textContent = `${(totalEnt / 1e6).toFixed(1)}M entities`;
+      if (statEntities) {
+        statEntities.textContent = totalEnt >= 1e6
+          ? `${(totalEnt / 1e6).toFixed(1)}M entities`
+          : `${Math.round(totalEnt / 1e3).toLocaleString()}K entities`;
+      }
       if (statSize) statSize.textContent = compGb >= 1 ? `~${compGb.toFixed(1)} GB zstd` : `~${Math.max(12, Math.round(compGb * 1000))} MB zstd`;
     }
 
@@ -1175,13 +1281,14 @@
         render();
       }
       if (best && tooltip) {
-        const compMb = Math.round((best.core_mb + best.bldg_mb) / 3.06);
+        const compMb = Math.round(shardZstdMb(best));
+        const compLabel = compMb >= 1000 ? `~${(compMb / 1000).toFixed(1)} GB zstd` : `~${compMb} MB zstd`;
         tooltip.style.display = 'block';
         tooltip.style.left = `${Math.min(rectW - 255, Math.max(10, relX + 12))}px`;
         tooltip.style.top = `${Math.max(10, relY - 10)}px`;
         tooltip.innerHTML = `
           <div style="color:var(--accent);font-weight:600;margin-bottom:2px;">${escapeHtml(best.id)} &middot; ${escapeHtml(best.name)}</div>
-          <div>${best.entities.toLocaleString()} entities &middot; ~${compMb} MB zstd</div>
+          <div>${best.entities.toLocaleString()} entities &middot; ${compLabel}</div>
           <div style="color:var(--muted);font-size:10.5px;">click to select</div>
         `;
       } else if (tooltip) {

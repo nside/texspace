@@ -541,7 +541,11 @@ fn try_focus_scoped_street_rescue(
             }
         }
 
-        scored_buckets.sort_unstable_by(|a, b| (b.1 * 4.0 + b.2).total_cmp(&(a.1 * 4.0 + a.2)));
+        scored_buckets.sort_unstable_by(|a, b| {
+            (b.1 * 4.0 + b.2)
+                .total_cmp(&(a.1 * 4.0 + a.2))
+                .then_with(|| a.0.cmp(b.0))
+        });
         scored_buckets.truncate(12);
 
         for (_s_norm, sim, dir_adj, segs) in scored_buckets {
@@ -549,6 +553,7 @@ fn try_focus_scoped_street_rescue(
             ordered.sort_unstable_by(|a, b| {
                 haversine_meters(a.lat, a.lon, fla, flo)
                     .total_cmp(&haversine_meters(b.lat, b.lon, fla, flo))
+                    .then_with(|| a.entity_id.cmp(&b.entity_id))
             });
             let seg_ids: Vec<i64> = ordered.iter().map(|s| s.entity_id).collect();
             let full_ents = reader.fetch_entities_by_ids(&seg_ids)?;
@@ -1059,15 +1064,87 @@ fn match_extended_prefix_street(q_norm: &str, s_norm: &str) -> Option<f64> {
             return Some(0.96);
         }
     }
-    // 1. Shared 3+ token prefix with >= 10 chars (e.g. `"pl de leurope"`).
+    // 1. Shared 3+ token prefix with >= 10 chars AND at least one distinctive non-connector
+    //    content token after the generic street type (e.g. `"pl de leurope"` -> `"leurope"`,
+    //    never generic `"chemin de la"` or `"rue du general"`!).
     let common_prefix = q_toks
         .iter()
         .zip(s_toks.iter())
         .take_while(|(a, b)| a == b)
         .count();
     if common_prefix >= 3 {
+        let is_non_distinctive_prefix_tok = |t: &str| {
+            matches!(
+                t,
+                "de" | "du"
+                    | "des"
+                    | "d"
+                    | "la"
+                    | "le"
+                    | "les"
+                    | "l"
+                    | "da"
+                    | "di"
+                    | "del"
+                    | "della"
+                    | "delle"
+                    | "degli"
+                    | "dei"
+                    | "el"
+                    | "los"
+                    | "las"
+                    | "al"
+                    | "au"
+                    | "aux"
+                    | "en"
+                    | "a"
+                    | "et"
+                    | "y"
+                    | "e"
+                    | "o"
+                    | "do"
+                    | "dos"
+                    | "das"
+                    | "van"
+                    | "von"
+                    | "der"
+                    | "den"
+                    | "am"
+                    | "im"
+                    | "zum"
+                    | "zur"
+                    | "saint"
+                    | "sainte"
+                    | "st"
+                    | "ste"
+                    | "san"
+                    | "santa"
+                    | "santo"
+                    | "general"
+                    | "marechal"
+                    | "colonel"
+                    | "capitaine"
+                    | "commandant"
+                    | "docteur"
+                    | "dr"
+                    | "professeur"
+                    | "president"
+                    | "abbe"
+                    | "pasteur"
+                    | "pere"
+                    | "don"
+            )
+        };
         let pfx_len: usize = q_toks[..common_prefix].iter().map(|t| t.len()).sum();
-        if pfx_len >= 10 {
+        let distinctive_len: usize = q_toks[1..common_prefix]
+            .iter()
+            .filter(|t| !is_non_distinctive_prefix_tok(t))
+            .map(|t| t.len())
+            .sum();
+        let has_distinctive_word = q_toks[1..common_prefix]
+            .iter()
+            .any(|t| t.len() >= 4 && !is_non_distinctive_prefix_tok(t));
+        if pfx_len >= 10 && distinctive_len >= 5 && has_distinctive_word {
             return Some(0.89);
         }
     }
@@ -1390,7 +1467,7 @@ fn try_focus_scoped_poi_rescue(
             .copied()
             .filter(|t| t.is_ascii() && t.len() >= 4)
             .collect();
-        sorted_d.sort_by(|a, b| b.len().cmp(&a.len()));
+        sorted_d.sort_by_key(|a| std::cmp::Reverse(a.len()));
         sorted_d
             .into_iter()
             .take(3)
@@ -1798,6 +1875,23 @@ mod tests {
         assert_eq!(
             match_extended_prefix_street("via roma", "via milano"),
             None
+        );
+        // Generic Romance prepositions/articles/titles must NOT trigger Rule 1 prefix match.
+        assert_eq!(
+            match_extended_prefix_street("chemin de la chaumeny", "chemin de la duchesne"),
+            None
+        );
+        assert_eq!(
+            match_extended_prefix_street("rue du general de gaulle", "rue du general leclerc"),
+            None
+        );
+        // Distinctive multi-token prefix extensions still match.
+        assert_eq!(
+            match_extended_prefix_street(
+                "pl de leurope les fougeres",
+                "pl de leurope jean monnet"
+            ),
+            Some(0.89)
         );
     }
 }

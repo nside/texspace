@@ -184,14 +184,19 @@ pub(super) fn format_postal_lines(c: &TxgComponents, fallback_name: &str) -> Vec
 }
 
 pub(super) fn entity_dist_m(lat: f64, lon: f64, e: &TxgEntity) -> f64 {
-    if e.polyline.len() >= 2 {
-        let ls = LineString::from(
-            e.polyline
-                .iter()
-                .map(|&(la, lo)| Coord { x: lo, y: la })
-                .collect::<Vec<_>>(),
-        );
-        point_to_linestring_m(lat, lon, &ls)
+    let mut best = f64::INFINITY;
+    for seg in e.polyline_segments() {
+        if seg.len() >= 2 {
+            let ls = LineString::from(
+                seg.iter()
+                    .map(|&(la, lo)| Coord { x: lo, y: la })
+                    .collect::<Vec<_>>(),
+            );
+            best = best.min(point_to_linestring_m(lat, lon, &ls));
+        }
+    }
+    if best.is_finite() {
+        best
     } else {
         haversine_meters(lat, lon, e.lat, e.lon)
     }

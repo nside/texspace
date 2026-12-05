@@ -428,7 +428,7 @@ pub fn map_subsequences_with_masks(
                 }
             })
             .collect();
-        verified.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        verified.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         verified.truncate(config.fuzzy_k);
 
         for (aid, sim) in verified {

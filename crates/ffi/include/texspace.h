@@ -9,12 +9,21 @@ extern "C" {
 #endif
 
 typedef struct TexspaceHandle TexspaceHandle;
+typedef struct TexspaceTxgHandle TexspaceTxgHandle;
 
-/* Open a single SQLite index (.db) or partitioned index directory (containing router.db). */
+/* Open a single SQLite index (.db), partitioned SQLite dir (router.db), or local mmap TXG v2/v3 dir/file. */
 TexspaceHandle* texspace_open(const char* db_path);
 
-/* Open an index with private overlay SQLite shards (overlays_json: JSON string array or NULL). */
+/* Open a SQLite or TXG index with private overlays (overlays_json: JSON string array or NULL). */
 TexspaceHandle* texspace_open_with_overlays(const char* db_path, const char* overlays_json);
+
+/* Explicit zero-SQLite mmap TXG v2/v3 C ABI (optional; texspace_open also auto-detects TXG). */
+TexspaceTxgHandle* texspace_open_txg(const char* txg_path);
+void texspace_close_txg(TexspaceTxgHandle* handle);
+char* texspace_txg_search_json(const TexspaceTxgHandle* handle, const char* query, size_t limit, double focus_lat, double focus_lon);
+char* texspace_txg_reverse_json(const TexspaceTxgHandle* handle, double lat, double lon, size_t limit);
+char* texspace_txg_verify_json(const TexspaceTxgHandle* handle, const char* query, double focus_lat, double focus_lon);
+char* texspace_txg_autocomplete_json(const TexspaceTxgHandle* handle, const char* prefix, size_t limit, double focus_lat, double focus_lon);
 
 /* Open 1..N standalone mobile SQLite packs (packs_json: JSON array of .db paths, overlays_json: JSON array or NULL). */
 TexspaceHandle* texspace_open_packs(const char* packs_json, const char* overlays_json);

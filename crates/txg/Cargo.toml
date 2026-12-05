@@ -11,14 +11,22 @@ authors.workspace = true
 keywords = ["geocoding", "range-requests", "s2", "wasm", "geospatial"]
 categories = ["science::geo", "encoding", "wasm"]
 
+[features]
+default = ["zstd"]
+zstd = ["dep:ruzstd"]
+
 [dependencies]
 anyhow.workspace = true
 flate2.workspace = true
 geo.workspace = true
-ruzstd = "0.9"
+roaring.workspace = true
+ruzstd = { version = "0.9", optional = true }
 s2rst.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true
 texspace-spatial.workspace = true
 texspace-text.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+memmap2 = "0.5"

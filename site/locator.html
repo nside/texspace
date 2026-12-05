@@ -17,11 +17,14 @@
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=26" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="/assets/styles.css?v=11" />
+  <link rel="stylesheet" href="/assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -423,7 +426,7 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
   <script src="/assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { Texspace } from "/sdk/index.js?v=24";
+    import { Texspace } from "/sdk/index.js?v=26";
 
     const DEFAULT_SITES = {
       type: "FeatureCollection",
@@ -787,11 +790,34 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
     radiusSelect.addEventListener("change", () => { clearPresetHighlight(); runFromAnchor(true); });
     planetCheck.addEventListener("change", () => { clearPresetHighlight(); runFromAnchor(true); });
 
+    function warmItemForPreset(p) {
+      if (!p) return null;
+      const isRelational = /\b(within|near|around)\b.+\bof\b|\bwithin\s+\d/i.test(p.q);
+      if (isRelational) {
+        return {
+          type: "nearby",
+          query: p.q,
+          radius_m: p.radius,
+          limit: 12,
+          include_planet: Boolean(p.planet),
+          include_overlays: true,
+        };
+      }
+      return { type: "search", query: p.q, limit: 1 };
+    }
+
     document.querySelectorAll("[data-preset]").forEach((btn) => {
+      const p = PRESETS[btn.dataset.preset];
+      const warmThis = () => {
+        const item = warmItemForPreset(p);
+        if (!item) return;
+        ensureClient().then((c) => c.warm([item], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      };
+      btn.addEventListener("pointerenter", warmThis);
+      btn.addEventListener("focus", warmThis);
       btn.addEventListener("click", () => {
         clearPresetHighlight();
         btn.classList.add("active");
-        const p = PRESETS[btn.dataset.preset];
         qInput.value = p.q;
         catSelect.value = p.cat;
         radiusSelect.value = String(p.radius);
@@ -825,7 +851,18 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
     });
 
     initMap();
-    runTextQuery();
+    runTextQuery().then(() => {
+      const rest = Object.entries(PRESETS)
+        .filter(([k]) => k !== "sf_all")
+        .map(([, p]) => warmItemForPreset(p))
+        .filter(Boolean);
+      const schedule = () => ensureClient().then((c) => c.warm(rest, { respectSaveData: true, delayMs: 80 })).catch(() => {});
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(schedule, { timeout: 1500 });
+      } else {
+        setTimeout(schedule, 400);
+      }
+    });
   </script>
 </body>
 </html>

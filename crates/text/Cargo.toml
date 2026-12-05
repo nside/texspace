@@ -12,8 +12,9 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-deunicode.workspace = true
 roaring.workspace = true
 serde.workspace = true
 strsim.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 unicode-normalization.workspace = true

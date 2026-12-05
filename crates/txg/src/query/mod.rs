@@ -26,7 +26,7 @@ pub use autocomplete::step_autocomplete;
 pub use cache::{TxgCache, run_sync};
 pub use nearby::{TxgNearbyHit, TxgNearbyRequest, TxgNearbyResponse, step_nearby};
 pub use reverse::step_reverse;
-pub use search::step_search;
+pub use search::{SearchSession, search_sync, step_search};
 pub use structured::{
     TxgStructuredHit, TxgStructuredQuery, TxgStructuredResponse, step_structured,
 };

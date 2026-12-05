@@ -22,7 +22,7 @@ use super::types::*;
 
 pub(super) struct AttrMacroStage {
     pub shard_attr_hits: Vec<Vec<MatchedAmr>>,
-    pub shard_macros: Vec<Vec<TxgAdmin>>,
+    pub shard_macros: Vec<std::sync::Arc<Vec<TxgAdmin>>>,
 }
 
 pub(super) struct EntityStage {
@@ -36,16 +36,24 @@ pub(super) struct AddrAndLocalStage {
     pub rescued_streets_by_shard: Vec<Vec<RescuedStreet>>,
 }
 
-/// Stage 3: Load all candidate `ATTR` leaf blocks + `ADMIN_MACRO` across selected shards in parallel.
+/// Stage 3: Load all candidate `ATTR` leaf blocks + `ADMIN_NAMES` (TXS3) or `ADMIN_MACRO` (TXS2 / bare places).
 pub(super) fn stage_load_attrs_and_macros(
-    roots: &[(String, ShardRoot)],
+    roots: &[(String, std::sync::Arc<ShardRoot>)],
     tokens: &[String],
+    unit_mask: u64,
     spans: &[SpanCandidate],
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<AttrMacroStage> {
     let mut shard_attr_hits: Vec<Vec<MatchedAmr>> = Vec::with_capacity(roots.len());
-    let mut shard_macros: Vec<Vec<TxgAdmin>> = Vec::with_capacity(roots.len());
+    let mut shard_macros: Vec<std::sync::Arc<Vec<TxgAdmin>>> = Vec::with_capacity(roots.len());
+    // Bare place/admin queries (`tokens.len() <= 4`, no house number, no street suffix) benefit
+    // from full `ADMIN_MACRO` polygon bboxes & elevation; address/street/intersection queries only
+    // need `ADMIN_NAMES` (already loaded in the TXS3 `0..shard_root_end` boot probe!).
+    let query_joined = tokens.join(" ");
+    let need_full_macro_polys = tokens.len() <= 4
+        && extract_unmapped_house_numbers(tokens, unit_mask).is_empty()
+        && !attr_has_street_suffix(&query_joined);
     let skip_long_span = |sc: &SpanCandidate| -> bool {
         if sc.len < 4 {
             return false;
@@ -73,7 +81,7 @@ pub(super) fn stage_load_attrs_and_macros(
                 }
             }
         }
-        let mut block_map: HashMap<u64, Vec<AttrRow>> = HashMap::new();
+        let mut block_map: HashMap<u64, std::sync::Arc<Vec<AttrRow>>> = HashMap::new();
         for bref in needed_fences {
             if let Some(rows) =
                 cache.get_shard_attr_block(sp, root.compression, bref, missing)?
@@ -81,21 +89,46 @@ pub(super) fn stage_load_attrs_and_macros(
                 block_map.insert(bref.offset, rows);
             }
         }
-        let macros = cache
-            .get_shard_admin_block(sp, root.compression, root.macro_admin_block, missing)?
-            .unwrap_or_default();
+        let macros = if root.version >= 3
+            && !root.admin_names_block.is_empty()
+            && !need_full_macro_polys
+        {
+            cache
+                .get_shard_admin_names(sp, root.compression, root.admin_names_block, missing)?
+                .map(|entries| {
+                    std::sync::Arc::new(
+                        entries
+                            .iter()
+                            .map(|an| TxgAdmin {
+                                s2_cell: 0,
+                                layer: an.layer,
+                                pop_q8: an.pop_q8,
+                                lat: 0.0,
+                                lon: 0.0,
+                                name: an.name.clone(),
+                                geometry: None,
+                            })
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            cache
+                .get_shard_admin_block(sp, root.compression, root.macro_admin_block, missing)?
+                .unwrap_or_default()
+        };
         shard_macros.push(macros);
 
         let mut matched_amrs: Vec<MatchedAmr> = Vec::new();
         if missing.is_empty() {
-            let lookup_row = |key: &str, bmap: &HashMap<u64, Vec<AttrRow>>| -> Option<AttrRow> {
+            let lookup_row = |key: &str, bmap: &HashMap<u64, std::sync::Arc<Vec<AttrRow>>>| -> Option<AttrRow> {
                 let f = find_str_fence(&root.attr_fences, key)?;
                 let rows = bmap.get(&f.block.offset)?;
                 let idx = rows.binary_search_by(|r| r.norm.as_str().cmp(key)).ok()?;
                 Some(rows[idx].clone())
             };
             let lookup_fuzzy =
-                |key: &str, bmap: &HashMap<u64, Vec<AttrRow>>| -> Option<(AttrRow, usize, f64)> {
+                |key: &str, bmap: &HashMap<u64, std::sync::Arc<Vec<AttrRow>>>| -> Option<(AttrRow, usize, f64)> {
                     if !is_fuzzy_eligible(key) {
                         return None;
                     }
@@ -289,7 +322,7 @@ pub(super) fn stage_load_attrs_and_macros(
 
 /// Stage 4: Run TEXSPACE S2 CellUnion DFS per shard and materialize entities per AMR.
 pub(super) fn stage_plan_interps(
-    roots: &[(String, ShardRoot)],
+    roots: &[(String, std::sync::Arc<ShardRoot>)],
     shard_attr_hits: &[Vec<MatchedAmr>],
     tokens: &[String],
     unit_mask: u64,
@@ -339,6 +372,9 @@ pub(super) fn stage_plan_interps(
 
             for &ai in &interp.amr_indices {
                 let row = &amrs[ai].row;
+                // Per-AMR load flag so a cache miss on AMR #1 never stalls spilled `POST` block
+                // prefetching for AMR #2..N into sequential RTTs!
+                let mut amr_loaded = true;
                 // Preserve local-first insertion order so `.take(hid_cap)` NEVER evicts
                 // high-Hilbert-ID viewport matches in favor of low-Hilbert-ID distant padding!
                 let mut hids_ord: Vec<u32> = Vec::new();
@@ -416,7 +452,7 @@ pub(super) fn stage_plan_interps(
                                         pb.block,
                                         missing,
                                     )? {
-                                        for (c, hid) in pairs {
+                                        for &(c, hid) in pairs.iter() {
                                             if cell_overlaps_ranges(c, ranges) {
                                                 if seen_out.insert(hid) {
                                                     ord_out.push(hid);
@@ -443,21 +479,105 @@ pub(super) fn stage_plan_interps(
                                     32,
                                     &mut hids_ord,
                                     &mut hids_seen,
-                                    &mut all_loaded,
+                                    &mut amr_loaded,
                                 )?;
                             }
-                            if hids_ord.len() < 8 && all_loaded {
+                            if hids_ord.len() < 8 && amr_loaded {
                                 scan_ranges(
                                     &focus_ranges,
                                     max_chunks,
                                     48,
                                     &mut hids_ord,
                                     &mut hids_seen,
-                                    &mut all_loaded,
+                                    &mut amr_loaded,
                                 )?;
                             }
                         }
                     }
+                    AttrPostings::SpilledPages(pages) => {
+                        let is_ultra_broad =
+                            row.entity_count > 4_000 && row.footprint.area_steradians() > 1.0e-3;
+                        if !(has_narrow_amr && is_ultra_broad) {
+                            let max_chunks = if row.entity_count <= 500 {
+                                10
+                            } else if row.entity_count <= 4_000 {
+                                6
+                            } else {
+                                3
+                            };
+                            let mut scan_page_ranges = |ranges: &[(u64, u64)],
+                                                        chunk_cap: usize,
+                                                        hid_limit: usize,
+                                                        ord_out: &mut Vec<u32>,
+                                                        seen_out: &mut HashSet<u32>,
+                                                        loaded_flag: &mut bool|
+                             -> Result<()> {
+                                let mut fetched_chunks = 0usize;
+                                for p in pages {
+                                    if !block_overlaps_ranges(
+                                        p.first_s2_cell,
+                                        p.last_s2_cell,
+                                        ranges,
+                                    ) {
+                                        continue;
+                                    }
+                                    fetched_chunks += 1;
+                                    if fetched_chunks > chunk_cap {
+                                        break;
+                                    }
+                                    if let Some(lists) = cache.get_shard_post_page(
+                                        sp,
+                                        root.compression,
+                                        p.page,
+                                        missing,
+                                    )? {
+                                        if let Some(pairs) = lists.get(p.sub_idx as usize) {
+                                            for &(c, hid) in pairs {
+                                                if cell_overlaps_ranges(c, ranges) {
+                                                    if seen_out.insert(hid) {
+                                                        ord_out.push(hid);
+                                                    }
+                                                    if ord_out.len() >= hid_limit {
+                                                        break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        *loaded_flag = false;
+                                    }
+                                }
+                                Ok(())
+                            };
+
+                            for lr in &local_range_tiers {
+                                if hids_ord.len() >= 12 {
+                                    break;
+                                }
+                                scan_page_ranges(
+                                    lr,
+                                    max_chunks.max(6),
+                                    32,
+                                    &mut hids_ord,
+                                    &mut hids_seen,
+                                    &mut amr_loaded,
+                                )?;
+                            }
+                            if hids_ord.len() < 8 && amr_loaded {
+                                scan_page_ranges(
+                                    &focus_ranges,
+                                    max_chunks,
+                                    48,
+                                    &mut hids_ord,
+                                    &mut hids_seen,
+                                    &mut amr_loaded,
+                                )?;
+                            }
+                        }
+                    }
+                }
+                if !amr_loaded {
+                    all_loaded = false;
                 }
                 let hid_cap = if has_narrow_amr && row.entity_count > 200 {
                     48
@@ -505,16 +625,22 @@ pub(super) fn stage_plan_interps(
     Ok(shard_plans)
 }
 
-/// Stage 5: Load all needed `ENTS` Hilbert blocks (including rescue neighborhood blocks) in parallel.
+/// Stage 5: Load all needed `ENTS` Hilbert blocks (including rescue neighborhood blocks) in parallel,
+/// AND speculatively prefetch matching `ADDR` + local `ADMIN` blocks in the exact same RTT (`-1 RTT`!).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn stage_load_entities(
-    roots: &[(String, ShardRoot)],
+    roots: &[(String, std::sync::Arc<ShardRoot>)],
     shard_plans: &[ShardInterpPlan],
+    shard_attr_hits: &[Vec<MatchedAmr>],
+    tokens: &[String],
+    unit_mask: u64,
+    global_query_zip_mask: u64,
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<EntityStage> {
     let mut shard_entities: Vec<HashMap<u32, TxgEntity>> = Vec::with_capacity(roots.len());
     let mut shard_rescue_streets: Vec<Vec<TxgEntity>> = Vec::with_capacity(roots.len());
-    for (plan, (sp, root)) in shard_plans.iter().zip(roots.iter()) {
+    for (si, (plan, (sp, root))) in shard_plans.iter().zip(roots.iter()).enumerate() {
         let mut needed_ent_fences: Vec<EntFence> = Vec::new();
         for &hid in &plan.entity_ids {
             if let Some(ef) = root.find_ent_block_by_id(hid) {
@@ -552,23 +678,121 @@ pub(super) fn stage_load_entities(
 
         let mut ent_map: HashMap<u32, TxgEntity> = HashMap::new();
         let mut rescue_streets: Vec<TxgEntity> = Vec::new();
-        for ef in needed_ent_fences {
+        for ef in &needed_ent_fences {
             let is_rescue = rescue_fences
                 .iter()
                 .any(|x| x.block.offset == ef.block.offset);
             if let Some(ents) =
-                cache.get_shard_ent_block(sp, root.compression, ef, missing)?
+                cache.get_shard_ent_block(sp, root.compression, *ef, missing)?
             {
-                for e in ents {
+                for e in ents.iter() {
                     if is_rescue && e.layer == LAYER_STREET {
                         rescue_streets.push(e.clone());
                     }
                     if plan.entity_ids.binary_search(&e.hilbert_id).is_ok() {
-                        ent_map.insert(e.hilbert_id, e);
+                        ent_map.insert(e.hilbert_id, e.clone());
                     }
                 }
             }
         }
+
+        // Parallel `ENTS + ADDR + local ADMIN` prefetch: if `ENTS` has cache misses on an address
+        // query, piggyback the top street's `ADDR` block(s) AND narrow-focus local `ADMIN` block(s)
+        // in the EXACT SAME Range batch so Stage 6 resolves in 0 extra RTTs!
+        if !missing.is_empty() && !root.addr_fences.is_empty() {
+            let amrs = &shard_attr_hits[si];
+            let mut prefetched_addr: HashSet<u64> = HashSet::new();
+            let mut prefetched_admin: HashSet<u64> = HashSet::new();
+            for (interp, per_amr_hids) in plan.interp_entities.iter().take(2) {
+                let unmapped_hns = extract_unmapped_house_numbers(tokens, interp.mask | unit_mask);
+                if !unmapped_hns.is_empty() {
+                    for (&amr_idx, hids) in interp.amr_indices.iter().zip(per_amr_hids.iter()) {
+                        let amr = &amrs[amr_idx];
+                        if hids.is_empty() || hids.len() > 8 {
+                            continue;
+                        }
+                        if !attr_has_street_suffix(&amr.row.norm) && hids.len() > 3 {
+                            continue;
+                        }
+                        let has_leading_hn = unmapped_hns.iter().any(|(idx, lh)| {
+                            *idx < amr.start
+                                && is_house_number_adjacent(tokens, *idx, amr.start, amr.len)
+                                && lh.len() <= 5
+                                && (*idx >= 64 || (global_query_zip_mask & (1u64 << *idx)) == 0)
+                        });
+                        let mut keys: Vec<u64> = Vec::new();
+                        for (tok_idx, hn) in &unmapped_hns {
+                            if !is_house_number_adjacent(tokens, *tok_idx, amr.start, amr.len) {
+                                continue;
+                            }
+                            if *tok_idx >= amr.start + amr.len
+                                && *tok_idx < 64
+                                && (global_query_zip_mask & (1u64 << *tok_idx)) != 0
+                                && (has_leading_hn || hn.len() >= 5)
+                            {
+                                continue;
+                            }
+                            for cand in collect_street_hn_candidates(
+                                tokens,
+                                *tok_idx,
+                                hn,
+                                amr.start,
+                                interp.mask | unit_mask,
+                            ) {
+                                let k = hn_sort_key(&cand);
+                                if !keys.contains(&k) {
+                                    keys.push(k);
+                                }
+                            }
+                        }
+                        if keys.is_empty() {
+                            continue;
+                        }
+                        for &hid in hids.iter().take(4) {
+                            for &k in keys.iter().take(2) {
+                                for af in root.find_addr_blocks(hid, Some(k), 1) {
+                                    if prefetched_addr.len() < 4
+                                        && prefetched_addr.insert(af.block.offset)
+                                    {
+                                        let _ = cache.get_shard_addr_block(
+                                            sp,
+                                            root.compression,
+                                            af.block,
+                                            missing,
+                                        )?;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if interp.focus_area_sr < 2.0e-5 {
+                    if let Some((la, lo)) = interp.focus.approx_center() {
+                        let fp = cover_point(la, lo, 2_000.0, 4);
+                        for &c in fp.cells() {
+                            let cid = CellId(c);
+                            for af in root.find_admin_blocks_for_s2_range(
+                                cid.range_min().0,
+                                cid.range_max().0,
+                                1,
+                            ) {
+                                if prefetched_admin.len() < 2
+                                    && prefetched_admin.insert(af.block.offset)
+                                {
+                                    let _ = cache.get_shard_admin_block(
+                                        sp,
+                                        root.compression,
+                                        af.block,
+                                        missing,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         shard_entities.push(ent_map);
         shard_rescue_streets.push(rescue_streets);
     }
@@ -578,7 +802,7 @@ pub(super) fn stage_load_entities(
 /// Stage 6: Plan and load all `(street_hid, hn_key)` `ADDR` blocks + local `ADMIN` blocks in 1 RTT.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage_load_addrs_and_locals(
-    roots: &[(String, ShardRoot)],
+    roots: &[(String, std::sync::Arc<ShardRoot>)],
     shard_plans: &[ShardInterpPlan],
     shard_entities: &[HashMap<u32, TxgEntity>],
     shard_attr_hits: &[Vec<MatchedAmr>],
@@ -737,11 +961,11 @@ pub(super) fn stage_load_addrs_and_locals(
             if let Some(rows) =
                 cache.get_shard_addr_block(sp, root.compression, af.block, missing)?
             {
-                for a in rows {
+                for a in rows.iter() {
                     addr_by_street
                         .entry((si, a.street_hilbert_id))
                         .or_default()
-                        .push(a);
+                        .push(a.clone());
                 }
             }
         }
@@ -756,11 +980,11 @@ pub(super) fn stage_load_addrs_and_locals(
             if let Some(rows) =
                 cache.get_shard_addr_block(sp, root.compression, af.block, missing)?
             {
-                for a in rows {
+                for a in rows.iter() {
                     addr_by_street
                         .entry((si, a.street_hilbert_id))
                         .or_default()
-                        .push(a);
+                        .push(a.clone());
                 }
             }
         }
@@ -815,7 +1039,7 @@ pub(super) fn stage_load_addrs_and_locals(
             if let Some(rows) =
                 cache.get_shard_admin_block(sp, root.compression, af.block, missing)?
             {
-                admin_locals_by_shard[si].extend(rows);
+                admin_locals_by_shard[si].extend(rows.iter().cloned());
             }
         }
     }
@@ -833,6 +1057,14 @@ pub(super) fn expand_unit_mask(tokens: &[String], mut unit_mask: u64) -> u64 {
         if (unit_mask & (1u64 << i)) == 0
             && is_unit_designator(&tokens[i])
             && tokens.get(i + 1).is_some_and(|n| {
+                // Never treat `"FL <5-digit ZIP>"` (e.g. `"Key West FL 33040"`) as `"Floor <ZIP>"`!
+                // No building has a 4+ digit numeric floor number.
+                if tokens[i] == "fl"
+                    && n.len() >= 4
+                    && n.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return false;
+                }
                 !n.is_empty()
                     && n.len() <= 6
                     && n.bytes().any(|b| b.is_ascii_digit())

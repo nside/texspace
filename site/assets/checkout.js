@@ -3,7 +3,7 @@
  * `<texspace-address-input>` Web Component (`texspace/element`).
  */
 
-import "../sdk/element.js?v=24";
+import "../sdk/element.js?v=26";
 
 const addrEl = document.getElementById("addr-el");
 const form = document.getElementById("checkout-form");
@@ -157,20 +157,23 @@ samplesEl.addEventListener("click", async (ev) => {
 const warmBtn = (btn) => {
   const q = btn?.dataset?.q;
   if (!q) return;
-  addrEl.warm([q], { respectSaveData: false, delayMs: 0 }).catch(() => {});
+  addrEl.warm([q, { type: "verify", query: q }], { respectSaveData: false, delayMs: 0 }).catch(() => {});
 };
 samplesEl.addEventListener("pointerenter", (e) => warmBtn(e.target.closest(".sample-btn")), true);
 samplesEl.addEventListener("focusin", (e) => warmBtn(e.target.closest(".sample-btn")));
 
-// Background idle warming of all 5 fast checkout examples (non-blocking, respects Save-Data)
+// Background idle warming of all 5 fast checkout examples (search + verify, respects Save-Data)
 const startIdleWarm = () => {
-  const queries = sampleBtns.map((b) => b.dataset.q).filter(Boolean);
-  addrEl.warm(queries, { respectSaveData: true, delayMs: 120 }).catch(() => {});
+  const items = sampleBtns
+    .map((b) => b.dataset.q)
+    .filter(Boolean)
+    .flatMap((q) => [q, { type: "verify", query: q }]);
+  addrEl.warm(items, { respectSaveData: true, delayMs: 80 }).catch(() => {});
 };
 if (typeof window.requestIdleCallback === "function") {
-  window.requestIdleCallback(startIdleWarm, { timeout: 1800 });
+  window.requestIdleCallback(startIdleWarm, { timeout: 1400 });
 } else {
-  setTimeout(startIdleWarm, 600);
+  setTimeout(startIdleWarm, 400);
 }
 
 // Code snippet tabs & copy buttons

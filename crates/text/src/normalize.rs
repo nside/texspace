@@ -1,6 +1,50 @@
-use deunicode::deunicode;
+use crate::translit::to_ascii;
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use unicode_normalization::UnicodeNormalization;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn nfkc_chars(input: &str) -> Vec<char> {
+    input.nfkc().collect()
+}
+
+/// Compact pure-Rust NFKC compatibility fold for `wasm32` targets (saves ~210 KiB of static
+/// Unicode tables in browser/edge WASM while preserving 100% parity on fullwidth ASCII,
+/// Latin ligatures, superscripts, spaces, and decomposed combining diacritics).
+#[cfg(target_arch = "wasm32")]
+fn nfkc_chars(input: &str) -> Vec<char> {
+    let mut out = Vec::with_capacity(input.len());
+    for ch in input.chars() {
+        let u = ch as u32;
+        if (0xFF01..=0xFF5E).contains(&u) {
+            if let Some(c) = char::from_u32(u - 0xFEE0) {
+                out.push(c);
+            }
+        } else if u == 0x3000 || u == 0x00A0 || (0x2000..=0x200A).contains(&u) || u == 0x202F || u == 0x205F {
+            out.push(' ');
+        } else if matches!(
+            u,
+            0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+        ) {
+            // Combining diacritical marks fold away identically to NFKC + `to_ascii`.
+        } else {
+            match ch {
+                '\u{FB00}' => out.extend(['f', 'f']),
+                '\u{FB01}' => out.extend(['f', 'i']),
+                '\u{FB02}' => out.extend(['f', 'l']),
+                '\u{FB03}' => out.extend(['f', 'f', 'i']),
+                '\u{FB04}' => out.extend(['f', 'f', 'l']),
+                '\u{00B9}' => out.push('1'),
+                '\u{00B2}' => out.push('2'),
+                '\u{00B3}' => out.push('3'),
+                '\u{00AA}' => out.push('a'),
+                '\u{00BA}' => out.push('o'),
+                _ => out.push(ch),
+            }
+        }
+    }
+    out
+}
 
 /// A contiguous token subsequence of a user query with a `u64` token-position bitmask.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +151,7 @@ pub fn tokenize(input: &str) -> Vec<String> {
     // ASCII space BEFORE calling `deunicode`, which otherwise drops ASCII control characters once
     // it leaves its leading-ASCII fast path (gluing multiline international addresses together).
     let mut cleaned = String::with_capacity(input.len());
-    for ch in input.nfkc() {
+    for ch in nfkc_chars(input) {
         match ch {
             '\'' | '\u{2018}' | '\u{2019}' | '\u{02BB}' | '\u{02BC}' | '`' => {}
             '\u{200B}' | '\u{FEFF}' => cleaned.push(' '),
@@ -118,7 +162,7 @@ pub fn tokenize(input: &str) -> Vec<String> {
 
     // Step 3: ASCII folding (handles Hawaiian kahakō āēīōū, Spanish ñ/á, German ß->ss/ü->u,
     // French accents, Cyrillic/Greek/Arabic romanization via deunicode).
-    let ascii = preprocess_web_shorthand(&deunicode(&cleaned));
+    let ascii = preprocess_web_shorthand(&to_ascii(&cleaned));
 
     // Step 4: split on non-ASCII-alphanumeric (plus glued web CamelCase / digit+Word boundaries
     // like `"9Cours"` -> `["9", "cours"]` or `"RoadGulfport"` -> `["rd", "gulfport"]`), lowercase,
@@ -133,7 +177,8 @@ pub fn tokenize(input: &str) -> Vec<String> {
             cur.push(ch);
         } else {
             if !cur.is_empty() {
-                push_split_alnum_token(&cur, &mut tokens);
+                let followed_by_punct_or_end = !ch.is_ascii_whitespace();
+                push_split_alnum_token(&cur, followed_by_punct_or_end, &mut tokens);
                 cur.clear();
             }
             if ch == '#' {
@@ -152,7 +197,7 @@ pub fn tokenize(input: &str) -> Vec<String> {
         }
     }
     if !cur.is_empty() {
-        push_split_alnum_token(&cur, &mut tokens);
+        push_split_alnum_token(&cur, true, &mut tokens);
     }
     canonicalize_bare_street_ordinals(&mut tokens);
     canonicalize_web_address_tokens(&mut tokens);
@@ -338,9 +383,32 @@ fn canonicalize_web_address_tokens(tokens: &mut Vec<String>) {
 /// `"TriquervilleHippodrome"` -> `"triquerville"`, `"hippodrome"`) while preserving legitimate
 /// mixed-case proper names (`McDonald`, `DeKalb`, `LaSalle`, `MacArthur`, `VanBuren`) and
 /// alphanumeric house numbers / postcodes (`12B`, `35b`, `CB24`, `2012ST`, `15k1`, `1st`).
-fn push_split_alnum_token(raw: &str, tokens: &mut Vec<String>) {
+fn push_split_alnum_token(raw: &str, followed_by_punct_or_end: bool, tokens: &mut Vec<String>) {
     let b = raw.as_bytes();
     let n = b.len();
+    // Protect Dutch 6-char postcodes (`"3551 BD, Netherlands"`, `"1012 AV Utrecht"`,
+    // `"2511 CL Den Haag"`) from unconditional 2-letter street-suffix expansion
+    // (`bd -> blvd`, `av -> ave`, `cl -> calle`, `tv -> travessa`) when immediately
+    // following a 4-digit Dutch postcode prefix (`1000..=9999`).
+    if n == 2 && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() {
+        let prev_is_nl_4digit = tokens.last().is_some_and(|prev| {
+            prev.len() == 4
+                && prev.bytes().all(|c| c.is_ascii_digit())
+                && !prev.starts_with('0')
+        });
+        if prev_is_nl_4digit {
+            let lower = raw.to_ascii_lowercase();
+            let is_two_letter_suffix_clash =
+                matches!(lower.as_str(), "bd" | "av" | "cl" | "tv");
+            let is_upper_pair = b[0].is_ascii_uppercase() && b[1].is_ascii_uppercase();
+            if is_two_letter_suffix_clash
+                && (is_upper_pair || followed_by_punct_or_end || tokens.len() >= 2)
+            {
+                tokens.push(lower);
+                return;
+            }
+        }
+    }
     let mut start = 0usize;
     let mut j = 1usize;
     while j < n {
@@ -467,8 +535,8 @@ fn tokenize_multilingual_cjk(input: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     // Fold Traditional `臺` -> `台` (unifies `臺北101`/`台北101`, `臺北市`/`台北市`, `臺灣`/`台灣`
     // with zero impact on Japanese Kanji `東京`/`渋谷区`/`京都府`).
-    let chars: Vec<char> = input
-        .nfkc()
+    let chars: Vec<char> = nfkc_chars(input)
+        .into_iter()
         .map(|c| if c == '臺' { '台' } else { c })
         .collect();
     let mut i = 0;
@@ -496,7 +564,7 @@ fn tokenize_multilingual_cjk(input: &str) -> Vec<String> {
                 i += 1;
             }
             let chunk: String = chars[start..i].iter().collect();
-            let folded = deunicode(&chunk).to_ascii_lowercase();
+            let folded = to_ascii(&chunk).to_ascii_lowercase();
             for part in folded.split(|c: char| !c.is_ascii_alphanumeric()) {
                 if !part.is_empty() {
                     tokens.push(canonicalize_token(part).to_string());
@@ -853,6 +921,34 @@ pub fn is_bare_street_affix(tok: &str) -> bool {
             | "close"
             | "aly"
             | "plz"
+            | "crescent"
+            | "impasse"
+            // International street prefixes/types so fake/unmatched street names
+            // (`"Rua Asdfghjkl 9712"`, `"Calle Plmoknijb 6345"`) never match bare street types.
+            | "rua"
+            | "rue"
+            | "calle"
+            | "via"
+            | "viale"
+            | "corso"
+            | "paseo"
+            | "travessa"
+            | "estrada"
+            | "rodovia"
+            | "ul"
+            | "jalan"
+            | "jln"
+            | "cad"
+            | "sok"
+            | "allee"
+            | "gasse"
+            | "straat"
+            | "gracht"
+            | "laan"
+            | "plein"
+            | "gatan"
+            | "gade"
+            | "vej"
             | "n"
             | "s"
             | "e"

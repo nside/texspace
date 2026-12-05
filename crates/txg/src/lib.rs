@@ -6,9 +6,12 @@
 pub mod codec;
 pub mod format;
 pub mod layer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mmap;
 pub mod overlay;
 pub mod query;
 pub mod tz;
+pub mod v3;
 pub mod writer;
 
 use std::collections::HashMap;
@@ -18,17 +21,26 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
 
-pub use codec::{BlockRef, Compression, HEADER_SIZE, MAGIC_ROUTER, MAGIC_SHARD, hn_sort_key, s2_cell_l30};
+pub use codec::{
+    BlockRef, Compression, HEADER_SIZE, MAGIC_ROUTER, MAGIC_ROUTER_V3, MAGIC_SHARD,
+    MAGIC_SHARD_V3, NO_ADDR_FENCE, NO_ADMIN, hn_sort_key, s2_cell_l30,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use mmap::{MmapRangeSource, SharedBlockCache, TxgLocalEngine};
+pub use v3::{
+    AdminNameEntry, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, ShardSet, repack_router_codec,
+    repack_shard_codec,
+};
 pub use format::{
     AttrShardRow, RouterAdminRow, RouterHeader, RouterRoot, ShardCatalogEntry, ShardHeader,
     ShardRoot,
 };
 pub use query::{
-    RangeReq, RangeStats, Step, TxgCache, TxgComponents, TxgHit, TxgNearbyHit, TxgNearbyRequest,
-    TxgNearbyResponse, TxgPrefetchResponse, TxgQueryOptions, TxgReverseHit, TxgReverseResponse,
-    TxgSearchResponse, TxgStructuredHit, TxgStructuredQuery, TxgStructuredResponse, TxgTarget,
-    TxgVerifyResponse, run_sync, step_autocomplete, step_nearby, step_prefetch, step_reverse,
-    step_search, step_structured, step_verify,
+    RangeReq, RangeStats, SearchSession, Step, TxgCache, TxgComponents, TxgHit, TxgNearbyHit,
+    TxgNearbyRequest, TxgNearbyResponse, TxgPrefetchResponse, TxgQueryOptions, TxgReverseHit,
+    TxgReverseResponse, TxgSearchResponse, TxgStructuredHit, TxgStructuredQuery,
+    TxgStructuredResponse, TxgTarget, TxgVerifyResponse, run_sync, search_sync, step_autocomplete,
+    step_nearby, step_prefetch, step_reverse, step_search, step_structured, step_verify,
 };
 pub use overlay::{
     MAGIC_OVERLAY, OverlaySiteInput, OverlayWriteStats, pack_sites_to_overlay_txg,
@@ -45,7 +57,7 @@ pub use layer::{
 };
 pub use writer::{
     RouterWriteStats, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,
-    write_router_txg, write_shard_txg,
+    write_router_txg, write_router_txg_v3, write_shard_txg, write_shard_txg_v3,
 };
 
 /// Synchronous batch byte-range transport (local disk, in-memory, or native HTTP `Range:`).
@@ -317,14 +329,20 @@ mod tests {
             AttrShardRow {
                 attr_norm: "mission st".into(),
                 shard_mask: 1u128,
+                shard_set: ShardSet::from_mask(1u128),
+                top_shards: Vec::new(),
             },
             AttrShardRow {
                 attr_norm: "san francisco".into(),
                 shard_mask: 1u128,
+                shard_set: ShardSet::from_mask(1u128),
+                top_shards: Vec::new(),
             },
             AttrShardRow {
                 attr_norm: "94112".into(),
                 shard_mask: 1u128,
+                shard_set: ShardSet::from_mask(1u128),
+                top_shards: Vec::new(),
             },
         ];
         let router_admins = vec![RouterAdminRow {
@@ -506,6 +524,595 @@ mod tests {
         assert!(enriched.spatial.is_some());
         assert_eq!(enriched.layers["delivery_zones"].len(), 1);
         assert_eq!(enriched.layers["delivery_zones"][0].id, "SF-SOUTH");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lz4_codec_round_trip() {
+        let cases: Vec<Vec<u8>> = vec![
+            Vec::new(),
+            b"abc".to_vec(),
+            b"4865 Mission St, San Francisco, CA 94112".repeat(120),
+            (0..8192u32)
+                .map(|i| ((i.wrapping_mul(2654435761) >> 24) & 0xFF) as u8)
+                .collect(),
+            {
+                let mut v = Vec::new();
+                for i in 0..500u32 {
+                    v.extend_from_slice(format!("entity_{i:04}_san_francisco_mission_st\n").as_bytes());
+                }
+                v
+            },
+        ];
+        for src in cases {
+            let comp = crate::codec::compress_block(&src, Compression::Lz4).unwrap();
+            let dec = crate::codec::decompress_block(&comp, Compression::Lz4, src.len()).unwrap();
+            assert_eq!(dec, src);
+        }
+    }
+
+    #[test]
+    fn txg_v3_mmap_rgeo_multisegment_and_lz4_repack_round_trip() {
+        use geo::{Geometry, LineString, MultiLineString, Polygon, coord};
+        use texspace_spatial::cover_point;
+
+        let dir = std::env::temp_dir().join(format!("texspace_txg_v3_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shards")).unwrap();
+
+        let sf_lat = 37.72125;
+        let sf_lon = -122.43755;
+        let fp_sf = cover_point(sf_lat, sf_lon, 8_000.0, 6);
+        let fp_mission = cover_point(sf_lat, sf_lon, 500.0, 4);
+
+        let sf_poly = Polygon::new(
+            LineString::from(vec![
+                coord! { x: -122.52, y: 37.70 },
+                coord! { x: -122.36, y: 37.70 },
+                coord! { x: -122.36, y: 37.82 },
+                coord! { x: -122.52, y: 37.82 },
+                coord! { x: -122.52, y: 37.70 },
+            ]),
+            vec![],
+        );
+        // Multi-segment boulevard to verify TXS3 preserves ALL segments cleanly!
+        let mission_mline = MultiLineString::new(vec![
+            LineString::from(vec![
+                coord! { x: -122.4385, y: 37.7200 },
+                coord! { x: -122.4375, y: 37.7213 },
+            ]),
+            LineString::from(vec![
+                coord! { x: -122.4250, y: 37.7520 },
+                coord! { x: -122.4190, y: 37.7650 },
+            ]),
+        ]);
+
+        let entities = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_COUNTRY,
+                source: 1,
+                popularity: 0.99,
+                lat: 39.8,
+                lon: -98.5,
+                name: "United States".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_REGION,
+                source: 1,
+                popularity: 0.95,
+                lat: 36.7,
+                lon: -119.4,
+                name: "California".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 3,
+                layer: query::LAYER_LOCALITY,
+                source: 1,
+                popularity: 0.87,
+                lat: 37.788,
+                lon: -122.408,
+                name: "San Francisco".into(),
+                geometry: Some(Geometry::Polygon(sf_poly)),
+            },
+            ShardInputEntity {
+                orig_entity_id: 4,
+                layer: query::LAYER_POSTALCODE,
+                source: 1,
+                popularity: 0.55,
+                lat: sf_lat,
+                lon: sf_lon,
+                name: "94112".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 5,
+                layer: query::LAYER_STREET,
+                source: 2,
+                popularity: 0.65,
+                lat: 37.765, // centroid far from 4865 Mission St to prove RGEO works!
+                lon: -122.419,
+                name: "Mission St".into(),
+                geometry: Some(Geometry::MultiLineString(mission_mline)),
+            },
+        ];
+
+        let cell_sf = fp_sf.cells()[0];
+        let cell_m = fp_mission.cells()[0];
+        // Generate > 70 postings for `"mission st"` so we ALSO exercise TXS3 `SpilledPages`!
+        let mut mission_postings: Vec<(u64, i64)> = vec![(cell_m, 5)];
+        for i in 0..80u64 {
+            mission_postings.push((cell_m.wrapping_add(i.wrapping_mul(16)), 5));
+        }
+        let attrs = vec![
+            ShardInputAttr {
+                norm: "san francisco".into(),
+                idf: 5.5,
+                footprint: fp_sf.clone(),
+                postings: vec![(cell_sf, 3)],
+            },
+            ShardInputAttr {
+                norm: "94112".into(),
+                idf: 9.0,
+                footprint: fp_mission.clone(),
+                postings: vec![(cell_m, 4)],
+            },
+            ShardInputAttr {
+                norm: "mission st".into(),
+                idf: 8.5,
+                footprint: fp_mission.clone(),
+                postings: mission_postings,
+            },
+        ];
+        let addrs = vec![
+            ShardInputAddr {
+                orig_street_id: 5,
+                housenumber: "4865".into(),
+                lat: sf_lat,
+                lon: sf_lon,
+                postcode: "94112".into(),
+                is_parcel: true,
+                apn: "6272-015B".into(),
+            },
+            ShardInputAddr {
+                orig_street_id: 5,
+                housenumber: "4871".into(),
+                lat: 37.72110,
+                lon: -122.43765,
+                postcode: "94112".into(),
+                is_parcel: false,
+                apn: String::new(),
+            },
+        ];
+
+        let shard_path = dir.join("shards/us_ca.txg");
+        let shard_stats = write_shard_txg_v3(
+            &shard_path,
+            "us_ca",
+            entities,
+            attrs,
+            addrs,
+            Compression::Deflate,
+        )
+        .unwrap();
+        assert!(shard_stats.post_blocks >= 1);
+
+        let catalog = vec![ShardCatalogEntry {
+            shard_id: "us_ca".into(),
+            rel_path: "shards/us_ca.txg".into(),
+            min_lat: 32.5,
+            min_lon: -124.5,
+            max_lat: 42.0,
+            max_lon: -114.0,
+            entity_count: shard_stats.entity_count,
+            address_count: shard_stats.address_count,
+            shard_root_end: shard_stats.root_end_offset,
+        }];
+        let mut sset = ShardSet::from_mask(1u128);
+        sset.insert(0);
+        let router_attrs = vec![
+            AttrShardRow {
+                attr_norm: "mission st".into(),
+                shard_mask: 1u128,
+                shard_set: sset.clone(),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "san francisco".into(),
+                shard_mask: 1u128,
+                shard_set: sset.clone(),
+                top_shards: vec![(0, 222)],
+            },
+            AttrShardRow {
+                attr_norm: "94112".into(),
+                shard_mask: 1u128,
+                shard_set: sset,
+                top_shards: Vec::new(),
+            },
+        ];
+        let router_admins = vec![RouterAdminRow {
+            name_norm: "san francisco".into(),
+            display_name: "San Francisco".into(),
+            layer: query::LAYER_LOCALITY,
+            pop_q8: 222,
+            shard_idx: 0,
+            lat: 37.788,
+            lon: -122.408,
+        }];
+        write_router_txg_v3(
+            &dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            router_admins,
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Test via `TxgLocalEngine` (`MmapRangeSource` + 16-shard `SharedBlockCache`)!
+        let engine = TxgLocalEngine::open(&dir).unwrap();
+        let res = engine
+            .search(
+                "4865 Mission St, San Francisco 94112",
+                &TxgQueryOptions::default(),
+            )
+            .unwrap();
+        assert!(!res.results.is_empty());
+        assert_eq!(res.results[0].match_level, "parcel");
+        assert_eq!(res.results[0].apn.as_deref(), Some("6272-015B"));
+        assert_eq!(
+            res.results[0].components.as_ref().unwrap().locality.as_deref(),
+            Some("San Francisco")
+        );
+        // Verify TXR3 + TXS3 cold query ran with <= 5 RTTs!
+        assert!(
+            res.range_stats.rtt_rounds <= 5,
+            "expected <= 5 cold RTTs on TXG v3, got {}",
+            res.range_stats.rtt_rounds
+        );
+
+        // Verify TXS3 1-RTT `RGEO` reverse resolves 4865 Mission St even though street centroid is 5km away!
+        let rev = engine.reverse(sf_lat, sf_lon, 3).unwrap();
+        assert!(!rev.results.is_empty());
+        assert_eq!(rev.results[0].housenumber.as_deref(), Some("4865"));
+        assert_eq!(rev.results[0].apn.as_deref(), Some("6272-015B"));
+        assert!(
+            rev.range_stats.rtt_rounds <= 2,
+            "expected <= 2 warm RTTs for TXS3 RGEO reverse, got {}",
+            rev.range_stats.rtt_rounds
+        );
+
+        // Lossless Deflate -> LZ4 repack round-trip!
+        let dir_lz4 = dir.join("lz4_out");
+        let (_, _, new_root_end) = repack_shard_codec(
+            &shard_path,
+            &dir_lz4.join("shards/us_ca.txg"),
+            Compression::Lz4,
+        )
+        .unwrap();
+        let mut root_ends = HashMap::new();
+        root_ends.insert("shards/us_ca.txg".to_string(), new_root_end);
+        repack_router_codec(
+            &dir.join("router.txg"),
+            &dir_lz4.join("router.txg"),
+            Compression::Lz4,
+            &root_ends,
+        )
+        .unwrap();
+
+        let lz4_engine = TxgLocalEngine::open(&dir_lz4).unwrap();
+        let res_lz4 = lz4_engine
+            .search(
+                "4865 Mission St, San Francisco 94112",
+                &TxgQueryOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(res_lz4.results[0].match_level, "parcel");
+        assert_eq!(res_lz4.results[0].apn.as_deref(), Some("6272-015B"));
+
+        let rev_lz4 = lz4_engine.reverse(sf_lat, sf_lon, 3).unwrap();
+        assert_eq!(rev_lz4.results[0].housenumber.as_deref(), Some("4865"));
+        assert_eq!(rev_lz4.results[0].apn.as_deref(), Some("6272-015B"));
+
+        // Verify `verify` emits `"interpolated"` status for interpolated addresses & honors confidence >= 0.60.
+        let v_lz4 = lz4_engine
+            .verify(
+                "4865 Mission St Apt 2B, San Francisco 94112",
+                &TxgQueryOptions::default(),
+            )
+            .unwrap();
+        assert!(v_lz4.verified);
+        assert!(v_lz4.deliverable);
+        assert_eq!(v_lz4.status, "verified_parcel");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn txr3_boot_routing_guards_leading_housenumber_and_contradicting_country() {
+        let dir = std::env::temp_dir().join(format!(
+            "texspace_txr3_route_guard_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shards")).unwrap();
+
+        // Shard 0 = NY (has postal prefix 128xx and town "Manor")
+        let ny_path = dir.join("shards/us_ny.txg");
+        let fp_ny = cover_point(43.3, -73.6, 5_000.0, 4);
+        let ny_ents = vec![ShardInputEntity {
+            orig_entity_id: 1,
+            layer: query::LAYER_LOCALITY,
+            source: 1,
+            popularity: 0.70,
+            lat: 43.3,
+            lon: -73.6,
+            name: "Manor".into(),
+            geometry: None,
+        }];
+        let ny_c = s2_cell_l30(43.3, -73.6);
+        let ny_attrs = vec![
+            ShardInputAttr {
+                norm: "manor".into(),
+                idf: 5.0,
+                footprint: fp_ny.clone(),
+                postings: vec![(ny_c, 1)],
+            },
+            ShardInputAttr {
+                norm: "12836".into(),
+                idf: 8.0,
+                footprint: fp_ny,
+                postings: vec![(ny_c, 1)],
+            },
+        ];
+        let ny_st = write_shard_txg_v3(&ny_path, "us_ny", ny_ents, ny_attrs, Vec::new(), Compression::Deflate).unwrap();
+
+        // Shard 1 = TX (has postal prefix 786xx, "Manor", "TX", and house 12836)
+        let tx_path = dir.join("shards/us_tx.txg");
+        let fp_tx = cover_point(30.34, -97.55, 5_000.0, 4);
+        let tx_c = s2_cell_l30(30.34, -97.55);
+        let tx_ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 10,
+                layer: query::LAYER_LOCALITY,
+                source: 1,
+                popularity: 0.72,
+                lat: 30.34,
+                lon: -97.55,
+                name: "Manor".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 11,
+                layer: query::LAYER_STREET,
+                source: 2,
+                popularity: 0.5,
+                lat: 30.341,
+                lon: -97.551,
+                name: "East US 290 Highway".into(),
+                geometry: None,
+            },
+        ];
+        let tx_attrs = vec![
+            ShardInputAttr {
+                norm: "manor".into(),
+                idf: 5.0,
+                footprint: fp_tx.clone(),
+                postings: vec![(tx_c, 10)],
+            },
+            ShardInputAttr {
+                norm: "tx".into(),
+                idf: 3.0,
+                footprint: fp_tx.clone(),
+                postings: vec![(tx_c, 10)],
+            },
+            ShardInputAttr {
+                norm: "78653".into(),
+                idf: 8.5,
+                footprint: fp_tx.clone(),
+                postings: vec![(tx_c, 10), (tx_c, 11)],
+            },
+            ShardInputAttr {
+                norm: "e us 290 hwy".into(),
+                idf: 9.0,
+                footprint: fp_tx,
+                postings: vec![(tx_c, 11)],
+            },
+        ];
+        let tx_addrs = vec![ShardInputAddr {
+            orig_street_id: 11,
+            housenumber: "12836".into(),
+            lat: 30.3412,
+            lon: -97.5512,
+            postcode: "78653".into(),
+            is_parcel: false,
+            apn: String::new(),
+        }];
+        let tx_st = write_shard_txg_v3(&tx_path, "us_tx", tx_ents, tx_attrs, tx_addrs, Compression::Deflate).unwrap();
+
+        let catalog = vec![
+            ShardCatalogEntry {
+                shard_id: "us_ny".into(),
+                rel_path: "shards/us_ny.txg".into(),
+                min_lat: 40.0,
+                min_lon: -79.0,
+                max_lat: 45.0,
+                max_lon: -71.0,
+                entity_count: 1,
+                address_count: 0,
+                shard_root_end: ny_st.root_end_offset,
+            },
+            ShardCatalogEntry {
+                shard_id: "us_tx".into(),
+                rel_path: "shards/us_tx.txg".into(),
+                min_lat: 25.0,
+                min_lon: -106.0,
+                max_lat: 37.0,
+                max_lon: -93.0,
+                entity_count: 2,
+                address_count: 1,
+                shard_root_end: tx_st.root_end_offset,
+            },
+        ];
+        let mut s_both = ShardSet::empty();
+        s_both.insert(0);
+        s_both.insert(1);
+        let router_attrs = vec![
+            AttrShardRow {
+                attr_norm: "12836".into(),
+                shard_mask: 1,
+                shard_set: ShardSet::from_u128(1),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "78653".into(),
+                shard_mask: 2,
+                shard_set: ShardSet::from_u128(2),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "manor".into(),
+                shard_mask: 3,
+                shard_set: s_both,
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "tx".into(),
+                shard_mask: 2,
+                shard_set: ShardSet::from_u128(2),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "e us 290 hwy".into(),
+                shard_mask: 2,
+                shard_set: ShardSet::from_u128(2),
+                top_shards: Vec::new(),
+            },
+        ];
+        let router_admins = vec![
+            RouterAdminRow {
+                name_norm: "manor".into(),
+                display_name: "Manor".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 190,
+                shard_idx: 0,
+                lat: 43.3,
+                lon: -73.6,
+            },
+            RouterAdminRow {
+                name_norm: "manor".into(),
+                display_name: "Manor".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 192,
+                shard_idx: 1,
+                lat: 30.34,
+                lon: -97.55,
+            },
+            RouterAdminRow {
+                name_norm: "tx".into(),
+                display_name: "Texas".into(),
+                layer: query::LAYER_REGION,
+                pop_q8: 240,
+                shard_idx: 1,
+                lat: 31.0,
+                lon: -99.0,
+            },
+        ];
+        write_router_txg_v3(
+            &dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            router_admins,
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        let eng = TxgLocalEngine::open(&dir).unwrap();
+        let res = eng
+            .search("12836 E US 290 Hwy, Manor, TX 78653", &TxgQueryOptions::default())
+            .unwrap();
+        assert!(!res.results.is_empty());
+        assert_eq!(res.results[0].shard_id, "us_tx");
+        assert_eq!(res.results[0].housenumber.as_deref(), Some("12836"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn txs3_rgeo_reverse_preserves_nearby_landmarks_over_distant_rooftops() {
+        let dir = std::env::temp_dir().join(format!(
+            "texspace_txs3_rgeo_poi_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shard_path = dir.join("gb_lon.txg");
+
+        // Landmark at (51.50550, -0.07540) and house ~147 m south at (51.50418, -0.07532).
+        let lm_c = s2_cell_l30(51.50550, -0.07540);
+        let st_c = s2_cell_l30(51.50418, -0.07532);
+        let ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_LANDMARK,
+                source: 2,
+                popularity: 0.95,
+                lat: 51.50550,
+                lon: -0.07540,
+                name: "Tower Bridge".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_STREET,
+                source: 2,
+                popularity: 0.5,
+                lat: 51.50418,
+                lon: -0.07532,
+                name: "Shad Thames".into(),
+                geometry: None,
+            },
+        ];
+        let attrs = vec![
+            ShardInputAttr {
+                norm: "tower bridge".into(),
+                idf: 10.0,
+                footprint: cover_point(51.50550, -0.07540, 80.0, 4),
+                postings: vec![(lm_c, 1)],
+            },
+            ShardInputAttr {
+                norm: "shad thames".into(),
+                idf: 9.0,
+                footprint: cover_point(51.50418, -0.07532, 80.0, 4),
+                postings: vec![(st_c, 2)],
+            },
+        ];
+        let addrs = vec![ShardInputAddr {
+            orig_street_id: 2,
+            housenumber: "50".into(),
+            lat: 51.50418,
+            lon: -0.07532,
+            postcode: "SE1 2LY".into(),
+            is_parcel: false,
+            apn: String::new(),
+        }];
+        write_shard_txg_v3(&shard_path, "gb_lon", ents, attrs, addrs, Compression::Lz4).unwrap();
+
+        let eng = TxgLocalEngine::open(&shard_path).unwrap();
+        // Reverse right on Tower Bridge: must NOT short-circuit to 50 Shad Thames 147 m away!
+        let rev_lm = eng.reverse(51.50550, -0.07540, 3).unwrap();
+        assert!(!rev_lm.results.is_empty());
+        assert_eq!(rev_lm.results[0].name, "Tower Bridge");
+        assert_eq!(rev_lm.results[0].match_level, "poi");
+
+        // Reverse right on 50 Shad Thames (<=25m): takes 1-RTT RGEO fast path!
+        let rev_addr = eng.reverse(51.50418, -0.07532, 3).unwrap();
+        assert!(!rev_addr.results.is_empty());
+        assert_eq!(rev_addr.results[0].name, "50 Shad Thames");
+        assert_eq!(rev_addr.results[0].match_level, "rooftop");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

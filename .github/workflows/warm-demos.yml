@@ -2,8 +2,8 @@ name: Warm Serverless Demo CDN Cache
 
 on:
   schedule:
-    # Keep US Cloudflare edge PoP + Cloudflare Upper Tier + API page cache warm every 4 hours.
-    - cron: "17 */4 * * *"
+    # Keep US Cloudflare edge PoP + Cloudflare Upper Tier + API page cache warm every 30 minutes.
+    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       mode:

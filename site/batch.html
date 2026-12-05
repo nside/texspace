@@ -18,11 +18,14 @@
   <meta name="twitter:card" content="summary_large_image" />
 
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=26" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=11" />
+  <link rel="stylesheet" href="./assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -41,7 +44,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Zero-upload serverless planet-scale CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, cities, and airports into rooftop coordinates, standardized labels, IANA timezones, and GeoJSON directly in the browser.",
+        "description": "Zero-upload global CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, cities, and airports into rooftop coordinates, standardized labels, IANA timezones, and GeoJSON directly in the browser.",
         "featureList": [
           "Zero server uploads — customer addresses stay strictly in local browser memory (HIPAA and GDPR friendly)",
           "Global 450M rooftop and 20.9M cadastral parcel coverage across 128 static shards",
@@ -480,7 +483,7 @@ console.log(out.results[0].hit); // { lat, lon, label, match_level, confidence, 
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <strong>texspace</strong> &middot; Serverless planet-scale geocoding &middot; MIT License.
+        <strong>texspace</strong> &middot; Open-source geocoding from static files &middot; MIT License.
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
@@ -498,6 +501,6 @@ console.log(out.results[0].hit); // { lat, lon, label, match_level, confidence, 
 
   <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="./assets/batch.js?v=25"></script>
+  <script type="module" src="./assets/batch.js?v=26"></script>
 </body>
 </html>

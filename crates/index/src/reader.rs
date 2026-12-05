@@ -230,11 +230,13 @@ impl IndexReader {
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )
                 .with_context(|| format!("opening parcels.db {}", pp.display()))?;
-                // Keep smaller cache on cold parcel polygons so core.db stays hot in page cache,
-                // while enabling mmap so reverse PIP / APN B-tree seeks avoid syscall thrashing.
-                pc.execute_batch(
-                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 2147483648; PRAGMA cache_size = -32768;",
-                )?;
+                // Respect caller's memory budget so multi-shard pools don't allocate 2 GB mmap + 32 MB cache
+                // per shard per thread when `compact_budget` is enabled!
+                let aux_mmap = (mmap_bytes / 2).clamp(67_108_864, 2_147_483_648);
+                let aux_cache = (cache_kb / 4).clamp(2_048, 32_768);
+                pc.execute_batch(&format!(
+                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = {aux_mmap}; PRAGMA cache_size = -{aux_cache};",
+                ))?;
                 Some(pc)
             }
             _ => None,
@@ -255,9 +257,11 @@ impl IndexReader {
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )
                 .with_context(|| format!("opening buildings.db {}", bp.display()))?;
-                bc.execute_batch(
-                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 2147483648; PRAGMA cache_size = -32768;",
-                )?;
+                let aux_mmap = (mmap_bytes / 2).clamp(67_108_864, 2_147_483_648);
+                let aux_cache = (cache_kb / 4).clamp(2_048, 32_768);
+                bc.execute_batch(&format!(
+                    "PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = {aux_mmap}; PRAGMA cache_size = -{aux_cache};",
+                ))?;
                 Some(bc)
             }
             _ => None,

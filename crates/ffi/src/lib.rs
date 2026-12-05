@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -18,9 +18,319 @@ use texspace_engine::{
     TexspaceEngine,
 };
 
-/// Opaque handle returned to C / Python / Go / Node FFI callers.
+fn is_txg_path(p: &Path) -> bool {
+    p.join("router.txg").is_file()
+        || p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
+}
+
+enum FfiEngine {
+    Sqlite(Box<TexspaceEngine>),
+    Txg {
+        engine: texspace_txg::TxgLocalEngine,
+        shards: usize,
+        version: u8,
+    },
+}
+
+impl FfiEngine {
+    fn open(path: &Path, overlays: &[PathBuf]) -> Result<Self, String> {
+        if is_txg_path(path) {
+            let ov_strs: Vec<String> = overlays
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let engine = texspace_txg::TxgLocalEngine::open(path)
+                .map_err(|e| e.to_string())?
+                .with_overlays(ov_strs);
+            let (shards, version) = engine.warm_router().map_err(|e| e.to_string())?;
+            Ok(Self::Txg {
+                engine,
+                shards,
+                version,
+            })
+        } else if overlays.is_empty() {
+            Ok(Self::Sqlite(Box::new(
+                TexspaceEngine::open(path).map_err(|e| e.to_string())?,
+            )))
+        } else {
+            Ok(Self::Sqlite(Box::new(
+                TexspaceEngine::open_with_overlays(path, overlays).map_err(|e| e.to_string())?,
+            )))
+        }
+    }
+}
+
+fn txg_hits_to_pelias(query: &str, hits: &[texspace_txg::TxgHit]) -> Value {
+    let features: Vec<Value> = hits
+        .iter()
+        .map(|h| {
+            let mut props = json!({
+                "label": h.label,
+                "name": h.name,
+                "layer": h.layer,
+                "match_level": h.match_level,
+                "confidence": h.confidence,
+                "shard_id": h.shard_id,
+                "housenumber": h.housenumber,
+                "unit": h.unit,
+                "apn": h.apn,
+                "postalcode": h.postcode,
+                "conflicting_tokens": h.conflicting_tokens,
+            });
+            if let Some(ref c) = h.components {
+                if let Some(obj) = props.as_object_mut() {
+                    if let Some(ref v) = c.street {
+                        obj.insert("street".to_string(), json!(v));
+                    }
+                    if let Some(ref v) = c.neighbourhood {
+                        obj.insert("neighbourhood".to_string(), json!(v));
+                    }
+                    if let Some(ref v) = c.locality {
+                        obj.insert("locality".to_string(), json!(v));
+                    }
+                    if let Some(ref v) = c.county {
+                        obj.insert("county".to_string(), json!(v));
+                    }
+                    if let Some(ref v) = c.region {
+                        obj.insert("region".to_string(), json!(v));
+                    }
+                    if let Some(ref v) = c.country {
+                        obj.insert("country".to_string(), json!(v));
+                    }
+                }
+            }
+            json!({
+                "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [h.lon, h.lat] },
+                "properties": props,
+            })
+        })
+        .collect();
+    json!({
+        "type": "FeatureCollection",
+        "geocoding": {
+            "version": env!("CARGO_PKG_VERSION"),
+            "engine": "texspace_txg",
+            "query": { "text": query },
+        },
+        "features": features,
+    })
+}
+
+fn txg_reverse_to_pelias(resp: &texspace_txg::TxgReverseResponse) -> Value {
+    let features: Vec<Value> = resp
+        .results
+        .iter()
+        .map(|h| {
+            json!({
+                "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [h.lon, h.lat] },
+                "properties": {
+                    "label": h.label,
+                    "name": h.name,
+                    "layer": h.layer,
+                    "match_level": h.match_level,
+                    "distance": h.distance_m / 1000.0,
+                    "distance_m": h.distance_m,
+                    "confidence": h.confidence,
+                    "housenumber": h.housenumber,
+                    "street": h.components.street,
+                    "neighbourhood": h.components.neighbourhood,
+                    "locality": h.components.locality,
+                    "county": h.components.county,
+                    "region": h.components.region,
+                    "postalcode": h.components.postcode,
+                    "country": h.components.country,
+                    "apn": h.apn,
+                }
+            })
+        })
+        .collect();
+    json!({
+        "type": "FeatureCollection",
+        "geocoding": {
+            "version": env!("CARGO_PKG_VERSION"),
+            "engine": "texspace_txg",
+            "query": { "point.lat": resp.lat, "point.lon": resp.lon },
+        },
+        "features": features,
+    })
+}
+
+fn txg_nearby_to_pelias(resp: &texspace_txg::TxgNearbyResponse) -> Value {
+    let features: Vec<Value> = resp
+        .results
+        .iter()
+        .map(|h| {
+            json!({
+                "type": "Feature",
+                "geometry": { "type": "Point", "coordinates": [h.lon, h.lat] },
+                "properties": {
+                    "label": h.label,
+                    "name": h.name,
+                    "layer": h.layer,
+                    "category": h.category,
+                    "distance": h.distance_m / 1000.0,
+                    "distance_m": h.distance_m,
+                    "bearing_deg": h.bearing_deg,
+                    "shard_id": h.shard_id,
+                    "id": h.id,
+                    "properties": h.properties,
+                }
+            })
+        })
+        .collect();
+    json!({
+        "type": "FeatureCollection",
+        "geocoding": {
+            "version": env!("CARGO_PKG_VERSION"),
+            "engine": "texspace_txg",
+            "anchor": {
+                "label": resp.anchor_label,
+                "lat": resp.anchor_lat,
+                "lon": resp.anchor_lon,
+            },
+            "radius_m": resp.radius_m,
+        },
+        "features": features,
+    })
+}
+
+/// Opaque handle returned to C / Python / Go / Node FFI callers (supports SQLite shards and local `mmap` `.txg` directories).
 pub struct TexspaceHandle {
-    engine: TexspaceEngine,
+    engine: FfiEngine,
+}
+
+/// Opaque handle for zero-SQLite `mmap` TXG v2/v3 archives (`TxgLocalEngine`).
+pub struct TexspaceTxgHandle {
+    engine: texspace_txg::TxgLocalEngine,
+}
+
+/// Open a local TXG v2/v3 directory (`router.txg` + `shards/*.txg`) or standalone `.txg` file
+/// using zero-copy `mmap` and a 16-shard `SharedBlockCache`. Returns `NULL` on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_open_txg(txg_path: *const c_char) -> *mut TexspaceTxgHandle {
+    let Some(path_str) = cstr_to_str(txg_path) else {
+        return std::ptr::null_mut();
+    };
+    match texspace_txg::TxgLocalEngine::open(path_str) {
+        Ok(engine) => {
+            let _ = engine.warm_router();
+            Box::into_raw(Box::new(TexspaceTxgHandle { engine }))
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Free a handle returned by `texspace_open_txg`.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_close_txg(handle: *mut TexspaceTxgHandle) {
+    if !handle.is_null() {
+        unsafe {
+            drop(Box::from_raw(handle));
+        }
+    }
+}
+
+/// Forward search on an `mmap` TXG v2/v3 handle (`focus_lat`/`focus_lon` = `NaN` when unfocused).
+/// Caller must free the returned string with `texspace_free_string`.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_txg_search_json(
+    handle: *const TexspaceTxgHandle,
+    query: *const c_char,
+    limit: usize,
+    focus_lat: f64,
+    focus_lon: f64,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("NULL_HANDLE", "null TXG handle");
+    }
+    let Some(q) = cstr_to_str(query) else {
+        return err_to_c("INVALID_QUERY", "null or invalid UTF-8 query");
+    };
+    let h = unsafe { &*handle };
+    let opts = texspace_txg::TxgQueryOptions {
+        limit: limit.clamp(1, 50),
+        focus_lat: focus_lat.is_finite().then_some(focus_lat),
+        focus_lon: focus_lon.is_finite().then_some(focus_lon),
+    };
+    match h.engine.search(q, &opts) {
+        Ok(resp) => json_to_c(&serde_json::to_value(resp).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("SEARCH_ERROR", e.to_string()),
+    }
+}
+
+/// Reverse geocode `(lat, lon)` on an `mmap` TXG v2/v3 handle (uses TXS3 1-RTT `RGEO` tiles!).
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_txg_reverse_json(
+    handle: *const TexspaceTxgHandle,
+    lat: f64,
+    lon: f64,
+    limit: usize,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("NULL_HANDLE", "null TXG handle");
+    }
+    let h = unsafe { &*handle };
+    match h.engine.reverse(lat, lon, limit.clamp(1, 25)) {
+        Ok(resp) => json_to_c(&serde_json::to_value(resp).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("REVERSE_ERROR", e.to_string()),
+    }
+}
+
+/// Address verification on an `mmap` TXG v2/v3 handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_txg_verify_json(
+    handle: *const TexspaceTxgHandle,
+    query: *const c_char,
+    focus_lat: f64,
+    focus_lon: f64,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("NULL_HANDLE", "null TXG handle");
+    }
+    let Some(q) = cstr_to_str(query) else {
+        return err_to_c("INVALID_QUERY", "null or invalid UTF-8 query");
+    };
+    let h = unsafe { &*handle };
+    let opts = texspace_txg::TxgQueryOptions {
+        limit: 5,
+        focus_lat: focus_lat.is_finite().then_some(focus_lat),
+        focus_lon: focus_lon.is_finite().then_some(focus_lon),
+    };
+    match h.engine.verify(q, &opts) {
+        Ok(resp) => json_to_c(&serde_json::to_value(resp).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("VERIFY_ERROR", e.to_string()),
+    }
+}
+
+/// Typeahead autocomplete on an `mmap` TXG v2/v3 handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn texspace_txg_autocomplete_json(
+    handle: *const TexspaceTxgHandle,
+    prefix: *const c_char,
+    limit: usize,
+    focus_lat: f64,
+    focus_lon: f64,
+) -> *mut c_char {
+    if handle.is_null() {
+        return err_to_c("NULL_HANDLE", "null TXG handle");
+    }
+    let Some(q) = cstr_to_str(prefix) else {
+        return err_to_c("INVALID_QUERY", "null or invalid UTF-8 prefix");
+    };
+    let h = unsafe { &*handle };
+    let opts = texspace_txg::TxgQueryOptions {
+        limit: limit.clamp(1, 25),
+        focus_lat: focus_lat.is_finite().then_some(focus_lat),
+        focus_lon: focus_lon.is_finite().then_some(focus_lon),
+    };
+    match h.engine.autocomplete(q, &opts) {
+        Ok(resp) => json_to_c(&serde_json::to_value(resp).unwrap_or_else(|_| json!({}))),
+        Err(e) => err_to_c("AUTOCOMPLETE_ERROR", e.to_string()),
+    }
 }
 
 fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
@@ -51,20 +361,21 @@ fn err_to_c(code: &str, msg: impl Into<String>) -> *mut c_char {
     }))
 }
 
-/// Open a TEXSPACE single DB or partitioned index directory (`data/index`).
+/// Open a TEXSPACE SQLite shard DB, partitioned SQLite directory (`router.db`),
+/// or local `mmap` TXG v2/v3 archive (`router.txg` / `*.txg`).
 /// Returns `NULL` on error.
 #[unsafe(no_mangle)]
 pub extern "C" fn texspace_open(db_path: *const c_char) -> *mut TexspaceHandle {
     let Some(path_str) = cstr_to_str(db_path) else {
         return std::ptr::null_mut();
     };
-    match TexspaceEngine::open(&PathBuf::from(path_str)) {
+    match FfiEngine::open(&PathBuf::from(path_str), &[]) {
         Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
         Err(_) => std::ptr::null_mut(),
     }
 }
 
-/// Open a TEXSPACE index with optional private overlay SQLite shards (JSON string array in `overlays_json`).
+/// Open a TEXSPACE index (SQLite or `.txg`) with optional private overlay shards/files (JSON string array in `overlays_json`).
 /// Pass `NULL` or `""` for `overlays_json` if no overlays are mounted.
 #[unsafe(no_mangle)]
 pub extern "C" fn texspace_open_with_overlays(
@@ -81,7 +392,7 @@ pub extern "C" fn texspace_open_with_overlays(
         },
         _ => Vec::new(),
     };
-    match TexspaceEngine::open_with_overlays(&PathBuf::from(path_str), &overlays) {
+    match FfiEngine::open(&PathBuf::from(path_str), &overlays) {
         Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
         Err(_) => std::ptr::null_mut(),
     }
@@ -110,7 +421,9 @@ pub extern "C" fn texspace_open_packs(
         _ => Vec::new(),
     };
     match TexspaceEngine::open_packs_with_overlays(&packs, &overlays) {
-        Ok(engine) => Box::into_raw(Box::new(TexspaceHandle { engine })),
+        Ok(engine) => Box::into_raw(Box::new(TexspaceHandle {
+            engine: FfiEngine::Sqlite(Box::new(engine)),
+        })),
         Err(_) => std::ptr::null_mut(),
     }
 }
@@ -185,7 +498,24 @@ pub extern "C" fn texspace_meta_json(handle: *const TexspaceHandle) -> *mut c_ch
         return err_to_c("null_handle", "TexspaceHandle is null");
     }
     let h = unsafe { &*handle };
-    json_to_c(&serde_json::to_value(h.engine.metadata()).unwrap_or_else(|_| json!({})))
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            json_to_c(&serde_json::to_value(eng.metadata()).unwrap_or_else(|_| json!({})))
+        }
+        FfiEngine::Txg {
+            engine,
+            shards,
+            version,
+        } => json_to_c(&json!({
+            "engine": "texspace",
+            "version": env!("CARGO_PKG_VERSION"),
+            "mode": "txg_mmap",
+            "txg_version": version,
+            "shards_count": shards,
+            "timezone_loaded": engine.has_timezone(),
+            "cached_blocks": engine.shared_cache().cached_blocks(),
+        })),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -222,32 +552,53 @@ pub extern "C" fn texspace_search_json(
         },
         _ => FfiSearchOpts::default(),
     };
-    let profile = match parsed_opts.profile.as_deref() {
-        Some(p) => match RankingProfile::from_str(p) {
-            Ok(pr) => pr,
-            Err(e) => return err_to_c("invalid_profile", e.to_string()),
-        },
-        None => RankingProfile::Balanced,
-    };
-    let opts = QueryOptions {
-        limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
-        focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
-        boundary_rect: parsed_opts.boundary_rect,
-        explain: parsed_opts.explain,
-        profile,
-        ..QueryOptions::default()
-    };
     let fmt = parsed_opts.format.as_deref().unwrap_or("compact");
-    match h.engine.query(q, &opts) {
-        Ok(resp) => {
-            let val = match fmt {
-                "pelias" => to_pelias_geojson(&resp),
-                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-                _ => to_compact_search_json(&resp),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let profile = match parsed_opts.profile.as_deref() {
+                Some(p) => match RankingProfile::from_str(p) {
+                    Ok(pr) => pr,
+                    Err(e) => return err_to_c("invalid_profile", e.to_string()),
+                },
+                None => RankingProfile::Balanced,
             };
-            json_to_c(&val)
+            let opts = QueryOptions {
+                limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+                focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
+                boundary_rect: parsed_opts.boundary_rect,
+                explain: parsed_opts.explain,
+                profile,
+                ..QueryOptions::default()
+            };
+            match eng.query(q, &opts) {
+                Ok(resp) => {
+                    let val = match fmt {
+                        "pelias" => to_pelias_geojson(&resp),
+                        "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                        _ => to_compact_search_json(&resp),
+                    };
+                    json_to_c(&val)
+                }
+                Err(e) => err_to_c("query_failed", e.to_string()),
+            }
         }
-        Err(e) => err_to_c("query_failed", e.to_string()),
+        FfiEngine::Txg { engine, .. } => {
+            let opts = texspace_txg::TxgQueryOptions {
+                limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+                focus_lat: parsed_opts.focus_lat,
+                focus_lon: parsed_opts.focus_lon,
+            };
+            match engine.search(q, &opts) {
+                Ok(resp) => {
+                    let val = match fmt {
+                        "pelias" => txg_hits_to_pelias(&resp.query, &resp.results),
+                        _ => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    };
+                    json_to_c(&val)
+                }
+                Err(e) => err_to_c("query_failed", e.to_string()),
+            }
+        }
     }
 }
 
@@ -277,16 +628,50 @@ pub extern "C" fn texspace_structured_json(
         Ok(r) => r,
         Err(e) => return err_to_c("invalid_structured_query", e.to_string()),
     };
-    match h.engine.structured(&req) {
-        Ok(resp) => {
-            let out = match fmt.as_str() {
-                "pelias" => to_pelias_structured_geojson(&resp),
-                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-                _ => to_compact_structured_json(&resp),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => match eng.structured(&req) {
+            Ok(resp) => {
+                let out = match fmt.as_str() {
+                    "pelias" => to_pelias_structured_geojson(&resp),
+                    "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    _ => to_compact_structured_json(&resp),
+                };
+                json_to_c(&out)
+            }
+            Err(e) => err_to_c("structured_failed", e.to_string()),
+        },
+        FfiEngine::Txg { engine, .. } => {
+            let sq = texspace_txg::TxgStructuredQuery {
+                housenumber: req.housenumber.clone(),
+                street: req.street.clone().or_else(|| req.address.clone()),
+                unit: req.unit.clone(),
+                neighbourhood: req.neighbourhood.clone(),
+                locality: req.locality.clone(),
+                county: req.county.clone(),
+                region: req.region.clone(),
+                postcode: req.postalcode.clone(),
+                country: req.country.clone(),
             };
-            json_to_c(&out)
+            let opts = texspace_txg::TxgQueryOptions {
+                limit: if req.limit == 0 { 5 } else { req.limit.clamp(1, 50) },
+                focus_lat: req.focus_point.map(|p| p.0),
+                focus_lon: req.focus_point.map(|p| p.1),
+            };
+            match engine.structured(&sq, &opts) {
+                Ok(resp) => {
+                    let out = match fmt.as_str() {
+                        "pelias" => {
+                            let hits: Vec<texspace_txg::TxgHit> =
+                                resp.results.iter().map(|s| s.hit.clone()).collect();
+                            txg_hits_to_pelias(&resp.composed_query, &hits)
+                        }
+                        _ => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("structured_failed", e.to_string()),
+            }
         }
-        Err(e) => err_to_c("structured_failed", e.to_string()),
     }
 }
 
@@ -304,21 +689,36 @@ pub extern "C" fn texspace_reverse_json(
         return err_to_c("null_handle", "TexspaceHandle is null");
     }
     let h = unsafe { &*handle };
-    let opts = ReverseOptions {
-        limit: if limit == 0 { 5 } else { limit },
-        max_radius_m: if radius_m <= 0.0 { 2_500.0 } else { radius_m },
-    };
+    let eff_limit = if limit == 0 { 5 } else { limit };
     let fmt = cstr_to_str(format).unwrap_or("compact");
-    match h.engine.reverse(lat, lon, &opts) {
-        Ok(resp) => {
-            let out = match fmt {
-                "pelias" => to_pelias_reverse_geojson(&resp),
-                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-                _ => to_compact_reverse_json(&resp),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let opts = ReverseOptions {
+                limit: eff_limit,
+                max_radius_m: if radius_m <= 0.0 { 2_500.0 } else { radius_m },
             };
-            json_to_c(&out)
+            match eng.reverse(lat, lon, &opts) {
+                Ok(resp) => {
+                    let out = match fmt {
+                        "pelias" => to_pelias_reverse_geojson(&resp),
+                        "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                        _ => to_compact_reverse_json(&resp),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("reverse_failed", e.to_string()),
+            }
         }
-        Err(e) => err_to_c("reverse_failed", e.to_string()),
+        FfiEngine::Txg { engine, .. } => match engine.reverse(lat, lon, eff_limit) {
+            Ok(resp) => {
+                let out = match fmt {
+                    "pelias" => txg_reverse_to_pelias(&resp),
+                    _ => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                };
+                json_to_c(&out)
+            }
+            Err(e) => err_to_c("reverse_failed", e.to_string()),
+        },
     }
 }
 
@@ -343,23 +743,44 @@ pub extern "C" fn texspace_autocomplete_json(
         },
         _ => FfiSearchOpts::default(),
     };
-    let opts = QueryOptions {
-        limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
-        focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
-        boundary_rect: parsed_opts.boundary_rect,
-        ..QueryOptions::default()
-    };
     let fmt = parsed_opts.format.as_deref().unwrap_or("compact");
-    match h.engine.autocomplete(pref, &opts) {
-        Ok(resp) => {
-            let out = match fmt {
-                "pelias" => to_pelias_geojson(&resp),
-                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-                _ => to_compact_search_json(&resp),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let opts = QueryOptions {
+                limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+                focus_point: parsed_opts.focus_lat.zip(parsed_opts.focus_lon),
+                boundary_rect: parsed_opts.boundary_rect,
+                ..QueryOptions::default()
             };
-            json_to_c(&out)
+            match eng.autocomplete(pref, &opts) {
+                Ok(resp) => {
+                    let out = match fmt {
+                        "pelias" => to_pelias_geojson(&resp),
+                        "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                        _ => to_compact_search_json(&resp),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("autocomplete_failed", e.to_string()),
+            }
         }
-        Err(e) => err_to_c("autocomplete_failed", e.to_string()),
+        FfiEngine::Txg { engine, .. } => {
+            let opts = texspace_txg::TxgQueryOptions {
+                limit: if parsed_opts.limit == 0 { 5 } else { parsed_opts.limit },
+                focus_lat: parsed_opts.focus_lat,
+                focus_lon: parsed_opts.focus_lon,
+            };
+            match engine.autocomplete(pref, &opts) {
+                Ok(resp) => {
+                    let out = match fmt {
+                        "pelias" => txg_hits_to_pelias(&resp.query, &resp.results),
+                        _ => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("autocomplete_failed", e.to_string()),
+            }
+        }
     }
 }
 
@@ -385,50 +806,95 @@ pub extern "C" fn texspace_nearby_json(
         .and_then(Value::as_str)
         .unwrap_or("compact");
 
-    let mut req = if let Some(q) = val.get("query").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        match parse_relational_query(q) {
-            Some(parsed) => parsed,
-            None => return err_to_c("unparseable_relational_query", format!("cannot parse '{q}'")),
-        }
-    } else {
-        NearbyQuery::default()
-    };
-    if let Some(w) = val.get("what").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        req.what = Some(w.to_string());
-    }
-    if let Some(a) = val.get("anchor").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        req.anchor_query = Some(a.to_string());
-    }
-    if let Some(pt) = val
-        .get("lat")
-        .and_then(Value::as_f64)
-        .zip(val.get("lon").and_then(Value::as_f64))
-    {
-        req.anchor_point = Some(pt);
-    }
-    if let Some(r) = val.get("radius_m").and_then(Value::as_f64) {
-        req.radius_m = r;
-    }
-    if let Some(d) = val.get("direction").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        match CardinalDirection::from_str(d) {
-            Ok(dir) => req.direction = Some(dir),
-            Err(e) => return err_to_c("invalid_direction", e.to_string()),
-        }
-    }
-    if let Some(lim) = val.get("limit").and_then(Value::as_u64) {
-        req.limit = lim as usize;
-    }
-
-    match h.engine.nearby(&req) {
-        Ok(resp) => {
-            let out = match fmt {
-                "pelias" => to_pelias_nearby_geojson(&resp),
-                "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-                _ => to_compact_nearby_json(&resp),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let mut req = if let Some(q) = val
+                .get("query")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                match parse_relational_query(q) {
+                    Some(parsed) => parsed,
+                    None => return err_to_c("unparseable_relational_query", format!("cannot parse '{q}'")),
+                }
+            } else {
+                NearbyQuery::default()
             };
-            json_to_c(&out)
+            if let Some(w) = val.get("what").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                req.what = Some(w.to_string());
+            }
+            if let Some(a) = val.get("anchor").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                req.anchor_query = Some(a.to_string());
+            }
+            if let Some(pt) = val
+                .get("lat")
+                .and_then(Value::as_f64)
+                .zip(val.get("lon").and_then(Value::as_f64))
+            {
+                req.anchor_point = Some(pt);
+            }
+            if let Some(r) = val.get("radius_m").and_then(Value::as_f64) {
+                req.radius_m = r;
+            }
+            if let Some(d) = val.get("direction").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                match CardinalDirection::from_str(d) {
+                    Ok(dir) => req.direction = Some(dir),
+                    Err(e) => return err_to_c("invalid_direction", e.to_string()),
+                }
+            }
+            if let Some(lim) = val.get("limit").and_then(Value::as_u64) {
+                req.limit = lim as usize;
+            }
+            match eng.nearby(&req) {
+                Ok(resp) => {
+                    let out = match fmt {
+                        "pelias" => to_pelias_nearby_geojson(&resp),
+                        "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                        _ => to_compact_nearby_json(&resp),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("nearby_failed", e.to_string()),
+            }
         }
-        Err(e) => err_to_c("nearby_failed", e.to_string()),
+        FfiEngine::Txg { engine, .. } => {
+            let req = texspace_txg::TxgNearbyRequest {
+                query: val
+                    .get("query")
+                    .or_else(|| val.get("anchor"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from),
+                category: val
+                    .get("what")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from),
+                lat: val.get("lat").and_then(Value::as_f64),
+                lon: val.get("lon").and_then(Value::as_f64),
+                radius_m: val.get("radius_m").and_then(Value::as_f64).unwrap_or(2_000.0),
+                limit: val.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                include_planet: true,
+                include_overlays: true,
+                focus_lat: None,
+                focus_lon: None,
+                direction: val
+                    .get("direction")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from),
+            };
+            match engine.nearby(&req) {
+                Ok(resp) => {
+                    let out = match fmt {
+                        "pelias" => txg_nearby_to_pelias(&resp),
+                        _ => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    };
+                    json_to_c(&out)
+                }
+                Err(e) => err_to_c("nearby_failed", e.to_string()),
+            }
+        }
     }
 }
 
@@ -451,25 +917,46 @@ pub extern "C" fn texspace_batch_json(
         Ok(v) => v,
         Err(e) => return err_to_c("invalid_json", e.to_string()),
     };
-    let prof = match cstr_to_str(profile) {
-        Some(p) if !p.trim().is_empty() => match RankingProfile::from_str(p) {
-            Ok(pr) => pr,
-            Err(e) => return err_to_c("invalid_profile", e.to_string()),
-        },
-        _ => RankingProfile::Balanced,
+    let eff_limit = if limit == 0 { 1 } else { limit };
+    let results: Vec<Value> = match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let prof = match cstr_to_str(profile) {
+                Some(p) if !p.trim().is_empty() => match RankingProfile::from_str(p) {
+                    Ok(pr) => pr,
+                    Err(e) => return err_to_c("invalid_profile", e.to_string()),
+                },
+                _ => RankingProfile::Balanced,
+            };
+            let opts = QueryOptions {
+                limit: eff_limit,
+                profile: prof,
+                ..QueryOptions::default()
+            };
+            queries
+                .par_iter()
+                .map(|q| match eng.query(q, &opts) {
+                    Ok(resp) => to_compact_search_json(&resp),
+                    Err(e) => json!({ "query": q, "error": e.to_string() }),
+                })
+                .collect()
+        }
+        FfiEngine::Txg { engine, .. } => {
+            let opts = texspace_txg::TxgQueryOptions {
+                limit: eff_limit,
+                ..Default::default()
+            };
+            queries
+                .par_iter()
+                .map_init(
+                    || engine.make_cache(),
+                    |cache, q| match engine.search_with_cache(cache, q, &opts) {
+                        Ok(resp) => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                        Err(e) => json!({ "query": q, "error": e.to_string() }),
+                    },
+                )
+                .collect()
+        }
     };
-    let opts = QueryOptions {
-        limit: if limit == 0 { 1 } else { limit },
-        profile: prof,
-        ..QueryOptions::default()
-    };
-    let results: Vec<Value> = queries
-        .par_iter()
-        .map(|q| match h.engine.query(q, &opts) {
-            Ok(resp) => to_compact_search_json(&resp),
-            Err(e) => json!({ "query": q, "error": e.to_string() }),
-        })
-        .collect();
     json_to_c(&json!({ "count": results.len(), "results": results }))
 }
 
@@ -487,9 +974,12 @@ pub extern "C" fn texspace_geoip_json(
         return err_to_c("invalid_utf8", "ip is null or invalid UTF-8");
     };
     let h = unsafe { &*handle };
-    match h.engine.geoip(ip_str) {
-        Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
-        Err(e) => err_to_c("geoip_failed", e.to_string()),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => match eng.geoip(ip_str) {
+            Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
+            Err(e) => err_to_c("geoip_failed", e.to_string()),
+        },
+        FfiEngine::Txg { .. } => err_to_c("geoip_unavailable", "geoip requires a SQLite directory with geoip.db"),
     }
 }
 
@@ -510,19 +1000,22 @@ pub extern "C" fn texspace_geoip_batch_json(
         Err(e) => return err_to_c("invalid_json", e.to_string()),
     };
     let h = unsafe { &*handle };
-    match h.engine.geoip_batch(&ips) {
-        Ok(items) => {
-            let results: Vec<Value> = items
-                .into_iter()
-                .zip(ips.iter())
-                .map(|(r, ip)| match r {
-                    Ok(g) => serde_json::to_value(&g).unwrap_or_else(|_| json!({})),
-                    Err(msg) => json!({ "ip": ip, "found": false, "error": msg }),
-                })
-                .collect();
-            json_to_c(&json!({ "count": results.len(), "results": results }))
-        }
-        Err(e) => err_to_c("geoip_failed", e.to_string()),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => match eng.geoip_batch(&ips) {
+            Ok(items) => {
+                let results: Vec<Value> = items
+                    .into_iter()
+                    .zip(ips.iter())
+                    .map(|(r, ip)| match r {
+                        Ok(g) => serde_json::to_value(&g).unwrap_or_else(|_| json!({})),
+                        Err(msg) => json!({ "ip": ip, "found": false, "error": msg }),
+                    })
+                    .collect();
+                json_to_c(&json!({ "count": results.len(), "results": results }))
+            }
+            Err(e) => err_to_c("geoip_failed", e.to_string()),
+        },
+        FfiEngine::Txg { .. } => err_to_c("geoip_unavailable", "geoip requires a SQLite directory with geoip.db"),
     }
 }
 
@@ -545,9 +1038,15 @@ pub extern "C" fn texspace_timezone_json(
     } else {
         Some(timestamp)
     };
-    match h.engine.timezone(lat, lon, ts_opt) {
-        Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
-        Err(e) => err_to_c("timezone_failed", e.to_string()),
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => match eng.timezone(lat, lon, ts_opt) {
+            Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
+            Err(e) => err_to_c("timezone_failed", e.to_string()),
+        },
+        FfiEngine::Txg { engine, .. } => match engine.timezone(lat, lon, ts_opt) {
+            Ok(res) => json_to_c(&serde_json::to_value(&res).unwrap_or_else(|_| json!({}))),
+            Err(e) => err_to_c("timezone_failed", e.to_string()),
+        },
     }
 }
 
@@ -578,16 +1077,39 @@ pub extern "C" fn texspace_timezone_batch_json(
         Err(e) => return err_to_c("invalid_json", e.to_string()),
     };
     let h = unsafe { &*handle };
-    let coords: Vec<(f64, f64, Option<i64>)> = points
-        .iter()
-        .map(|p| (p.lat, p.lon, p.timestamp))
-        .collect();
-    match h.engine.timezone_batch(&coords) {
-        Ok(items) => {
-            let results: Vec<Value> = items
-                .into_iter()
-                .zip(points.iter())
-                .map(|(r, p)| match r {
+    match &h.engine {
+        FfiEngine::Sqlite(eng) => {
+            let coords: Vec<(f64, f64, Option<i64>)> = points
+                .iter()
+                .map(|p| (p.lat, p.lon, p.timestamp))
+                .collect();
+            match eng.timezone_batch(&coords) {
+                Ok(items) => {
+                    let results: Vec<Value> = items
+                        .into_iter()
+                        .zip(points.iter())
+                        .map(|(r, p)| match r {
+                            Ok(tz) => {
+                                let mut v = serde_json::to_value(&tz).unwrap_or_else(|_| json!({}));
+                                if let Some(ref id_str) = p.id {
+                                    if let Some(obj) = v.as_object_mut() {
+                                        obj.insert("id".to_string(), json!(id_str));
+                                    }
+                                }
+                                v
+                            }
+                            Err(msg) => json!({ "id": p.id, "lat": p.lat, "lon": p.lon, "error": msg }),
+                        })
+                        .collect();
+                    json_to_c(&json!({ "count": results.len(), "results": results }))
+                }
+                Err(e) => err_to_c("timezone_failed", e.to_string()),
+            }
+        }
+        FfiEngine::Txg { engine, .. } => {
+            let results: Vec<Value> = points
+                .par_iter()
+                .map(|p| match engine.timezone(p.lat, p.lon, p.timestamp) {
                     Ok(tz) => {
                         let mut v = serde_json::to_value(&tz).unwrap_or_else(|_| json!({}));
                         if let Some(ref id_str) = p.id {
@@ -597,12 +1119,11 @@ pub extern "C" fn texspace_timezone_batch_json(
                         }
                         v
                     }
-                    Err(msg) => json!({ "id": p.id, "lat": p.lat, "lon": p.lon, "error": msg }),
+                    Err(e) => json!({ "id": p.id, "lat": p.lat, "lon": p.lon, "error": e.to_string() }),
                 })
                 .collect();
             json_to_c(&json!({ "count": results.len(), "results": results }))
         }
-        Err(e) => err_to_c("timezone_failed", e.to_string()),
     }
 }
 
@@ -610,9 +1131,9 @@ pub extern "C" fn texspace_timezone_batch_json(
 // Thread-safe cached engine pool + vectorized Rayon batch FFI (DuckDB / SQL)
 // ---------------------------------------------------------------------------
 
-static ENGINE_CACHE: OnceLock<RwLock<HashMap<String, Arc<TexspaceEngine>>>> = OnceLock::new();
+static ENGINE_CACHE: OnceLock<RwLock<HashMap<String, Arc<FfiEngine>>>> = OnceLock::new();
 
-fn cached_engine(db_path: &str) -> Result<Arc<TexspaceEngine>, String> {
+fn cached_engine(db_path: &str) -> Result<Arc<FfiEngine>, String> {
     let cache = ENGINE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
     if let Ok(guard) = cache.read() {
         if let Some(eng) = guard.get(db_path) {
@@ -620,7 +1141,7 @@ fn cached_engine(db_path: &str) -> Result<Arc<TexspaceEngine>, String> {
         }
     }
     let opened = Arc::new(
-        TexspaceEngine::open(&PathBuf::from(db_path))
+        FfiEngine::open(&PathBuf::from(db_path), &[])
             .map_err(|e| format!("failed to open texspace index `{db_path}`: {e}"))?,
     );
     if let Ok(mut guard) = cache.write() {
@@ -691,7 +1212,7 @@ pub extern "C" fn texspace_cached_geocode_batch(
     let queries = read_str_slice(q_ptrs, q_lens, count);
 
     // Pre-open all distinct non-null db paths up front so any open error fails fast.
-    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    let mut engines: HashMap<String, Arc<FfiEngine>> = HashMap::new();
     for p in dbs.iter().flatten() {
         if !engines.contains_key(p) {
             match cached_engine(p) {
@@ -734,6 +1255,10 @@ pub extern "C" fn texspace_cached_geocode_batch(
         limit: 1,
         ..QueryOptions::default()
     };
+    let txg_opts = texspace_txg::TxgQueryOptions {
+        limit: 1,
+        ..Default::default()
+    };
     let rows: Vec<OwnedGeoRow> = (0..count)
         .into_par_iter()
         .map(|i| {
@@ -744,23 +1269,41 @@ pub extern "C" fn texspace_cached_geocode_batch(
             if trimmed.is_empty() {
                 return empty_row();
             }
-            let eng = &engines[db];
-            match eng.query(trimmed, &opts) {
-                Ok(resp) => match resp.results.into_iter().next() {
-                    Some(top) => OwnedGeoRow {
-                        found: 1,
-                        lat: top.lat,
-                        lon: top.lon,
-                        confidence: top.confidence,
-                        label: Some(top.label),
-                        match_level: Some(top.match_level),
-                        housenumber: top.housenumber,
-                        unit: top.unit,
-                        apn: top.apn,
+            match engines[db].as_ref() {
+                FfiEngine::Sqlite(eng) => match eng.query(trimmed, &opts) {
+                    Ok(resp) => match resp.results.into_iter().next() {
+                        Some(top) => OwnedGeoRow {
+                            found: 1,
+                            lat: top.lat,
+                            lon: top.lon,
+                            confidence: top.confidence,
+                            label: Some(top.label),
+                            match_level: Some(top.match_level),
+                            housenumber: top.housenumber,
+                            unit: top.unit,
+                            apn: top.apn,
+                        },
+                        None => empty_row(),
                     },
-                    None => empty_row(),
+                    Err(_) => empty_row(),
                 },
-                Err(_) => empty_row(),
+                FfiEngine::Txg { engine, .. } => match engine.search(trimmed, &txg_opts) {
+                    Ok(resp) => match resp.results.into_iter().next() {
+                        Some(top) => OwnedGeoRow {
+                            found: 1,
+                            lat: top.lat,
+                            lon: top.lon,
+                            confidence: top.confidence,
+                            label: Some(top.label),
+                            match_level: Some(top.match_level),
+                            housenumber: top.housenumber,
+                            unit: top.unit,
+                            apn: top.apn,
+                        },
+                        None => empty_row(),
+                    },
+                    Err(_) => empty_row(),
+                },
             }
         })
         .collect();
@@ -819,7 +1362,7 @@ pub extern "C" fn texspace_cached_geocode_json_batch(
     }
     let dbs = read_str_slice(db_ptrs, db_lens, count);
     let queries = read_str_slice(q_ptrs, q_lens, count);
-    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    let mut engines: HashMap<String, Arc<FfiEngine>> = HashMap::new();
     for p in dbs.iter().flatten() {
         if !engines.contains_key(p) {
             match cached_engine(p) {
@@ -839,15 +1382,25 @@ pub extern "C" fn texspace_cached_geocode_json_batch(
         limit: 3,
         ..QueryOptions::default()
     };
+    let txg_opts = texspace_txg::TxgQueryOptions {
+        limit: 3,
+        ..Default::default()
+    };
     let outs: Vec<Option<String>> = (0..count)
         .into_par_iter()
         .map(|i| {
             let (Some(db), Some(q)) = (&dbs[i], &queries[i]) else {
                 return None;
             };
-            let v = match engines[db].query(q.trim(), &opts) {
-                Ok(resp) => to_compact_search_json(&resp),
-                Err(e) => json!({ "error": { "code": "query_failed", "message": e.to_string() } }),
+            let v = match engines[db].as_ref() {
+                FfiEngine::Sqlite(eng) => match eng.query(q.trim(), &opts) {
+                    Ok(resp) => to_compact_search_json(&resp),
+                    Err(e) => json!({ "error": { "code": "query_failed", "message": e.to_string() } }),
+                },
+                FfiEngine::Txg { engine, .. } => match engine.search(q.trim(), &txg_opts) {
+                    Ok(resp) => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    Err(e) => json!({ "error": { "code": "query_failed", "message": e.to_string() } }),
+                },
             };
             Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
         })
@@ -878,7 +1431,7 @@ pub extern "C" fn texspace_cached_reverse_batch(
     let lat_s = unsafe { std::slice::from_raw_parts(lats, count) };
     let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
     let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
-    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    let mut engines: HashMap<String, Arc<FfiEngine>> = HashMap::new();
     for p in dbs.iter().flatten() {
         if !engines.contains_key(p) {
             match cached_engine(p) {
@@ -905,9 +1458,15 @@ pub extern "C" fn texspace_cached_reverse_batch(
                 return None;
             }
             let db = dbs[i].as_deref()?;
-            let v = match engines[db].reverse(lat_s[i], lon_s[i], &opts) {
-                Ok(resp) => to_compact_reverse_json(&resp),
-                Err(e) => json!({ "error": { "code": "reverse_failed", "message": e.to_string() } }),
+            let v = match engines[db].as_ref() {
+                FfiEngine::Sqlite(eng) => match eng.reverse(lat_s[i], lon_s[i], &opts) {
+                    Ok(resp) => to_compact_reverse_json(&resp),
+                    Err(e) => json!({ "error": { "code": "reverse_failed", "message": e.to_string() } }),
+                },
+                FfiEngine::Txg { engine, .. } => match engine.reverse(lat_s[i], lon_s[i], 1) {
+                    Ok(resp) => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
+                    Err(e) => json!({ "error": { "code": "reverse_failed", "message": e.to_string() } }),
+                },
             };
             Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
         })
@@ -935,7 +1494,7 @@ pub extern "C" fn texspace_cached_geoip_batch(
     }
     let dbs = read_str_slice(db_ptrs, db_lens, count);
     let ips = read_str_slice(ip_ptrs, ip_lens, count);
-    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    let mut engines: HashMap<String, Arc<FfiEngine>> = HashMap::new();
     for p in dbs.iter().flatten() {
         if !engines.contains_key(p) {
             match cached_engine(p) {
@@ -957,9 +1516,12 @@ pub extern "C" fn texspace_cached_geoip_batch(
             let (Some(db), Some(ip)) = (&dbs[i], &ips[i]) else {
                 return None;
             };
-            let v = match engines[db].geoip(ip.trim()) {
-                Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
-                Err(e) => json!({ "error": { "code": "geoip_failed", "message": e.to_string() } }),
+            let v = match engines[db].as_ref() {
+                FfiEngine::Sqlite(eng) => match eng.geoip(ip.trim()) {
+                    Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
+                    Err(e) => json!({ "error": { "code": "geoip_failed", "message": e.to_string() } }),
+                },
+                FfiEngine::Txg { .. } => json!({ "error": { "code": "geoip_unavailable", "message": "geoip requires a SQLite directory with geoip.db" } }),
             };
             Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
         })
@@ -990,7 +1552,7 @@ pub extern "C" fn texspace_cached_timezone_batch(
     let lat_s = unsafe { std::slice::from_raw_parts(lats, count) };
     let lon_s = unsafe { std::slice::from_raw_parts(lons, count) };
     let val_s = unsafe { std::slice::from_raw_parts(valid, count) };
-    let mut engines: HashMap<String, Arc<TexspaceEngine>> = HashMap::new();
+    let mut engines: HashMap<String, Arc<FfiEngine>> = HashMap::new();
     for p in dbs.iter().flatten() {
         if !engines.contains_key(p) {
             match cached_engine(p) {
@@ -1013,9 +1575,15 @@ pub extern "C" fn texspace_cached_timezone_batch(
                 return None;
             }
             let db = dbs[i].as_deref()?;
-            let v = match engines[db].timezone(lat_s[i], lon_s[i], None) {
-                Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
-                Err(e) => json!({ "error": { "code": "timezone_failed", "message": e.to_string() } }),
+            let v = match engines[db].as_ref() {
+                FfiEngine::Sqlite(eng) => match eng.timezone(lat_s[i], lon_s[i], None) {
+                    Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
+                    Err(e) => json!({ "error": { "code": "timezone_failed", "message": e.to_string() } }),
+                },
+                FfiEngine::Txg { engine, .. } => match engine.timezone(lat_s[i], lon_s[i], None) {
+                    Ok(res) => serde_json::to_value(&res).unwrap_or_else(|_| json!({})),
+                    Err(e) => json!({ "error": { "code": "timezone_failed", "message": e.to_string() } }),
+                },
             };
             Some(serde_json::to_string(&v).unwrap_or_else(|_| "{}".to_string()))
         })
@@ -1174,6 +1742,106 @@ mod tests {
         let c_dst = CString::new(dst.to_string_lossy().as_ref()).unwrap();
         assert_eq!(texspace_decompress_zstd(c_src.as_ptr(), c_dst.as_ptr()), 0);
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello texspace!");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ffi_open_and_cached_batch_support_local_txg_v3() {
+        let uniq = format!(
+            "texspace_ffi_txg_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let tmp = std::env::temp_dir().join(uniq);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let db = tmp.join("sf.db");
+        let shard = tmp.join("sf.txg");
+        IndexBuilder::new(BuildConfig::default())
+            .build(
+                &db,
+                vec![RawEntity {
+                    source: Source::Geonames,
+                    layer: Layer::Landmark,
+                    source_id: "gn:5352844".into(),
+                    name: "Golden Gate Bridge".into(),
+                    shortcode: String::new(),
+                    lat: 37.8199,
+                    lon: -122.4783,
+                    popularity: 0.96,
+                    attributes: vec![normalize_attribute("Golden Gate Bridge")],
+                    parents: vec![],
+                    geometry: Geometry::Point(Point::new(-122.4783, 37.8199)),
+                    point_radius_m: 500.0,
+                }],
+                Vec::new(),
+                Vec::new(),
+            )
+            .unwrap();
+        texspace_index::export_sqlite_shard_to_txg_with_opts(
+            "us_ca",
+            &db,
+            None,
+            &shard,
+            "sf.txg",
+            0,
+            texspace_index::TxgPackOptions {
+                format_version: 3,
+                compression: texspace_txg::Compression::Lz4,
+            },
+        )
+        .unwrap();
+
+        let c_path = CString::new(shard.to_string_lossy().as_ref()).unwrap();
+        let handle = texspace_open(c_path.as_ptr());
+        assert!(!handle.is_null(), "texspace_open must open .txg files/dirs");
+
+        let q = CString::new("Golden Gate Bridge").unwrap();
+        let opts_pelias = CString::new(r#"{"limit":3,"format":"pelias"}"#).unwrap();
+        let raw_ptr = texspace_search_json(handle, q.as_ptr(), opts_pelias.as_ptr());
+        let resp_str = unsafe { CStr::from_ptr(raw_ptr) }.to_str().unwrap().to_owned();
+        texspace_free_string(raw_ptr);
+        let v: Value = serde_json::from_str(&resp_str).unwrap();
+        assert_eq!(v["type"], "FeatureCollection");
+        assert_eq!(v["features"][0]["properties"]["label"], "Golden Gate Bridge");
+
+        // DuckDB vectorized cached batch must also auto-open `.txg`
+        let db_bytes = shard.to_string_lossy().into_owned();
+        let q_str = "Golden Gate Bridge";
+        let db_ptrs = [db_bytes.as_ptr() as *const c_char];
+        let db_lens = [db_bytes.len()];
+        let q_ptrs = [q_str.as_ptr() as *const c_char];
+        let q_lens = [q_str.len()];
+        let mut out_rows = [TexspaceGeocodeRow {
+            found: 0,
+            lat: 0.0,
+            lon: 0.0,
+            confidence: 0.0,
+            label: std::ptr::null_mut(),
+            match_level: std::ptr::null_mut(),
+            housenumber: std::ptr::null_mut(),
+            unit: std::ptr::null_mut(),
+            apn: std::ptr::null_mut(),
+        }];
+        let mut out_err: *mut c_char = std::ptr::null_mut();
+        let rc = texspace_cached_geocode_batch(
+            db_ptrs.as_ptr(),
+            db_lens.as_ptr(),
+            q_ptrs.as_ptr(),
+            q_lens.as_ptr(),
+            1,
+            out_rows.as_mut_ptr(),
+            &mut out_err,
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(out_rows[0].found, 1);
+        let lbl = unsafe { CStr::from_ptr(out_rows[0].label) }.to_str().unwrap();
+        assert_eq!(lbl, "Golden Gate Bridge");
+        texspace_free_geocode_rows(out_rows.as_mut_ptr(), 1);
+
+        texspace_close(handle);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

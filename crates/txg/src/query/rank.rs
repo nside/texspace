@@ -274,7 +274,8 @@ pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
         + (s.avg_text_score - 1.0) * 1.5
         + s.focus_bias
         - s.dropped_zip_penalty
-        - (s.conflicting_count as f64) * 0.40;
+        - (s.conflicting_count as f64) * 0.40
+        - if s.is_overture { 0.25 } else { 0.0 };
     let dir_concordance = if s.dir_adj > 0.2 {
         1.0
     } else if s.dir_adj < -0.5 {
@@ -292,16 +293,21 @@ pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
         specificity: s.specificity as f32,
         popularity: s.popularity.clamp(0.0, 1.0) as f32,
         compactness: s.compactness.clamp(0.0, 1.0) as f32,
-        is_parcel: if s.match_level == "parcel" { 1.0 } else { 0.0 },
+        is_parcel: if matches!(s.match_level, "parcel" | "parcel_apn") {
+            1.0
+        } else {
+            0.0
+        },
         is_exact_address: if s.match_level == "rooftop" { 1.0 } else { 0.0 },
         is_interpolated: if s.match_level == "interpolated" { 1.0 } else { 0.0 },
         is_building_snapped: 0.0,
-        is_intersection: 0.0,
+        is_intersection: if s.match_level == "intersection" { 1.0 } else { 0.0 },
         is_rescued: if s.is_rescued { 1.0 } else { 0.0 },
         dir_concordance,
         dropped_zip: if s.dropped_zip_penalty > 0.0 { 1.0 } else { 0.0 },
         is_overture: if s.is_overture { 1.0 } else { 0.0 },
-        focus_bias: s.focus_bias as f32,
+        // Normalize TXG's multi-scale `[0, 2.60]` focus_bias onto SQLite's GBDT training range `[0, 0.80]`.
+        focus_bias: (s.focus_bias * (0.80 / 2.60)).clamp(0.0, 0.80) as f32,
         has_unmapped_hn: if s.has_unmapped_hn { 1.0 } else { 0.0 },
     };
     let (_, cal_conf) = score_and_calibrate(raw, &feats);

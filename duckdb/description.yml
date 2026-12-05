@@ -1,7 +1,7 @@
 extension:
   name: texspace
   description: Offline sub-2ms global geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookup directly in SQL
-  version: 0.4.0
+  version: 0.8.0
   language: Rust + C
   build: custom
   license: MIT
@@ -11,7 +11,7 @@ extension:
 
 repo:
   github: nside/texspace
-  ref: v0.4.0
+  ref: v0.8.0
 
 docs:
   hello_world: |
@@ -23,10 +23,10 @@ docs:
   extended_description: |
     `texspace` brings vectorized, zero-network spatial geocoding directly into DuckDB SQL
     via the official DuckDB C Extension API (`v1.2.0` ABI). Backed by a pure-Rust TEXSPACE
-    S2 + memory-mapped SQLite engine with a thread-safe cached-engine pool and Rayon batch
-    parallelism, it exposes six scalar functions:
+    S2 engine supporting both memory-mapped SQLite shards and zero-SQLite mmap `.txg` archives
+    with a thread-safe cached-engine pool and Rayon batch parallelism, it exposes six scalar functions:
 
-    - `texspace_geocode(db_path, query)` -> native `STRUCT(found, lat, lon, confidence, label, match_level, housenumber, unit, apn)`
+    - `texspace_geocode(db_path, query)` -> native `STRUCT(label, lat, lon, match_level, confidence, housenumber, unit, apn)`
     - `texspace_geocode_json(db_path, query)` -> compact JSON string with verification & components
     - `texspace_reverse(db_path, lat, lon)` -> 4-tier reverse geocoding JSON (Parcel PIP -> Rooftop -> Street/POI -> Admin)
     - `texspace_geoip(db_path, ip)` -> sub-millisecond offline IPv4/IPv6 geolocation + ASN + timezone JSON
@@ -34,4 +34,4 @@ docs:
     - `texspace_version()` -> extension and engine version string
 
     Build command (CI / DuckDB Community Extensions):
-    `python3 duckdb/build.py --platform <platform> --version v0.4.0`
+    `python3 duckdb/build.py --platform <platform> --version v0.8.0`

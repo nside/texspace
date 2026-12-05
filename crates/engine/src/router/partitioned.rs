@@ -57,14 +57,20 @@ pub(super) fn execute_partitioned_query(
     let mut shard_opts = opts.clone();
     shard_opts.limit = opts.limit.max(8);
     let compact_budget = shards.len() > 8;
-    let shard_responses: Vec<Result<SearchResponse>> = if selected_indices.len() == 1 {
-        let sd = &shards[selected_indices[0]];
-        vec![with_cached_reader_budget(
-            &sd.core_path,
-            sd.parcels_path.as_deref(),
-            compact_budget,
-            |reader| execute_query(reader, query, &shard_opts),
-        )]
+    let in_rayon_worker = rayon::current_thread_index().is_some();
+    let shard_responses: Vec<Result<SearchResponse>> = if selected_indices.len() == 1 || in_rayon_worker {
+        selected_indices
+            .iter()
+            .map(|&idx| {
+                let sd = &shards[idx];
+                with_cached_reader_budget(
+                    &sd.core_path,
+                    sd.parcels_path.as_deref(),
+                    compact_budget,
+                    |reader| execute_query(reader, query, &shard_opts),
+                )
+            })
+            .collect()
     } else {
         selected_indices
             .par_iter()

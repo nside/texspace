@@ -33,10 +33,10 @@ GITHUB_BLOB_BASE = "https://github.com/nside/texspace/blob/main"
 GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
-CSS_STYLES_VER = "11"
+CSS_STYLES_VER = "13"
 CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "2"
+JS_DOCS_VER = "4"
 SEARCH_INDEX_VER = "3"
 
 BANNED_PREAMBLE_JARGON = [
@@ -1012,7 +1012,7 @@ def render_page_html(
     desc = (
         spec.description_override
         or meta.get("description")
-        or "Developer documentation for texspace — serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search."
+        or "Developer documentation for texspace — open-source global geocoding, address verification, territory enrichment, and offline mobile search."
     )
     eyebrow = spec.eyebrow_override or meta.get("eyebrow") or spec.nav_group
     canonical = f"{SITE_ORIGIN}{spec.url}"
@@ -1051,6 +1051,7 @@ def render_page_html(
   <meta name="twitter:card" content="summary_large_image" />
 
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -1117,7 +1118,7 @@ def render_page_html(
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <strong>texspace</strong> &middot; MIT License. Serverless planet-scale geocoding, address verification, territory enrichment, and offline mobile search.
+        <strong>texspace</strong> &middot; MIT License. Open-source global geocoding, address verification, territory enrichment, and offline mobile search.
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>

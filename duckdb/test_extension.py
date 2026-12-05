@@ -52,9 +52,17 @@ assert rows[3][5] == "rooftop" and abs(rows[3][3] - 1.30061) < 0.01
 assert rows[4][5] == "parcel" and rows[4][8] == "13068665"
 assert rows[5][2] is None  # NULL input -> NULL struct
 
-rev_json = json.loads(con.execute("SELECT texspace_reverse(?, 48.8566, 2.3522)", [DB]).fetchone()[0])
-print("reverse Paris:", rev_json["results"][0]["label"], rev_json["results"][0]["match_level"])
-assert rev_json["results"][0]["match_level"] == "parcel"
+# Bare unaddressed French cadastre polygons sit on Tier 2 so 0m POIs/addresses win;
+# test both Paris reverse (0m POI/address in Paris) and an addressed SF parcel PIP hit.
+rev_paris = json.loads(con.execute("SELECT texspace_reverse(?, 48.8566, 2.3522)", [DB]).fetchone()[0])
+print("reverse Paris:", rev_paris["results"][0]["label"], rev_paris["results"][0]["match_level"])
+assert "Paris" in rev_paris["results"][0]["label"]
+assert rev_paris["results"][0]["distance_m"] <= 25.0
+
+rev_sf = json.loads(con.execute("SELECT texspace_reverse(?, 37.72047, -122.43765)", [DB]).fetchone()[0])
+print("reverse SF parcel:", rev_sf["results"][0]["label"], rev_sf["results"][0]["match_level"], rev_sf["results"][0].get("apn"))
+assert rev_sf["results"][0]["match_level"] == "parcel"
+assert rev_sf["results"][0].get("apn") == "6272-015B"
 
 ip_json = json.loads(con.execute("SELECT texspace_geoip(?, '8.8.8.8')", [DB]).fetchone()[0])
 print("geoip 8.8.8.8:", ip_json.get("country_code"), ip_json.get("asn"), ip_json.get("timezone"))
@@ -63,5 +71,50 @@ assert ip_json.get("country_code") == "US"
 tz_json = json.loads(con.execute("SELECT texspace_timezone(?, 35.6762, 139.6503)", [DB]).fetchone()[0])
 print("timezone Tokyo:", tz_json.get("tzid"), tz_json.get("abbreviation"))
 assert tz_json.get("tzid") == "Asia/Tokyo"
+
+# Optional end-to-end verification against local mmap `.txg` directory when present.
+TXG_DIR = ROOT / "data" / "txg_planet_v2"
+if (TXG_DIR / "router.txg").is_file():
+    txg_str = str(TXG_DIR)
+    txg_rows = con.execute(
+        """
+        WITH addrs(id, q) AS (
+            VALUES
+                (1, '10 Downing Street, London, SW1A 2AA'),
+                (2, '4865 Mission St Apt 4B, San Francisco, CA 94112'),
+                (3, '3077 GRANVILLE ST, Vancouver, BC V6H 3J9, Canada'),
+                (4, 'France'),
+                (5, NULL)
+        )
+        SELECT id, g.label, round(g.lat, 5), round(g.lon, 5), g.match_level, g.unit, g.apn
+        FROM (SELECT id, texspace_geocode(?, q) AS g FROM addrs)
+        ORDER BY id
+        """,
+        [txg_str],
+    ).fetchall()
+    for r in txg_rows:
+        print("  txg:", r)
+    assert txg_rows[0][1] and "Downing" in txg_rows[0][1]
+    assert txg_rows[1][5] == "Apt 4B" and txg_rows[1][6] == "6272-015B"
+    assert txg_rows[2][4] == "parcel" and txg_rows[2][6] == "13068665"
+    assert txg_rows[3][1] == "France" and txg_rows[3][4] == "country"
+    assert txg_rows[4][1] is None
+
+    txg_rev = json.loads(con.execute("SELECT texspace_reverse(?, 48.8566, 2.3522)", [txg_str]).fetchone()[0])
+    assert txg_rev["results"] and "Paris" in txg_rev["results"][0]["label"]
+
+    txg_tz = json.loads(con.execute("SELECT texspace_timezone(?, 35.6762, 139.6503)", [txg_str]).fetchone()[0])
+    assert txg_tz.get("tzid") == "Asia/Tokyo"
+
+    txg_geoip = json.loads(con.execute("SELECT texspace_geoip(?, '8.8.8.8')", [txg_str]).fetchone()[0])
+    assert txg_geoip.get("error", {}).get("code") == "geoip_unavailable"
+
+    gb_lon = TXG_DIR / "shards" / "gb_lon.txg"
+    if gb_lon.is_file():
+        single = con.execute(
+            "SELECT (texspace_geocode(?, '10 Downing Street, London, SW1A 2AA')).label",
+            [str(gb_lon)],
+        ).fetchone()[0]
+        assert single and "Downing" in single
 
 print("ALL DUCKDB EXTENSION TESTS PASSED!")

@@ -11,9 +11,27 @@ use texspace_spatial::{Footprint, S2Footprint, sqlite_i64_to_cell, wkb};
 use texspace_text::normalize_attribute;
 use texspace_txg::{
     AttrShardRow, Compression, HEADER_SIZE, RouterAdminRow, RouterWriteStats, ShardCatalogEntry,
-    ShardHeader, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,
-    write_router_txg, write_shard_txg,
+    ShardHeader, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardSet, ShardWriteStats,
+    write_router_txg, write_router_txg_v3, write_shard_txg, write_shard_txg_v3,
 };
+
+#[derive(Clone, Copy, Debug)]
+pub struct TxgPackOptions {
+    /// Archive format version (`2` = TXG v2, `3` = TXG v3 with SoA columnar blocks, bucketed POST
+    /// pages, contiguous `ADMIN_NAMES`, Hilbert `RGEO` tiles, and boot-resident router tables).
+    pub format_version: u8,
+    /// Block compression codec (`Deflate` for CDN/browser, `Lz4` for local NVMe `mmap`).
+    pub compression: Compression,
+}
+
+impl Default for TxgPackOptions {
+    fn default() -> Self {
+        Self {
+            format_version: 2,
+            compression: Compression::Deflate,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct TxgShardExportResult {
@@ -90,7 +108,7 @@ fn read_shard_bbox(conn: &Connection, entities: &[ShardInputEntity]) -> (f64, f6
 /// from `core.db`'s `admin_attrs` table (mirroring `router.db` v3 prominence hints).
 fn enrich_router_admins_from_admin_attrs(
     conn: &Connection,
-    shard_idx: u8,
+    shard_idx: u16,
     center_lat: f64,
     center_lon: f64,
     existing: Vec<RouterAdminRow>,
@@ -183,14 +201,35 @@ fn enrich_router_admins_from_admin_attrs(
     Ok(best.into_values().collect())
 }
 
-/// Convert one SQLite shard (`core.db` + optional sibling `parcels.db`) into `<out_txg>`.
+/// Convert one SQLite shard (`core.db` + optional sibling `parcels.db`) into `<out_txg>` (TXG v2 Deflate).
 pub fn export_sqlite_shard_to_txg(
     shard_id: &str,
     core_path: &Path,
     parcels_path: Option<&Path>,
     out_txg: &Path,
     rel_path: &str,
-    shard_idx_for_router: u8,
+    shard_idx_for_router: u16,
+) -> Result<TxgShardExportResult> {
+    export_sqlite_shard_to_txg_with_opts(
+        shard_id,
+        core_path,
+        parcels_path,
+        out_txg,
+        rel_path,
+        shard_idx_for_router,
+        TxgPackOptions::default(),
+    )
+}
+
+/// Convert one SQLite shard (`core.db` + optional sibling `parcels.db`) into `<out_txg>` with explicit TXG format version & codec.
+pub fn export_sqlite_shard_to_txg_with_opts(
+    shard_id: &str,
+    core_path: &Path,
+    parcels_path: Option<&Path>,
+    out_txg: &Path,
+    rel_path: &str,
+    shard_idx_for_router: u16,
+    opts: TxgPackOptions,
 ) -> Result<TxgShardExportResult> {
     let t0 = Instant::now();
     let conn = Connection::open_with_flags(core_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -223,7 +262,10 @@ pub fn export_sqlite_shard_to_txg(
                 wkb::decode_wkb(&wkb_bytes).ok()
             };
             // Collect notable global admin places / landmarks for `router.txg` zero-shard autocomplete.
-            if matches!(layer, 0..=3 | 5 | 6 | 10) && popularity >= 0.48 {
+            // Tighten `layer == 10` (Landmark) to `>= 0.72` so 8.9M minor POIs don't bloat `RouterRoot`!
+            if (matches!(layer, 0..=3 | 5 | 6) && popularity >= 0.48)
+                || (layer == 10 && popularity >= 0.72)
+            {
                 let norm = normalize_attribute(&name);
                 if norm.len() >= 2 {
                     router_admins.push(RouterAdminRow {
@@ -393,14 +435,25 @@ pub fn export_sqlite_shard_to_txg(
         load_parcels(&conn, &mut addrs)?;
     }
 
-    let stats = write_shard_txg(
-        out_txg,
-        shard_id,
-        entities,
-        attrs,
-        addrs,
-        Compression::Deflate,
-    )?;
+    let stats = if opts.format_version >= 3 {
+        write_shard_txg_v3(
+            out_txg,
+            shard_id,
+            entities,
+            attrs,
+            addrs,
+            opts.compression,
+        )?
+    } else {
+        write_shard_txg(
+            out_txg,
+            shard_id,
+            entities,
+            attrs,
+            addrs,
+            opts.compression,
+        )?
+    };
 
     Ok(TxgShardExportResult {
         shard_id: shard_id.to_string(),
@@ -417,12 +470,23 @@ pub fn export_sqlite_shard_to_txg(
 }
 
 /// Convert a partitioned `data/global` directory (or a `--shards` subset) into a complete
-/// HTTP-Range-ready `out_dir/{router.txg, shards/<id>.txg}` tree.
+/// HTTP-Range-ready `out_dir/{router.txg, shards/<id>.txg}` tree (TXG v2 Deflate default).
 pub fn pack_directory_to_txg(
     from_dir: &Path,
     out_dir: &Path,
     only_shards: Option<&[String]>,
     jobs: usize,
+) -> Result<TxgPackReport> {
+    pack_directory_to_txg_with_opts(from_dir, out_dir, only_shards, jobs, TxgPackOptions::default())
+}
+
+/// Convert a partitioned `data/global` directory into TXG v2 or TXG v3 (`Deflate`/`Lz4`/`None`).
+pub fn pack_directory_to_txg_with_opts(
+    from_dir: &Path,
+    out_dir: &Path,
+    only_shards: Option<&[String]>,
+    jobs: usize,
+    opts: TxgPackOptions,
 ) -> Result<TxgPackReport> {
     let t0 = Instant::now();
     let shards_root = from_dir.join("shards");
@@ -470,8 +534,11 @@ pub fn pack_directory_to_txg(
     if inputs.is_empty() {
         bail!("no SQLite shards found under {}", from_dir.display());
     }
-    if inputs.len() > 128 {
-        bail!("TXG v1 router supports up to 128 shards (found {})", inputs.len());
+    if opts.format_version < 3 && inputs.len() > 128 {
+        bail!("TXG v2 router supports up to 128 shards (found {}; use --format v3 for >128)", inputs.len());
+    }
+    if inputs.len() > u16::MAX as usize {
+        bail!("TXG router supports up to 65,535 shards (found {})", inputs.len());
     }
 
     std::fs::create_dir_all(out_dir.join("shards"))?;
@@ -482,7 +549,7 @@ pub fn pack_directory_to_txg(
 
     let total_shards = inputs.len();
     let done_count = std::sync::atomic::AtomicUsize::new(0);
-    let attr_masks_shared: std::sync::Mutex<HashMap<String, u128>> =
+    let attr_sets_shared: std::sync::Mutex<HashMap<String, ShardSet>> =
         std::sync::Mutex::new(HashMap::new());
     let all_admins_shared: std::sync::Mutex<Vec<RouterAdminRow>> =
         std::sync::Mutex::new(Vec::new());
@@ -494,19 +561,20 @@ pub fn pack_directory_to_txg(
             .map(|(idx, (sid, core, parcels))| {
                 let rel = format!("shards/{sid}.txg");
                 let out_txg = out_dir.join(&rel);
-                let mut res = export_sqlite_shard_to_txg(
+                let mut res = export_sqlite_shard_to_txg_with_opts(
                     sid,
                     core,
                     parcels.as_deref(),
                     &out_txg,
                     &rel,
-                    idx as u8,
+                    idx as u16,
+                    opts,
                 )?;
-                let bit = 1u128 << (idx as u32);
+                let sid_u16 = idx as u16;
                 {
-                    let mut map = attr_masks_shared.lock().unwrap();
+                    let mut map = attr_sets_shared.lock().unwrap();
                     for norm in res.attr_norms.drain(..) {
-                        *map.entry(norm).or_insert(0) |= bit;
+                        map.entry(norm).or_default().insert(sid_u16);
                     }
                 }
                 {
@@ -527,7 +595,7 @@ pub fn pack_directory_to_txg(
             .collect()
     });
     let shards = exported?;
-    let attr_masks = attr_masks_shared.into_inner().unwrap();
+    let attr_sets = attr_sets_shared.into_inner().unwrap();
     let all_admins = all_admins_shared.into_inner().unwrap();
 
     let mut catalog: Vec<ShardCatalogEntry> = Vec::with_capacity(shards.len());
@@ -548,20 +616,32 @@ pub fn pack_directory_to_txg(
         });
     }
 
-    let router_attrs: Vec<AttrShardRow> = attr_masks
+    let router_attrs: Vec<AttrShardRow> = attr_sets
         .into_iter()
-        .map(|(attr_norm, shard_mask)| AttrShardRow {
+        .map(|(attr_norm, shard_set)| AttrShardRow {
             attr_norm,
-            shard_mask,
+            shard_mask: shard_set.lo,
+            shard_set,
+            top_shards: Vec::new(),
         })
         .collect();
-    let router_stats = write_router_txg(
-        &out_dir.join("router.txg"),
-        catalog,
-        router_attrs,
-        all_admins,
-        Compression::Deflate,
-    )?;
+    let router_stats = if opts.format_version >= 3 {
+        write_router_txg_v3(
+            &out_dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            all_admins,
+            opts.compression,
+        )?
+    } else {
+        write_router_txg(
+            &out_dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            all_admins,
+            opts.compression,
+        )?
+    };
     total_bytes += router_stats.file_bytes;
 
     Ok(TxgPackReport {
@@ -606,10 +686,12 @@ pub fn repack_router_txg(
     }
 
     let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs.max(1)).build()?;
-    let attr_masks_shared: std::sync::Mutex<HashMap<String, u128>> =
+    let attr_sets_shared: std::sync::Mutex<HashMap<String, ShardSet>> =
         std::sync::Mutex::new(HashMap::new());
     let all_admins_shared: std::sync::Mutex<Vec<RouterAdminRow>> =
         std::sync::Mutex::new(Vec::new());
+    let detected_v3 = std::sync::atomic::AtomicBool::new(false);
+    let detected_codec = std::sync::Mutex::new(Compression::Deflate);
 
     let catalog: Result<Vec<ShardCatalogEntry>> = pool.install(|| {
         inputs
@@ -620,6 +702,10 @@ pub fn repack_router_txg(
                 let mut hbuf = [0u8; HEADER_SIZE];
                 f.read_exact(&mut hbuf)?;
                 let hdr = ShardHeader::from_bytes(&hbuf)?;
+                if hdr.version >= 3 {
+                    detected_v3.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                *detected_codec.lock().unwrap() = hdr.compression;
 
                 let conn = Connection::open_with_flags(core_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
                     .with_context(|| format!("opening {}", core_path.display()))?;
@@ -631,7 +717,8 @@ pub fn repack_router_txg(
                 {
                     let mut stmt = conn.prepare(
                         "SELECT layer, name, lat, lon, popularity FROM entities
-                         WHERE layer IN (0, 1, 2, 3, 5, 6, 10) AND popularity >= 0.48",
+                         WHERE (layer IN (0, 1, 2, 3, 5, 6) AND popularity >= 0.48)
+                            OR (layer = 10 AND popularity >= 0.72)",
                     )?;
                     let rows = stmt.query_map([], |r| {
                         Ok((
@@ -651,7 +738,7 @@ pub fn repack_router_txg(
                                 display_name: name,
                                 layer,
                                 pop_q8: (pop.clamp(0.0, 1.0) * 255.0).round() as u8,
-                                shard_idx: idx as u8,
+                                shard_idx: idx as u16,
                                 lat,
                                 lon,
                             });
@@ -660,7 +747,7 @@ pub fn repack_router_txg(
                 }
                 let mut shard_admins = enrich_router_admins_from_admin_attrs(
                     &conn,
-                    idx as u8,
+                    idx as u16,
                     center_lat,
                     center_lon,
                     primary_admins,
@@ -675,16 +762,41 @@ pub fn repack_router_txg(
                     }
                 }
 
-                let bit = 1u128 << (idx as u32);
+                let sid_u16 = idx as u16;
                 {
-                    let mut map = attr_masks_shared.lock().unwrap();
+                    let mut map = attr_sets_shared.lock().unwrap();
                     for norm in attr_norms {
-                        *map.entry(norm).or_insert(0) |= bit;
+                        map.entry(norm).or_default().insert(sid_u16);
                     }
                 }
                 {
                     let mut adm = all_admins_shared.lock().unwrap();
                     adm.append(&mut shard_admins);
+                }
+
+                // For TXS3 shards, include contiguous `admin_names_block` in `shard_root_end`!
+                let mut shard_root_end = (hdr.root_offset + hdr.root_comp_len) as u32;
+                if hdr.version >= 3 {
+                    let mut root_comp = vec![0u8; hdr.root_comp_len as usize];
+                    if f.read_exact(&mut root_comp).is_ok() {
+                        if let Ok(raw_r) = texspace_txg::codec::decompress_block(
+                            &root_comp,
+                            hdr.compression,
+                            hdr.root_raw_len as usize,
+                        ) {
+                            if let Ok(sr) = texspace_txg::ShardRoot::decode_versioned(
+                                &raw_r,
+                                hdr.version,
+                                hdr.compression,
+                                hdr.root_offset + hdr.root_comp_len,
+                            ) {
+                                if !sr.admin_names_block.is_empty() {
+                                    shard_root_end = shard_root_end
+                                        .saturating_add(sr.admin_names_block.comp_len);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Ok(ShardCatalogEntry {
@@ -696,29 +808,42 @@ pub fn repack_router_txg(
                     max_lon,
                     entity_count: hdr.entity_count,
                     address_count: hdr.address_count,
-                    shard_root_end: (hdr.root_offset + hdr.root_comp_len) as u32,
+                    shard_root_end,
                 })
             })
             .collect()
     });
 
     let catalog = catalog?;
-    let attr_masks = attr_masks_shared.into_inner().unwrap();
+    let attr_sets = attr_sets_shared.into_inner().unwrap();
     let all_admins = all_admins_shared.into_inner().unwrap();
-    let router_attrs: Vec<AttrShardRow> = attr_masks
+    let router_attrs: Vec<AttrShardRow> = attr_sets
         .into_iter()
-        .map(|(attr_norm, shard_mask)| AttrShardRow {
+        .map(|(attr_norm, shard_set)| AttrShardRow {
             attr_norm,
-            shard_mask,
+            shard_mask: shard_set.lo,
+            shard_set,
+            top_shards: Vec::new(),
         })
         .collect();
-    write_router_txg(
-        &out_dir.join("router.txg"),
-        catalog,
-        router_attrs,
-        all_admins,
-        Compression::Deflate,
-    )
+    let codec = *detected_codec.lock().unwrap();
+    if detected_v3.load(std::sync::atomic::Ordering::Relaxed) {
+        write_router_txg_v3(
+            &out_dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            all_admins,
+            codec,
+        )
+    } else {
+        write_router_txg(
+            &out_dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            all_admins,
+            codec,
+        )
+    }
 }
 
 /// Pack a SQLite offline timezone database (`data/global/tz.db`) into a cloud-native HTTP-Range

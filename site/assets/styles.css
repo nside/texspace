@@ -330,22 +330,51 @@ pre code, .cmd-bar code {
 }
 
 .hero-intro {
-  padding: 36px 28px 26px;
+  padding: 30px 28px 24px;
   border-bottom: 1px solid var(--line);
 }
 
+.hero-eyebrow {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
 .hero-intro h1 {
-  font-size: clamp(28px, 2.8vw, 36px);
-  line-height: 1.14;
+  font-size: clamp(27px, 2.7vw, 35px);
+  line-height: 1.13;
   letter-spacing: -0.03em;
   font-weight: 600;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .lead {
   font-size: 14px;
   color: var(--text-2);
-  margin-bottom: 20px;
+  margin-bottom: 18px;
+}
+
+.hero-subline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.hero-subline a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-hi);
+}
+.hero-subline a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 
 .cmd-bar {
@@ -381,24 +410,26 @@ pre code, .cmd-bar code {
 }
 
 .wb-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  overflow-x: auto;
 }
 
 .wb-tab {
+  flex: 1 0 auto;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--muted);
   background: transparent;
   border: none;
   border-right: 1px solid var(--line);
   border-bottom: 2px solid transparent;
-  padding: 10px 8px;
+  padding: 10px 10px;
   cursor: pointer;
   white-space: nowrap;
+  text-align: center;
 }
 .wb-tab:last-child {
   border-right: none;
@@ -595,9 +626,157 @@ pre code, .cmd-bar code {
   color: var(--text-2);
 }
 
+/* Fact Strip (under Hero) */
+.fact-strip {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-alt);
+}
+
+.fact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+
+.fact-cell {
+  padding: 18px 20px;
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+.fact-cell:last-child {
+  border-right: none;
+}
+
+.fact-val {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+.fact-val .fact-unit {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.fact-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+
+.fact-note {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Honest Tradeoffs Grid */
+.tradeoff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.tradeoff-card {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg-alt);
+  padding: 20px 22px;
+  min-width: 0;
+}
+
+.tradeoff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 12px;
+}
+.tradeoff-head.pro {
+  color: var(--accent);
+}
+.tradeoff-head.con {
+  color: var(--accent-amber);
+}
+
+.tradeoff-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.52;
+}
+.tradeoff-list li {
+  padding-left: 14px;
+  position: relative;
+}
+.tradeoff-list li::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+  font-weight: 700;
+}
+.tradeoff-list strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Dual-Mode Architecture Cards */
+.arch-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-alt);
+}
+
+.arch-mode {
+  padding: 20px 22px;
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+.arch-mode:last-child {
+  border-right: none;
+}
+
+.arch-mode-tag {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.arch-mode h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+
+.arch-mode p {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
 /* Sections */
 .section {
-  padding: 68px 0;
+  padding: 64px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -710,6 +889,25 @@ pre code, .cmd-bar code {
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
+}
+
+.data-table.compact th,
+.data-table.compact td {
+  padding: 9px 10px;
+}
+
+.data-table.compact td:first-child {
+  white-space: normal;
+  min-width: 190px;
+}
+
+.suite-sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.35;
+  margin-top: 1px;
 }
 
 .data-table thead th {
@@ -1132,6 +1330,29 @@ pre code, .cmd-bar code {
 }
 
 @media (max-width: 1024px) {
+  .fact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fact-cell {
+    border-bottom: 1px solid var(--line);
+  }
+  .fact-cell:nth-child(2n) {
+    border-right: none;
+  }
+  .fact-cell:nth-last-child(-n+2) {
+    border-bottom: none;
+  }
+  .tradeoff-grid,
+  .arch-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arch-mode {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .arch-mode:last-child {
+    border-bottom: none;
+  }
   .home-uc-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1154,12 +1375,30 @@ pre code, .cmd-bar code {
   .spec-cell:nth-child(2n) {
     border-right: none;
   }
+  .spec-cell:nth-last-child(-n+2) {
+    border-bottom: none;
+  }
   .mobile-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 720px) {
+  .fact-grid {
+    grid-template-columns: minmax(0, 1fr);
+    border-left: none;
+    border-right: none;
+  }
+  .fact-cell {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .fact-cell:last-child {
+    border-bottom: none;
+  }
+  .wb-tab {
+    padding: 10px 12px;
+  }
   .home-uc-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1192,6 +1431,10 @@ pre code, .cmd-bar code {
   }
   .spec-cell {
     border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .spec-cell:last-child {
+    border-bottom: none;
   }
   .sec-head {
     grid-template-columns: minmax(0, 1fr);

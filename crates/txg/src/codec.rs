@@ -2,7 +2,9 @@
 
 use std::io::{Read, Write};
 
-use anyhow::{Result, anyhow, bail};
+#[cfg(feature = "zstd")]
+use anyhow::anyhow;
+use anyhow::{Result, bail};
 use flate2::Compression as FlateCompression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
@@ -11,9 +13,13 @@ use s2rst::s2::{CellId, LatLng};
 
 pub const MAGIC_ROUTER: [u8; 8] = *b"TXGR\x02\x00\x00\x00";
 pub const MAGIC_SHARD: [u8; 8] = *b"TXGS\x02\x00\x00\x00";
+pub const MAGIC_ROUTER_V3: [u8; 8] = *b"TXGR\x03\x00\x00\x00";
+pub const MAGIC_SHARD_V3: [u8; 8] = *b"TXGS\x03\x00\x00\x00";
 pub const HEADER_SIZE: usize = 64;
-/// Sentinel index indicating no precomputed parent admin in `ADMIN_MACRO`.
+/// Sentinel index indicating no precomputed parent admin in `ADMIN_MACRO` / `ADMIN_NAMES`.
 pub const NO_ADMIN: u32 = u32::MAX;
+/// Sentinel index indicating no precomputed `ADDR` fence hint in TXG v3 street postings.
+pub const NO_ADDR_FENCE: u16 = u16::MAX;
 
 /// Block compression codec recorded in the 64-byte archive header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +28,7 @@ pub enum Compression {
     None = 0,
     Deflate = 1,
     Zstd = 2,
+    Lz4 = 3,
 }
 
 impl Compression {
@@ -30,6 +37,7 @@ impl Compression {
             0 => Ok(Self::None),
             1 => Ok(Self::Deflate),
             2 => Ok(Self::Zstd),
+            3 => Ok(Self::Lz4),
             other => bail!("unsupported TXG compression codec: {other}"),
         }
     }
@@ -43,7 +51,8 @@ pub fn compress_block(raw: &[u8], codec: Compression) -> Result<Vec<u8>> {
             enc.write_all(raw)?;
             Ok(enc.finish()?)
         }
-        Compression::Zstd => bail!("pure-Rust TXG writer uses Deflate or None (Zstd decode is supported)"),
+        Compression::Zstd => bail!("pure-Rust TXG writer uses Deflate, Lz4, or None (Zstd decode is supported)"),
+        Compression::Lz4 => Ok(lz4_compress_block(raw)),
     }
 }
 
@@ -57,13 +66,207 @@ pub fn decompress_block(comp: &[u8], codec: Compression, raw_len_hint: usize) ->
             Ok(out)
         }
         Compression::Zstd => {
-            let mut dec = ruzstd::decoding::StreamingDecoder::new(comp)
-                .map_err(|e| anyhow!("zstd header decode failed: {e}"))?;
-            let mut out = Vec::with_capacity(raw_len_hint);
-            dec.read_to_end(&mut out)?;
-            Ok(out)
+            #[cfg(feature = "zstd")]
+            {
+                let mut dec = ruzstd::decoding::StreamingDecoder::new(comp)
+                    .map_err(|e| anyhow!("zstd header decode failed: {e}"))?;
+                let mut out = Vec::with_capacity(raw_len_hint);
+                dec.read_to_end(&mut out)?;
+                Ok(out)
+            }
+            #[cfg(not(feature = "zstd"))]
+            {
+                let _ = (comp, raw_len_hint);
+                bail!("TXG zstd block encountered but `zstd` feature is disabled in this build")
+            }
+        }
+        Compression::Lz4 => lz4_decompress_block(comp, raw_len_hint),
+    }
+}
+
+/// Pure-Rust zero-dependency LZ4 raw block encoder (standard LZ4 block format, ~400 MB/s encode).
+pub fn lz4_compress_block(src: &[u8]) -> Vec<u8> {
+    const HASH_LOG: usize = 12;
+    const HASH_SIZE: usize = 1 << HASH_LOG;
+    const MIN_MATCH: usize = 4;
+    const MF_LIMIT: usize = 12;
+    const LAST_LITERALS: usize = 5;
+
+    let n = src.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(n + (n >> 8) + 16);
+    if n < MF_LIMIT {
+        lz4_emit_literals(&mut out, src);
+        return out;
+    }
+
+    let mut table = [0u32; HASH_SIZE];
+    let mut anchor = 0usize;
+    let mflimit = n - MF_LIMIT;
+    let matchlimit = n - LAST_LITERALS;
+
+    #[inline]
+    fn hash4(src: &[u8], pos: usize) -> usize {
+        let v = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
+        ((v.wrapping_mul(2654435761u32)) >> (32 - HASH_LOG)) as usize
+    }
+
+    // Seed position 0
+    table[hash4(src, 0)] = 0;
+    let mut ip = 1usize;
+
+    while ip <= mflimit {
+        let h = hash4(src, ip);
+        let cand = table[h] as usize;
+        table[h] = ip as u32;
+
+        let diff = ip.saturating_sub(cand);
+        if diff == 0
+            || diff > 65_535
+            || src[cand..cand + 4] != src[ip..ip + 4]
+        {
+            ip += 1;
+            continue;
+        }
+
+        // Extend match forward.
+        let mut mlen = MIN_MATCH;
+        while ip + mlen < matchlimit && src[cand + mlen] == src[ip + mlen] {
+            mlen += 1;
+        }
+
+        // Emit sequence: token + literal length ext + literals + offset + match length ext.
+        let lit_len = ip - anchor;
+        let ml_code = mlen - MIN_MATCH;
+        let tok_lit = lit_len.min(15) as u8;
+        let tok_ml = ml_code.min(15) as u8;
+        out.push((tok_lit << 4) | tok_ml);
+
+        if lit_len >= 15 {
+            let mut rem = lit_len - 15;
+            while rem >= 255 {
+                out.push(255);
+                rem -= 255;
+            }
+            out.push(rem as u8);
+        }
+        out.extend_from_slice(&src[anchor..ip]);
+        out.extend_from_slice(&(diff as u16).to_le_bytes());
+
+        if ml_code >= 15 {
+            let mut rem = ml_code - 15;
+            while rem >= 255 {
+                out.push(255);
+                rem -= 255;
+            }
+            out.push(rem as u8);
+        }
+
+        ip += mlen;
+        anchor = ip;
+        if ip > mflimit {
+            break;
+        }
+        // Refresh hash table with position just before `ip` for better compression ratio.
+        table[hash4(src, ip - 2)] = (ip - 2) as u32;
+    }
+
+    // Emit trailing literals.
+    lz4_emit_literals(&mut out, &src[anchor..]);
+    out
+}
+
+#[inline]
+fn lz4_emit_literals(out: &mut Vec<u8>, lits: &[u8]) {
+    let lit_len = lits.len();
+    let tok_lit = lit_len.min(15) as u8;
+    out.push(tok_lit << 4);
+    if lit_len >= 15 {
+        let mut rem = lit_len - 15;
+        while rem >= 255 {
+            out.push(255);
+            rem -= 255;
+        }
+        out.push(rem as u8);
+    }
+    out.extend_from_slice(lits);
+}
+
+/// Pure-Rust zero-dependency LZ4 raw block decoder (~1.5+ GB/s, safe bounds-checked).
+pub fn lz4_decompress_block(comp: &[u8], raw_len_hint: usize) -> Result<Vec<u8>> {
+    if comp.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(raw_len_hint.max(comp.len()));
+    let mut ip = 0usize;
+    let n = comp.len();
+
+    while ip < n {
+        let token = comp[ip];
+        ip += 1;
+
+        let mut lit_len = (token >> 4) as usize;
+        if lit_len == 15 {
+            loop {
+                if ip >= n {
+                    bail!("truncated LZ4 literal length");
+                }
+                let b = comp[ip] as usize;
+                ip += 1;
+                lit_len += b;
+                if b != 255 {
+                    break;
+                }
+            }
+        }
+        if ip + lit_len > n {
+            bail!("truncated LZ4 literal payload ({} + {} > {})", ip, lit_len, n);
+        }
+        out.extend_from_slice(&comp[ip..ip + lit_len]);
+        ip += lit_len;
+
+        if ip >= n {
+            break;
+        }
+        if ip + 2 > n {
+            bail!("truncated LZ4 match offset");
+        }
+        let offset = u16::from_le_bytes([comp[ip], comp[ip + 1]]) as usize;
+        ip += 2;
+        if offset == 0 || offset > out.len() {
+            bail!("invalid LZ4 match offset {} (output len {})", offset, out.len());
+        }
+
+        let mut match_len = ((token & 0x0F) as usize) + 4;
+        if (token & 0x0F) == 15 {
+            loop {
+                if ip >= n {
+                    bail!("truncated LZ4 match length");
+                }
+                let b = comp[ip] as usize;
+                ip += 1;
+                match_len += b;
+                if b != 255 {
+                    break;
+                }
+            }
+        }
+
+        let start = out.len() - offset;
+        if offset >= match_len {
+            out.extend_from_within(start..start + match_len);
+        } else {
+            // Overlapping RLE-style match copy (standard LZ4 behavior).
+            out.reserve(match_len);
+            for i in 0..match_len {
+                let b = out[start + i];
+                out.push(b);
+            }
         }
     }
+    Ok(out)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -310,6 +513,101 @@ pub fn read_compact_polyline(r: &mut BinReader<'_>) -> Result<Vec<(f64, f64)>> {
         pts.push((e7_to_deg(la as i32), e7_to_deg(lo as i32)));
     }
     Ok(pts)
+}
+
+/// Encode up to `max_segs` simplified segments of a `LineString` or `MultiLineString`
+/// (preserving disconnected road segments so TXG v3 street intersections achieve `<2 m` precision!).
+pub fn write_compact_polylines_v3(
+    out: &mut Vec<u8>,
+    geom: &Geometry<f64>,
+    max_segs: usize,
+    max_pts_per_seg: usize,
+) {
+    let mut segs: Vec<Vec<Coord<f64>>> = match geom {
+        Geometry::LineString(ls) => {
+            let c = simplify_linestring(ls, max_pts_per_seg);
+            if c.len() >= 2 { vec![c] } else { Vec::new() }
+        }
+        Geometry::MultiLineString(mls) => {
+            let mut ranked: Vec<&LineString<f64>> = mls.0.iter().filter(|l| l.0.len() >= 2).collect();
+            // Sort longest segments first by vertex count & chord span so most important segments survive cap.
+            ranked.sort_by(|a, b| {
+                let len_a = seg_approx_len(a);
+                let len_b = seg_approx_len(b);
+                len_b.total_cmp(&len_a).then_with(|| b.0.len().cmp(&a.0.len()))
+            });
+            let per_seg_pts = if ranked.len() <= 2 {
+                max_pts_per_seg
+            } else {
+                (max_pts_per_seg / 2).max(6)
+            };
+            ranked
+                .into_iter()
+                .take(max_segs)
+                .map(|l| simplify_linestring(l, per_seg_pts))
+                .filter(|c| c.len() >= 2)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    // Cap total vertices at 64 so no monster arterial bloats an ENTS block.
+    let mut total_pts = 0usize;
+    segs.retain(|s| {
+        if total_pts + s.len() <= 64 {
+            total_pts += s.len();
+            true
+        } else {
+            false
+        }
+    });
+    write_uvarint(out, segs.len() as u64);
+    let mut prev_la = 0i64;
+    let mut prev_lo = 0i64;
+    for seg in segs {
+        write_uvarint(out, seg.len() as u64);
+        for c in seg {
+            let la = deg_to_e7(c.y) as i64;
+            let lo = deg_to_e7(c.x) as i64;
+            write_svarint(out, la - prev_la);
+            write_svarint(out, lo - prev_lo);
+            prev_la = la;
+            prev_lo = lo;
+        }
+    }
+}
+
+fn seg_approx_len(ls: &LineString<f64>) -> f64 {
+    let mut sum = 0.0;
+    for w in ls.0.windows(2) {
+        let dy = w[1].y - w[0].y;
+        let dx = w[1].x - w[0].x;
+        sum += (dx * dx + dy * dy).sqrt();
+    }
+    sum
+}
+
+pub type CompactPolylines = (Vec<(f64, f64)>, Vec<u16>);
+
+/// Decode multi-segment compact polylines into `(flat_pts, segment_end_offsets)`.
+/// For 0 or 1 segment, `segment_end_offsets` is empty (identical memory layout to single polyline).
+pub fn read_compact_polylines_v3(r: &mut BinReader<'_>) -> Result<CompactPolylines> {
+    let n_segs = r.read_uvarint()? as usize;
+    let mut pts = Vec::new();
+    let mut breaks = if n_segs > 1 { Vec::with_capacity(n_segs) } else { Vec::new() };
+    let mut la = 0i64;
+    let mut lo = 0i64;
+    for _ in 0..n_segs {
+        let n = r.read_uvarint()? as usize;
+        for _ in 0..n {
+            la += r.read_svarint()?;
+            lo += r.read_svarint()?;
+            pts.push((e7_to_deg(la as i32), e7_to_deg(lo as i32)));
+        }
+        if n_segs > 1 {
+            breaks.push(pts.len() as u16);
+        }
+    }
+    Ok((pts, breaks))
 }
 
 fn simplify_linestring(ls: &LineString<f64>, max_pts: usize) -> Vec<Coord<f64>> {

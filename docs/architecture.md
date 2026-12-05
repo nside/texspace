@@ -44,11 +44,11 @@ Because `"4865 Mission St"`, `"94112"`, and `"San Francisco"` share an S2 spatia
 
 ## 2. Hilbert-Clustered Static Archives (`TXG` v2)
 
-All 74.8M entities and 450M+ rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`):
+All 77.2M entities and 450M+ rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`):
 
 - **Single-hop fence directories:** Every `router.txg` and `<shard>.txg` embeds a compressed Root Block (`bytes 0..root_end`) mapping alphabetically sorted fence keys and Hilbert cell ranges directly to fixed byte offsets. Once the root is cached, every lookup resolves straight to a `16–32 KB` leaf block with **zero intermediate B-tree RTTs**.
 - **Precomputed full-resolution admin hierarchy (`ENT_FLAG_SAME_PARENTS`):** At pack time, full-resolution point-in-polygon admin containment (`[country, region, county, locality]`) is precomputed onto every entity and cross-border rooftop (`ADDR_FLAG_CUSTOM_LOCALITY`). Along the Hilbert curve, ~98% of consecutive entities inherit their predecessor's parent vector in 0 bytes — guaranteeing that cross-border arterials like Mission St (San Francisco / Daly City) never suffer polygon-simplification drift.
-- **High-ratio delta-E7 coordinates:** Quantizing WGS84 coordinates to `i32` (`round(deg * 1e7)`, ~1.1 cm resolution) and ZigZag-varint delta encoding along Hilbert order packs rooftops to `~4–6 bytes/address` compressed — fitting the entire planet into **8.80 GB**.
+- **High-ratio delta-E7 coordinates:** Quantizing WGS84 coordinates to `i32` (`round(deg * 1e7)`, ~1.1 cm resolution) and ZigZag-varint delta encoding along Hilbert order packs rooftops to `~4–6 bytes/address` compressed — fitting the entire planet into **9.17 GB**.
 
 ---
 
@@ -92,12 +92,12 @@ Both `search()` and `autocomplete()` (as well as `parseDirect()`) resolve all of
 
 ## 6. Verified Accuracy & Performance
 
-Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-Party Global Civic Holdout** ([`eval/third_party_global_holdout_report.md`](../eval/third_party_global_holdout_report.md), zero records sampled from Overture/OSM/OpenAddresses) — see [`eval/COMPETITOR_SCORECARD.md`](../eval/COMPETITOR_SCORECARD.md) for all 7 benchmark suites (reverse, autocomplete, non-address, local focus, nearby, and MESSY STREETS):
+Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-Party Global Civic Holdout** ([`eval/third_party_global_holdout_report.md`](../eval/third_party_global_holdout_report.md), zero records sampled from Overture/OSM/OpenAddresses) — see [`eval/COMPETITOR_SCORECARD.md`](../eval/COMPETITOR_SCORECARD.md) for all 8 benchmark suites (global blind, reverse, autocomplete, non-address, local focus, nearby, and MESSY STREETS):
 
 | Engine | Mode | Top-1 Pass | Top-3 Pass | Median Error | Misses | Latency (p50) | Cost / 1M |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`texspace` (Local SQLite)** | Self-hosted | **95.5%** | **96.6%** | **13.6 m** | 0.0% | 18.6 ms | $0 |
-| **`texspace` (Serverless TXG v2 WASM)** | **0 servers / HTTP 206** | **94.5%** | **95.9%** | **15.6 m** | **0.0%** | **32.3 ms** *(warm: 255 KB / 4 RTTs)* | **~$0** |
+| **`texspace` (Local SQLite)** | Self-hosted | **95.7%** | **96.6%** | **13.4 m** | 0.0% | 18.4 ms | $0 |
+| **`texspace` (`.txg` v2, 9.2 GB)** | **0 servers / HTTP 206 or mmap** | **94.5%** | **95.9%** | **15.6 m** | **0.0%** | **8.1 ms** *(local mmap; warm CDN: 257 KB / 4 RTTs; v3: 166 KB / 3 RTTs)* | **$0** |
 | ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 269.2 ms | $40–$500 |
 | Google Maps | Paid API | 93.6% | 93.9% | 20.9 m | 0.0% | 170.7 ms | $5,000 |
 | HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 173.3 ms | $830 |

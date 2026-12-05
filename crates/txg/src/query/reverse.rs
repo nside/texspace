@@ -53,10 +53,136 @@ pub fn step_reverse(
     let mut candidates: Vec<(u8, f64, TxgReverseHit)> = overlay_rev;
 
     for (shard_path, root_hint) in shard_cands {
-        // Stage 2: Load shard root.
+        // Stage 2: Load shard root (on TXS3, `0..shard_root_end` ALSO decodes `ADMIN_NAMES`!).
         let Some(root) = cache.ensure_shard(&shard_path, root_hint, &mut missing)? else {
             return Ok(Step::NeedRanges(missing));
         };
+
+        // TXS3 1-RTT Hilbert `RGEO` Spatial Reverse Fast Path!
+        // Resolves urban/suburban rooftops & parcels (including 30-km arterials like Mission St
+        // whose street centroid sits km away!) in ONE single Range fetch (`~16 KiB`!), skipping
+        // `ENTS`, `ADDR`, AND `ADMIN_MACRO` when a Tier-1 rooftop/parcel sits directly under the
+        // pin (`<= 3.0 m`, where no Stage 3 Tier-1 POI using `sort_d = d + 3.0` can outrank it).
+        // When the closest rooftop is farther than `3.0 m`, retain all `RGEO` rooftop hits in
+        // `candidates` and fall through to Stage 3 (`ENTS` + `ADMIN`) so nearby landmarks/POIs
+        // (`<= 120 m`) and streets still rank accurately, while skipping redundant Stage 4 `ADDR`
+        // fetches!
+        let mut shard_used_rgeo = false;
+        if root.version >= 3 && !root.rgeo_fences.is_empty() {
+            let rgeo_cap = cover_point(lat, lon, 250.0, 8);
+            let mut rgeo_fences: Vec<crate::v3::RgeoFence> = Vec::new();
+            for &c in rgeo_cap.cells() {
+                let cid = CellId(c);
+                for rf in root.find_rgeo_tiles_for_s2_range(cid.range_min().0, cid.range_max().0, 2) {
+                    if rgeo_fences.len() < 4
+                        && !rgeo_fences.iter().any(|x| x.block.offset == rf.block.offset)
+                    {
+                        rgeo_fences.push(rf);
+                    }
+                }
+            }
+            let mut rgeo_tiles = Vec::new();
+            for rf in rgeo_fences {
+                if let Some(tile) =
+                    cache.get_shard_rgeo_tile(&shard_path, root.compression, rf.block, &mut missing)?
+                {
+                    rgeo_tiles.push(tile);
+                }
+            }
+            let admin_names = if !root.admin_names_block.is_empty() {
+                cache.get_shard_admin_names(
+                    &shard_path,
+                    root.compression,
+                    root.admin_names_block,
+                    &mut missing,
+                )?
+            } else {
+                None
+            };
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
+            shard_used_rgeo = true;
+            let mut rgeo_hits: Vec<(f64, &crate::v3::RgeoStreet, &crate::v3::RgeoAddr)> = Vec::new();
+            for tile in &rgeo_tiles {
+                for a in &tile.addrs {
+                    let d = haversine_meters(lat, lon, a.lat, a.lon);
+                    if d <= 250.0 {
+                        if let Some(st) = tile.streets.get(a.street_idx as usize) {
+                            rgeo_hits.push((d, st, a));
+                        }
+                    }
+                }
+            }
+            if !rgeo_hits.is_empty() {
+                rgeo_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let best_rgeo_d = rgeo_hits[0].0;
+                let synth_macros: Vec<TxgAdmin> = admin_names
+                    .as_deref()
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .map(|an| TxgAdmin {
+                                s2_cell: 0,
+                                layer: an.layer,
+                                pop_q8: an.pop_q8,
+                                lat: 0.0,
+                                lon: 0.0,
+                                name: an.name.clone(),
+                                geometry: None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let before_len = candidates.len();
+                for (d, st, a) in rgeo_hits.into_iter().take(limit * 2) {
+                    let mut c = resolve_txg_admin_for_entity(
+                        &synth_macros,
+                        &[],
+                        a.lat,
+                        a.lon,
+                        st.parent_admins,
+                        a.locality_override,
+                    );
+                    if !a.postcode.is_empty() {
+                        c.postcode = Some(a.postcode.clone());
+                    }
+                    c.housenumber = Some(a.housenumber.clone());
+                    c.street = Some(st.name.clone());
+                    let name = format!("{} {}", a.housenumber, st.name);
+                    let label = format_address_label(&name, &c);
+                    let tier = if d <= 60.0 { 1 } else { 3 };
+                    let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
+                    let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
+                    candidates.push((
+                        tier,
+                        sort_d,
+                        TxgReverseHit {
+                            label,
+                            name,
+                            lat: a.lat,
+                            lon: a.lon,
+                            layer: if a.is_parcel { "parcel" } else { "address" }.to_string(),
+                            match_level: if a.is_parcel { "parcel" } else { "rooftop" }.to_string(),
+                            distance_m: (d * 10.0).round() / 10.0,
+                            confidence: (conf * 1000.0).round() / 1000.0,
+                            shard_id: root.shard_id.clone(),
+                            housenumber: Some(a.housenumber.clone()),
+                            apn: if a.apn.is_empty() { None } else { Some(a.apn.clone()) },
+                            components: c,
+                            properties: None,
+                        },
+                    ));
+                }
+                // Provably lossless 1-RTT fast path: POI tier-1 uses `sort_d = d_poi + 3.0 >= 3.0`,
+                // so a rooftop within 3.0 m cannot be outranked by any POI in Stage 3 `ENTS`.
+                // Beyond 3.0 m, retain `rgeo_hits`, fall through to Stage 3 for nearby POIs/landmarks,
+                // and still skip Stage 4 `ADDR` fetches via `shard_used_rgeo`.
+                if candidates.len() > before_len && best_rgeo_d <= 3.0 {
+                    break;
+                }
+            }
+        }
 
         // Stage 3: Compute S2 cap covering around `(lat, lon)` -> fetch ENTS + ADMIN_MACRO + ADMIN in 1 parallel RTT!
         let ent_cap = cover_point(lat, lon, 600.0, 8);
@@ -85,7 +211,7 @@ pub fn step_reverse(
         for ef in ent_fences {
             if let Some(rows) = cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
             {
-                nearby_ents.extend(rows);
+                nearby_ents.extend(rows.iter().cloned());
             }
         }
         let macros = cache
@@ -95,7 +221,7 @@ pub fn step_reverse(
         for af in admin_fences {
             if let Some(rows) = cache.get_shard_admin_block(&shard_path, root.compression, af.block, &mut missing)?
             {
-                locals.extend(rows);
+                locals.extend(rows.iter().cloned());
             }
         }
         if !missing.is_empty() {
@@ -113,28 +239,32 @@ pub fn step_reverse(
         streets.truncate(12);
 
         // Stage 4: Fetch ADDR blocks for the top 10 closest streets with addresses in parallel!
+        // Skip Stage 4 when TXS3 `RGEO` already scanned every rooftop within 250 m of `(lat, lon)`.
         let mut addr_hits: Vec<(f64, &TxgEntity, TxgAddr)> = Vec::new();
-        for &(st, _) in streets.iter().take(10) {
-            if st.flags & ENT_FLAG_HAS_ADDRS == 0 {
-                continue;
-            }
-            let fences = root.find_addr_blocks(st.hilbert_id, None, 8);
-            for af in fences {
-                if let Some(rows) = cache.get_shard_addr_block(&shard_path, root.compression, af.block, &mut missing)?
-                {
-                    for a in rows {
-                        if a.street_hilbert_id == st.hilbert_id {
-                            let d = haversine_meters(lat, lon, a.lat, a.lon);
-                            if d <= 250.0 {
-                                addr_hits.push((d, st, a));
+        if !shard_used_rgeo {
+            for &(st, _) in streets.iter().take(10) {
+                if st.flags & ENT_FLAG_HAS_ADDRS == 0 {
+                    continue;
+                }
+                let fences = root.find_addr_blocks(st.hilbert_id, None, 8);
+                for af in fences {
+                    if let Some(rows) =
+                        cache.get_shard_addr_block(&shard_path, root.compression, af.block, &mut missing)?
+                    {
+                        for a in rows.iter() {
+                            if a.street_hilbert_id == st.hilbert_id {
+                                let d = haversine_meters(lat, lon, a.lat, a.lon);
+                                if d <= 250.0 {
+                                    addr_hits.push((d, st, a.clone()));
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        if !missing.is_empty() {
-            return Ok(Step::NeedRanges(missing));
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
+            }
         }
 
         let base_comps = resolve_txg_admin_for_point(&macros, &locals, lat, lon);

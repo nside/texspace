@@ -1712,7 +1712,12 @@ pub fn resolve_and_rank_with_unit(
     }
 
     apply_intra_shard_grounding_guard(&mut raw_results);
-    raw_results.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+    raw_results.sort_unstable_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.entity_id.cmp(&b.entity_id))
+            .then_with(|| a.name.cmp(&b.name))
+    });
 
     // Deduplicate results pointing to the same entity/address or nearly identical place.
     let mut final_results: Vec<SearchResult> = Vec::with_capacity(limit);

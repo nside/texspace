@@ -6,13 +6,15 @@ use serde::{Deserialize, Serialize};
 use texspace_spatial::S2Footprint;
 
 use crate::codec::*;
+use crate::v3::{RgeoFence, ShardSet};
 
 // ---------------------------------------------------------------------------
-// 64-byte Archive Headers
+// 64-byte Archive Headers (Supports BOTH TXG v2 and TXG v3!)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
 pub struct RouterHeader {
+    pub version: u8,
     pub compression: Compression,
     pub flags: u8,
     pub shard_count: u16,
@@ -27,7 +29,8 @@ pub struct RouterHeader {
 impl RouterHeader {
     pub fn to_bytes(&self) -> [u8; HEADER_SIZE] {
         let mut buf = [0u8; HEADER_SIZE];
-        buf[0..8].copy_from_slice(&MAGIC_ROUTER);
+        let magic = if self.version >= 3 { MAGIC_ROUTER_V3 } else { MAGIC_ROUTER };
+        buf[0..8].copy_from_slice(&magic);
         buf[8] = self.compression as u8;
         buf[9] = self.flags;
         buf[10..12].copy_from_slice(&self.shard_count.to_le_bytes());
@@ -44,10 +47,15 @@ impl RouterHeader {
         if buf.len() < HEADER_SIZE {
             bail!("TXGR header truncated ({} < {HEADER_SIZE} bytes)", buf.len());
         }
-        if buf[0..8] != MAGIC_ROUTER {
+        let version = if buf[0..8] == MAGIC_ROUTER {
+            2
+        } else if buf[0..8] == MAGIC_ROUTER_V3 {
+            3
+        } else {
             bail!("invalid TXGR magic header");
-        }
+        };
         Ok(Self {
+            version,
             compression: Compression::from_u8(buf[8])?,
             flags: buf[9],
             shard_count: u16::from_le_bytes([buf[10], buf[11]]),
@@ -63,6 +71,7 @@ impl RouterHeader {
 
 #[derive(Clone, Debug)]
 pub struct ShardHeader {
+    pub version: u8,
     pub compression: Compression,
     pub flags: u8,
     pub entity_count: u32,
@@ -77,7 +86,8 @@ pub struct ShardHeader {
 impl ShardHeader {
     pub fn to_bytes(&self) -> [u8; HEADER_SIZE] {
         let mut buf = [0u8; HEADER_SIZE];
-        buf[0..8].copy_from_slice(&MAGIC_SHARD);
+        let magic = if self.version >= 3 { MAGIC_SHARD_V3 } else { MAGIC_SHARD };
+        buf[0..8].copy_from_slice(&magic);
         buf[8] = self.compression as u8;
         buf[9] = self.flags;
         buf[12..16].copy_from_slice(&self.entity_count.to_le_bytes());
@@ -94,10 +104,15 @@ impl ShardHeader {
         if buf.len() < HEADER_SIZE {
             bail!("TXGS header truncated ({} < {HEADER_SIZE} bytes)", buf.len());
         }
-        if buf[0..8] != MAGIC_SHARD {
+        let version = if buf[0..8] == MAGIC_SHARD {
+            2
+        } else if buf[0..8] == MAGIC_SHARD_V3 {
+            3
+        } else {
             bail!("invalid TXGS magic header");
-        }
+        };
         Ok(Self {
+            version,
             compression: Compression::from_u8(buf[8])?,
             flags: buf[9],
             entity_count: u32::from_le_bytes(buf[12..16].try_into()?),
@@ -137,14 +152,23 @@ pub struct StrFence {
 
 #[derive(Clone, Debug)]
 pub struct RouterRoot {
+    pub version: u8,
     pub compression: Compression,
     pub shards: Vec<ShardCatalogEntry>,
     pub attr_fences: Vec<StrFence>,
     pub admin_fences: Vec<StrFence>,
+    /// TXR3 boot-resident postal prefix table (sorted by prefix, e.g. US 3-digit / UK outward / CA FSA).
+    pub postal_prefixes: Vec<(String, Vec<u16>)>,
+    /// TXR3 boot-resident top global countries/regions/cities (sorted by `name_norm`) for 0-extra-RTT routing.
+    pub top_admins: Vec<RouterAdminRow>,
 }
 
 impl RouterRoot {
     pub fn encode(&self, data_base_offset: u64) -> Vec<u8> {
+        self.encode_versioned(self.version.max(2), data_base_offset)
+    }
+
+    pub fn encode_versioned(&self, version: u8, data_base_offset: u64) -> Vec<u8> {
         let mut out = Vec::with_capacity(65_536);
         write_uvarint(&mut out, self.shards.len() as u64);
         for s in &self.shards {
@@ -160,10 +184,36 @@ impl RouterRoot {
         }
         encode_str_fences(&mut out, &self.attr_fences, data_base_offset);
         encode_str_fences(&mut out, &self.admin_fences, data_base_offset);
+        if version >= 3 {
+            // Postal prefixes (front-coded).
+            write_uvarint(&mut out, self.postal_prefixes.len() as u64);
+            let mut prev = "";
+            for (pref, sids) in &self.postal_prefixes {
+                write_front_coded(&mut out, prev, pref);
+                write_uvarint(&mut out, sids.len() as u64);
+                for &sid in sids {
+                    out.extend_from_slice(&sid.to_le_bytes());
+                }
+                prev = pref;
+            }
+            // Boot top-admins block (reuses compact v3 router admin encoder!).
+            let ta_raw = crate::v3::encode_router_admin_block_v3(&self.top_admins);
+            write_uvarint(&mut out, ta_raw.len() as u64);
+            out.extend_from_slice(&ta_raw);
+        }
         out
     }
 
     pub fn decode(raw: &[u8], compression: Compression, data_base_offset: u64) -> Result<Self> {
+        Self::decode_versioned(raw, 2, compression, data_base_offset)
+    }
+
+    pub fn decode_versioned(
+        raw: &[u8],
+        version: u8,
+        compression: Compression,
+        data_base_offset: u64,
+    ) -> Result<Self> {
         let mut r = BinReader::new(raw);
         let n_shards = r.read_uvarint()? as usize;
         let mut shards = Vec::with_capacity(n_shards);
@@ -191,12 +241,57 @@ impl RouterRoot {
         }
         let attr_fences = decode_str_fences(&mut r, data_base_offset)?;
         let admin_fences = decode_str_fences(&mut r, data_base_offset)?;
+        let (postal_prefixes, top_admins) = if version >= 3 && r.remaining() > 0 {
+            let np = r.read_uvarint()? as usize;
+            let mut prefs = Vec::with_capacity(np);
+            let mut prev = String::new();
+            for _ in 0..np {
+                let p = r.read_front_coded(&prev)?;
+                let ns = r.read_uvarint()? as usize;
+                let mut sids = Vec::with_capacity(ns);
+                for _ in 0..ns {
+                    sids.push(r.read_u16()?);
+                }
+                prev = p.clone();
+                prefs.push((p, sids));
+            }
+            let ta_len = r.read_uvarint()? as usize;
+            let ta_bytes = r.read_exact(ta_len)?;
+            let tas = crate::v3::decode_router_admin_block_v3(ta_bytes)?;
+            (prefs, tas)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         Ok(Self {
+            version,
             compression,
             shards,
             attr_fences,
             admin_fences,
+            postal_prefixes,
+            top_admins,
         })
+    }
+
+    /// Fast boot-resident lookup of top global countries/regions/cities (`0` extra RTTs in TXR3!).
+    pub fn find_boot_admins(&self, key: &str) -> &[RouterAdminRow] {
+        if self.top_admins.is_empty() {
+            return &[];
+        }
+        let start = self.top_admins.partition_point(|r| r.name_norm.as_str() < key);
+        let mut end = start;
+        while end < self.top_admins.len() && self.top_admins[end].name_norm == key {
+            end += 1;
+        }
+        &self.top_admins[start..end]
+    }
+
+    /// Fast boot-resident postal prefix lookup (`0` extra RTTs in TXR3!).
+    pub fn find_postal_prefix(&self, prefix: &str) -> Option<&[u16]> {
+        self.postal_prefixes
+            .binary_search_by(|(p, _)| p.as_str().cmp(prefix))
+            .ok()
+            .map(|idx| self.postal_prefixes[idx].1.as_slice())
     }
 
     /// Find the single `attr_fences` block that could contain `key` (or `None` if `< first_key`).
@@ -288,6 +383,9 @@ fn decode_str_fences(r: &mut BinReader<'_>, base: u64) -> Result<Vec<StrFence>> 
 pub struct AttrShardRow {
     pub attr_norm: String,
     pub shard_mask: u128,
+    pub shard_set: ShardSet,
+    /// TXR3 inline top-3 `(shard_id, pop_q8)` prominence hints (eliminates 15–20 ADMIN fetches/query!).
+    pub top_shards: Vec<(u16, u8)>,
 }
 
 pub fn encode_attr_shard_block(rows: &[AttrShardRow]) -> Vec<u8> {
@@ -338,6 +436,8 @@ pub fn decode_attr_shard_block(raw: &[u8]) -> Result<Vec<AttrShardRow>> {
         out.push(AttrShardRow {
             attr_norm: key,
             shard_mask: mask,
+            shard_set: ShardSet::from_u128(mask),
+            top_shards: Vec::new(),
         });
     }
     Ok(out)
@@ -349,7 +449,7 @@ pub struct RouterAdminRow {
     pub display_name: String,
     pub layer: u8,
     pub pop_q8: u8,
-    pub shard_idx: u8,
+    pub shard_idx: u16,
     pub lat: f64,
     pub lon: f64,
 }
@@ -367,7 +467,7 @@ pub fn encode_router_admin_block(rows: &[RouterAdminRow]) -> Vec<u8> {
         }
         out.push(row.layer);
         out.push(row.pop_q8);
-        out.push(row.shard_idx);
+        out.push(row.shard_idx.min(255) as u8);
         out.extend_from_slice(&deg_to_e7(row.lat).to_le_bytes());
         out.extend_from_slice(&deg_to_e7(row.lon).to_le_bytes());
         prev = &row.name_norm;
@@ -386,7 +486,7 @@ pub fn decode_router_admin_block(raw: &[u8]) -> Result<Vec<RouterAdminRow>> {
         let display_name = if disp.is_empty() { name_norm.clone() } else { disp };
         let layer = r.read_u8()?;
         let pop_q8 = r.read_u8()?;
-        let shard_idx = r.read_u8()?;
+        let shard_idx = r.read_u8()? as u16;
         let lat = e7_to_deg(r.read_i32()?);
         let lon = e7_to_deg(r.read_i32()?);
         prev = name_norm.clone();
@@ -438,22 +538,33 @@ pub struct AdminFence {
 
 #[derive(Clone, Debug)]
 pub struct ShardRoot {
+    pub version: u8,
     pub compression: Compression,
     pub shard_id: String,
     pub min_lat: f64,
     pub min_lon: f64,
     pub max_lat: f64,
     pub max_lon: f64,
+    /// Full `ADMIN_MACRO` (coords + polygons; fetched lazily in TXS3!).
     pub macro_admin_block: BlockRef,
+    /// TXS3 contiguous `ADMIN_NAMES` block immediately following `ShardRoot` (loaded in 0..64 KiB boot!).
+    pub admin_names_block: BlockRef,
     pub attr_fences: Vec<StrFence>,
+    /// Populated in TXS2; empty in TXS3 (replaced by bucketed `SpilledPages` in `ATTR`).
     pub post_blocks: Vec<PostBlockMeta>,
     pub ent_fences: Vec<EntFence>,
     pub addr_fences: Vec<AddrFence>,
     pub admin_fences: Vec<AdminFence>,
+    /// TXS3 Hilbert `RGEO` spatial reverse tiles for 1-RTT rooftop/street reverse geocoding.
+    pub rgeo_fences: Vec<RgeoFence>,
 }
 
 impl ShardRoot {
     pub fn encode(&self, data_base: u64) -> Vec<u8> {
+        self.encode_versioned(self.version.max(2), data_base)
+    }
+
+    pub fn encode_versioned(&self, version: u8, data_base: u64) -> Vec<u8> {
         let mut out = Vec::with_capacity(65_536);
         write_str(&mut out, &self.shard_id);
         out.extend_from_slice(&deg_to_e7(self.min_lat).to_le_bytes());
@@ -521,10 +632,41 @@ impl ShardRoot {
             prev_cell = ad.first_s2_cell;
             cursor = ad.block.offset as i64 + ad.block.comp_len as i64;
         }
+
+        if version >= 3 {
+            write_uvarint(
+                &mut out,
+                self.admin_names_block.offset.saturating_sub(data_base),
+            );
+            write_uvarint(&mut out, self.admin_names_block.comp_len as u64);
+            write_uvarint(&mut out, self.admin_names_block.raw_len as u64);
+
+            write_uvarint(&mut out, self.rgeo_fences.len() as u64);
+            let mut prev_cell = 0u64;
+            let mut cursor = data_base as i64;
+            for rg in &self.rgeo_fences {
+                write_uvarint(&mut out, rg.first_s2_cell.wrapping_sub(prev_cell));
+                write_uvarint(&mut out, rg.last_s2_cell.wrapping_sub(rg.first_s2_cell));
+                write_svarint(&mut out, rg.block.offset as i64 - cursor);
+                write_uvarint(&mut out, rg.block.comp_len as u64);
+                write_uvarint(&mut out, rg.block.raw_len as u64);
+                prev_cell = rg.first_s2_cell;
+                cursor = rg.block.offset as i64 + rg.block.comp_len as i64;
+            }
+        }
         out
     }
 
     pub fn decode(raw: &[u8], compression: Compression, data_base: u64) -> Result<Self> {
+        Self::decode_versioned(raw, 2, compression, data_base)
+    }
+
+    pub fn decode_versioned(
+        raw: &[u8],
+        version: u8,
+        compression: Compression,
+        data_base: u64,
+    ) -> Result<Self> {
         let mut r = BinReader::new(raw);
         let shard_id = r.read_str()?;
         let min_lat = e7_to_deg(r.read_i32()?);
@@ -633,7 +775,44 @@ impl ShardRoot {
             });
         }
 
+        let (admin_names_block, rgeo_fences) = if version >= 3 && r.remaining() > 0 {
+            let an_off = r.read_uvarint()?;
+            let an_comp = r.read_uvarint()? as u32;
+            let an_raw = r.read_uvarint()? as u32;
+            let an_blk = BlockRef {
+                offset: if an_comp == 0 { 0 } else { data_base + an_off },
+                comp_len: an_comp,
+                raw_len: an_raw,
+            };
+            let n_rgeo = r.read_uvarint()? as usize;
+            let mut rgeos = Vec::with_capacity(n_rgeo);
+            let mut prev_cell = 0u64;
+            let mut cursor = data_base as i64;
+            for _ in 0..n_rgeo {
+                let first_cell = prev_cell.wrapping_add(r.read_uvarint()?);
+                let last_cell = first_cell.wrapping_add(r.read_uvarint()?);
+                let off = (cursor + r.read_svarint()?) as u64;
+                let comp_len = r.read_uvarint()? as u32;
+                let raw_len = r.read_uvarint()? as u32;
+                prev_cell = first_cell;
+                cursor = off as i64 + comp_len as i64;
+                rgeos.push(RgeoFence {
+                    first_s2_cell: first_cell,
+                    last_s2_cell: last_cell,
+                    block: BlockRef {
+                        offset: off,
+                        comp_len,
+                        raw_len,
+                    },
+                });
+            }
+            (an_blk, rgeos)
+        } else {
+            (BlockRef::default(), Vec::new())
+        };
+
         Ok(Self {
+            version,
             compression,
             shard_id,
             min_lat,
@@ -641,12 +820,34 @@ impl ShardRoot {
             max_lat,
             max_lon,
             macro_admin_block,
+            admin_names_block,
             attr_fences,
             post_blocks,
             ent_fences,
             addr_fences,
             admin_fences,
+            rgeo_fences,
         })
+    }
+
+    pub fn find_rgeo_tiles_for_s2_range(
+        &self,
+        min_cell: u64,
+        max_cell: u64,
+        limit: usize,
+    ) -> Vec<RgeoFence> {
+        if self.rgeo_fences.is_empty() {
+            return Vec::new();
+        }
+        let start = self.rgeo_fences.partition_point(|f| f.last_s2_cell < min_cell);
+        let mut out = Vec::new();
+        for f in &self.rgeo_fences[start..] {
+            if f.first_s2_cell > max_cell || out.len() >= limit {
+                break;
+            }
+            out.push(*f);
+        }
+        out
     }
 
     pub fn find_ent_block_by_id(&self, hilbert_id: u32) -> Option<EntFence> {
@@ -726,10 +927,20 @@ impl ShardRoot {
 // Section 1 & 2: ATTR & POST Blocks
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy, Debug)]
+pub struct SpilledPostPageRef {
+    pub first_s2_cell: u64,
+    pub last_s2_cell: u64,
+    pub page: BlockRef,
+    pub sub_idx: u16,
+}
+
 #[derive(Clone, Debug)]
 pub enum AttrPostings {
     Inline(Vec<(u64, u32)>),
     Spilled { first_block: u32, block_count: u16 },
+    /// TXS3 direct bucketed `POST` page refs (ZERO `POST_dir` entries in `ShardRoot`!).
+    SpilledPages(Vec<SpilledPostPageRef>),
 }
 
 #[derive(Clone, Debug)]
@@ -789,6 +1000,18 @@ pub fn encode_attr_block(rows: &[AttrRow]) -> Vec<u8> {
                 out.push(1);
                 write_uvarint(&mut out, *first_block as u64);
                 write_uvarint(&mut out, *block_count as u64);
+            }
+            AttrPostings::SpilledPages(pages) => {
+                out.push(2);
+                write_uvarint(&mut out, pages.len() as u64);
+                for p in pages {
+                    out.extend_from_slice(&p.first_s2_cell.to_le_bytes());
+                    out.extend_from_slice(&p.last_s2_cell.to_le_bytes());
+                    write_uvarint(&mut out, p.page.offset);
+                    write_uvarint(&mut out, p.page.comp_len as u64);
+                    write_uvarint(&mut out, p.page.raw_len as u64);
+                    write_uvarint(&mut out, p.sub_idx as u64);
+                }
             }
         }
         prev = &row.norm;
@@ -907,7 +1130,9 @@ pub struct TxgEntity {
     pub lon: f64,
     pub name: String,
     pub polyline: Vec<(f64, f64)>,
-    /// Precomputed full-resolution PIP parent indices into `ADMIN_MACRO`:
+    /// TXS3 multi-segment end offsets into `polyline` (empty for single-segment / TXS2).
+    pub polyline_breaks: Vec<u16>,
+    /// Precomputed full-resolution PIP parent indices into `ADMIN_MACRO` / `ADMIN_NAMES`:
     /// `[country_idx, region_idx, county_idx, locality_idx]` (`NO_ADMIN` if none).
     pub parent_admins: [u32; 4],
 }
@@ -916,6 +1141,49 @@ impl TxgEntity {
     #[inline]
     pub fn popularity(&self) -> f64 {
         (self.pop_q8 as f64) / 255.0
+    }
+
+    /// Iterate over individual polyline segments (1 segment for LineString/TXS2, up to 8 for MultiLineString/TXS3).
+    pub fn polyline_segments(&self) -> impl Iterator<Item = &[(f64, f64)]> {
+        struct SegIter<'a> {
+            pts: &'a [(f64, f64)],
+            breaks: &'a [u16],
+            idx: usize,
+            start: usize,
+            done_single: bool,
+        }
+        impl<'a> Iterator for SegIter<'a> {
+            type Item = &'a [(f64, f64)];
+            fn next(&mut self) -> Option<Self::Item> {
+                if self.pts.is_empty() {
+                    return None;
+                }
+                if self.breaks.is_empty() {
+                    if self.done_single {
+                        return None;
+                    }
+                    self.done_single = true;
+                    return Some(self.pts);
+                }
+                while self.idx < self.breaks.len() {
+                    let end = (self.breaks[self.idx] as usize).min(self.pts.len());
+                    self.idx += 1;
+                    let s = self.start;
+                    self.start = end;
+                    if end > s {
+                        return Some(&self.pts[s..end]);
+                    }
+                }
+                None
+            }
+        }
+        SegIter {
+            pts: &self.polyline,
+            breaks: &self.polyline_breaks,
+            idx: 0,
+            start: 0,
+            done_single: false,
+        }
     }
 }
 
@@ -1044,6 +1312,7 @@ pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEnti
             lon: e7_to_deg(lo as i32),
             name,
             polyline,
+            polyline_breaks: Vec::new(),
             parent_admins,
         });
     }

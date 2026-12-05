@@ -4,8 +4,10 @@
 //! - [`TxgClient`] — Sans-I/O HTTP-Range client for serverless planet-scale `.txg` v2 archives.
 //! - [`TexspaceWasm`] — Offline single-city `.txw` / `.txw.zst` bundle engine.
 
+#[cfg(feature = "offline-txw")]
 mod txw;
 
+#[cfg(feature = "offline-txw")]
 pub use txw::{encode_txw, PackHeader, WasmAddress, WasmEntity, WasmIndex, TXW_MAGIC};
 
 use serde::Serialize;
@@ -13,11 +15,13 @@ use serde_json::json;
 use wasm_bindgen::prelude::*;
 
 /// JavaScript / TypeScript WebAssembly handle for offline browser geocoding.
+#[cfg(feature = "offline-txw")]
 #[wasm_bindgen]
 pub struct TexspaceWasm {
     inner: WasmIndex,
 }
 
+#[cfg(feature = "offline-txw")]
 #[wasm_bindgen]
 impl TexspaceWasm {
     /// Load a compressed `.txw.zst` browser pack directly in memory (pure-Rust `ruzstd`).
@@ -81,7 +85,9 @@ impl TexspaceWasm {
     }
 }
 
-/// Sans-I/O HTTP-Range client for cloud-native `.txg` archives (`router.txg` + 128 `shards/*.txg`).
+type ActiveSearch = (String, usize, Option<u64>, Option<u64>, texspace_txg::SearchSession);
+
+/// Sans-I/O HTTP-Range client for cloud-native `.txg` v2/v3 archives (`router.txg` + 128 `shards/*.txg`).
 ///
 /// Works in Browsers, Cloudflare Workers, Deno, Bun, and Node.js with zero backend servers:
 /// call `beginQuery()`, loop `step*Json()` -> `Promise.all(fetch Range)` -> `provideRange(...)`
@@ -90,6 +96,7 @@ impl TexspaceWasm {
 pub struct TxgClient {
     target: texspace_txg::TxgTarget,
     cache: texspace_txg::TxgCache,
+    active_search: Option<ActiveSearch>,
 }
 
 #[wasm_bindgen]
@@ -102,6 +109,7 @@ impl TxgClient {
                 router_path: router_path.to_string(),
             },
             cache: texspace_txg::TxgCache::new(),
+            active_search: None,
         }
     }
 
@@ -113,12 +121,14 @@ impl TxgClient {
                 shard_path: shard_path.to_string(),
             },
             cache: texspace_txg::TxgCache::new(),
+            active_search: None,
         }
     }
 
     /// Reset per-query telemetry counters before starting a new query loop.
     #[wasm_bindgen(js_name = beginQuery)]
     pub fn begin_query(&mut self) {
+        self.active_search = None;
         self.cache.begin_query();
     }
 
@@ -149,7 +159,8 @@ impl TxgClient {
         self.cache.finish_round();
     }
 
-    /// Advance a Sans-I/O forward search step.
+    /// Advance a Sans-I/O forward search step (automatically reuses a stateful `SearchSession`
+    /// across `NeedRanges` wakeups to eliminate `O(R²)` stage re-execution!).
     /// Pass `NaN` for `focus_lat`/`focus_lon` when unfocused.
     #[wasm_bindgen(js_name = stepSearchJson)]
     pub fn step_search_json(
@@ -159,17 +170,37 @@ impl TxgClient {
         focus_lat: f64,
         focus_lon: f64,
     ) -> String {
-        let opts = texspace_txg::TxgQueryOptions {
-            limit,
-            focus_lat: focus_lat.is_finite().then_some(focus_lat),
-            focus_lon: focus_lon.is_finite().then_some(focus_lon),
-        };
-        serialize_txg_step(texspace_txg::step_search(
-            &self.target,
-            &mut self.cache,
-            query,
-            &opts,
-        ))
+        let fla = focus_lat.is_finite().then_some(focus_lat);
+        let flo = focus_lon.is_finite().then_some(focus_lon);
+        let key_la = fla.map(f64::to_bits);
+        let key_lo = flo.map(f64::to_bits);
+        let reuse = self.active_search.as_ref().is_some_and(|(q, l, la, lo, _)| {
+            q == query && *l == limit && *la == key_la && *lo == key_lo
+        });
+        if !reuse {
+            let opts = texspace_txg::TxgQueryOptions {
+                limit,
+                focus_lat: fla,
+                focus_lon: flo,
+            };
+            self.active_search = Some((
+                query.to_string(),
+                limit,
+                key_la,
+                key_lo,
+                texspace_txg::SearchSession::new(self.target.clone(), query, opts),
+            ));
+        }
+        let step_res = self
+            .active_search
+            .as_mut()
+            .expect("active_search just initialized")
+            .4
+            .step(&mut self.cache);
+        if !matches!(step_res, Ok(texspace_txg::Step::NeedRanges(_))) {
+            self.active_search = None;
+        }
+        serialize_txg_step(step_res)
     }
 
     /// Advance a Sans-I/O address verification step.

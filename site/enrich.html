@@ -17,11 +17,14 @@
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=26" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=26" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="/assets/styles.css?v=11" />
+  <link rel="stylesheet" href="/assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -378,7 +381,7 @@ const profile = await geo.enrich(lat, lon, {
   <script src="/assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { Texspace } from "/sdk/index.js?v=24";
+    import { Texspace } from "/sdk/index.js?v=26";
 
     // Sample custom GeoJSON territories: SF Peninsula Express (with an interior exclusion hole over SFO airport) + Silicon Valley Same-Day
     const DEFAULT_CUSTOM_ZONES = {
@@ -666,18 +669,49 @@ const profile = await geo.enrich(lat, lon, {
       enrichPoint(lastCoords.lat, lastCoords.lon, false);
     });
 
+    const ENRICH_LAYERS = ["layers/us_states.txg", "layers/world_countries.txg"];
+    function warmItemForPoint(la, lo) {
+      return {
+        type: "enrich",
+        lat: la,
+        lon: lo,
+        reverse: true,
+        timezone: true,
+        spatial: false,
+        layers: ENRICH_LAYERS,
+        includeGeometry: true,
+      };
+    }
+
     goBtn.addEventListener("click", handleInput);
     qInput.addEventListener("keydown", (e) => e.key === "Enter" && handleInput());
-    document.querySelectorAll("[data-pt]").forEach((btn) => {
+    const ptBtns = Array.from(document.querySelectorAll("[data-pt]"));
+    ptBtns.forEach((btn) => {
+      const [la, lo] = btn.dataset.pt.split(",").map(Number);
+      const warmThis = () => {
+        ensureClient().then((c) => c.warm([warmItemForPoint(la, lo)], { respectSaveData: false, delayMs: 0 })).catch(() => {});
+      };
+      btn.addEventListener("pointerenter", warmThis);
+      btn.addEventListener("focus", warmThis);
       btn.addEventListener("click", () => {
-        const [la, lo] = btn.dataset.pt.split(",").map(Number);
         qInput.value = `${la}, ${lo}`;
         enrichPoint(la, lo, true);
       });
     });
 
     initMap();
-    enrichPoint(37.43296, -122.12910, true);
+    enrichPoint(37.43296, -122.12910, true).then(() => {
+      const rest = ptBtns
+        .map((btn) => btn.dataset.pt.split(",").map(Number))
+        .filter(([la, lo]) => Math.abs(la - 37.43296) > 1e-4 || Math.abs(lo + 122.12910) > 1e-4)
+        .map(([la, lo]) => warmItemForPoint(la, lo));
+      const schedule = () => ensureClient().then((c) => c.warm(rest, { respectSaveData: true, delayMs: 80 })).catch(() => {});
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(schedule, { timeout: 1500 });
+      } else {
+        setTimeout(schedule, 400);
+      }
+    });
   </script>
 </body>
 </html>

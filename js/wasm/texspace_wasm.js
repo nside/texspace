@@ -156,7 +156,7 @@ export class TexspaceWasm {
 if (Symbol.dispose) TexspaceWasm.prototype[Symbol.dispose] = TexspaceWasm.prototype.free;
 
 /**
- * Sans-I/O HTTP-Range client for cloud-native `.txg` archives (`router.txg` + 128 `shards/*.txg`).
+ * Sans-I/O HTTP-Range client for cloud-native `.txg` v2/v3 archives (`router.txg` + 128 `shards/*.txg`).
  *
  * Works in Browsers, Cloudflare Workers, Deno, Bun, and Node.js with zero backend servers:
  * call `beginQuery()`, loop `step*Json()` -> `Promise.all(fetch Range)` -> `provideRange(...)`
@@ -452,7 +452,8 @@ export class TxgClient {
         }
     }
     /**
-     * Advance a Sans-I/O forward search step.
+     * Advance a Sans-I/O forward search step (automatically reuses a stateful `SearchSession`
+     * across `NeedRanges` wakeups to eliminate `O(R²)` stage re-execution!).
      * Pass `NaN` for `focus_lat`/`focus_lon` when unfocused.
      * @param {string} query
      * @param {number} limit

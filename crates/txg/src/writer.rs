@@ -13,15 +13,25 @@ use texspace_text::normalize_attribute;
 
 use crate::codec::*;
 use crate::format::*;
+use crate::v3::{
+    AdminNameEntry, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, decode_admin_names_block,
+    encode_addr_block_v3, encode_admin_names_block, encode_attr_block_v3,
+    encode_attr_shard_block_v3, encode_ent_block_v3, encode_post_page_v3, encode_rgeo_tile,
+    encode_router_admin_block_v3,
+};
 
 const ROUTER_ATTR_BLOCK_TARGET_RAW: usize = 96 * 1024;
 const ROUTER_ADMIN_BLOCK_TARGET_RAW: usize = 56 * 1024;
 const SHARD_ATTR_BLOCK_TARGET_RAW: usize = 48 * 1024;
 const SHARD_POST_BLOCK_TARGET_PAIRS: usize = 2_400;
+const SHARD_POST_PAGE_TARGET_RAW: usize = 20 * 1024;
 const SHARD_ENT_BLOCK_TARGET_RAW: usize = 96 * 1024;
 const SHARD_ADDR_BLOCK_TARGET_RAW: usize = 96 * 1024;
 const SHARD_ADMIN_BLOCK_TARGET_RAW: usize = 64 * 1024;
+const SHARD_RGEO_TILE_TARGET_RAW: usize = 16 * 1024;
 const INLINE_POSTING_MAX: usize = 24;
+const INLINE_POSTING_MAX_V3: usize = 64;
+const ROUTER_BOOT_TOP_ADMINS_MAX: usize = 4_000;
 
 fn now_unix() -> u64 {
     SystemTime::now()
@@ -110,16 +120,246 @@ pub fn write_router_txg(
     // 3. Encode Root Block in a single deterministic pass (all fences are encoded relative to
     //    `data_base`, so the encoded root bytes are mathematically invariant to `data_base`).
     let root = RouterRoot {
+        version: 2,
         compression,
         shards: shards.clone(),
         attr_fences: attr_fences_rel.clone(),
         admin_fences: admin_fences_rel.clone(),
+        postal_prefixes: Vec::new(),
+        top_admins: Vec::new(),
     };
-    let root_raw = root.encode(0);
+    let root_raw = root.encode_versioned(2, 0);
     let root_raw_len = root_raw.len() as u64;
     let root_comp = compress_block(&root_raw, compression)?;
 
     let header = RouterHeader {
+        version: 2,
+        compression,
+        flags: 0,
+        shard_count: shards.len() as u16,
+        root_offset: HEADER_SIZE as u64,
+        root_comp_len: root_comp.len() as u64,
+        root_raw_len,
+        total_attrs: attrs.len() as u64,
+        total_admins: admins.len() as u64,
+        created_unix: now_unix(),
+    };
+
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = out_path.with_extension("txg.tmp");
+    {
+        let mut w = BufWriter::new(File::create(&tmp)?);
+        w.write_all(&header.to_bytes())?;
+        w.write_all(&root_comp)?;
+        w.write_all(&data_buf)?;
+        w.flush()?;
+    }
+    std::fs::rename(&tmp, out_path)?;
+
+    let file_bytes = HEADER_SIZE as u64 + root_comp.len() as u64 + data_buf.len() as u64;
+    Ok(RouterWriteStats {
+        file_bytes,
+        root_comp_bytes: root_comp.len() as u64,
+        root_raw_bytes: root_raw_len,
+        attr_blocks: attr_fences_rel.len(),
+        admin_blocks: admin_fences_rel.len(),
+        total_attrs: attrs.len() as u64,
+        total_admins: admins.len() as u64,
+    })
+}
+
+/// Write a next-generation TXG v3 router (`TXGR\x03`) with:
+/// - Variable `u16` `ShardSet` (lifting the 128-shard ceiling to 65,535 shards)
+/// - Inline top-3 `(shard_id, pop_q8)` prominence hints per `AttrShardRow` (eliminating 15-20 wasted
+///   `ADMIN` range fetches per address query!)
+/// - Boot-resident `top_admins` (top 4,000 global countries/regions/cities for 0-RTT routing)
+/// - Boot-resident `postal_prefixes` (3-char unambiguous postal prefix -> shard map for 0-RTT routing)
+pub fn write_router_txg_v3(
+    out_path: &Path,
+    shards: Vec<ShardCatalogEntry>,
+    mut attrs: Vec<AttrShardRow>,
+    mut admins: Vec<RouterAdminRow>,
+    compression: Compression,
+) -> Result<RouterWriteStats> {
+    attrs.sort_by(|a, b| a.attr_norm.cmp(&b.attr_norm));
+    admins.sort_by(|a, b| {
+        a.name_norm
+            .cmp(&b.name_norm)
+            .then_with(|| b.pop_q8.cmp(&a.pop_q8))
+    });
+
+    // Populate inline `top_shards` on `AttrShardRow` from `admins` when not already set,
+    // so multi-shard place attributes carry inline prominence directly inside `ATTR` blocks!
+    let mut admin_prom_map: HashMap<&str, Vec<(u16, u8, u8)>> = HashMap::new();
+    for a in &admins {
+        if a.layer <= 3 || a.layer == 10 {
+            let entry = admin_prom_map.entry(a.name_norm.as_str()).or_default();
+            if let Some(ex) = entry.iter_mut().find(|x| x.0 == a.shard_idx) {
+                if a.pop_q8 > ex.1 || (a.pop_q8 == ex.1 && a.layer < ex.2) {
+                    *ex = (a.shard_idx, a.pop_q8, a.layer);
+                }
+            } else {
+                entry.push((a.shard_idx, a.pop_q8, a.layer));
+            }
+        }
+    }
+    for row in &mut attrs {
+        if row.shard_set.is_empty() && row.shard_mask != 0 {
+            row.shard_set = crate::v3::ShardSet::from_mask(row.shard_mask);
+        }
+        if row.top_shards.is_empty() && row.shard_set.len() > 1 {
+            if let Some(cands) = admin_prom_map.get(row.attr_norm.as_str()) {
+                let mut filtered: Vec<(u16, u8, u8)> = cands
+                    .iter()
+                    .copied()
+                    .filter(|&(sid, _, _)| row.shard_set.contains(sid))
+                    .collect();
+                if !filtered.is_empty() {
+                    filtered.sort_by(|a, b| {
+                        b.1.cmp(&a.1)
+                            .then_with(|| a.2.cmp(&b.2))
+                            .then_with(|| a.0.cmp(&b.0))
+                    });
+                    // Only attach inline hints when there's genuine prominence contrast or <= 6 shards.
+                    let top_p = filtered[0].1;
+                    let tail_p = filtered.last().map(|x| x.1).unwrap_or(0);
+                    if filtered.len() <= 6 || top_p > tail_p.saturating_add(6) {
+                        row.top_shards = filtered
+                            .into_iter()
+                            .take(3)
+                            .map(|(sid, pop, _)| (sid, pop))
+                            .collect();
+                    }
+                }
+            }
+        }
+    }
+
+    // Build boot-resident `postal_prefixes` (unambiguous 3-char prefixes pointing to <= 4 shards).
+    let mut pref_shards: HashMap<String, Vec<u16>> = HashMap::new();
+    for row in &attrs {
+        let s = row.attr_norm.as_str();
+        let is_postal_key = (s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit()))
+            || ((5..=7).contains(&s.len())
+                && s.bytes().all(|b| b.is_ascii_alphanumeric())
+                && s.bytes().any(|b| b.is_ascii_digit())
+                && s.bytes().any(|b| b.is_ascii_alphabetic()));
+        if is_postal_key && s.len() >= 3 {
+            let pref = s[..3].to_string();
+            let entry = pref_shards.entry(pref).or_default();
+            if entry.len() <= 4 {
+                for sid in row.shard_set.iter() {
+                    if !entry.contains(&sid) {
+                        entry.push(sid);
+                        if entry.len() > 4 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut postal_prefixes: Vec<(String, Vec<u16>)> = pref_shards
+        .into_iter()
+        .filter_map(|(k, mut sids)| {
+            sids.sort_unstable();
+            (!sids.is_empty() && sids.len() <= 3).then_some((k, sids))
+        })
+        .collect();
+    postal_prefixes.sort_by(|a, b| a.0.cmp(&b.0));
+
+    // Build boot-resident `top_admins` (top global countries/regions/major cities for 0-RTT routing).
+    let mut boot_admins: Vec<RouterAdminRow> = admins
+        .iter()
+        .filter(|a| a.layer <= 3 && (a.layer <= 1 || a.pop_q8 >= 175))
+        .cloned()
+        .collect();
+    boot_admins.sort_by(|a, b| {
+        b.pop_q8
+            .cmp(&a.pop_q8)
+            .then_with(|| a.layer.cmp(&b.layer))
+            .then_with(|| a.name_norm.cmp(&b.name_norm))
+    });
+    boot_admins.truncate(ROUTER_BOOT_TOP_ADMINS_MAX);
+    boot_admins.sort_by(|a, b| {
+        a.name_norm
+            .cmp(&b.name_norm)
+            .then_with(|| b.pop_q8.cmp(&a.pop_q8))
+    });
+
+    let mut data_buf: Vec<u8> = Vec::with_capacity(4 * 1024 * 1024);
+    let mut attr_fences_rel: Vec<StrFence> = Vec::new();
+    let mut admin_fences_rel: Vec<StrFence> = Vec::new();
+
+    // 1. Pack attribute-shard leaf blocks (TXR3 variable u16 + inline top-3 prominence).
+    let mut start = 0usize;
+    while start < attrs.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < attrs.len() && (end == start || approx < ROUTER_ATTR_BLOCK_TARGET_RAW) {
+            approx += attrs[end].attr_norm.len().min(12)
+                + attrs[end].shard_set.len().min(8) * 2
+                + attrs[end].top_shards.len() * 3
+                + 8;
+            end += 1;
+        }
+        let raw = encode_attr_shard_block_v3(&attrs[start..end]);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        attr_fences_rel.push(StrFence {
+            first_key: attrs[start].attr_norm.clone(),
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    // 2. Pack global admin-place leaf blocks (TXR3 u16 shard_idx).
+    let mut start = 0usize;
+    while start < admins.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < admins.len() && (end == start || approx < ROUTER_ADMIN_BLOCK_TARGET_RAW) {
+            approx +=
+                admins[end].name_norm.len().min(14) + admins[end].display_name.len().min(20) + 15;
+            end += 1;
+        }
+        let raw = encode_router_admin_block_v3(&admins[start..end]);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        admin_fences_rel.push(StrFence {
+            first_key: admins[start].name_norm.clone(),
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    let root = RouterRoot {
+        version: 3,
+        compression,
+        shards: shards.clone(),
+        attr_fences: attr_fences_rel.clone(),
+        admin_fences: admin_fences_rel.clone(),
+        postal_prefixes,
+        top_admins: boot_admins,
+    };
+    let root_raw = root.encode_versioned(3, 0);
+    let root_raw_len = root_raw.len() as u64;
+    let root_comp = compress_block(&root_raw, compression)?;
+
+    let header = RouterHeader {
+        version: 3,
         compression,
         flags: 0,
         shard_count: shards.len() as u16,
@@ -415,6 +655,7 @@ pub fn write_shard_txg(
             let p_est = match &r.postings {
                 AttrPostings::Inline(v) => v.len() * 8,
                 AttrPostings::Spilled { .. } => 8,
+                AttrPostings::SpilledPages(p) => p.len() * 24,
             };
             approx += r.norm.len().min(14) + r.footprint.cells().len() * 6 + p_est + 12;
             end += 1;
@@ -464,6 +705,7 @@ pub fn write_shard_txg(
                     lon: e.lon,
                     name: e.name.clone(),
                     polyline: Vec::new(),
+                    polyline_breaks: Vec::new(),
                     parent_admins: ent_parents[i],
                 }
             })
@@ -554,6 +796,7 @@ pub fn write_shard_txg(
     // 9. Encode ShardRoot in a single deterministic pass (all fences & `macro_admin_block`
     //    are encoded relative to `data_base`, eliminating any fixed-point oscillation!).
     let root = ShardRoot {
+        version: 2,
         compression,
         shard_id: shard_id.to_string(),
         min_lat,
@@ -561,17 +804,20 @@ pub fn write_shard_txg(
         max_lat,
         max_lon,
         macro_admin_block: macro_rel,
+        admin_names_block: BlockRef::default(),
         attr_fences: attr_fences_rel.clone(),
         post_blocks: post_blocks_rel.clone(),
         ent_fences: ent_fences_rel.clone(),
         addr_fences: addr_fences_rel.clone(),
         admin_fences: admin_fences_rel.clone(),
+        rgeo_fences: Vec::new(),
     };
-    let root_raw = root.encode(0);
+    let root_raw = root.encode_versioned(2, 0);
     let root_raw_len = root_raw.len() as u64;
     let root_comp = compress_block(&root_raw, compression)?;
 
     let header = ShardHeader {
+        version: 2,
         compression,
         flags: 0,
         entity_count: sorted_entities.len() as u32,
@@ -608,6 +854,595 @@ pub fn write_shard_txg(
         attr_count: attr_rows.len() as u64,
         attr_blocks: attr_fences_rel.len(),
         post_blocks: post_blocks_rel.len(),
+        ent_blocks: ent_fences_rel.len(),
+        addr_blocks: addr_fences_rel.len(),
+        admin_blocks: admin_fences_rel.len(),
+        macro_admin_comp_bytes: macro_rel.comp_len,
+    })
+}
+
+/// Write a next-generation TXG v3 shard (`TXGS\x03`) with:
+/// - **Zero `POST_dir` in `ShardRoot`** (`INLINE_POSTING_MAX_V3 = 64` + bucketed 20 KiB `POST` pages)
+/// - **Contiguous `ADMIN_NAMES` immediately after `ShardRoot`** (eliminates 207–623 KiB `ADMIN_MACRO`
+///   fetch on every cold forward query; loaded inside the exact same `0..shard_root_end` probe!)
+/// - **SoA columnar `ENTS` (with multi-segment polylines!) and `ADDR` blocks**
+/// - **Hilbert `RGEO` spatial reverse tiles** for 1-RTT rooftop/street reverse geocoding
+/// - Supports `Compression::Deflate` (CDN/browser) AND `Compression::Lz4` (local NVMe `mmap`)!
+pub fn write_shard_txg_v3(
+    out_path: &Path,
+    shard_id: &str,
+    mut entities: Vec<ShardInputEntity>,
+    attrs: Vec<ShardInputAttr>,
+    addrs: Vec<ShardInputAddr>,
+    compression: Compression,
+) -> Result<ShardWriteStats> {
+    let _ = decode_admin_names_block; // ensure symbol stays linked
+    // 1. Assign dense Hilbert IDs ordered by `(s2_cell_l30, layer, orig_entity_id)`.
+    let mut order: Vec<(u64, u8, i64, usize)> = entities
+        .iter()
+        .enumerate()
+        .map(|(idx, e)| (s2_cell_l30(e.lat, e.lon), e.layer, e.orig_entity_id, idx))
+        .collect();
+    order.sort_unstable();
+
+    let mut sorted_entities: Vec<ShardInputEntity> = Vec::with_capacity(entities.len());
+    let mut orig_to_hilbert: HashMap<i64, u32> = HashMap::with_capacity(entities.len());
+    let mut ordered_cells: Vec<u64> = Vec::with_capacity(entities.len());
+
+    let mut slots: Vec<Option<ShardInputEntity>> = entities.drain(..).map(Some).collect();
+    for (new_hid, (cell, _, orig_id, old_idx)) in order.into_iter().enumerate() {
+        let e = slots[old_idx].take().unwrap();
+        orig_to_hilbert.insert(orig_id, new_hid as u32);
+        ordered_cells.push(cell);
+        sorted_entities.push(e);
+    }
+
+    let (mut min_lat, mut max_lat) = (90.0_f64, -90.0_f64);
+    let (mut min_lon, mut max_lon) = (180.0_f64, -180.0_f64);
+    for e in &sorted_entities {
+        if e.lat.is_finite() && e.lon.is_finite() {
+            min_lat = min_lat.min(e.lat);
+            max_lat = max_lat.max(e.lat);
+            min_lon = min_lon.min(e.lon);
+            max_lon = max_lon.max(e.lon);
+        }
+    }
+    if min_lat > max_lat {
+        min_lat = 0.0;
+        max_lat = 0.0;
+        min_lon = 0.0;
+        max_lon = 0.0;
+    }
+
+    // 2. Remap addresses to `street_hilbert_id` & mark streets having addresses.
+    let mut has_addr = vec![false; sorted_entities.len()];
+    let mut mapped_addrs: Vec<TxgAddr> = Vec::with_capacity(addrs.len());
+    for a in addrs {
+        if let Some(&shid) = orig_to_hilbert.get(&a.orig_street_id) {
+            has_addr[shid as usize] = true;
+            let hn_key = hn_sort_key(&a.housenumber);
+            mapped_addrs.push(TxgAddr {
+                street_hilbert_id: shid,
+                hn_key,
+                housenumber: a.housenumber,
+                lat: a.lat,
+                lon: a.lon,
+                postcode: a.postcode,
+                is_parcel: a.is_parcel,
+                apn: a.apn,
+                locality_override: NO_ADMIN,
+            });
+        }
+    }
+    mapped_addrs.sort_by(|a, b| {
+        a.street_hilbert_id
+            .cmp(&b.street_hilbert_id)
+            .then_with(|| a.hn_key.cmp(&b.hn_key))
+            .then_with(|| a.housenumber.cmp(&b.housenumber))
+            .then_with(|| b.is_parcel.cmp(&a.is_parcel))
+    });
+    mapped_addrs.dedup_by(|a, b| {
+        a.street_hilbert_id == b.street_hilbert_id
+            && a.housenumber.eq_ignore_ascii_case(&b.housenumber)
+    });
+
+    // 3. Collect ADMIN_MACRO (Country=0, Region=1, County=2, Locality=3) + ADMIN Local.
+    let mut macro_admins: Vec<TxgAdmin> = Vec::new();
+    let mut local_admins: Vec<TxgAdmin> = Vec::new();
+    for (hid, e) in sorted_entities.iter().enumerate() {
+        let cell = ordered_cells[hid];
+        let pop_q8 = (e.popularity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        match e.layer {
+            0..=3 => {
+                macro_admins.push(TxgAdmin {
+                    s2_cell: cell,
+                    layer: e.layer,
+                    pop_q8,
+                    lat: e.lat,
+                    lon: e.lon,
+                    name: e.name.clone(),
+                    geometry: e.geometry.clone(),
+                });
+            }
+            4 | 5 | 7 => {
+                local_admins.push(TxgAdmin {
+                    s2_cell: cell,
+                    layer: e.layer,
+                    pop_q8,
+                    lat: e.lat,
+                    lon: e.lon,
+                    name: e.name.clone(),
+                    geometry: e.geometry.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    // 3b. Precompute exact full-resolution PIP parent admin indices & cross-border locality overrides.
+    let pip_index = MacroPipIndex::build(&macro_admins, min_lat, max_lat, min_lon, max_lon);
+    let ent_parents: Vec<[u32; 4]> = sorted_entities
+        .iter()
+        .map(|e| pip_index.resolve_parents(e.lat, e.lon))
+        .collect();
+    for a in &mut mapped_addrs {
+        let street_loc = ent_parents[a.street_hilbert_id as usize][3];
+        if street_loc != NO_ADMIN && pip_index.contains_macro(street_loc, a.lat, a.lon) {
+            continue;
+        }
+        let addr_loc = pip_index.resolve_locality(a.lat, a.lon);
+        if addr_loc != NO_ADMIN && addr_loc != street_loc {
+            a.locality_override = addr_loc;
+        }
+    }
+
+    let mut data_buf: Vec<u8> = Vec::with_capacity(8 * 1024 * 1024);
+
+    // 4. Write TXS3 `ADMIN_NAMES` FIRST at offset 0 of `data_buf` (contiguous after `ShardRoot`!).
+    let admin_names_entries: Vec<AdminNameEntry> = macro_admins
+        .iter()
+        .map(|a| AdminNameEntry {
+            layer: a.layer,
+            pop_q8: a.pop_q8,
+            name: a.name.clone(),
+        })
+        .collect();
+    let admin_names_raw = encode_admin_names_block(&admin_names_entries);
+    let admin_names_comp = compress_block(&admin_names_raw, compression)?;
+    let admin_names_rel = BlockRef {
+        offset: data_buf.len() as u64,
+        comp_len: admin_names_comp.len() as u32,
+        raw_len: admin_names_raw.len() as u32,
+    };
+    data_buf.extend_from_slice(&admin_names_comp);
+
+    // 5. Write bucketed `POST` pages (ZERO `POST_dir` in `ShardRoot`!) & build `AttrRow`s.
+    let mut sorted_attrs: Vec<ShardInputAttr> = attrs;
+    sorted_attrs.sort_by(|a, b| a.norm.cmp(&b.norm));
+
+    let mut attr_rows: Vec<AttrRow> = Vec::with_capacity(sorted_attrs.len());
+    let mut pending_lists: Vec<Vec<(u64, u32)>> = Vec::new();
+    let mut pending_refs: Vec<(usize, usize)> = Vec::new(); // (attr_row_idx, page_vec_idx)
+    let mut pending_approx_bytes = 0usize;
+    let mut post_pages_written = 0usize;
+
+    let flush_post_page = |lists: &mut Vec<Vec<(u64, u32)>>,
+                           refs: &mut Vec<(usize, usize)>,
+                           approx_bytes: &mut usize,
+                           attr_rows: &mut [AttrRow],
+                           data_buf: &mut Vec<u8>,
+                           pages_cnt: &mut usize|
+     -> Result<()> {
+        if lists.is_empty() {
+            return Ok(());
+        }
+        let raw = encode_post_page_v3(lists);
+        let comp = compress_block(&raw, compression)?;
+        let bref = BlockRef {
+            offset: data_buf.len() as u64,
+            comp_len: comp.len() as u32,
+            raw_len: raw.len() as u32,
+        };
+        data_buf.extend_from_slice(&comp);
+        for (sub_idx, &(row_idx, slot_idx)) in refs.iter().enumerate() {
+            if let AttrPostings::SpilledPages(ref mut pages) = attr_rows[row_idx].postings {
+                pages[slot_idx].page = bref;
+                pages[slot_idx].sub_idx = sub_idx as u16;
+            }
+        }
+        lists.clear();
+        refs.clear();
+        *approx_bytes = 0;
+        *pages_cnt += 1;
+        Ok(())
+    };
+
+    for a in sorted_attrs {
+        let mut pairs: Vec<(u64, u32)> = a
+            .postings
+            .into_iter()
+            .filter_map(|(cell, orig_id)| orig_to_hilbert.get(&orig_id).map(|&hid| (cell, hid)))
+            .collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        if pairs.is_empty() {
+            continue;
+        }
+        let mut uniq_hids: Vec<u32> = pairs.iter().map(|&(_, h)| h).collect();
+        uniq_hids.sort_unstable();
+        uniq_hids.dedup();
+        let entity_count = uniq_hids.len() as u32;
+        let idf_q8 = (a.idf * 10.0).round().clamp(0.0, 255.0) as u8;
+
+        if pairs.len() <= INLINE_POSTING_MAX_V3 {
+            attr_rows.push(AttrRow {
+                norm: a.norm,
+                idf_q8,
+                entity_count,
+                footprint: a.footprint,
+                postings: AttrPostings::Inline(pairs),
+            });
+            continue;
+        }
+
+        let row_idx = attr_rows.len();
+        let mut page_refs: Vec<SpilledPostPageRef> = Vec::new();
+        let chunks: Vec<Vec<(u64, u32)>> = pairs
+            .chunks(SHARD_POST_BLOCK_TARGET_PAIRS)
+            .map(|c| c.to_vec())
+            .collect();
+        for chunk in &chunks {
+            page_refs.push(SpilledPostPageRef {
+                first_s2_cell: chunk[0].0,
+                last_s2_cell: chunk[chunk.len() - 1].0,
+                page: BlockRef::default(),
+                sub_idx: 0,
+            });
+        }
+        attr_rows.push(AttrRow {
+            norm: a.norm,
+            idf_q8,
+            entity_count,
+            footprint: a.footprint,
+            postings: AttrPostings::SpilledPages(page_refs),
+        });
+
+        for (slot_idx, chunk) in chunks.into_iter().enumerate() {
+            let chunk_bytes = chunk.len() * 12;
+            if chunk_bytes >= SHARD_POST_PAGE_TARGET_RAW / 2 {
+                // Dedicated single-list page for large posting chunks.
+                let raw = encode_post_page_v3(std::slice::from_ref(&chunk));
+                let comp = compress_block(&raw, compression)?;
+                let bref = BlockRef {
+                    offset: data_buf.len() as u64,
+                    comp_len: comp.len() as u32,
+                    raw_len: raw.len() as u32,
+                };
+                data_buf.extend_from_slice(&comp);
+                if let AttrPostings::SpilledPages(ref mut pages) = attr_rows[row_idx].postings {
+                    pages[slot_idx].page = bref;
+                    pages[slot_idx].sub_idx = 0;
+                }
+                post_pages_written += 1;
+            } else {
+                if !pending_lists.is_empty()
+                    && pending_approx_bytes + chunk_bytes > SHARD_POST_PAGE_TARGET_RAW
+                {
+                    flush_post_page(
+                        &mut pending_lists,
+                        &mut pending_refs,
+                        &mut pending_approx_bytes,
+                        &mut attr_rows,
+                        &mut data_buf,
+                        &mut post_pages_written,
+                    )?;
+                }
+                pending_approx_bytes += chunk_bytes;
+                pending_lists.push(chunk);
+                pending_refs.push((row_idx, slot_idx));
+                if pending_lists.len() >= 128 {
+                    flush_post_page(
+                        &mut pending_lists,
+                        &mut pending_refs,
+                        &mut pending_approx_bytes,
+                        &mut attr_rows,
+                        &mut data_buf,
+                        &mut post_pages_written,
+                    )?;
+                }
+            }
+        }
+    }
+    flush_post_page(
+        &mut pending_lists,
+        &mut pending_refs,
+        &mut pending_approx_bytes,
+        &mut attr_rows,
+        &mut data_buf,
+        &mut post_pages_written,
+    )?;
+
+    // 6. Write Section 1 (`ATTR` v3 leaf blocks with relative `SpilledPages` offsets).
+    let mut attr_fences_rel: Vec<StrFence> = Vec::new();
+    let mut start = 0usize;
+    while start < attr_rows.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < attr_rows.len() && (end == start || approx < SHARD_ATTR_BLOCK_TARGET_RAW) {
+            let r = &attr_rows[end];
+            let p_est = match &r.postings {
+                AttrPostings::Inline(v) => v.len() * 8,
+                AttrPostings::Spilled { .. } => 8,
+                AttrPostings::SpilledPages(p) => p.len() * 24,
+            };
+            approx += r.norm.len().min(14) + r.footprint.cells().len() * 6 + p_est + 12;
+            end += 1;
+        }
+        let raw = encode_attr_block_v3(&attr_rows[start..end], 0);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        attr_fences_rel.push(StrFence {
+            first_key: attr_rows[start].norm.clone(),
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    // 7. Write Section 3 (SoA Columnar `ENTS` v3 Hilbert blocks with multi-segment polylines!).
+    let mut ent_fences_rel: Vec<EntFence> = Vec::new();
+    let mut start = 0usize;
+    while start < sorted_entities.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < sorted_entities.len() && (end == start || approx < SHARD_ENT_BLOCK_TARGET_RAW) {
+            let e = &sorted_entities[end];
+            let line_est = match e.geometry {
+                Some(Geometry::LineString(_) | Geometry::MultiLineString(_)) => 80,
+                _ => 0,
+            };
+            approx += e.name.len() + line_est + 22;
+            end += 1;
+        }
+        let block_ents: Vec<TxgEntity> = (start..end)
+            .map(|i| {
+                let e = &sorted_entities[i];
+                let flags = if has_addr[i] { ENT_FLAG_HAS_ADDRS } else { 0 };
+                TxgEntity {
+                    hilbert_id: i as u32,
+                    s2_cell: ordered_cells[i],
+                    layer: e.layer,
+                    source: e.source,
+                    pop_q8: (e.popularity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    flags,
+                    lat: e.lat,
+                    lon: e.lon,
+                    name: e.name.clone(),
+                    polyline: Vec::new(),
+                    polyline_breaks: Vec::new(),
+                    parent_admins: ent_parents[i],
+                }
+            })
+            .collect();
+        let raw_geoms: Vec<Option<&Geometry<f64>>> = (start..end)
+            .map(|i| sorted_entities[i].geometry.as_ref())
+            .collect();
+        let raw = encode_ent_block_v3(&block_ents, &raw_geoms);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        ent_fences_rel.push(EntFence {
+            first_hilbert_id: start as u32,
+            first_s2_cell: ordered_cells[start],
+            last_s2_cell: ordered_cells[end - 1],
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    // 8. Write Section 4 (SoA Columnar `ADDR` v3 blocks).
+    let mut addr_fences_rel: Vec<AddrFence> = Vec::new();
+    let mut start = 0usize;
+    while start < mapped_addrs.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < mapped_addrs.len() && (end == start || approx < SHARD_ADDR_BLOCK_TARGET_RAW) {
+            let a = &mapped_addrs[end];
+            approx += a.housenumber.len() + if a.is_parcel { a.apn.len() + 2 } else { 0 } + 10;
+            end += 1;
+        }
+        let raw = encode_addr_block_v3(&mapped_addrs[start..end]);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        addr_fences_rel.push(AddrFence {
+            first_street_id: mapped_addrs[start].street_hilbert_id,
+            first_hn_key: mapped_addrs[start].hn_key,
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    // 9. Write Section 6 (TXS3 Hilbert `RGEO` Spatial Reverse Tiles for 1-RTT rooftop reverse!).
+    let mut rgeo_fences_rel: Vec<RgeoFence> = Vec::new();
+    if !mapped_addrs.is_empty() {
+        let mut addr_cells: Vec<(u64, usize)> = mapped_addrs
+            .iter()
+            .enumerate()
+            .map(|(idx, a)| (s2_cell_l30(a.lat, a.lon), idx))
+            .collect();
+        addr_cells.sort_unstable();
+
+        let mut start = 0usize;
+        while start < addr_cells.len() {
+            let mut end = start;
+            let mut approx = 0usize;
+            while end < addr_cells.len() && (end == start || approx < SHARD_RGEO_TILE_TARGET_RAW) {
+                let a = &mapped_addrs[addr_cells[end].1];
+                approx += a.housenumber.len() + if a.is_parcel { a.apn.len() + 2 } else { 0 } + 24;
+                end += 1;
+            }
+            let mut street_map: HashMap<u32, u16> = HashMap::new();
+            let mut streets: Vec<RgeoStreet> = Vec::new();
+            let mut tile_addrs: Vec<RgeoAddr> = Vec::with_capacity(end - start);
+            for &(cell, idx) in &addr_cells[start..end] {
+                let a = &mapped_addrs[idx];
+                let sidx = *street_map.entry(a.street_hilbert_id).or_insert_with(|| {
+                    let id = streets.len() as u16;
+                    let se = &sorted_entities[a.street_hilbert_id as usize];
+                    streets.push(RgeoStreet {
+                        hilbert_id: a.street_hilbert_id,
+                        pop_q8: (se.popularity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        name: se.name.clone(),
+                        parent_admins: ent_parents[a.street_hilbert_id as usize],
+                    });
+                    id
+                });
+                tile_addrs.push(RgeoAddr {
+                    s2_cell: cell,
+                    street_idx: sidx,
+                    lat: a.lat,
+                    lon: a.lon,
+                    housenumber: a.housenumber.clone(),
+                    postcode: a.postcode.clone(),
+                    is_parcel: a.is_parcel,
+                    apn: a.apn.clone(),
+                    locality_override: a.locality_override,
+                });
+            }
+            let tile = RgeoTile {
+                streets,
+                addrs: tile_addrs,
+            };
+            let raw = encode_rgeo_tile(&tile);
+            let comp = compress_block(&raw, compression)?;
+            let rel_off = data_buf.len() as u64;
+            data_buf.extend_from_slice(&comp);
+            rgeo_fences_rel.push(RgeoFence {
+                first_s2_cell: addr_cells[start].0,
+                last_s2_cell: addr_cells[end - 1].0,
+                block: BlockRef {
+                    offset: rel_off,
+                    comp_len: comp.len() as u32,
+                    raw_len: raw.len() as u32,
+                },
+            });
+            start = end;
+        }
+    }
+
+    // 10. Write Section 5 (Lazy `ADMIN_MACRO` polygons + `ADMIN` Local blocks at tail of file).
+    let macro_raw = encode_admin_block(&macro_admins, 4, 48);
+    let macro_comp = compress_block(&macro_raw, compression)?;
+    let macro_rel = BlockRef {
+        offset: data_buf.len() as u64,
+        comp_len: macro_comp.len() as u32,
+        raw_len: macro_raw.len() as u32,
+    };
+    data_buf.extend_from_slice(&macro_comp);
+
+    let mut admin_fences_rel: Vec<AdminFence> = Vec::new();
+    let mut start = 0usize;
+    while start < local_admins.len() {
+        let mut end = start;
+        let mut approx = 0usize;
+        while end < local_admins.len() && (end == start || approx < SHARD_ADMIN_BLOCK_TARGET_RAW) {
+            let a = &local_admins[end];
+            let poly_est = if a.geometry.is_some() { 180 } else { 0 };
+            approx += a.name.len() + poly_est + 20;
+            end += 1;
+        }
+        let raw = encode_admin_block(&local_admins[start..end], 4, 64);
+        let comp = compress_block(&raw, compression)?;
+        let rel_off = data_buf.len() as u64;
+        data_buf.extend_from_slice(&comp);
+        admin_fences_rel.push(AdminFence {
+            first_s2_cell: local_admins[start].s2_cell,
+            last_s2_cell: local_admins[end - 1].s2_cell,
+            block: BlockRef {
+                offset: rel_off,
+                comp_len: comp.len() as u32,
+                raw_len: raw.len() as u32,
+            },
+        });
+        start = end;
+    }
+
+    // 11. Encode TXS3 ShardRoot in a single deterministic pass!
+    let root = ShardRoot {
+        version: 3,
+        compression,
+        shard_id: shard_id.to_string(),
+        min_lat,
+        min_lon,
+        max_lat,
+        max_lon,
+        macro_admin_block: macro_rel,
+        admin_names_block: admin_names_rel,
+        attr_fences: attr_fences_rel.clone(),
+        post_blocks: Vec::new(), // ZERO POST_dir entries in TXS3!
+        ent_fences: ent_fences_rel.clone(),
+        addr_fences: addr_fences_rel.clone(),
+        admin_fences: admin_fences_rel.clone(),
+        rgeo_fences: rgeo_fences_rel,
+    };
+    let root_raw = root.encode_versioned(3, 0);
+    let root_raw_len = root_raw.len() as u64;
+    let root_comp = compress_block(&root_raw, compression)?;
+
+    let header = ShardHeader {
+        version: 3,
+        compression,
+        flags: 0,
+        entity_count: sorted_entities.len() as u32,
+        root_offset: HEADER_SIZE as u64,
+        root_comp_len: root_comp.len() as u64,
+        root_raw_len,
+        address_count: mapped_addrs.len() as u64,
+        attr_count: attr_rows.len() as u64,
+        created_unix: now_unix(),
+    };
+
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = out_path.with_extension("txg.tmp");
+    {
+        let mut w = BufWriter::new(File::create(&tmp)?);
+        w.write_all(&header.to_bytes())?;
+        w.write_all(&root_comp)?;
+        w.write_all(&data_buf)?;
+        w.flush()?;
+    }
+    std::fs::rename(&tmp, out_path)?;
+
+    let file_bytes = HEADER_SIZE as u64 + root_comp.len() as u64 + data_buf.len() as u64;
+    // Include contiguous `admin_names_block` in `root_end_offset` so `ensure_shard` loads BOTH
+    // `ShardRoot` AND `ADMIN_NAMES` in ONE single Range probe!
+    let root_end_offset = (HEADER_SIZE + root_comp.len() + admin_names_rel.comp_len as usize) as u32;
+    Ok(ShardWriteStats {
+        shard_id: shard_id.to_string(),
+        file_bytes,
+        root_comp_bytes: root_comp.len() as u64,
+        root_raw_bytes: root_raw_len,
+        root_end_offset,
+        entity_count: sorted_entities.len() as u32,
+        address_count: mapped_addrs.len() as u64,
+        attr_count: attr_rows.len() as u64,
+        attr_blocks: attr_fences_rel.len(),
+        post_blocks: post_pages_written,
         ent_blocks: ent_fences_rel.len(),
         addr_blocks: addr_fences_rel.len(),
         admin_blocks: admin_fences_rel.len(),

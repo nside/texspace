@@ -1104,7 +1104,7 @@ pub(crate) fn collect_overlay_search_hits(
             }
         }
 
-        let mut loaded_terms: HashMap<u64, Vec<OverlayTermRow>> = HashMap::new();
+        let mut loaded_terms: HashMap<u64, std::sync::Arc<Vec<OverlayTermRow>>> = HashMap::new();
         let mut blk_missing = false;
         for bref in term_blocks {
             if let Some(rows) =
@@ -1171,9 +1171,9 @@ pub(crate) fn collect_overlay_search_hits(
             if let Some(rows) =
                 cache.get_overlay_site_block(&path, root.compression, bref, missing)?
             {
-                for s in rows {
+                for s in rows.iter() {
                     if cand_idxs.binary_search(&s.site_idx).is_ok() {
-                        sites_loaded.push(s);
+                        sites_loaded.push(s.clone());
                     }
                 }
             } else {
@@ -1232,12 +1232,13 @@ pub(crate) fn collect_overlay_sites_in_radius(
         let Some(root) = cache.ensure_overlay(&path, missing)? else {
             continue;
         };
-        // Quick bbox reject before fetching any site blocks!
+        // Quick bbox reject before fetching any site blocks (latitude-corrected longitude pad!).
         let deg_pad = (radius_m / 111_000.0) * 1.3;
+        let lon_pad = deg_pad / lat.to_radians().cos().abs().max(0.05);
         if lat + deg_pad < root.min_lat
             || lat - deg_pad > root.max_lat
-            || lon + deg_pad * 2.0 < root.min_lon
-            || lon - deg_pad * 2.0 > root.max_lon
+            || lon + lon_pad < root.min_lon
+            || lon - lon_pad > root.max_lon
         {
             continue;
         }
@@ -1255,11 +1256,11 @@ pub(crate) fn collect_overlay_sites_in_radius(
             if let Some(rows) =
                 cache.get_overlay_site_block(&path, root.compression, sf.block, missing)?
             {
-                for s in rows {
+                for s in rows.iter() {
                     if seen.insert(s.site_idx) {
                         let d = haversine_meters(lat, lon, s.lat, s.lon);
                         if d <= radius_m {
-                            out.push((root.name.clone(), s, d));
+                            out.push((root.name.clone(), s.clone(), d));
                         }
                     }
                 }
