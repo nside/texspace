@@ -118,7 +118,7 @@ pub fn tokenize(input: &str) -> Vec<String> {
 
     // Step 3: ASCII folding (handles Hawaiian kahakō āēīōū, Spanish ñ/á, German ß->ss/ü->u,
     // French accents, Cyrillic/Greek/Arabic romanization via deunicode).
-    let ascii = deunicode(&cleaned);
+    let ascii = preprocess_web_shorthand(&deunicode(&cleaned));
 
     // Step 4: split on non-ASCII-alphanumeric (plus glued web CamelCase / digit+Word boundaries
     // like `"9Cours"` -> `["9", "cours"]` or `"RoadGulfport"` -> `["rd", "gulfport"]`), lowercase,
@@ -155,7 +155,182 @@ pub fn tokenize(input: &str) -> Vec<String> {
         push_split_alnum_token(&cur, &mut tokens);
     }
     canonicalize_bare_street_ordinals(&mut tokens);
+    canonicalize_web_address_tokens(&mut tokens);
     tokens
+}
+
+/// Pre-tokenization shorthand cleanup for web-scraped international addresses:
+/// - Strips Spanish/Portuguese `"s/n"` / `"S/N"` ("sin número", no house number) so `/` doesn't
+///   split it into `["s", "n"]` (false South + North directionals).
+/// - Expands Spanish/Catalan `"c/"` (`"c/Homer 47"` -> `"calle Homer 47"`).
+fn preprocess_web_shorthand(ascii: &str) -> String {
+    if !ascii.contains('/') {
+        return ascii.to_string();
+    }
+    let bytes = ascii.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n + 8);
+    let mut i = 0usize;
+    while i < n {
+        let at_word_start = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if at_word_start && i + 2 < n && bytes[i + 1] == b'/' {
+            let b0 = bytes[i].to_ascii_lowercase();
+            let b2 = bytes[i + 2].to_ascii_lowercase();
+            // Standalone `s/n` ("sin número")
+            let at_sn_end = i + 3 == n || !bytes[i + 3].is_ascii_alphanumeric();
+            if b0 == b's' && b2 == b'n' && at_sn_end {
+                out.push(' ');
+                i += 3;
+                continue;
+            }
+            // Spanish/Catalan `c/Homer` or `c/ Mayor`
+            if b0 == b'c' && (b2.is_ascii_alphabetic() || b2 == b' ') {
+                out.push_str("calle ");
+                i += 2;
+                continue;
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+/// Post-tokenization cleanup for multi-word foreign country names, Schema.org `"(País)"`
+/// wrappers, Portuguese `"R. da ..."` street prefixes, Irish `"Co. Dublin"` county markers,
+/// and Excel-stripped 4-digit US East-Coast ZIP codes (`2110` -> `02110`, `7030` -> `07030`).
+fn canonicalize_web_address_tokens(tokens: &mut Vec<String>) {
+    if tokens.is_empty() {
+        return;
+    }
+    // 1. Leading `"r"` before Portuguese connectors (`"R. da Prata"` -> `"rua da prata"`).
+    if tokens.len() >= 3
+        && tokens[0] == "r"
+        && matches!(
+            tokens[1].as_str(),
+            "da" | "de" | "do" | "das" | "dos"
+        )
+    {
+        tokens[0] = "rua".to_string();
+    }
+    // 2. Foreign-language multi-word/single-word country names & trailing `"(País)"` artifacts.
+    let mut out: Vec<String> = Vec::with_capacity(tokens.len() + 1);
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let cur = tokens[i].as_str();
+        let next = tokens.get(i + 1).map(String::as_str);
+        if matches!(
+            (cur, next),
+            ("estados", Some("unidos"))
+                | ("vereinigte", Some("staaten"))
+                | ("etats", Some("unis"))
+                | ("stati", Some("uniti"))
+                | ("verenigde", Some("staten"))
+        ) {
+            out.push("united".to_string());
+            out.push("states".to_string());
+            i += 2;
+            continue;
+        }
+        if matches!(
+            (cur, next),
+            ("reino", Some("unido"))
+                | ("royaume", Some("uni"))
+                | ("regno", Some("unito"))
+        ) {
+            out.push("united".to_string());
+            out.push("kingdom".to_string());
+            i += 2;
+            continue;
+        }
+        if cur == "grossbritannien" {
+            out.push("united".to_string());
+            out.push("kingdom".to_string());
+            i += 1;
+            continue;
+        }
+        if cur == "pais"
+            && out.last().is_some_and(|p| {
+                matches!(
+                    p.as_str(),
+                    "brasil"
+                        | "brazil"
+                        | "espana"
+                        | "spain"
+                        | "mexico"
+                        | "portugal"
+                        | "argentina"
+                        | "colombia"
+                        | "chile"
+                        | "peru"
+                )
+            })
+        {
+            i += 1;
+            continue;
+        }
+        out.push(std::mem::take(&mut tokens[i]));
+        i += 1;
+    }
+    *tokens = out;
+
+    // 3. Irish `"Co. Dublin"` -> `"county dublin"` when `"ireland"`/`"ie"` is in the query,
+    //    preventing `"co"` from matching Colorado (`CO`).
+    let has_ireland = tokens.iter().any(|t| matches!(t.as_str(), "ireland" | "ie"));
+    if has_ireland {
+        for idx in 0..tokens.len().saturating_sub(1) {
+            if tokens[idx] == "co"
+                && matches!(
+                    tokens[idx + 1].as_str(),
+                    "dublin"
+                        | "cork"
+                        | "galway"
+                        | "limerick"
+                        | "kerry"
+                        | "mayo"
+                        | "meath"
+                        | "kildare"
+                        | "wicklow"
+                        | "clare"
+                        | "tipperary"
+                        | "waterford"
+                        | "wexford"
+                        | "louth"
+                        | "donegal"
+                        | "sligo"
+                        | "kilkenny"
+                        | "antrim"
+                        | "down"
+                )
+            {
+                tokens[idx] = "county".to_string();
+            }
+        }
+    }
+
+    // 4. Restore stripped leading zero on 4-digit US East-Coast ZIP codes (`2110` -> `02110`,
+    //    `7030` -> `07030`) when unambiguously positioned before `united states`/`usa`/`us` or
+    //    after an East-Coast US state code (`ma`, `nj`, `ct`, `nh`, `me`, `vt`, `ri`, `pr`).
+    let n = tokens.len();
+    for idx in 1..n {
+        if tokens[idx].len() == 4
+            && tokens[idx].bytes().all(|b| b.is_ascii_digit())
+            && !tokens[idx].starts_with('0')
+        {
+            let before_us = tokens
+                .get(idx + 1)
+                .is_some_and(|nx| matches!(nx.as_str(), "usa" | "us"))
+                || (tokens.get(idx + 1).map(String::as_str) == Some("united")
+                    && tokens.get(idx + 2).map(String::as_str) == Some("states"));
+            let after_east_state = matches!(
+                tokens[idx - 1].as_str(),
+                "ma" | "nj" | "ct" | "nh" | "me" | "vt" | "ri" | "pr"
+            );
+            if before_us || after_east_state {
+                tokens[idx] = format!("0{}", tokens[idx]);
+            }
+        }
+    }
 }
 
 /// Split glued web-scraped alphanumeric runs at unambiguous CamelCase or digit+TitleCase
@@ -192,6 +367,23 @@ fn push_split_alnum_token(raw: &str, tokens: &mut Vec<String>) {
 /// `"50 st"` -> `"50th st"`, `"e 42 st"` -> `"e 42nd st"`) without ever touching
 /// highway routes (`"rt 5"`) or house numbers before Saint-named streets (`"5 st charles ave"`).
 fn canonicalize_bare_street_ordinals(tokens: &mut [String]) {
+    // Strip zero-padding on municipal GIS ordinals (`"03rd"` -> `"3rd"`, `"05th"` -> `"5th"`,
+    // `"07th"` -> `"7th"`) before bare cardinal-to-ordinal normalization.
+    for tok in tokens.iter_mut() {
+        let len = tok.len();
+        if tok.starts_with('0') && (4..=5).contains(&len) {
+            let (digits, suf) = tok.split_at(len - 2);
+            if matches!(suf, "st" | "nd" | "rd" | "th")
+                && digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                if let Ok(num) = digits.parse::<u16>() {
+                    if (1..=999).contains(&num) {
+                        *tok = format!("{num}{suf}");
+                    }
+                }
+            }
+        }
+    }
     let n = tokens.len();
     if n < 2 {
         return;
@@ -566,12 +758,12 @@ pub fn canonicalize_token(tok: &str) -> &str {
         // Street suffixes (US + International: DE/FR/ES/PT/IT/NL/PL/TR)
         "street" | "saint" => "st",
         "strasse" | "strase" => "str",
-        "avenue" | "av" | "avenida" | "avda" => "ave",
+        "avenue" | "av" | "avenida" | "avda" | "avd" => "ave",
         "boulevard" | "boul" | "boulv" | "bd" => "blvd",
         "drive" | "drv" => "dr",
         "road" => "rd",
         "lane" => "ln",
-        "place" | "platz" => "pl",
+        "place" | "platz" | "plac" => "pl",
         "court" => "ct",
         "circle" | "circ" => "cir",
         "terrace" | "terr" => "ter",
@@ -583,12 +775,14 @@ pub fn canonicalize_token(tok: &str) -> &str {
         "square" => "sq",
         "way" => "way",
         "alley" | "aly" => "aly",
+        "cres" => "crescent",
+        "imp" => "impasse",
         "plaza" | "plz" | "piazza" | "pza" => "plz",
         "viale" | "vle" => "viale",
         "corso" | "cso" => "corso",
         "calle" | "cl" => "calle",
         "paseo" | "pso" => "paseo",
-        "travessa" | "tv" => "travessa",
+        "travessa" | "travesa" | "travesia" | "travessera" | "tv" => "travessa",
         "ulica" => "ul",
         "aleja" => "al",
         "caddesi" => "cad",
@@ -628,7 +822,7 @@ pub fn canonicalize_token(tok: &str) -> &str {
         "southwest" => "sw",
         // Highway prefixes
         "interstate" => "i",
-        "route" => "rt",
+        "route" | "rte" => "rt",
         // State aliases
         "calif" => "ca",
         _ => tok,
@@ -960,6 +1154,130 @@ pub fn is_junk_attribute(norm: &str) -> bool {
     )
 }
 
+/// Expand a normalized autocomplete prefix with:
+///   1. Canonicalized partial trailing street/directional suffixes (e.g. `"venetia stre"` ->
+///      `"venetia st"`, `"holloway roa"` -> `"holloway rd"`, `"soames stree"` -> `"soames st"`),
+///      matching stored canonical attributes (`"venetia st"`, `"holloway rd"`).
+///   2. Romance street connector variants (`"calle numanc"` -> `"calle de numanc"`,
+///      `"rua inverno"` -> `"rua do inverno"` / `"rua da inverno"`).
+pub fn expand_autocomplete_prefix_variants(norm_prefix: &str) -> Vec<String> {
+    let mut out = Vec::with_capacity(6);
+    if norm_prefix.is_empty() {
+        return out;
+    }
+    out.push(norm_prefix.to_string());
+
+    let toks: Vec<&str> = norm_prefix.split_whitespace().collect();
+    if toks.len() >= 2 {
+        let last = toks[toks.len() - 1];
+        if last.len() >= 2 && toks[0].len() >= 2 {
+            const SUFFIX_FULL_TO_CANON: &[(&str, &str)] = &[
+                ("street", "st"),
+                ("strasse", "str"),
+                ("avenue", "ave"),
+                ("avenida", "ave"),
+                ("boulevard", "blvd"),
+                ("drive", "dr"),
+                ("road", "rd"),
+                ("lane", "ln"),
+                ("place", "pl"),
+                ("platz", "pl"),
+                ("court", "ct"),
+                ("circle", "cir"),
+                ("terrace", "ter"),
+                ("parkway", "pkwy"),
+                ("highway", "hwy"),
+                ("freeway", "fwy"),
+                ("expressway", "expy"),
+                ("trail", "trl"),
+                ("square", "sq"),
+                ("plaza", "plz"),
+                ("piazza", "plz"),
+                ("alley", "aly"),
+            ];
+            let head = toks[..toks.len() - 1].join(" ");
+            for &(full, canon) in SUFFIX_FULL_TO_CANON {
+                if full.starts_with(last) && !canon.starts_with(last) {
+                    let cand = format!("{head} {canon}");
+                    if !out.contains(&cand) {
+                        out.push(cand);
+                    }
+                }
+            }
+        }
+
+        // Romance connector insertion when omitted in typed prefixes (`"calle numanc"` -> `"calle de numanc"`).
+        let is_connector = matches!(
+            toks[1],
+            "de" | "del" | "do" | "da" | "dos" | "das" | "du" | "des" | "di" | "d" | "la" | "el"
+        );
+        if !is_connector {
+            let connectors: &[&str] = match toks[0] {
+                "calle" | "paseo" | "plz" | "ave" => &["de", "del", "de la"],
+                "rua" | "travessa" => &["do", "da", "de"],
+                "rue" | "blvd" => &["de", "du", "des", "de la"],
+                "via" | "viale" | "corso" => &["di", "del", "della"],
+                _ => &[],
+            };
+            if !connectors.is_empty() {
+                let rest = toks[1..].join(" ");
+                for &conn in connectors {
+                    let cand = format!("{} {} {}", toks[0], conn, rest);
+                    if !out.contains(&cand) {
+                        out.push(cand);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Strip Romance street connector particles right after a Romance street prefix
+/// (`"calle de numancia"` -> `"calle numancia"`, `"rua do inverno"` -> `"rua inverno"`).
+pub fn strip_romance_street_connectors(norm: &str) -> Option<String> {
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    if toks.len() < 3 {
+        return None;
+    }
+    if !matches!(
+        toks[0],
+        "calle" | "paseo" | "plz" | "ave" | "rua" | "travessa" | "rue" | "blvd" | "via" | "viale" | "corso"
+    ) {
+        return None;
+    }
+    let mut skip = 1usize;
+    while skip < toks.len()
+        && matches!(
+            toks[skip],
+            "de" | "del" | "do" | "da" | "dos" | "das" | "du" | "des" | "di" | "d" | "la" | "el" | "los" | "las" | "della"
+        )
+    {
+        skip += 1;
+    }
+    if skip == 1 || skip >= toks.len() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(toks.len() - skip + 1);
+    parts.push(toks[0]);
+    parts.extend_from_slice(&toks[skip..]);
+    Some(parts.join(" "))
+}
+
+/// Split a comma-qualified place typeahead prefix (`"Siracusa, It"` -> `("siracusa", "it")`,
+/// `"Cambridge, M"` -> `("cambridge", "m")`, `"Paris, Texas"` -> `("paris", "texas")`)
+/// when there is no leading house number.
+pub fn split_comma_admin_prefix(raw: &str) -> Option<(String, String)> {
+    let idx = raw.rfind(',')?;
+    let left = normalize_attribute(raw[..idx].trim());
+    let right = normalize_attribute(raw[idx + 1..].trim());
+    if left.len() >= 2 && !right.is_empty() {
+        Some((left, right))
+    } else {
+        None
+    }
+}
+
 /// Enumerate all contiguous query subsequences up to `max_span` tokens (capped at 64 tokens).
 /// Skips standalone stopwords and deduplicates identical `(text, mask)` entries.
 pub fn enumerate_subsequences(tokens: &[String], max_span: usize) -> Vec<Subsequence> {
@@ -1056,6 +1374,40 @@ mod tests {
         assert!(!is_eligible_for_fuzzy("4865"));
         assert!(is_eligible_for_fuzzy("markett st"));
         assert!(is_eligible_for_fuzzy("san fransisco"));
+    }
+
+    #[test]
+    fn zero_padded_ordinals_and_web_shorthand_normalize_cleanly() {
+        assert_eq!(normalize_attribute("07Th St & Natoma St"), "7th st natoma st");
+        assert_eq!(normalize_attribute("Brannan St and 03Rd St"), "brannan st and 3rd st");
+        assert_eq!(normalize_attribute("05Th St and Stevenson St"), "5th st and stevenson st");
+        assert_eq!(normalize_attribute("6 Rte d'Aubusson"), "6 rt daubusson");
+        assert_eq!(normalize_attribute("19 Imp. du Marchand"), "19 impasse du marchand");
+        assert_eq!(normalize_attribute("Avd. Albufera 279"), "ave albufera 279");
+        assert_eq!(normalize_attribute("Pl. Defilad 1"), "pl defilad 1");
+        assert_eq!(normalize_attribute("Plac Defilad 1"), "pl defilad 1");
+        assert_eq!(normalize_attribute("c/Homer 47"), "calle homer 47");
+        assert_eq!(normalize_attribute("Carretera francia s/n"), "carretera francia");
+        assert_eq!(
+            normalize_attribute("270 Atlantic Ave Boston 2110 Estados Unidos"),
+            "270 atlantic ave boston 02110 united states"
+        );
+        assert_eq!(
+            normalize_attribute("112-134 River St Hoboken 7030 Estados Unidos"),
+            "112 134 river st hoboken 07030 united states"
+        );
+        assert_eq!(
+            normalize_attribute("R. da Prata, 12 São Paulo"),
+            "rua da prata 12 sao paulo"
+        );
+        assert!(expand_autocomplete_prefix_variants("holloway roa").contains(&"holloway rd".to_string()));
+        assert!(expand_autocomplete_prefix_variants("venetia stre").contains(&"venetia st".to_string()));
+        assert!(expand_autocomplete_prefix_variants("calle numanc").contains(&"calle de numanc".to_string()));
+        assert!(expand_autocomplete_prefix_variants("rua inverno").contains(&"rua do inverno".to_string()));
+        assert_eq!(
+            split_comma_admin_prefix("Siracusa, It"),
+            Some(("siracusa".to_string(), "it".to_string()))
+        );
     }
 
     #[test]

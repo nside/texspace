@@ -16,13 +16,13 @@
 | Mapbox API | Commercial API | 99.1% ±0.5 | 98.6% ±0.7 | 95.1% ±1.5 | 81.0% ±2.9 |
 | TomTom API | Commercial API | 94.0% ±1.3 | 93.9% ±1.4 | 91.8% ±1.7 | 79.4% ±3.6 |
 | Geoapify API | Commercial API | 99.7% ±0.4 | 99.2% ±0.5 | 96.3% ±1.2 | 79.1% ±3.7 |
-| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **99.4% ±0.4** | **95.1% ±1.7** | **75.7% ±3.0** |
+| **texspace (v0.3.0)** | Self-hosted / MIT | **100.0% ±0.0** | **99.6% ±0.4** | **95.5% ±1.8** | **76.5% ±2.8** |
 | OpenCage API | Commercial API | 98.4% ±1.0 | 97.4% ±1.0 | 90.2% ±1.8 | 68.2% ±2.9 |
 | Pelias API | Open-source / ES | 96.6% ±1.8 | 94.1% ±2.5 | 85.9% ±3.3 | 67.8% ±4.4 |
 | Komoot Photon API | Open-source / ES | 88.1% ±1.0 | 88.0% ±1.1 | 84.9% ±1.1 | 62.8% ±2.5 |
 | Nominatim API | Open-source / PG | 68.2% ±4.3 | 68.2% ±4.3 | 66.6% ±4.7 | 55.6% ±3.6 |
 
-*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **37.1 m**, P75 197.0 m, P90 1.51 km, P95 5.43 km; wall 27.6 s (36.2 QPS parallel across all cores).*
+*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **36.6 m**, P75 186.5 m, P90 1.21 km, P95 4.38 km; wall 28.6 s (35.0 QPS parallel across all cores).*
 
 *Note: For additional open-source context, `open-geocode` (`og`, opengeocode.com) separately self-reports Gold-tier MESSY STREETS scores of `100.0%` CRR / `99.1%` GH1 / `93.9%` GH4 / `78.0%` GH6.*
 

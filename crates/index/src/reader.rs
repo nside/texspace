@@ -847,6 +847,77 @@ impl IndexReader {
         Ok(out)
     }
 
+    /// Fetch lightweight local entities inside a city/focus bounding box whose lowercase name
+    /// contains at least one of up to 3 distinctive ASCII/Unicode stem substrings.
+    /// Avoids `LIMIT` truncation in megacities (São Paulo, Paris, NYC, Madrid, Chicago) during
+    /// unordered token-bag POI rescue (`"EMEF Ileusa Caetano Da Silva, Profa."` -> `"EMEF Profa Ileusa..."`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn fetch_local_entities_matching_tokens(
+        &self,
+        layers: &[Layer],
+        min_lat: f64,
+        min_lon: f64,
+        max_lat: f64,
+        max_lon: f64,
+        stems: &[&str],
+        per_layer_limit: usize,
+    ) -> Result<Vec<LocalEntityLite>> {
+        if stems.is_empty() {
+            return self.fetch_local_entities_in_bbox(
+                layers,
+                min_lat,
+                min_lon,
+                max_lat,
+                max_lon,
+                per_layer_limit,
+            );
+        }
+        let s0 = stems[0];
+        let s1 = stems.get(1).copied().unwrap_or(s0);
+        let s2 = stems.get(2).copied().unwrap_or(s0);
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT entity_id, source, layer, source_id, name, lat, lon, popularity
+             FROM entities
+             WHERE layer = ?1
+               AND lat BETWEEN ?2 AND ?3
+               AND lon BETWEEN ?4 AND ?5
+               AND (instr(lower(name), ?6) > 0 OR instr(lower(name), ?7) > 0 OR instr(lower(name), ?8) > 0)
+             LIMIT ?9",
+        )?;
+        let mut out = Vec::new();
+        for &layer in layers {
+            let rows = stmt.query_map(
+                rusqlite::params![
+                    layer as i64,
+                    min_lat,
+                    max_lat,
+                    min_lon,
+                    max_lon,
+                    s0,
+                    s1,
+                    s2,
+                    per_layer_limit as i64
+                ],
+                |r| {
+                    Ok(LocalEntityLite {
+                        entity_id: r.get(0)?,
+                        source: Source::from_u8(r.get::<_, i64>(1)? as u8),
+                        layer: Layer::from_u8(r.get::<_, i64>(2)? as u8),
+                        source_id: r.get(3)?,
+                        name: r.get(4)?,
+                        lat: r.get(5)?,
+                        lon: r.get(6)?,
+                        popularity: r.get(7)?,
+                    })
+                },
+            )?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Fetch Street entities within a compact lat/lon bounding box for spatial-constrained
     /// local fuzzy rescue (uses `idx_entities_layer_lat_lon` when present).
     #[allow(clippy::type_complexity)]

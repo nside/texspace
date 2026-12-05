@@ -105,7 +105,11 @@ pub(super) fn run_texspace_dfs(amrs: &[MatchedAmr], max_results: usize) -> Vec<I
             }
             let ai = order[k];
             let amr = &amrs[ai];
-            if (cur_mask & amr.mask) != 0 {
+            if (cur_mask & amr.mask) != 0
+                || cur_indices
+                    .iter()
+                    .any(|&prev_i| amrs[prev_i].row.norm == amr.row.norm)
+            {
                 continue;
             }
             *states += 1;

@@ -107,7 +107,8 @@ pub fn execute_reverse(
     // 1. Resolve enclosing WOF admin hierarchy via point-in-polygon on nearby admin entities.
     let (hierarchy, fallback_admin) = resolve_admin_hierarchy(reader, lat, lon)?;
 
-    let mut candidates: Vec<(u8, f64, ReverseResult)> = Vec::new(); // (tier_priority_asc, dist_m, res)
+    let mut candidates: Vec<(u8, f64, ReverseResult)> = Vec::new(); // (tier_priority_asc, sort_dist_m, res)
+    let mut containing_parcel_meta: Option<(f64, String, Option<serde_json::Value>)> = None;
 
     // 2. Tier 1: Exact Parcel Polygon Point-in-Polygon (`parcels.db`).
     // Use a tight ~65m bbox first so dense urban blocks never hit `LIMIT` south of the query point.
@@ -133,12 +134,8 @@ pub fn execute_reverse(
 
         for p in &nearby_parcels {
             let contains = geom_contains_point(p.geometry.as_ref(), lat, lon);
-            let dist_m = if contains {
-                0.0
-            } else {
-                haversine_meters(lat, lon, p.lat, p.lon)
-            };
-            if !contains && dist_m > 45.0 {
+            let centroid_dist_m = haversine_meters(lat, lon, p.lat, p.lon);
+            if !contains && centroid_dist_m > 45.0 {
                 continue;
             }
             let mut h = hierarchy.clone();
@@ -149,6 +146,7 @@ pub fn execute_reverse(
                 .street_entity_id
                 .and_then(|sid| street_names.get(&sid))
                 .map(|s| s.as_str());
+            let has_situs = !p.from_number.is_empty() && st_name.is_some();
             let name = match (p.from_number.as_str(), st_name) {
                 (hn, Some(st)) if !hn.is_empty() => format!("{hn} {st}"),
                 (_, Some(st)) => format!("{st} (APN {})", p.apn_display),
@@ -159,15 +157,37 @@ pub fn execute_reverse(
                 .geometry
                 .as_ref()
                 .and_then(|g| serde_json::to_value(geojson::Geometry::from(g)).ok());
-            let tier = if contains { 0 } else { 2 };
+            if contains
+                && containing_parcel_meta
+                    .as_ref()
+                    .is_none_or(|(prev_d, _, _)| centroid_dist_m < *prev_d)
+            {
+                containing_parcel_meta = Some((
+                    centroid_dist_m,
+                    p.apn_display.clone(),
+                    parcel_geometry.clone(),
+                ));
+            }
+            // Compact addressed parcels compete on Tier 1 with exact rooftop addresses; bare
+            // `Parcel <APN>` polygons (or large campus/mall parcels whose centroid is far from
+            // the click) sit on Tier 2 so exact rooftop addresses/POIs inside the parcel win
+            // while inheriting the parcel's APN and polygon geometry.
+            let (tier, sort_dist_m) = if has_situs && contains && centroid_dist_m <= 25.0 {
+                (1u8, centroid_dist_m * 0.75)
+            } else if has_situs && centroid_dist_m <= 60.0 {
+                (1u8, centroid_dist_m)
+            } else {
+                (2u8, centroid_dist_m)
+            };
+            let reported_dist_m = if contains { 0.0 } else { centroid_dist_m };
             let conf = if contains {
                 0.99
             } else {
-                (0.92 - dist_m / 200.0).clamp(0.70, 0.92)
+                (0.92 - centroid_dist_m / 200.0).clamp(0.70, 0.92)
             };
             candidates.push((
                 tier,
-                dist_m,
+                sort_dist_m,
                 ReverseResult {
                     entity_id: p.street_entity_id.unwrap_or(0),
                     source: Source::Parcels,
@@ -177,7 +197,7 @@ pub fn execute_reverse(
                     label,
                     lat: p.lat,
                     lon: p.lon,
-                    distance_m: (dist_m * 10.0).round() / 10.0,
+                    distance_m: (reported_dist_m * 10.0).round() / 10.0,
                     confidence: (conf * 1000.0).round() / 1000.0,
                     match_type: "parcel".to_string(),
                     housenumber: if p.from_number.is_empty() {
@@ -281,6 +301,14 @@ pub fn execute_reverse(
             let label = format_reverse_label(&name, &h);
             let tier = if dist_m <= 60.0 { 1 } else { 3 };
             let conf = (0.97 - dist_m / 450.0).clamp(0.55, 0.97);
+            let (apn, parcel_geometry) = if dist_m <= 60.0 {
+                containing_parcel_meta
+                    .as_ref()
+                    .map(|(_, a, g)| (Some(a.clone()), g.clone()))
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
             candidates.push((
                 tier,
                 dist_m,
@@ -297,8 +325,8 @@ pub fn execute_reverse(
                     confidence: (conf * 1000.0).round() / 1000.0,
                     match_type: "address".to_string(),
                     housenumber: Some(hn),
-                    apn: None,
-                    parcel_geometry: None,
+                    apn,
+                    parcel_geometry,
                     hierarchy: h,
                 },
             ));
@@ -341,7 +369,7 @@ pub fn execute_reverse(
         lon - dlon_poi,
         lat + dlat_poi,
         lon + dlon_poi,
-        40,
+        120,
     )?;
     for poi in nearby_pois {
         let dist_m = haversine_meters(lat, lon, poi.lat, poi.lon);
@@ -349,11 +377,20 @@ pub fn execute_reverse(
             continue;
         }
         let label = format_reverse_label(&poi.name, &hierarchy);
-        let tier = if dist_m <= 40.0 { 2 } else { 3 };
+        // Close POIs (<= 25m, e.g. stations/civic landmarks directly at the click) compete
+        // on Tier 1 with a small +3m preference for exact rooftop addresses at equal distance.
+        let tier = if dist_m <= 25.0 {
+            1
+        } else if dist_m <= 60.0 {
+            2
+        } else {
+            3
+        };
+        let sort_dist_m = if tier == 1 { dist_m + 3.0 } else { dist_m };
         let conf = (0.90 - dist_m / 300.0).clamp(0.50, 0.90);
         candidates.push((
             tier,
-            dist_m,
+            sort_dist_m,
             ReverseResult {
                 entity_id: poi.entity_id,
                 source: poi.source,
@@ -760,11 +797,22 @@ fn refine_locality_with_enclosing_admin(
 /// Fast boundary-respecting locality resolver shared by checkout autocomplete (`autocomplete.rs`)
 /// so suggestions near city borders (e.g. southern San Francisco vs Daly City) agree with
 /// `/v1/search`, `/v1/verify`, and `/v1/reverse`.
+#[allow(dead_code)]
 pub(crate) fn resolve_enclosing_locality_name(
     reader: &IndexReader,
     lat: f64,
     lon: f64,
 ) -> Result<Option<String>> {
+    Ok(resolve_enclosing_locality_info(reader, lat, lon)?.map(|(name, _)| name))
+}
+
+/// Same boundary-respecting locality resolver returning `(name, popularity)` so unfocused
+/// autocomplete can rank major-metro addresses ahead of tiny rural towns.
+pub(crate) fn resolve_enclosing_locality_info(
+    reader: &IndexReader,
+    lat: f64,
+    lon: f64,
+) -> Result<Option<(String, f64)>> {
     let cos_lat = lat.to_radians().cos().abs().max(0.2);
     let (best_loc, loc_fallbacks) = scan_admin_layer(
         reader,
@@ -780,7 +828,7 @@ pub(crate) fn resolve_enclosing_locality_name(
     )?;
     if let Some(ref b) = best_loc {
         if b.exact_pip {
-            return Ok(Some(b.ent.name.clone()));
+            return Ok(Some((b.ent.name.clone(), b.ent.popularity)));
         }
     }
     let dlat_c = 1.5;
@@ -819,7 +867,7 @@ pub(crate) fn resolve_enclosing_locality_name(
     }
     Ok(refined.and_then(|c| {
         if c.exact_pip || c.border_sliver || c.dist_m <= 15_000.0 {
-            Some(c.ent.name)
+            Some((c.ent.name, c.ent.popularity))
         } else {
             None
         }

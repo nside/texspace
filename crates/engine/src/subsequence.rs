@@ -5,8 +5,8 @@ use texspace_index::{AttributeRow, IndexReader};
 use texspace_text::{
     decompound_street_variants, extract_trigrams, fuzzy_canonicalize_suffix_subseq,
     generate_compound_variants as generate_compound_variants_shared, is_bare_street_affix,
-    is_eligible_for_fuzzy, is_generic_facility_phrase, score_fuzzy_similarity,
-    street_coemit_aliases, Subsequence,
+    is_eligible_for_fuzzy, is_generic_facility_phrase, is_prefix_generic_facility_phrase,
+    score_fuzzy_similarity, street_coemit_aliases, Subsequence,
 };
 pub(crate) use texspace_text::{compute_mid_paren_mask, enumerate_subsequences_with_paren};
 
@@ -106,7 +106,9 @@ pub fn map_subsequences_with_masks(
         // Skip generic-only facility/transit suffix phrases when preceded by a name/place token
         // (e.g. `"Chalk Farm Underground Station"` must never split into `"Chalk Farm"` + generic
         // `"underground station"` matching an unrelated station elsewhere in the city).
-        if sub.start > 0 && is_generic_facility_phrase(&sub.text) {
+        if (sub.start > 0 && is_generic_facility_phrase(&sub.text))
+            || (sub.len < tokens.len() && is_prefix_generic_facility_phrase(&sub.text))
+        {
             continue;
         }
         // Skip standalone house-number prefixes (`"no"` / `"nr"` in `"No. 397, Yanping Rd"` or

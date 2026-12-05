@@ -64,7 +64,7 @@ pub fn step_reverse(
         for &c in ent_cap.cells() {
             let cid = CellId(c);
             for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2) {
-                if ent_fences.len() < 4 && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset) {
+                if ent_fences.len() < 8 && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset) {
                     ent_fences.push(ef);
                 }
             }
@@ -110,11 +110,11 @@ pub fn step_reverse(
             .filter(|&(_, d)| d <= 1_500.0)
             .collect();
         streets.sort_by(|a, b| a.1.total_cmp(&b.1));
-        streets.truncate(8);
+        streets.truncate(12);
 
-        // Stage 4: Fetch ADDR blocks for the top 4 closest streets with addresses in parallel!
+        // Stage 4: Fetch ADDR blocks for the top 10 closest streets with addresses in parallel!
         let mut addr_hits: Vec<(f64, &TxgEntity, TxgAddr)> = Vec::new();
-        for &(st, _) in streets.iter().take(4) {
+        for &(st, _) in streets.iter().take(10) {
             if st.flags & ENT_FLAG_HAS_ADDRS == 0 {
                 continue;
             }
@@ -157,17 +157,12 @@ pub fn step_reverse(
             c.street = Some(st.name.clone());
             let name = format!("{} {}", a.housenumber, st.name);
             let label = format_address_label(&name, &c);
-            let tier = if a.is_parcel && d <= 25.0 {
-                0
-            } else if d <= 60.0 {
-                1
-            } else {
-                3
-            };
+            let tier = if d <= 60.0 { 1 } else { 3 };
+            let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
             let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
             candidates.push((
                 tier,
-                d,
+                sort_d,
                 TxgReverseHit {
                     label,
                     name,
@@ -202,11 +197,12 @@ pub fn step_reverse(
                     NO_ADMIN,
                 );
                 let label = format_address_label(&poi.name, &poi_comps);
-                let tier = if d <= 35.0 { 1 } else if d <= 120.0 { 2 } else { 3 };
+                let tier = if d <= 25.0 { 1 } else if d <= 120.0 { 2 } else { 3 };
+                let sort_d = if tier == 1 { d + 3.0 } else { d };
                 let conf = (0.90 - d / 350.0).clamp(0.45, 0.90);
                 candidates.push((
                     tier,
-                    d,
+                    sort_d,
                     TxgReverseHit {
                         label,
                         name: poi.name.clone(),

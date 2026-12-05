@@ -149,6 +149,55 @@ pub(crate) fn is_outside_matched_locality_polygon(
     has_compact_poly
 }
 
+/// Returns `true` when `all_ents` contains a matched `Country` or `Region` polygon and
+/// `(lat, lon)` lies > ~5.5 km outside every matched polygon of that layer (prevents coarse
+/// Level-4 S2 overlaps across national/state borders, e.g. a Canary Islands store in Spain
+/// matching Morocco `MA` instead of `Springfield, Massachusetts`).
+pub(crate) fn is_outside_matched_admin_polygon(
+    all_ents: &[&EntityRecord],
+    lat: f64,
+    lon: f64,
+) -> bool {
+    let dlat = 0.05;
+    let dlon = 0.05 / lat.to_radians().cos().abs().max(0.2);
+    let probes = [
+        Point::new(lon, lat),
+        Point::new(lon + dlon, lat),
+        Point::new(lon - dlon, lat),
+        Point::new(lon, lat + dlat),
+        Point::new(lon, lat - dlat),
+    ];
+    for target_layer in [Layer::Country, Layer::Region] {
+        let mut has_poly = false;
+        let mut inside_any = false;
+        for ent in all_ents {
+            if ent.layer != target_layer {
+                continue;
+            }
+            let Some(geom) = ent.geometry.as_ref() else {
+                continue;
+            };
+            if !matches!(geom, Geometry::Polygon(_) | Geometry::MultiPolygon(_)) {
+                continue;
+            }
+            has_poly = true;
+            let inside = match geom {
+                Geometry::Polygon(p) => probes.iter().any(|pt| p.contains(pt)),
+                Geometry::MultiPolygon(mp) => probes.iter().any(|pt| mp.contains(pt)),
+                _ => false,
+            };
+            if inside {
+                inside_any = true;
+                break;
+            }
+        }
+        if has_poly && !inside_any {
+            return true;
+        }
+    }
+    false
+}
+
 /// Snap a bare `Layer::Street` fallback (no resolved house number) to a matched `Layer::PostalCode`:
 /// - For fine unit postcodes (UK/CA/NL ~50-100 m): project onto the street polyline when within
 ///   150 m, otherwise snap to the unit postcode centroid (within 5 km).

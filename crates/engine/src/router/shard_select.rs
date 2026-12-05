@@ -124,8 +124,16 @@ pub(super) fn route_shards(
 
     let mut prominent_admin_shards: Vec<usize> = Vec::new();
     let mut shard_has_postal = vec![false; n];
+    // Deduplicate identical repeated query subsequences (common in web-scraped addresses like
+    // `"Dublin 4, Leinster Dublin Co.Dublin"` or `"Christ Church ... Christ Church"`) so a
+    // repeated city/word never double- or triple-counts shard routing weights!
+    let mut seen_routed_texts: std::collections::HashSet<String> =
+        std::collections::HashSet::with_capacity(subseqs.len());
     for (sub, cands) in subseqs.iter().zip(compounds.iter()) {
         if texspace_text::should_skip_attr_span(tokens, sub.start, sub.len, &sub.text) {
+            continue;
+        }
+        if !seen_routed_texts.insert(sub.text.clone()) {
             continue;
         }
         // For `<3-letter IATA> airport` (e.g. `"BIO airport"`, `"OVB airport"`), skip generic

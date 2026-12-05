@@ -311,11 +311,15 @@ pub fn step_search(
                         .unwrap_or(0.0);
                     (da + a.4 / 200.0).total_cmp(&(db + b.4 / 200.0))
                 });
-                for (s1, s2, ix_lat, ix_lon, dist_m) in ix_cands.into_iter().take(6) {
+                // Evaluate admin agreement before capping so `"Market St & 8th St, San Francisco"`
+                // never gets crowded out by `"Market St & 8th St, Oakland"`!
+                let mut scored_ix: Vec<(&TxgEntity, &TxgEntity, f64, f64, f64, TxgComponents, f64)> =
+                    Vec::new();
+                for (s1, s2, ix_lat, ix_lon, dist_m) in ix_cands.into_iter().take(24) {
                     if dist_m > 110.0 {
                         continue;
                     }
-                    let mut comps = resolve_txg_admin_for_entity(
+                    let comps = resolve_txg_admin_for_entity(
                         macros,
                         locals,
                         ix_lat,
@@ -324,6 +328,22 @@ pub fn step_search(
                         NO_ADMIN,
                     );
                     let admin_agree = admin_agreement_bonus(&all_matched_ents, &comps);
+                    scored_ix.push((s1, s2, ix_lat, ix_lon, dist_m, comps, admin_agree));
+                }
+                scored_ix.sort_by(|a, b| {
+                    b.6.total_cmp(&a.6).then_with(|| {
+                        let da = anchor_center
+                            .map(|(ala, alo)| haversine_meters(a.2, a.3, ala, alo) / 1000.0)
+                            .unwrap_or(0.0);
+                        let db = anchor_center
+                            .map(|(ala, alo)| haversine_meters(b.2, b.3, ala, alo) / 1000.0)
+                            .unwrap_or(0.0);
+                        (da + a.4 / 200.0).total_cmp(&(db + b.4 / 200.0))
+                    })
+                });
+                for (s1, s2, ix_lat, ix_lon, dist_m, mut comps, admin_agree) in
+                    scored_ix.into_iter().take(6)
+                {
                     enrich_components_from_matched(&mut comps, &all_matched_ents);
                     let name = format!("{} & {}", s1.name, s2.name);
                     comps.street = Some(name.clone());
@@ -885,6 +905,24 @@ pub fn step_search(
                                 intra_adj -= 5.2;
                             } else {
                                 intra_adj -= 2.5;
+                            }
+                        }
+                        if e.source == SOURCE_OVERTURE
+                            && matches!(e.layer, LAYER_LANDMARK | LAYER_VENUE)
+                            && e.name.contains(',')
+                        {
+                            let en = normalize_attribute(&e.name);
+                            let etoks: Vec<&str> = en.split_whitespace().collect();
+                            if (2..=4).contains(&etoks.len()) {
+                                let last = etoks[etoks.len() - 1];
+                                if last.len() == 2
+                                    && last.bytes().all(|b| b.is_ascii_alphabetic())
+                                    && !texspace_text::is_bare_street_affix(last)
+                                {
+                                    // Demote synthetic Overture city+state placeholder POIs
+                                    // (`"New York, NY"`, `"Austin, Tx"`) beneath real neighbourhoods/cities.
+                                    intra_adj -= 5.5;
+                                }
                             }
                         }
 

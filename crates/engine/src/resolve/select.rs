@@ -393,10 +393,11 @@ pub(super) fn intra_amr_entity_score(
         || matches!(ent.layer, Layer::Neighbourhood | Layer::Microhood);
     if has_wof_admin && !is_admin_division {
         if ent.source == Source::Overture {
-            // Never let an Overture POI named after a city/state shadow the canonical
-            // Locality/Region within the same AMR (while keeping Neighbourhood/Microhood
-            // admin divisions like SF's `"Chinatown"` intact!).
-            base -= 5.5;
+            // Never let an Overture POI literally named after a country/state/city (e.g.
+            // Landmark `"Germany"`, `"New York"`, `"Springfield"`) shadow the canonical
+            // Country/Region/Locality within the same AMR! (`-10.0` ensures `Landmark` 8.5
+            // stays strictly below `Country` 1.8 and `Region` 2.8.)
+            base -= 10.0;
         } else if ent.source == Source::Geonames
             && (has_exact_name_admin || normalize_attribute(&ent.name) != attr_norm)
         {
@@ -414,6 +415,27 @@ pub(super) fn intra_amr_entity_score(
     base
 }
 
+/// Detect synthetic Overture city+state placeholder POIs (e.g. Landmark `"New York, NY"`,
+/// `"Austin, Tx"`, `"Fresno, Calif."`, `"Dublin, GA"`) so they never overshadow real
+/// neighbourhoods/microhoods (`"Harlem, New York, NY"`) or canonical cities (`"Austin, Texas"`).
+pub(crate) fn is_overture_city_state_placeholder_ent(ent: &EntityRecord) -> bool {
+    if ent.source != Source::Overture
+        || !matches!(ent.layer, Layer::Landmark | Layer::Venue)
+        || !ent.name.contains(',')
+    {
+        return false;
+    }
+    let norm = normalize_attribute(&ent.name);
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    if toks.len() < 2 || toks.len() > 4 {
+        return false;
+    }
+    let last = toks[toks.len() - 1];
+    last.len() == 2
+        && last.bytes().all(|b| b.is_ascii_alphabetic())
+        && !texspace_text::is_bare_street_affix(last)
+}
+
 pub(super) fn entity_selection_score(ent: &EntityRecord, focus_center: Option<(f64, f64)>) -> f64 {
     let dist_penalty = match focus_center {
         Some((fla, flo)) => {
@@ -422,7 +444,12 @@ pub(super) fn entity_selection_score(ent: &EntityRecord, focus_center: Option<(f
         }
         None => 0.0,
     };
+    let placeholder_pen = if is_overture_city_state_placeholder_ent(ent) {
+        6.0
+    } else {
+        0.0
+    };
     // Specificity strictly dominates enclosing container popularity so a matched
     // Landmark / Neighbourhood / Macrohood / Street is never overshadowed by its parent city.
-    ent.layer.specificity_weight() * 10.0 + ent.popularity * 0.8 - dist_penalty
+    ent.layer.specificity_weight() * 10.0 + ent.popularity * 0.8 - dist_penalty - placeholder_pen
 }

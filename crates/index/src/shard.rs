@@ -776,11 +776,16 @@ impl RouterReader {
     }
 
     /// Fast B-tree prefix range scan on `attr_shards(norm)` returning the union `RoaringBitmap`
-    /// of shard IDs for autocomplete shard routing (`< 0.05 ms`).
-    pub fn lookup_prefix_shards(&self, prefix: &str, limit: usize) -> Result<RoaringBitmap> {
+    /// of shard IDs plus max prominence hints (`shard_id -> max pop_u8`) for autocomplete routing.
+    pub fn lookup_prefix_shards_with_hints(
+        &self,
+        prefix: &str,
+        limit: usize,
+    ) -> Result<(RoaringBitmap, HashMap<u32, u8>)> {
         let mut union = RoaringBitmap::new();
+        let mut hints: HashMap<u32, u8> = HashMap::new();
         if prefix.is_empty() || limit == 0 {
-            return Ok(union);
+            return Ok((union, hints));
         }
         let mut bytes = prefix.as_bytes().to_vec();
         let upper = loop {
@@ -794,18 +799,49 @@ impl RouterReader {
             }
         };
         let Some(upper) = upper else {
-            return Ok(union);
+            return Ok((union, hints));
         };
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT shard_mask FROM attr_shards WHERE norm >= ?1 AND norm < ?2 LIMIT ?3",
-        )?;
-        let rows = stmt.query_map(params![prefix, upper, limit as i64], |r| {
-            decode_shard_mask_col(r.get_ref(0)?)
-        })?;
-        for r in rows {
-            union |= r?;
+        if self.has_top_shards {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT shard_mask, top_shards FROM attr_shards WHERE norm >= ?1 AND norm < ?2 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![prefix, upper, limit as i64], |r| {
+                let bm = decode_shard_mask_col(r.get_ref(0)?)?;
+                let top_blob: Vec<u8> = r.get(1).unwrap_or_default();
+                Ok((bm, decode_top_shards(&top_blob)))
+            })?;
+            for r in rows {
+                let (bm, top) = r?;
+                union |= bm;
+                for (sid, pop) in top {
+                    hints
+                        .entry(sid)
+                        .and_modify(|p| {
+                            if pop > *p {
+                                *p = pop;
+                            }
+                        })
+                        .or_insert(pop);
+                }
+            }
+        } else {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT shard_mask FROM attr_shards WHERE norm >= ?1 AND norm < ?2 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![prefix, upper, limit as i64], |r| {
+                decode_shard_mask_col(r.get_ref(0)?)
+            })?;
+            for r in rows {
+                union |= r?;
+            }
         }
-        Ok(union)
+        Ok((union, hints))
+    }
+
+    /// Fast B-tree prefix range scan on `attr_shards(norm)` returning the union `RoaringBitmap`
+    /// of shard IDs for autocomplete shard routing (`< 0.05 ms`).
+    pub fn lookup_prefix_shards(&self, prefix: &str, limit: usize) -> Result<RoaringBitmap> {
+        Ok(self.lookup_prefix_shards_with_hints(prefix, limit)?.0)
     }
 
     /// Backwards-compatible `u64` view over `lookup_attr_shards` (for callers with <= 64 shards).

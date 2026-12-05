@@ -217,6 +217,22 @@ def ext_reverse(provider: str, lat: float, lon: float) -> tuple[list[dict[str, A
                 parts = [props.get(k) for k in ("name", "housenumber", "street", "city", "state", "postcode", "country") if props.get(k)]
                 out.append({"lat": float(c[1]), "lon": float(c[0]), "label": ", ".join(str(x) for x in parts), "components": props})
         return out, ms
+    if provider == "here":
+        key = os.environ.get("HERE_API_KEY") or ""
+        url = "https://revgeocode.search.hereapi.com/v1/revgeocode?" + urllib.parse.urlencode({"at": f"{lat:.6f},{lon:.6f}", "limit": "5", "apiKey": key})
+        d, ms = http_get_json(url)
+        out = []
+        for item in d.get("items", [])[:5]:
+            pos = item.get("position") or {}
+            addr = item.get("address") or {}
+            if "lat" in pos and "lng" in pos:
+                out.append({
+                    "lat": float(pos["lat"]),
+                    "lon": float(pos["lng"]),
+                    "label": addr.get("label") or item.get("title", ""),
+                    "components": {k: addr.get(k) for k in ("city", "district", "county", "state", "countryName", "postalCode") if addr.get(k)},
+                })
+        return out, ms
     return [], 0.0
 
 
@@ -280,12 +296,27 @@ def ext_autocomplete(provider: str, prefix: str, focus: tuple[float, float] | No
             if len(c) >= 2:
                 out.append({"lat": float(c[1]), "lon": float(c[0]), "label": props.get("name") or props.get("street", "")})
         return out, ms
+    if provider == "here":
+        key = os.environ.get("HERE_API_KEY") or ""
+        # HERE Autosuggest requires `at`; use (0,0) for unfocused global typeahead.
+        at_str = f"{focus[0]:.5f},{focus[1]:.5f}" if focus is not None else "0,0"
+        params = {"q": prefix, "at": at_str, "limit": "5", "apiKey": key}
+        url = "https://autosuggest.search.hereapi.com/v1/autosuggest?" + urllib.parse.urlencode(params)
+        d, ms = http_get_json(url)
+        out = []
+        for item in d.get("items", [])[:5]:
+            pos = item.get("position") or {}
+            addr = item.get("address") or {}
+            if "lat" in pos and "lng" in pos:
+                out.append({"lat": float(pos["lat"]), "lon": float(pos["lng"]), "label": addr.get("label") or item.get("title", "")})
+        return out, ms
     return [], 0.0
 
 
 MIN_DELAYS = {
     "google": 0.04,
     "mapbox": 0.04,
+    "here": 0.22,
     "pelias": 0.18,
     "arcgis": 0.15,
     "photon": 1.05,

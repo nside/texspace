@@ -6,13 +6,11 @@ use anyhow::Result;
 use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, cover_point, haversine_meters, parse_direct_location};
 use texspace_text::{
-    compute_highlights, is_bare_street_affix, normalize_attribute, normalize_housenumber,
-    strip_directional_affix, tokenize,
+    compute_highlights, expand_autocomplete_prefix_variants, is_bare_street_affix,
+    normalize_attribute, normalize_housenumber, split_comma_admin_prefix, strip_directional_affix,
+    strip_romance_street_connectors, tokenize,
 };
 
-use crate::codec::{NO_ADMIN, hn_sort_key};
-use crate::format::*;
-use crate::overlay::collect_overlay_search_hits;
 use super::admin::*;
 use super::cache::TxgCache;
 use super::house::{
@@ -21,6 +19,9 @@ use super::house::{
 use super::rank::{focus_proximity_bias, unpack_house_hit};
 use super::router::pick_shard_for_point;
 use super::types::*;
+use crate::codec::{NO_ADMIN, hn_sort_key};
+use crate::format::*;
+use crate::overlay::collect_overlay_search_hits;
 
 pub fn step_autocomplete(
     target: &TxgTarget,
@@ -83,25 +84,60 @@ pub fn step_autocomplete(
         .filter(|t| t.chars().all(|c| c.is_ascii_digit()) && !t.is_empty() && t.len() <= 6)
         .map(|t| normalize_housenumber(t));
     let focus_pt = opts.focus_lat.zip(opts.focus_lon);
+    let comma_admin = if leading_hn.is_none() {
+        split_comma_admin_prefix(trimmed)
+    } else {
+        None
+    };
     let mut missing: Vec<RangeReq> = Vec::new();
     let overlay_hits = collect_overlay_search_hits(cache, trimmed, opts, true, &mut missing)?;
 
     // Case 1: Global place prefix in routed mode (no leading house number -> 1 RTT via router admin blocks!).
+    // When `focus_pt` is set, do NOT early-return if router hits are far from the viewport; instead
+    // collect them and merge with focused-shard local streets/POIs/airports in Case 2!
+    let mut router_admin_results: Vec<TxgHit> = Vec::new();
     if leading_hn.is_none() {
         if let TxgTarget::Routed { router_path } = target {
             let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
                 return Ok(Step::NeedRanges(missing));
             };
-            let norm_pref = normalize_attribute(trimmed);
+            let (norm_pref, admin_ctx_opt) = match &comma_admin {
+                Some((p, a)) => (p.clone(), Some(a.as_str())),
+                None => (normalize_attribute(trimmed), None),
+            };
             let fences = router.find_admin_prefix_blocks(&norm_pref, 2);
             let mut admin_hits: Vec<RouterAdminRow> = Vec::new();
             for f in fences {
-                if let Some(rows) =
-                    cache.get_router_admin_block(router_path, router.compression, f.block, &mut missing)?
-                {
+                if let Some(rows) = cache.get_router_admin_block(
+                    router_path,
+                    router.compression,
+                    f.block,
+                    &mut missing,
+                )? {
                     for r in rows {
                         if r.name_norm.starts_with(&norm_pref) {
                             admin_hits.push(r);
+                        }
+                    }
+                }
+            }
+            // If comma-qualified (`"Siracusa, It"`, `"Paris, Texas"`), also fetch admin blocks for
+            // the trailing region/country prefix so we match the right shard!
+            let mut ctx_shard_mask = 0u128;
+            let mut ctx_admin_rows: Vec<RouterAdminRow> = Vec::new();
+            if let Some(actx) = admin_ctx_opt {
+                for f in router.find_admin_prefix_blocks(actx, 2) {
+                    if let Some(rows) = cache.get_router_admin_block(
+                        router_path,
+                        router.compression,
+                        f.block,
+                        &mut missing,
+                    )? {
+                        for r in rows {
+                            if r.name_norm.starts_with(actx) {
+                                ctx_shard_mask |= 1u128 << (r.shard_idx as u32).min(127);
+                                ctx_admin_rows.push(r);
+                            }
                         }
                     }
                 }
@@ -112,17 +148,47 @@ pub fn step_autocomplete(
             if !admin_hits.is_empty() {
                 let mut results: Vec<TxgHit> = admin_hits
                     .into_iter()
-                    .map(|r| {
+                    .filter_map(|r| {
+                        let shard_bit = 1u128 << (r.shard_idx as u32).min(127);
+                        let mut ctx_bonus = 0.0;
+                        let mut label = r.display_name.clone();
+                        if let Some(actx) = admin_ctx_opt {
+                            let same_shard = (ctx_shard_mask & shard_bit) != 0;
+                            let name_has = r.name_norm.contains(actx);
+                            if !same_shard && !name_has {
+                                return None;
+                            }
+                            ctx_bonus = 2.5;
+                            // Enrich display label with matching region/country name when available.
+                            if let Some(ctx_row) = ctx_admin_rows
+                                .iter()
+                                .filter(|c| c.shard_idx == r.shard_idx)
+                                .max_by_key(|c| c.pop_q8)
+                            {
+                                if !label
+                                    .to_ascii_lowercase()
+                                    .contains(&ctx_row.display_name.to_ascii_lowercase())
+                                {
+                                    label = format!("{}, {}", r.display_name, ctx_row.display_name);
+                                }
+                            }
+                        }
                         let pop = (r.pop_q8 as f64) / 255.0;
-                        let score = 4.0 + pop * 3.0 + focus_proximity_bias(focus_pt, r.lat, r.lon);
+                        let completeness =
+                            (norm_pref.len() as f64 / r.name_norm.len().max(1) as f64).min(1.0);
+                        let score = 3.6
+                            + completeness * 1.0
+                            + pop * 3.0
+                            + ctx_bonus
+                            + focus_proximity_bias(focus_pt, r.lat, r.lon);
                         let shard_id = router
                             .shards
                             .get(r.shard_idx as usize)
                             .map(|s| s.shard_id.clone())
                             .unwrap_or_default();
-                        let hl = compute_highlights(&r.display_name, trimmed);
-                        TxgHit {
-                            label: r.display_name.clone(),
+                        let hl = compute_highlights(&label, trimmed);
+                        Some(TxgHit {
+                            label,
                             name: r.display_name,
                             lat: r.lat,
                             lon: r.lon,
@@ -144,91 +210,105 @@ pub fn step_autocomplete(
                             geometry: None,
                             zoom: None,
                             properties: None,
-                        }
+                        })
                     })
                     .collect();
-                results.extend(overlay_hits);
                 results.sort_by(|a, b| b.score.total_cmp(&a.score));
-                // Deduplicate identical multi-shard countries/regions (e.g. "France", "California").
-                let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
-                for cand in results {
-                    let is_dup = deduped.iter().any(|e| {
-                        e.layer == cand.layer
-                            && e.label.eq_ignore_ascii_case(&cand.label)
-                            && (e.lat - cand.lat).abs() < 0.05
-                            && (e.lon - cand.lon).abs() < 0.05
-                    });
-                    if !is_dup {
-                        deduped.push(cand);
-                        if deduped.len() >= limit {
-                            break;
-                        }
-                    }
+                let deduped = dedupe_txg_hits(results, limit);
+                let early_return = if comma_admin.is_some() {
+                    !deduped.is_empty()
+                } else if let Some((fla, flo)) = focus_pt {
+                    // Only early-return when focused if we already have >= limit nearby admin hits!
+                    deduped.len() >= limit
+                        && deduped
+                            .iter()
+                            .all(|h| haversine_meters(fla, flo, h.lat, h.lon) <= 30_000.0)
+                } else {
+                    !deduped.is_empty()
+                };
+                if early_return {
+                    let mut final_hits = deduped;
+                    final_hits.extend(overlay_hits);
+                    final_hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+                    let final_hits = dedupe_txg_hits(final_hits, limit);
+                    return Ok(Step::Done(TxgSearchResponse {
+                        query: prefix.to_string(),
+                        count: final_hits.len(),
+                        results: final_hits,
+                        range_stats: cache.take_query_stats(),
+                    }));
                 }
-                return Ok(Step::Done(TxgSearchResponse {
-                    query: prefix.to_string(),
-                    count: deduped.len(),
-                    results: deduped,
-                    range_stats: cache.take_query_stats(),
-                }));
+                router_admin_results = deduped;
             }
         }
     }
 
-    // Case 2: Street/address prefix inside focused or routed shard!
+    // Case 2: Street/address/POI prefix inside focused or top-prominence routed shard(s)!
     let (street_prefix, ctx_prefix) = if leading_hn.is_some() {
         if tokens.len() >= 2 {
             split_street_and_ctx(&tokens[1..])
         } else {
             (String::new(), None)
         }
+    } else if let Some((ref p, ref a)) = comma_admin {
+        (p.clone(), Some(a.clone()))
     } else {
         (normalize_attribute(trimmed), None)
     };
     let allow_viewport_hn_scan = leading_hn.is_some() && focus_pt.is_some();
     if street_prefix.len() < 2 && !allow_viewport_hn_scan {
+        let mut final_hits = router_admin_results;
+        final_hits.extend(overlay_hits);
+        final_hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        final_hits.truncate(limit);
         return Ok(Step::Done(TxgSearchResponse {
             query: prefix.to_string(),
-            count: 0,
-            results: Vec::new(),
+            count: final_hits.len(),
+            results: final_hits,
             range_stats: cache.take_query_stats(),
         }));
     }
 
+    let prefix_variants = if street_prefix.len() >= 2 {
+        expand_autocomplete_prefix_variants(&street_prefix)
+    } else {
+        Vec::new()
+    };
+
     let mut derived_focus_pt = focus_pt;
-    let (shard_path, root_hint) = match target {
-        TxgTarget::SingleShard { shard_path } => (shard_path.clone(), None),
+    let target_shards: Vec<(String, Option<u32>)> = match target {
+        TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
         TxgTarget::Routed { router_path } => {
             let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
                 return Ok(Step::NeedRanges(missing));
             };
             if let Some((fla, flo)) = focus_pt {
                 if let Some(sd) = pick_shard_for_point(&router.shards, fla, flo) {
-                    (sd.rel_path.clone(), Some(sd.shard_root_end))
+                    vec![(sd.rel_path.clone(), Some(sd.shard_root_end))]
                 } else {
-                    return Ok(Step::Done(TxgSearchResponse {
-                        query: prefix.to_string(),
-                        count: 0,
-                        results: Vec::new(),
-                        range_stats: cache.take_query_stats(),
-                    }));
+                    Vec::new()
                 }
             } else {
-                // Route via prefix lookup in `router.txg` — when trailing city/region prefix
-                // (`ctx_prefix`, e.g. `"san f"` or `"san fran"`) is present, intersect with
-                // `router.txg` admin prefix blocks ranked by population so unfocused checkout
-                // autocomplete (`"4865 Mission St San F"`) jumps directly to the right metro shard!
+                // Unfocused global typeahead: union shard bitmasks across all prefix variants
+                // (partial suffixes, Romance connectors) and rank candidate shards by metro
+                // density (`address_count + 4*entity_count / area`) instead of shard ID 0!
                 let mut bm = 0u128;
-                for f in find_str_prefix_fences(&router.attr_fences, &street_prefix, 2) {
-                    if let Some(rows) = cache.get_router_attr_block(
-                        router_path,
-                        router.compression,
-                        f.block,
-                        &mut missing,
-                    )? {
-                        for r in rows {
-                            if r.attr_norm.starts_with(&street_prefix) {
-                                bm |= r.shard_mask;
+                let mut seen_router_blocks: HashSet<u64> = HashSet::new();
+                for vp in &prefix_variants {
+                    for f in find_str_prefix_fences(&router.attr_fences, vp, 2) {
+                        if !seen_router_blocks.insert(f.block.offset) {
+                            continue;
+                        }
+                        if let Some(rows) = cache.get_router_attr_block(
+                            router_path,
+                            router.compression,
+                            f.block,
+                            &mut missing,
+                        )? {
+                            for r in rows {
+                                if prefix_variants.iter().any(|p| r.attr_norm.starts_with(p)) {
+                                    bm |= r.shard_mask;
+                                }
                             }
                         }
                     }
@@ -255,7 +335,8 @@ pub fn step_autocomplete(
                 if !missing.is_empty() {
                     return Ok(Step::NeedRanges(missing));
                 }
-                let chosen_idx = if !admin_matches.is_empty() {
+                let mut chosen: Vec<usize> = Vec::new();
+                if !admin_matches.is_empty() {
                     admin_matches.sort_by(|a, b| {
                         let a_in = bm == 0 || ((bm >> (a.shard_idx as u32).min(127)) & 1) != 0;
                         let b_in = bm == 0 || ((bm >> (b.shard_idx as u32).min(127)) & 1) != 0;
@@ -265,166 +346,260 @@ pub fn step_autocomplete(
                     });
                     let best = &admin_matches[0];
                     derived_focus_pt = Some((best.lat, best.lon));
-                    best.shard_idx as usize
+                    for m in admin_matches.iter().take(4) {
+                        let idx = m.shard_idx as usize;
+                        if idx < router.shards.len() && !chosen.contains(&idx) {
+                            chosen.push(idx);
+                            if chosen.len() >= 2 {
+                                break;
+                            }
+                        }
+                    }
                 } else if bm != 0 {
-                    bm.trailing_zeros() as usize
-                } else {
-                    0
-                };
-                let Some(sd) = router.shards.get(chosen_idx) else {
-                    return Ok(Step::Done(TxgSearchResponse {
-                        query: prefix.to_string(),
-                        count: 0,
-                        results: Vec::new(),
-                        range_stats: cache.take_query_stats(),
-                    }));
-                };
-                (sd.rel_path.clone(), Some(sd.shard_root_end))
+                    let mut cand_idxs: Vec<usize> = (0..router.shards.len().min(128))
+                        .filter(|&i| ((bm >> (i as u32)) & 1) != 0)
+                        .collect();
+                    cand_idxs.sort_unstable_by(|&a, &b| {
+                        shard_prominence(&router.shards[b])
+                            .total_cmp(&shard_prominence(&router.shards[a]))
+                    });
+                    cand_idxs.truncate(6);
+                    chosen = cand_idxs;
+                } else if !router.shards.is_empty() {
+                    chosen.push(0);
+                }
+                chosen
+                    .into_iter()
+                    .filter_map(|idx| router.shards.get(idx))
+                    .map(|sd| (sd.rel_path.clone(), Some(sd.shard_root_end)))
+                    .collect()
             }
         }
     };
     let focus_pt = derived_focus_pt;
 
-    let Some(root) = cache.ensure_shard(&shard_path, root_hint, &mut missing)? else {
-        return Ok(Step::NeedRanges(missing));
-    };
-
-    // Fetch matching `ATTR` prefix block(s) + `ADMIN_MACRO` (and viewport-local `ENTS` Hilbert
-    // blocks when focused with a leading house number, enabling instant 4–8 char address typeahead!).
-    let attr_fences = if street_prefix.len() >= 2 {
-        find_str_prefix_fences(&root.attr_fences, &street_prefix, 4)
-    } else {
-        Vec::new()
-    };
-    let focus_fp = focus_pt.map(|(la, lo)| cover_point(la, lo, 30_000.0, 12));
-    let mut matching_attrs: Vec<AttrRow> = Vec::new();
-    let mut fallback_attrs: Vec<AttrRow> = Vec::new();
-    for f in attr_fences {
-        if let Some(rows) = cache.get_shard_attr_block(&shard_path, root.compression, f.block, &mut missing)?
-        {
-            for r in rows {
-                if r.norm.starts_with(&street_prefix) {
-                    if let Some(ref ffp) = focus_fp {
-                        if r.footprint.overlaps(ffp) {
-                            matching_attrs.push(r);
-                        } else if fallback_attrs.len() < 32 {
-                            fallback_attrs.push(r);
-                        }
-                    } else {
-                        matching_attrs.push(r);
-                    }
-                }
-            }
-        }
+    if target_shards.is_empty() {
+        let mut final_hits = router_admin_results;
+        final_hits.extend(overlay_hits);
+        final_hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let final_hits = dedupe_txg_hits(final_hits, limit);
+        return Ok(Step::Done(TxgSearchResponse {
+            query: prefix.to_string(),
+            count: final_hits.len(),
+            results: final_hits,
+            range_stats: cache.take_query_stats(),
+        }));
     }
-    let used_fallback = matching_attrs.is_empty() && !fallback_attrs.is_empty();
-    if used_fallback {
-        matching_attrs = fallback_attrs;
-    }
-    matching_attrs.sort_by(|a, b| {
-        a.norm
-            .len()
-            .cmp(&b.norm.len())
-            .then_with(|| b.entity_count.cmp(&a.entity_count))
-    });
-    matching_attrs.truncate(16);
-    let macros = cache
-        .get_shard_admin_block(&shard_path, root.compression, root.macro_admin_block, &mut missing)?
-        .unwrap_or_default();
 
-    // Fast viewport-local Hilbert `ENTS` scan for focused address prefixes (`"233 "`, `"10 D"`,
-    // `"233 S Wa"`): finds nearby streets even when `street_prefix` is 0–1 chars or spans > 4 ATTR blocks!
-    let mut viewport_streets: Vec<TxgEntity> = Vec::new();
-    if let (Some(_), Some((fla, flo))) = (&leading_hn, focus_pt) {
-        let vp_cap = cover_point(fla, flo, 2_800.0, 8);
-        let mut vp_fences: Vec<EntFence> = Vec::new();
-        for &c in vp_cap.cells() {
-            let cid = CellId(c);
-            for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 3) {
-                if vp_fences.len() < 10
-                    && !vp_fences.iter().any(|x| x.block.offset == ef.block.offset)
-                {
-                    vp_fences.push(ef);
-                }
-            }
-        }
-        let pref_nodir = strip_directional_affix(&street_prefix);
-        for ef in vp_fences {
-            if let Some(rows) =
-                cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
-            {
-                for e in rows {
-                    if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
-                        continue;
-                    }
-                    if haversine_meters(fla, flo, e.lat, e.lon) > 3_500.0 {
-                        continue;
-                    }
-                    let sn = normalize_attribute(&e.name);
-                    let sn_nodir = strip_directional_affix(&sn);
-                    let ok = street_prefix.is_empty()
-                        || sn.starts_with(&street_prefix)
-                        || sn_nodir
-                            .as_deref()
-                            .is_some_and(|nd| nd.starts_with(&street_prefix))
-                        || pref_nodir.as_deref().is_some_and(|np| {
-                            !np.is_empty()
-                                && (sn.starts_with(np)
-                                    || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(np)))
-                        });
-                    if ok {
-                        viewport_streets.push(e);
-                    }
-                }
-            }
+    // Stage 2A: Load shard roots for all target shards in one batch.
+    let mut loaded_roots: Vec<(String, ShardRoot)> =
+        Vec::with_capacity(target_shards.len());
+    for (sp, hint) in &target_shards {
+        if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
+            loaded_roots.push((sp.clone(), root));
         }
     }
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Gather entity IDs from matched prefix attributes (preferring ones near `focus_pt`).
-    // If nothing matched within 30 km, widen to shard-wide postings and let proximity bias rank them.
-    let focus_ranges = if used_fallback {
-        None
-    } else {
-        focus_fp.as_ref().map(footprint_to_ranges)
-    };
-    let mut cand_hids: Vec<u32> = Vec::new();
-    for a in &matching_attrs {
-        match &a.postings {
-            AttrPostings::Inline(pairs) => {
-                for &(c, hid) in pairs {
-                    if focus_ranges.as_ref().is_none_or(|fr| cell_overlaps_ranges(c, fr)) {
-                        cand_hids.push(hid);
+    let focus_fp = focus_pt.map(|(la, lo)| cover_point(la, lo, 30_000.0, 12));
+    let pref_nodir = strip_directional_affix(&street_prefix);
+
+    // Stage 2B: Fetch ATTR prefix blocks + ADMIN_MACRO + viewport-local ENTS across target shards.
+    struct ShardStage1 {
+        shard_path: String,
+        root: ShardRoot,
+        matching_attrs: Vec<AttrRow>,
+        used_fallback: bool,
+        macros: Vec<TxgAdmin>,
+        viewport_ents: Vec<TxgEntity>,
+    }
+
+    let mut stage1: Vec<ShardStage1> = Vec::with_capacity(loaded_roots.len());
+    for (shard_path, root) in loaded_roots {
+        let mut seen_attr_blocks: HashSet<u64> = HashSet::new();
+        let mut matching_attrs: Vec<AttrRow> = Vec::new();
+        let mut fallback_attrs: Vec<AttrRow> = Vec::new();
+        for vp in &prefix_variants {
+            for f in find_str_prefix_fences(&root.attr_fences, vp, 4) {
+                if !seen_attr_blocks.insert(f.block.offset) {
+                    continue;
+                }
+                if let Some(rows) =
+                    cache.get_shard_attr_block(&shard_path, root.compression, f.block, &mut missing)?
+                {
+                    for r in rows {
+                        if prefix_variants.iter().any(|p| r.norm.starts_with(p)) {
+                            if let Some(ref ffp) = focus_fp {
+                                if r.footprint.overlaps(ffp) {
+                                    matching_attrs.push(r);
+                                } else if fallback_attrs.len() < 32 {
+                                    fallback_attrs.push(r);
+                                }
+                            } else {
+                                matching_attrs.push(r);
+                            }
+                        }
                     }
                 }
             }
-            AttrPostings::Spilled {
-                first_block,
-                block_count,
-            } => {
-                let start = *first_block as usize;
-                let end = (start + *block_count as usize).min(root.post_blocks.len());
-                let mut chunks = 0usize;
-                for pb in &root.post_blocks[start..end] {
-                    if let Some(ref fr) = focus_ranges {
-                        if !block_overlaps_ranges(pb.first_s2_cell, pb.last_s2_cell, fr) {
+        }
+        let used_fallback = matching_attrs.is_empty() && !fallback_attrs.is_empty();
+        if used_fallback {
+            matching_attrs = fallback_attrs;
+        }
+        matching_attrs.sort_by(|a, b| {
+            a.norm
+                .len()
+                .cmp(&b.norm.len())
+                .then_with(|| b.entity_count.cmp(&a.entity_count))
+        });
+        matching_attrs.truncate(16);
+
+        let macros = cache
+            .get_shard_admin_block(
+                &shard_path,
+                root.compression,
+                root.macro_admin_block,
+                &mut missing,
+            )?
+            .unwrap_or_default();
+
+        // Fast viewport-local Hilbert `ENTS` scan whenever `focus_pt` is set (BOTH leading house
+        // number AND place/POI/street prefixes!): guarantees nearby streets, parks, airports, and
+        // Romance streets (`Calle de Numancia`, `Rua do Inverno`, `School Road Park`, `4230 Duval St`)
+        // surface in 1 RTT even on 4-char prefixes or when prefix spans many ATTR blocks.
+        let mut viewport_ents: Vec<TxgEntity> = Vec::new();
+        if let Some((fla, flo)) = focus_pt {
+            let vp_radius_m = if leading_hn.is_some() { 3_000.0 } else { 4_000.0 };
+            let vp_cap = cover_point(fla, flo, vp_radius_m, 8);
+            let mut vp_fences: Vec<EntFence> = Vec::new();
+            for &c in vp_cap.cells() {
+                let cid = CellId(c);
+                for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 4)
+                {
+                    if vp_fences.len() < 16
+                        && !vp_fences.iter().any(|x| x.block.offset == ef.block.offset)
+                    {
+                        vp_fences.push(ef);
+                    }
+                }
+            }
+            for ef in vp_fences {
+                if let Some(rows) =
+                    cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
+                {
+                    for e in rows {
+                        if leading_hn.is_some() {
+                            if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
+                                continue;
+                            }
+                        } else if !matches!(
+                            e.layer,
+                            LAYER_STREET | LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE
+                        ) {
                             continue;
                         }
+                        if haversine_meters(fla, flo, e.lat, e.lon) > vp_radius_m + 800.0 {
+                            continue;
+                        }
+                        let sn = normalize_attribute(&e.name);
+                        let sn_nodir = strip_directional_affix(&sn);
+                        let sn_norom = strip_romance_street_connectors(&sn);
+                        let ok = street_prefix.is_empty()
+                            || prefix_variants.iter().any(|vp| {
+                                sn.starts_with(vp)
+                                    || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(vp))
+                                    || sn_norom.as_deref().is_some_and(|nr| nr.starts_with(vp))
+                            })
+                            || pref_nodir.as_deref().is_some_and(|np| {
+                                !np.is_empty()
+                                    && (sn.starts_with(np)
+                                        || sn_nodir
+                                            .as_deref()
+                                            .is_some_and(|nd| nd.starts_with(np)))
+                            });
+                        if ok {
+                            viewport_ents.push(e);
+                        }
                     }
-                    chunks += 1;
-                    if chunks > 2 {
-                        break;
+                }
+            }
+        }
+
+        stage1.push(ShardStage1 {
+            shard_path,
+            root,
+            matching_attrs,
+            used_fallback,
+            macros,
+            viewport_ents,
+        });
+    }
+    if !missing.is_empty() {
+        return Ok(Step::NeedRanges(missing));
+    }
+
+    // Stage 2C: Collect postings -> ENTS blocks across all target shards.
+    struct ShardStage2 {
+        shard_path: String,
+        root: ShardRoot,
+        macros: Vec<TxgAdmin>,
+        ents: Vec<TxgEntity>,
+    }
+    let mut stage2_hids: Vec<(ShardStage1, Vec<u32>)> = Vec::with_capacity(stage1.len());
+    for s1 in stage1 {
+        let focus_ranges = if s1.used_fallback {
+            None
+        } else {
+            focus_fp.as_ref().map(footprint_to_ranges)
+        };
+        let mut cand_hids: Vec<u32> = Vec::new();
+        for a in &s1.matching_attrs {
+            match &a.postings {
+                AttrPostings::Inline(pairs) => {
+                    for &(c, hid) in pairs {
+                        if focus_ranges
+                            .as_ref()
+                            .is_none_or(|fr| cell_overlaps_ranges(c, fr))
+                        {
+                            cand_hids.push(hid);
+                        }
                     }
-                    if let Some(pairs) =
-                        cache.get_shard_post_block(&shard_path, root.compression, pb.block, &mut missing)?
-                    {
-                        for (c, hid) in pairs {
-                            if focus_ranges.as_ref().is_none_or(|fr| cell_overlaps_ranges(c, fr)) {
-                                cand_hids.push(hid);
-                                if cand_hids.len() >= 48 {
-                                    break;
+                }
+                AttrPostings::Spilled {
+                    first_block,
+                    block_count,
+                } => {
+                    let start = *first_block as usize;
+                    let end = (start + *block_count as usize).min(s1.root.post_blocks.len());
+                    let mut chunks = 0usize;
+                    for pb in &s1.root.post_blocks[start..end] {
+                        if let Some(ref fr) = focus_ranges {
+                            if !block_overlaps_ranges(pb.first_s2_cell, pb.last_s2_cell, fr) {
+                                continue;
+                            }
+                        }
+                        chunks += 1;
+                        if chunks > 2 {
+                            break;
+                        }
+                        if let Some(pairs) = cache.get_shard_post_block(
+                            &s1.shard_path,
+                            s1.root.compression,
+                            pb.block,
+                            &mut missing,
+                        )? {
+                            for (c, hid) in pairs {
+                                if focus_ranges
+                                    .as_ref()
+                                    .is_none_or(|fr| cell_overlaps_ranges(c, fr))
+                                {
+                                    cand_hids.push(hid);
+                                    if cand_hids.len() >= 48 {
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -432,215 +607,314 @@ pub fn step_autocomplete(
                 }
             }
         }
+        cand_hids.sort_unstable();
+        cand_hids.dedup();
+        cand_hids.truncate(32);
+        stage2_hids.push((s1, cand_hids));
     }
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
-    cand_hids.sort_unstable();
-    cand_hids.dedup();
-    cand_hids.truncate(32);
 
-    // Fetch `ENTS` blocks.
-    let mut ents: Vec<TxgEntity> = Vec::new();
-    let mut seen_ent_blocks: HashSet<u64> = HashSet::new();
-    for &hid in &cand_hids {
-        if let Some(ef) = root.find_ent_block_by_id(hid) {
-            if seen_ent_blocks.insert(ef.block.offset) {
-                if let Some(rows) = cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
-                {
-                    for e in rows {
-                        if cand_hids.binary_search(&e.hilbert_id).is_ok() {
-                            ents.push(e);
+    let mut stage2: Vec<ShardStage2> = Vec::with_capacity(stage2_hids.len());
+    for (s1, cand_hids) in stage2_hids {
+        let mut ents: Vec<TxgEntity> = Vec::new();
+        let mut seen_ent_blocks: HashSet<u64> = HashSet::new();
+        for &hid in &cand_hids {
+            if let Some(ef) = s1.root.find_ent_block_by_id(hid) {
+                if seen_ent_blocks.insert(ef.block.offset) {
+                    if let Some(rows) = cache.get_shard_ent_block(
+                        &s1.shard_path,
+                        s1.root.compression,
+                        ef,
+                        &mut missing,
+                    )? {
+                        for e in rows {
+                            if cand_hids.binary_search(&e.hilbert_id).is_ok() {
+                                ents.push(e);
+                            }
                         }
                     }
                 }
             }
         }
+        if !s1.viewport_ents.is_empty() {
+            let mut seen_hids: HashSet<u32> = ents.iter().map(|e| e.hilbert_id).collect();
+            for ve in s1.viewport_ents {
+                if seen_hids.insert(ve.hilbert_id) {
+                    ents.push(ve);
+                }
+            }
+        }
+        ents.sort_by(|a, b| {
+            let sa = a.popularity() + focus_proximity_bias(focus_pt, a.lat, a.lon);
+            let sb = b.popularity() + focus_proximity_bias(focus_pt, b.lat, b.lon);
+            sb.total_cmp(&sa)
+        });
+        let cap = if leading_hn.is_some() && street_prefix.len() < 2 {
+            64
+        } else if focus_pt.is_none() {
+            12
+        } else {
+            24
+        };
+        ents.truncate(cap);
+        stage2.push(ShardStage2 {
+            shard_path: s1.shard_path,
+            root: s1.root,
+            macros: s1.macros,
+            ents,
+        });
     }
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
-    if !viewport_streets.is_empty() {
-        let mut seen_hids: HashSet<u32> = ents.iter().map(|e| e.hilbert_id).collect();
-        for ve in viewport_streets {
-            if seen_hids.insert(ve.hilbert_id) {
-                ents.push(ve);
-            }
-        }
-    }
 
-    // Sort by focus proximity + popularity, then fetch ADDR + local ADMIN for top hits.
-    ents.sort_by(|a, b| {
-        let sa = a.popularity() + focus_proximity_bias(focus_pt, a.lat, a.lon);
-        let sb = b.popularity() + focus_proximity_bias(focus_pt, b.lat, b.lon);
-        sb.total_cmp(&sa)
-    });
-    ents.truncate(if leading_hn.is_some() && street_prefix.len() < 2 {
-        28
-    } else {
-        16
-    });
-
+    // Stage 2D: Fetch ADDR blocks + local ADMIN blocks across all target shards.
     let hn_key_opt = leading_hn.as_deref().map(hn_sort_key);
-    let mut addr_map: HashMap<u32, Vec<TxgAddr>> = HashMap::new();
-    let mut locals: Vec<TxgAdmin> = Vec::new();
-    let mut seen_admin_blocks: HashSet<u64> = HashSet::new();
+    let mut stage3: Vec<(ShardStage2, HashMap<u32, Vec<TxgAddr>>, Vec<TxgAdmin>)> =
+        Vec::with_capacity(stage2.len());
+    for s2 in stage2 {
+        let mut addr_map: HashMap<u32, Vec<TxgAddr>> = HashMap::new();
+        let mut locals: Vec<TxgAdmin> = Vec::new();
+        let mut seen_admin_blocks: HashSet<u64> = HashSet::new();
 
-    for e in &ents {
-        if let (Some(_), true) = (&leading_hn, e.layer == LAYER_STREET && (e.flags & ENT_FLAG_HAS_ADDRS != 0)) {
-            let mut rows_out = Vec::new();
-            for af in root.find_addr_blocks(e.hilbert_id, hn_key_opt, 2) {
-                if let Some(rows) =
-                    cache.get_shard_addr_block(&shard_path, root.compression, af.block, &mut missing)?
+        for e in &s2.ents {
+            if let (Some(_), true) = (
+                &leading_hn,
+                e.layer == LAYER_STREET && (e.flags & ENT_FLAG_HAS_ADDRS != 0),
+            ) {
+                let mut rows_out = Vec::new();
+                for af in s2.root.find_addr_blocks(e.hilbert_id, hn_key_opt, 2) {
+                    if let Some(rows) = cache.get_shard_addr_block(
+                        &s2.shard_path,
+                        s2.root.compression,
+                        af.block,
+                        &mut missing,
+                    )? {
+                        for a in rows {
+                            if a.street_hilbert_id == e.hilbert_id {
+                                rows_out.push(a);
+                            }
+                        }
+                    }
+                }
+                addr_map.insert(e.hilbert_id, rows_out);
+            }
+            let fp = cover_point(e.lat, e.lon, 3_000.0, 4);
+            for &c in fp.cells() {
+                let cid = CellId(c);
+                for af in
+                    s2.root
+                        .find_admin_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 1)
                 {
-                    for a in rows {
-                        if a.street_hilbert_id == e.hilbert_id {
-                            rows_out.push(a);
+                    if seen_admin_blocks.len() < 6 && seen_admin_blocks.insert(af.block.offset) {
+                        if let Some(rows) = cache.get_shard_admin_block(
+                            &s2.shard_path,
+                            s2.root.compression,
+                            af.block,
+                            &mut missing,
+                        )? {
+                            locals.extend(rows);
                         }
                     }
                 }
             }
-            addr_map.insert(e.hilbert_id, rows_out);
         }
-        let fp = cover_point(e.lat, e.lon, 3_000.0, 4);
-        for &c in fp.cells() {
-            let cid = CellId(c);
-            for af in root.find_admin_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 1) {
-                if seen_admin_blocks.len() < 4 && seen_admin_blocks.insert(af.block.offset) {
-                    if let Some(rows) =
-                        cache.get_shard_admin_block(&shard_path, root.compression, af.block, &mut missing)?
-                    {
-                        locals.extend(rows);
-                    }
-                }
-            }
-        }
+        stage3.push((s2, addr_map, locals));
     }
     if !missing.is_empty() {
         return Ok(Step::NeedRanges(missing));
     }
 
-    let mut results: Vec<TxgHit> = Vec::new();
-    for e in &ents {
-        if let Some(ref hn) = leading_hn {
-            if e.layer != LAYER_STREET {
-                continue;
-            }
-            let addrs = addr_map.get(&e.hilbert_id).map(|v| v.as_slice()).unwrap_or(&[]);
-            let Some(raw_hit) = resolve_house_on_street(e, hn, addrs) else {
-                continue;
-            };
-            // For ultra-short prefixes (0–1 street chars), require an exact rooftop/parcel match.
-            if street_prefix.len() < 2
-                && !matches!(
-                    raw_hit,
-                    super::house::HouseHit::Parcel(_) | super::house::HouseHit::Rooftop(_)
-                )
-            {
-                continue;
-            }
-            let hit = unpack_house_hit(Some(raw_hit), &[e], None, None, false, true);
-            let mut comps = resolve_txg_admin_for_entity(
-                &macros,
-                &locals,
-                hit.lat,
-                hit.lon,
-                e.parent_admins,
-                hit.locality_override,
-            );
-            if comps.postcode.is_none() {
-                comps.postcode = hit.postcode;
-            }
-            comps.housenumber = Some(hn.clone());
-            comps.street = Some(e.name.clone());
-            let name = format!("{hn} {}", e.name);
-            let label = format_address_label(&name, &comps);
-            if let Some(ref cp) = ctx_prefix {
-                if !normalize_attribute(&label).contains(cp) {
+    // Stage 2E: Score & fuse results across all probed shards + router admin hits + overlays.
+    let mut results: Vec<TxgHit> = router_admin_results;
+    for (s2, addr_map, locals) in &stage3 {
+        for e in &s2.ents {
+            if let Some(ref hn) = leading_hn {
+                if e.layer != LAYER_STREET {
                     continue;
                 }
+                let addrs = addr_map.get(&e.hilbert_id).map(|v| v.as_slice()).unwrap_or(&[]);
+                let Some(raw_hit) = resolve_house_on_street(e, hn, addrs) else {
+                    continue;
+                };
+                // For ultra-short prefixes (0–1 street chars), require an exact rooftop/parcel match.
+                if street_prefix.len() < 2
+                    && !matches!(
+                        raw_hit,
+                        super::house::HouseHit::Parcel(_) | super::house::HouseHit::Rooftop(_)
+                    )
+                {
+                    continue;
+                }
+                let hit = unpack_house_hit(Some(raw_hit), &[e], None, None, false, true);
+                let mut comps = resolve_txg_admin_for_entity(
+                    &s2.macros,
+                    locals,
+                    hit.lat,
+                    hit.lon,
+                    e.parent_admins,
+                    hit.locality_override,
+                );
+                if comps.postcode.is_none() {
+                    comps.postcode = hit.postcode;
+                }
+                comps.housenumber = Some(hn.clone());
+                comps.street = Some(e.name.clone());
+                let name = format!("{hn} {}", e.name);
+                let label = format_address_label(&name, &comps);
+                if let Some(ref cp) = ctx_prefix {
+                    if !normalize_attribute(&label).contains(cp) {
+                        continue;
+                    }
+                }
+                let loc_pop =
+                    enclosing_locality_pop(&s2.macros, locals, comps.locality.as_deref());
+                let loc_boost = if focus_pt.is_none() {
+                    loc_pop * 2.6
+                } else {
+                    loc_pop * 0.35
+                };
+                let score = 4.5
+                    + hit.precision_boost * 0.65
+                    + e.popularity()
+                    + loc_boost
+                    + focus_proximity_bias(focus_pt, hit.lat, hit.lon);
+                let hl = compute_highlights(&label, trimmed);
+                results.push(TxgHit {
+                    label,
+                    name,
+                    lat: hit.lat,
+                    lon: hit.lon,
+                    layer: hit.layer.to_string(),
+                    match_level: hit.match_level.to_string(),
+                    confidence: (score / 9.5).clamp(0.35, 0.99),
+                    score,
+                    shard_id: s2.root.shard_id.clone(),
+                    housenumber: Some(hn.clone()),
+                    unit: None,
+                    apn: hit.apn,
+                    postcode: comps.postcode.clone(),
+                    highlights: hl,
+                    matched_tokens: vec![street_prefix.clone()],
+                    conflicting_tokens: Vec::new(),
+                    components: Some(comps),
+                    bbox: None,
+                    polygon: None,
+                    geometry: None,
+                    zoom: None,
+                    properties: None,
+                });
+            } else {
+                let comps = resolve_txg_admin_for_entity(
+                    &s2.macros,
+                    locals,
+                    e.lat,
+                    e.lon,
+                    e.parent_admins,
+                    NO_ADMIN,
+                );
+                let label = format_address_label(&e.name, &comps);
+                if let Some(ref cp) = ctx_prefix {
+                    if !normalize_attribute(&label).contains(cp) {
+                        continue;
+                    }
+                }
+                let en = normalize_attribute(&e.name);
+                let completeness =
+                    (street_prefix.len() as f64 / en.len().max(1) as f64).min(1.0);
+                let loc_pop =
+                    enclosing_locality_pop(&s2.macros, locals, comps.locality.as_deref());
+                let loc_boost = if focus_pt.is_none() {
+                    loc_pop * 1.4
+                } else {
+                    loc_pop * 0.25
+                };
+                let score = 3.8
+                    + completeness * 1.6
+                    + e.popularity() * 2.0
+                    + loc_boost
+                    + focus_proximity_bias(focus_pt, e.lat, e.lon);
+                let hl = compute_highlights(&label, trimmed);
+                let (bbox, geometry) = find_admin_bounds(&s2.macros, locals, e);
+                results.push(TxgHit {
+                    label,
+                    name: e.name.clone(),
+                    lat: e.lat,
+                    lon: e.lon,
+                    layer: layer_name(e.layer).to_string(),
+                    match_level: layer_name(e.layer).to_string(),
+                    confidence: (score / 8.5).clamp(0.30, 0.96),
+                    score,
+                    shard_id: s2.root.shard_id.clone(),
+                    housenumber: None,
+                    unit: None,
+                    apn: None,
+                    postcode: comps.postcode.clone(),
+                    highlights: hl,
+                    matched_tokens: vec![street_prefix.clone()],
+                    conflicting_tokens: Vec::new(),
+                    components: Some(comps),
+                    bbox,
+                    polygon: None,
+                    geometry,
+                    zoom: None,
+                    properties: None,
+                });
             }
-            let score = 4.5
-                + hit.precision_boost * 0.65
-                + e.popularity()
-                + focus_proximity_bias(focus_pt, hit.lat, hit.lon);
-            let hl = compute_highlights(&label, trimmed);
-            results.push(TxgHit {
-                label,
-                name,
-                lat: hit.lat,
-                lon: hit.lon,
-                layer: hit.layer.to_string(),
-                match_level: hit.match_level.to_string(),
-                confidence: (score / 9.5).clamp(0.35, 0.99),
-                score,
-                shard_id: root.shard_id.clone(),
-                housenumber: Some(hn.clone()),
-                unit: None,
-                apn: hit.apn,
-                postcode: comps.postcode.clone(),
-                highlights: hl,
-                matched_tokens: vec![street_prefix.clone()],
-                conflicting_tokens: Vec::new(),
-                components: Some(comps),
-                bbox: None,
-                polygon: None,
-                geometry: None,
-                zoom: None,
-                properties: None,
-            });
-        } else {
-            let comps = resolve_txg_admin_for_entity(
-                &macros,
-                &locals,
-                e.lat,
-                e.lon,
-                e.parent_admins,
-                NO_ADMIN,
-            );
-            let label = format_address_label(&e.name, &comps);
-            let score = 4.0 + e.popularity() * 2.0 + focus_proximity_bias(focus_pt, e.lat, e.lon);
-            let hl = compute_highlights(&label, trimmed);
-            let (bbox, geometry) = find_admin_bounds(&macros, &locals, e);
-            results.push(TxgHit {
-                label,
-                name: e.name.clone(),
-                lat: e.lat,
-                lon: e.lon,
-                layer: layer_name(e.layer).to_string(),
-                match_level: layer_name(e.layer).to_string(),
-                confidence: (score / 8.5).clamp(0.30, 0.96),
-                score,
-                shard_id: root.shard_id.clone(),
-                housenumber: None,
-                unit: None,
-                apn: None,
-                postcode: comps.postcode.clone(),
-                highlights: hl,
-                matched_tokens: vec![street_prefix.clone()],
-                conflicting_tokens: Vec::new(),
-                components: Some(comps),
-                bbox,
-                polygon: None,
-                geometry,
-                zoom: None,
-                properties: None,
-            });
         }
     }
 
     results.extend(overlay_hits);
     results.sort_by(|a, b| b.score.total_cmp(&a.score));
-    results.truncate(limit);
+    let deduped = dedupe_txg_hits(results, limit);
 
     Ok(Step::Done(TxgSearchResponse {
         query: prefix.to_string(),
-        count: results.len(),
-        results,
+        count: deduped.len(),
+        results: deduped,
         range_stats: cache.take_query_stats(),
     }))
 }
 
+fn shard_prominence(sd: &ShardCatalogEntry) -> f64 {
+    let area = ((sd.max_lat - sd.min_lat).abs() * (sd.max_lon - sd.min_lon).abs()).max(0.05);
+    ((sd.address_count as f64) + (sd.entity_count as f64) * 4.0) / area.powf(0.25)
+}
+
+fn enclosing_locality_pop(
+    macros: &[TxgAdmin],
+    locals: &[TxgAdmin],
+    locality: Option<&str>,
+) -> f64 {
+    let Some(loc) = locality else {
+        return 0.0;
+    };
+    locals
+        .iter()
+        .chain(macros.iter())
+        .filter(|a| a.layer == LAYER_LOCALITY && a.name.eq_ignore_ascii_case(loc))
+        .map(|a| a.popularity())
+        .fold(0.0f64, f64::max)
+}
+
+fn dedupe_txg_hits(results: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
+    let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
+    for cand in results {
+        let is_dup = deduped.iter().any(|e| {
+            e.label.eq_ignore_ascii_case(&cand.label)
+                && haversine_meters(e.lat, e.lon, cand.lat, cand.lon) < 250.0
+        });
+        if !is_dup {
+            deduped.push(cand);
+            if deduped.len() >= limit {
+                break;
+            }
+        }
+    }
+    deduped
+}
 
 fn split_street_and_ctx(rest: &[String]) -> (String, Option<String>) {
     for (i, tok) in rest.iter().enumerate() {
@@ -656,4 +930,3 @@ fn split_street_and_ctx(rest: &[String]) -> (String, Option<String>) {
     }
     (normalize_attribute(&rest.join(" ")), None)
 }
-

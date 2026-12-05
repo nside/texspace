@@ -18,11 +18,14 @@ pub(crate) use select::{
     attr_has_street_suffix, effective_housenumber_for_street, is_house_number_adjacent,
 };
 
-use geom::{find_best_street_intersection, snap_street_to_micro_postcode};
+use geom::{
+    find_best_street_intersection, is_outside_matched_admin_polygon, snap_street_to_micro_postcode,
+};
 use scoring::apply_intra_shard_grounding_guard;
 use select::{
-    extract_query_directional, is_lga_council_name, parse_adjacent_house_range,
-    select_primary_entity, select_top_entities_single_amr, strip_lga_wrapper,
+    extract_query_directional, is_lga_council_name, is_overture_city_state_placeholder_ent,
+    parse_adjacent_house_range, select_primary_entity, select_top_entities_single_amr,
+    strip_lga_wrapper,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -995,6 +998,75 @@ pub fn resolve_and_rank_with_unit(
                             }
                         }
 
+                        // Suffix-swap exact-rooftop upgrade: when a street only yielded an
+                        // interpolation or missed its house number (e.g. user wrote `"537 S York Rd"`
+                        // while OSM/OA stores `"South York Street"` with exact rooftop `537` in `60126`),
+                        // probe local streets sharing the same base stem within ~6 km for an exact hit!
+                        let needs_suffix_swap = anchor_center.is_some()
+                            && match &resolved_hit {
+                                None => true,
+                                Some(h) => h.kind == HouseMatchKind::StreetInterpolated,
+                            };
+                        if needs_suffix_swap {
+                            if let (Some((fla, flo)), Some(base_stem)) =
+                                (anchor_center, texspace_text::strip_street_suffix(&street_norm))
+                            {
+                                if base_stem.len() >= 4 {
+                                    let dlat = 0.055;
+                                    let dlon = dlat / fla.to_radians().cos().abs().max(0.2);
+                                    if let Ok(local_sts) = reader.fetch_streets_in_bbox(
+                                        fla - dlat,
+                                        flo - dlon,
+                                        fla + dlat,
+                                        flo + dlon,
+                                        2_500,
+                                    ) {
+                                        let alt_ids: Vec<i64> = local_sts
+                                            .into_iter()
+                                            .filter(|(_, nm, _, _, _)| {
+                                                let nn = normalize_attribute(nm);
+                                                nn != street_norm
+                                                    && texspace_text::strip_street_suffix(&nn)
+                                                        .as_deref()
+                                                        == Some(base_stem.as_str())
+                                            })
+                                            .map(|(id, _, _, _, _)| id)
+                                            .collect();
+                                        if !alt_ids.is_empty() {
+                                            if let Ok(Some(alt_hit)) = reader
+                                                .resolve_house_number_pooled_with_postcodes(
+                                                    &alt_ids,
+                                                    &effective_hn,
+                                                    &[],
+                                                    anchor_center,
+                                                    &query_postcodes,
+                                                )
+                                            {
+                                                let is_exact = matches!(
+                                                    alt_hit.kind,
+                                                    HouseMatchKind::ParcelExact
+                                                        | HouseMatchKind::AddressExact
+                                                );
+                                                let pc_ok = postcode_concordance_adjust(
+                                                    &alt_hit.postcode,
+                                                    &query_postcodes,
+                                                ) >= 0.0;
+                                                let dist_ok = haversine_meters(
+                                                    alt_hit.lat,
+                                                    alt_hit.lon,
+                                                    fla,
+                                                    flo,
+                                                ) <= 8_000.0;
+                                                if is_exact && pc_ok && dist_ok {
+                                                    resolved_hit = Some(alt_hit);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Locality-polygon containment guard: if the resolved house number landed
                         // outside a matched compact locality polygon (> 1.2 km from anchor, e.g.
                         // an adjacent commune sharing a multi-town postcode on a merged street),
@@ -1527,6 +1599,18 @@ pub fn resolve_and_rank_with_unit(
         } else {
             0.0
         };
+        let out_of_admin_poly_penalty = if !is_container_layer(primary.layer)
+            && is_outside_matched_admin_polygon(&all_ents, out_lat, out_lon)
+        {
+            3.5
+        } else {
+            0.0
+        };
+        let city_state_placeholder_penalty = if is_overture_city_state_placeholder_ent(primary) {
+            2.5
+        } else {
+            0.0
+        };
         let heuristic = compute_score(
             cov_ratio,
             avg_text,
@@ -1544,6 +1628,8 @@ pub fn resolve_and_rank_with_unit(
             - far_street_zip_drop_penalty
             - bare_two_letter_street_penalty
             - bare_suffix_stripped_street_penalty
+            - out_of_admin_poly_penalty
+            - city_state_placeholder_penalty
             - overture_tiebreak;
         let feats = build_rank_features(
             covered_tokens,

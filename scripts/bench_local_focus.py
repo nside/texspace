@@ -327,6 +327,28 @@ def run_ext_local_focus(
                 loc = cand.get("location") or {}
                 if "y" in loc and "x" in loc:
                     out.append({"lat": float(loc["y"]), "lon": float(loc["x"]), "label": cand.get("address", "")})
+        elif provider == "here":
+            hkey = os.environ.get("HERE_API_KEY") or ""
+            url = "https://geocode.search.hereapi.com/v1/geocode?" + urllib.parse.urlencode({"q": q, "at": f"{lat:.5f},{lon:.5f}", "limit": "3", "apiKey": hkey})
+            req = urllib.request.Request(url, headers={"User-Agent": "texspace-bench/0.7"})
+            d = {}
+            for attempt in range(3):
+                try:
+                    t0 = time.perf_counter()
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        d = json.loads(r.read())
+                    ms = (time.perf_counter() - t0) * 1000.0
+                    break
+                except urllib.error.HTTPError as he:
+                    if he.code == 429 and attempt < 2:
+                        time.sleep(2.0 * (attempt + 1))
+                        continue
+                    raise
+            for item in d.get("items", [])[:3]:
+                pos = item.get("position") or {}
+                addr = item.get("address") or {}
+                if "lat" in pos and "lng" in pos:
+                    out.append({"lat": float(pos["lat"]), "lon": float(pos["lng"]), "name": item.get("title", ""), "label": addr.get("label") or item.get("title", "")})
         cache.put(provider, key, out, ms)
     except Exception as e:
         print(f"  [local_focus:{provider}] error on {c['id']}: {e}", file=sys.stderr, flush=True)
@@ -436,7 +458,7 @@ def main() -> None:
             rows = list(pool.map(lambda c: (c, *run_local_search(args.bin, dbp, is_txg, c)), cases))
         stats[eng] = score_rows(rows)
 
-    delays = {"google": 0.05, "mapbox": 0.05, "pelias": 1.1, "arcgis": 0.2}
+    delays = {"google": 0.05, "mapbox": 0.05, "pelias": 1.1, "arcgis": 0.2, "here": 0.22}
     if comp_list:
         def _run_c(prov: str):
             last = [0.0]

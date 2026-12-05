@@ -129,6 +129,7 @@ pub(crate) fn try_focus_scoped_lazy_amr_rescue(
                             | Layer::Landmark
                             | Layer::Venue
                             | Layer::Neighbourhood
+                            | Layer::Microhood
                     )
                 })
         });
@@ -151,14 +152,17 @@ pub(crate) fn try_focus_scoped_lazy_amr_rescue(
         });
     if let Some(container_ent) = compact_container {
         if !has_exact_non_container {
-            // If a fuzzy non-container AMR (e.g. fuzzy street `"s dewolf"`) or a point city-state
-            // placeholder (`"Fresno, Calif."`) produced a narrow focus, search around the city
-            // container's center & radius so local POIs anywhere inside the city are found.
+            // If a fuzzy non-container AMR (e.g. fuzzy street `"s dewolf"`), a point city-state
+            // placeholder (`"Fresno, Calif."`), or a major metropolis container (`popularity >= 0.75`,
+            // e.g. São Paulo / Madrid / Paris / Chicago) produced a narrow focus, search across the
+            // full metro radius so outer-borough civic POIs are never missed.
             let has_fuzzy_narrower = interp.amr_indices.iter().any(|&i| !amrs[i].exact);
             let is_point_city_placeholder = !is_container_layer(container_ent.layer);
+            let is_major_metro =
+                container_ent.layer == Layer::Locality && container_ent.popularity >= 0.75;
             let (poi_center, poi_dlat, poi_dlon, enforce_focus_s2) =
-                if has_fuzzy_narrower || is_point_city_placeholder {
-                    let r = 0.14f64;
+                if has_fuzzy_narrower || is_point_city_placeholder || is_major_metro {
+                    let r = if is_major_metro { 0.22f64 } else { 0.14f64 };
                     (
                         (container_ent.lat, container_ent.lon),
                         r,
@@ -1159,6 +1163,39 @@ fn is_generic_poi_word(tok: &str) -> bool {
             | "plaza"
             | "building"
             | "hall"
+            | "ctr"
+            | "elem"
+            | "hosp"
+            | "mun"
+            | "muni"
+            | "municipal"
+            | "deportivo"
+            | "centro"
+            | "ecole"
+            | "elementaire"
+            | "maternelle"
+            | "primaire"
+            | "publique"
+            | "emef"
+            | "emei"
+            | "ceip"
+            | "profa"
+            | "prof"
+            | "professora"
+            | "professor"
+            | "pres"
+            | "presidente"
+            | "president"
+            | "dr"
+            | "doutor"
+            | "doctor"
+            | "da"
+            | "de"
+            | "do"
+            | "das"
+            | "dos"
+            | "sr"
+            | "sra"
             | "church"
             | "temple"
             | "hotel"
@@ -1344,14 +1381,63 @@ fn try_focus_scoped_poi_rescue(
     };
     let fetch_cap = if wants_street { 6_000 } else { 1_200 };
 
-    let local_pois = reader.fetch_local_entities_in_bbox(
-        layers,
-        fla - dlat,
-        flo - dlon,
-        fla + dlat,
-        flo + dlon,
-        fetch_cap,
-    )?;
+    // Use SQLite `instr(lower(name), ...)` token-stem pre-filtering when distinctive ASCII
+    // query tokens exist so megacities (São Paulo, Paris, Madrid, Chicago) never truncate at
+    // `LIMIT 1_200` before reaching the target civic POI!
+    let stem_storage: Vec<String> = {
+        let mut sorted_d: Vec<&str> = distinctive_q
+            .iter()
+            .copied()
+            .filter(|t| t.is_ascii() && t.len() >= 4)
+            .collect();
+        sorted_d.sort_by(|a, b| b.len().cmp(&a.len()));
+        sorted_d
+            .into_iter()
+            .take(3)
+            .map(|t| {
+                // Use 4-char ASCII stem when token >= 5 chars so accented DB names (`Jaurès`,
+                // `Jânio`) still match ASCII query stems (`jaur`, `ileu`, `salg`).
+                if t.len() >= 6 {
+                    t[..4].to_string()
+                } else {
+                    t.to_string()
+                }
+            })
+            .collect()
+    };
+    let stem_refs: Vec<&str> = stem_storage.iter().map(String::as_str).collect();
+    let local_pois = if !stem_refs.is_empty() && !wants_street && q_str.is_ascii() {
+        let filtered = reader.fetch_local_entities_matching_tokens(
+            layers,
+            fla - dlat,
+            flo - dlon,
+            fla + dlat,
+            flo + dlon,
+            &stem_refs,
+            600,
+        )?;
+        if !filtered.is_empty() {
+            filtered
+        } else {
+            reader.fetch_local_entities_in_bbox(
+                layers,
+                fla - dlat,
+                flo - dlon,
+                fla + dlat,
+                flo + dlon,
+                fetch_cap,
+            )?
+        }
+    } else {
+        reader.fetch_local_entities_in_bbox(
+            layers,
+            fla - dlat,
+            flo - dlon,
+            fla + dlat,
+            flo + dlon,
+            fetch_cap,
+        )?
+    };
     if local_pois.is_empty() {
         return Ok(None);
     }
@@ -1369,7 +1455,7 @@ fn try_focus_scoped_poi_rescue(
         {
             continue;
         }
-        if !enforce_focus_s2 && haversine_meters(ent.lat, ent.lon, fla, flo) > 16_000.0 {
+        if !enforce_focus_s2 && haversine_meters(ent.lat, ent.lon, fla, flo) > 26_000.0 {
             continue;
         }
         let mut candidate_norms: Vec<String> = Vec::with_capacity(4);
@@ -1411,13 +1497,41 @@ fn try_focus_scoped_poi_rescue(
         let e_toks: Vec<&str> = e_toks_owned.iter().map(String::as_str).collect();
 
         // Compute soft token recall on uncovered query tokens & precision on entity tokens
-        // (exact, high-similarity fuzzy, or Double Metaphone phonetic match inside compact focus).
+        // (exact, civic abbreviation equivalences, high-similarity fuzzy, or Double Metaphone).
+        let is_civic_abbrev_pair = |a: &str, b: &str| -> bool {
+            let pair = if a < b { (a, b) } else { (b, a) };
+            matches!(
+                pair,
+                ("prof", "profa")
+                    | ("prof", "professor")
+                    | ("prof", "professora")
+                    | ("profa", "professor")
+                    | ("profa", "professora")
+                    | ("pres", "president")
+                    | ("pres", "presidente")
+                    | ("center", "ctr")
+                    | ("centre", "ctr")
+                    | ("elem", "elementaire")
+                    | ("elem", "elementary")
+                    | ("hosp", "hospital")
+                    | ("mun", "municipal")
+                    | ("muni", "municipal")
+                    | ("doctor", "dr")
+                    | ("doutor", "dr")
+                    | ("gen", "general")
+                    | ("gov", "governador")
+                    | ("gov", "governor")
+                    | ("pref", "prefeito")
+            )
+        };
         let tok_match_score = |a: &str, b: &str| -> f64 {
             if a == b {
                 1.0
-            } else if a.len() >= 5 && b.len() >= 5 {
+            } else if is_civic_abbrev_pair(a, b) {
+                0.92
+            } else if a.len() >= 4 && b.len() >= 4 {
                 let s = score_fuzzy_similarity(a, b);
-                if s >= 0.85 {
+                if s >= 0.82 {
                     s
                 } else if s >= 0.65 && phonetic_match(a, b) {
                     0.86

@@ -446,12 +446,16 @@ def parse_here_response(data: dict[str, Any], limit: int) -> list[dict[str, Any]
                 else "coarse"
             )
             conf = float((item.get("scoring") or {}).get("queryScore", 0.5))
-            hnum = (item.get("address") or {}).get("houseNumber")
+            addr = item.get("address") or {}
+            hnum = addr.get("houseNumber")
+            title = item.get("title", "")
+            addr_lbl = addr.get("label", "")
+            label = addr_lbl if (addr_lbl and title.lower() in addr_lbl.lower()) else (f"{title}, {addr_lbl}" if (title and addr_lbl and rtype == "place") else (title or addr_lbl))
             results.append(
                 {
                     "lat": float(pos["lat"]),
                     "lon": float(pos["lng"]),
-                    "label": item.get("title", ""),
+                    "label": label,
                     "housenumber": hnum,
                     "confidence": conf,
                     "precision": prec,
@@ -549,7 +553,7 @@ EXTERNAL_PROVIDERS = {
     "pelias": (query_pelias, 0.25),
     "google": (query_google, 0.05),
     "mapbox": (query_mapbox, 0.05),
-    "here": (query_here, 0.05),
+    "here": (query_here, 0.22),
 }
 
 

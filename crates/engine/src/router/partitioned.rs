@@ -190,20 +190,32 @@ pub(super) fn execute_partitioned_reverse(
             + u8::from(r.hierarchy.macrohood.is_some())
             + u8::from(r.hierarchy.neighbourhood.is_some())
     };
-    let tier_rank = |r: &ReverseResult| -> u8 {
+    let reverse_sort_key = |r: &ReverseResult| -> (u8, f64) {
+        let actual_d = haversine_meters(lat, lon, r.lat, r.lon);
         match r.match_type.as_str() {
-            "parcel" => 0,
-            "address" if r.distance_m <= 60.0 => 1,
-            "poi" if r.distance_m <= 40.0 => 2,
-            "address" | "poi" => 3,
-            "street" => 4,
-            _ => 5,
+            "parcel" => {
+                let has_situs = r.housenumber.is_some();
+                if has_situs && r.distance_m <= 0.1 && actual_d <= 25.0 {
+                    (1, actual_d * 0.75)
+                } else if has_situs && actual_d <= 60.0 {
+                    (1, actual_d)
+                } else {
+                    (2, actual_d)
+                }
+            }
+            "address" if actual_d <= 60.0 => (1, actual_d),
+            "poi" if actual_d <= 25.0 => (1, actual_d + 3.0),
+            "poi" if actual_d <= 60.0 => (2, actual_d),
+            "address" | "poi" => (3, actual_d),
+            "street" => (4, actual_d),
+            _ => (5, actual_d),
         }
     };
     all.sort_unstable_by(|a, b| {
-        tier_rank(a)
-            .cmp(&tier_rank(b))
-            .then_with(|| a.distance_m.total_cmp(&b.distance_m))
+        let (ta, da) = reverse_sort_key(a);
+        let (tb, db) = reverse_sort_key(b);
+        ta.cmp(&tb)
+            .then_with(|| da.total_cmp(&db))
             .then_with(|| hierarchy_richness(b).cmp(&hierarchy_richness(a)))
             .then_with(|| b.confidence.total_cmp(&a.confidence))
     });
@@ -274,34 +286,72 @@ pub(super) fn execute_partitioned_autocomplete(
     }
 
     let is_leading_hn = tokens.len() >= 2 && tokens[0].chars().all(|c| c.is_ascii_digit());
+    let comma_admin = if is_leading_hn {
+        None
+    } else {
+        texspace_text::split_comma_admin_prefix(text)
+    };
     let (probe_prefix, ctx_prefix) = if is_leading_hn {
         crate::autocomplete::split_street_and_context_prefix(&tokens[1..])
+    } else if let Some((ref place_p, ref admin_p)) = comma_admin {
+        (place_p.clone(), Some(admin_p.clone()))
     } else {
         (tokens.join(" "), None)
     };
+    let probe_variants = texspace_text::expand_autocomplete_prefix_variants(&probe_prefix);
 
-    let matched = with_cached_router(router_path, |router| {
-        let mut bm = router.lookup_prefix_shards(&probe_prefix, 64)? & &allowed;
+    let (matched, shard_hints) = with_cached_router(router_path, |router| {
+        let mut bm = RoaringBitmap::new();
+        let mut hints: std::collections::HashMap<u32, u8> = std::collections::HashMap::new();
+        for pv in &probe_variants {
+            let (v_bm, v_hints) = router.lookup_prefix_shards_with_hints(pv, 64)?;
+            bm |= v_bm & &allowed;
+            for (sid, pop) in v_hints {
+                hints
+                    .entry(sid)
+                    .and_modify(|p| {
+                        if pop > *p {
+                            *p = pop;
+                        }
+                    })
+                    .or_insert(pop);
+            }
+        }
         if let Some(ref ctx) = ctx_prefix
             && !ctx.is_empty()
         {
-            let ctx_bm = router.lookup_prefix_shards(ctx, 64)? & &allowed;
+            let (ctx_bm_raw, ctx_hints) = router.lookup_prefix_shards_with_hints(ctx, 64)?;
+            let ctx_bm = ctx_bm_raw & &allowed;
             if !ctx_bm.is_empty() {
                 let inter = &bm & &ctx_bm;
                 if !inter.is_empty() {
                     bm = inter;
+                    for (sid, pop) in ctx_hints {
+                        hints
+                            .entry(sid)
+                            .and_modify(|p| {
+                                if pop > *p {
+                                    *p = pop;
+                                }
+                            })
+                            .or_insert(pop);
+                    }
                 } else if bm.is_empty() {
                     bm = ctx_bm;
                 }
             }
         }
         if bm.is_empty() && tokens.len() >= 2 && !is_leading_hn {
-            bm = router.lookup_prefix_shards(&tokens[0], 32)? & &allowed;
+            let (fb_bm, fb_hints) = router.lookup_prefix_shards_with_hints(&tokens[0], 32)?;
+            bm = fb_bm & &allowed;
+            for (sid, pop) in fb_hints {
+                hints.entry(sid).or_insert(pop);
+            }
         }
         if bm.is_empty() {
             bm = allowed.clone();
         }
-        Ok(bm)
+        Ok((bm, hints))
     })?;
 
     let mut selected: Vec<usize> = matched
@@ -338,8 +388,26 @@ pub(super) fn execute_partitioned_autocomplete(
                     aa.total_cmp(&ba)
                 })
         });
+        selected.truncate(4);
+    } else {
+        // Unfocused global typeahead: rank candidate shards by router admin prominence hints
+        // first, then mild area-adjusted shard scale (`entities / area^0.25`) so both compact
+        // metro shards (`gb_lon`, `us_ny`, `nl_nl`) AND large high-population state/country shards
+        // (`us_tx`, `us_ca`, `au_vic`, `ca_bc`, `br_sp`) rank at the top!
+        let shard_scale = |i: usize| -> f64 {
+            let sd = &shards[i];
+            let area = ((sd.max_lat - sd.min_lat).abs() * (sd.max_lon - sd.min_lon).abs()).max(0.05);
+            (sd.entities as f64) / area.powf(0.25)
+        };
+        selected.sort_unstable_by(|&a, &b| {
+            let ha = shard_hints.get(&(a as u32)).copied().unwrap_or(0);
+            let hb = shard_hints.get(&(b as u32)).copied().unwrap_or(0);
+            hb.cmp(&ha)
+                .then_with(|| shard_scale(b).total_cmp(&shard_scale(a)))
+                .then_with(|| shards[b].entities.cmp(&shards[a].entities))
+        });
+        selected.truncate(20);
     }
-    selected.truncate(4);
 
     let compact_budget = shards.len() > 8;
     let shard_res: Vec<Result<SearchResponse>> = if selected.len() == 1 {

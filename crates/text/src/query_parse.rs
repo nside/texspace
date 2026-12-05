@@ -102,7 +102,8 @@ pub fn enumerate_subsequences_with_paren(
 }
 
 /// Generic facility words/phrases that should not stand alone after a proper name
-/// (e.g. `"Chalk Farm Underground Station"` should not match `"Underground Station"` globally).
+/// (e.g. `"Chalk Farm Underground Station"` should not match `"Underground Station"` globally,
+/// and `"Houston Park, Chicago"` should not match a bare `"PARK"` street 1,500 km away).
 pub fn is_generic_facility_phrase(norm: &str) -> bool {
     matches!(
         norm,
@@ -125,6 +126,41 @@ pub fn is_generic_facility_phrase(norm: &str) -> bool {
             | "station"
             | "underground"
             | "railway"
+            | "park"
+            | "municipal"
+            | "school"
+            | "elementary school"
+            | "middle school"
+            | "high school"
+            | "primary school"
+            | "public school"
+    )
+}
+
+/// Generic civic/school facility prefixes/acronyms that should NEVER stand alone as a
+/// partial AMR when additional proper-name tokens are present in the query (e.g.
+/// `"Ecole élémentaire publique Pierre Loti, Bourg-la-Reine"` must not resolve to an
+/// unrelated POI literally titled `"Ecole Elémentaire"`).
+pub fn is_prefix_generic_facility_phrase(norm: &str) -> bool {
+    matches!(
+        norm,
+        "ecole"
+            | "ecole elementaire"
+            | "ecole maternelle"
+            | "ecole primaire"
+            | "ecole elementaire publique"
+            | "ecole maternelle publique"
+            | "ecole primaire publique"
+            | "elementary school"
+            | "middle school"
+            | "high school"
+            | "primary school"
+            | "public school"
+            | "emef"
+            | "emei"
+            | "ceip"
+            | "centro deportivo"
+            | "centro deportivo municipal"
     )
 }
 
@@ -601,6 +637,22 @@ pub fn street_coemit_aliases(norm: &str) -> Vec<String> {
     expand_slavic_street_variants(norm, &mut out);
     expand_intl_abbrev_street_variants(norm, &mut out);
     expand_highway_and_roadway_variants(norm, &mut out);
+    // Co-emit zero-padded municipal GIS ordinal street alias (`"7th st"` -> `"07th st"`,
+    // `"3rd st"` -> `"03rd st"`) so existing indexes containing SF/GIS zero-padded street
+    // clouds resolve alongside canonical OSM `"7th Street"` polylines!
+    let mut it = norm.split_whitespace();
+    if let (Some(t0), Some(t1), None) = (it.next(), it.next(), it.next()) {
+        if matches!(
+            t0,
+            "1st" | "2nd" | "3rd" | "4th" | "5th" | "6th" | "7th" | "8th" | "9th"
+        ) && matches!(t1, "st" | "ave")
+        {
+            let zp = format!("0{t0} {t1}");
+            if !out.contains(&zp) {
+                out.push(zp);
+            }
+        }
+    }
     out
 }
 
@@ -611,6 +663,25 @@ pub fn street_coemit_aliases(norm: &str) -> Vec<String> {
 /// restricted to known geographic prefixes (`san`, `los`, `el`, ...) to keep Range fetches tight.
 pub fn generate_compound_variants(sub: &Subsequence, exhaustive_word_splits: bool) -> Vec<String> {
     let mut out = decompound_street_variants(&sub.text);
+    // Split unhyphenated 8-digit Brazilian CEPs (`"04637041"` -> `"04637 041"`) and 7-digit
+    // Japanese/Portuguese postcodes (`"1500002"` -> `"150 0002"`, `"2685333"` -> `"2685 333"`).
+    if sub.len == 1 && sub.text.bytes().all(|b| b.is_ascii_digit()) {
+        if sub.text.len() == 8 {
+            let split = format!("{} {}", &sub.text[..5], &sub.text[5..]);
+            if !out.contains(&split) {
+                out.push(split);
+            }
+        } else if sub.text.len() == 7 {
+            for split in [
+                format!("{} {}", &sub.text[..3], &sub.text[3..]),
+                format!("{} {}", &sub.text[..4], &sub.text[4..]),
+            ] {
+                if !out.contains(&split) {
+                    out.push(split);
+                }
+            }
+        }
+    }
     if sub.len >= 2 {
         for alias in street_coemit_aliases(&sub.text) {
             if !out.contains(&alias) {
@@ -1076,8 +1147,11 @@ pub fn extract_query_postcodes(tokens: &[String], unit_mask: u64) -> Vec<String>
         let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
 
         if all_digits {
-            if (5..=6).contains(&len) && (idx > 0 || tokens.len() <= 2) {
+            if (5..=8).contains(&len) && (idx > 0 || tokens.len() <= 2) {
                 push_unique(tok.clone());
+                if len == 8 {
+                    push_unique(format!("{}-{}", &tok[..5], &tok[5..]));
+                }
             } else if len == 4 && !is_zip_plus4_extension(tokens, idx) {
                 let is_trailing = idx + 1 == tokens.len();
                 let next_is_nl_letters = tokens
@@ -1332,6 +1406,9 @@ pub fn should_skip_attr_span(
         return true;
     }
     if start > 0 && is_generic_facility_phrase(raw_norm) {
+        return true;
+    }
+    if len < tokens.len() && is_prefix_generic_facility_phrase(raw_norm) {
         return true;
     }
     if len == 1 {

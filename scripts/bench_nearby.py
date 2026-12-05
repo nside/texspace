@@ -235,6 +235,34 @@ def run_ext_nearby(
                         "lat": float(coords[1]),
                         "lon": float(coords[0]),
                     })
+        elif provider == "here":
+            hkey = os.environ.get("HERE_API_KEY") or ""
+            url = (
+                "https://discover.search.hereapi.com/v1/discover?"
+                + urllib.parse.urlencode({
+                    "q": cat,
+                    "in": f"circle:{lat:.6f},{lon:.6f};r={int(rad_m)}",
+                    "limit": str(limit),
+                    "apiKey": hkey,
+                })
+            )
+            req = urllib.request.Request(url, headers={"User-Agent": "texspace-bench/0.7"})
+            t0 = time.perf_counter()
+            with urllib.request.urlopen(req, timeout=15) as r:
+                d = json.loads(r.read())
+            ms = (time.perf_counter() - t0) * 1000.0
+            for item in d.get("items", [])[:limit]:
+                pos = item.get("position") or {}
+                addr = item.get("address") or {}
+                cats = " ".join(c.get("name", "") for c in (item.get("categories") or []))
+                if "lat" in pos and "lng" in pos:
+                    results.append({
+                        "name": item.get("title", ""),
+                        "label": addr.get("label") or item.get("title", ""),
+                        "layer": cats or item.get("resultType", "poi"),
+                        "lat": float(pos["lat"]),
+                        "lon": float(pos["lng"]),
+                    })
         cache.put(provider, key, results, ms)
     except Exception as e:
         print(f"  [nearby:{provider}] error on {case['id']}: {e}", file=sys.stderr, flush=True)
@@ -806,7 +834,7 @@ def main() -> None:
         t_sc = score_case(c, t_resp, pools, "txg_v2")
         results_by_engine["txg_v2"].append((c, t_sc, t_ms))
 
-    ext_delays = {"arcgis": 0.2, "pelias": 0.2, "mapbox": 0.05, "photon": 1.1}
+    ext_delays = {"arcgis": 0.2, "pelias": 0.2, "mapbox": 0.05, "photon": 1.1, "here": 0.22}
     if comp_list:
         def _run_comp(prov: str):
             last = [0.0]

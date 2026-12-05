@@ -1,4 +1,4 @@
-# Relational & Nearby Search Benchmark (sqlite, txg_v2, arcgis, pelias, mapbox + `TXGO`)
+# Relational & Nearby Search Benchmark (sqlite, txg_v2, arcgis, here, mapbox, pelias + `TXGO`)
 
 - **Cases:** 18 planet queries (`limit=15`) backed by independent TfL, Madrid, Brisbane, and Chicago registries + 8 private `TXGO` overlay queries
 - **Fairness note:** `sqlite` and `txg_v2` parse natural-language relational & directional queries end-to-end (`"stations within 2km north of 10 Downing Street, London"`), resolving the anchor themselves. External engines lack native NL relational/directional syntax, so they are given the exact ground-truth `(anchor_lat, anchor_lon)` + category/radius directly.
@@ -7,22 +7,24 @@
 
 | Engine | Queries | Anchor Pass | Radius Invariant | Category Precision | Third-Party Recall@15 | Centroid-Polluted Cases | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **sqlite** | 18 | 100.0% (12/12) | 100.0% (267/267) | 93.3% (249/267) | 39.2% (80/204) | 0/18 | 22.1 |
-| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 89.3% (241/270) | 27.0% (55/204) | 0/18 | 75.1 |
+| **sqlite** | 18 | 100.0% (12/12) | 100.0% (267/267) | 93.3% (249/267) | 39.2% (80/204) | 0/18 | 23.5 |
+| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 89.3% (241/270) | 27.0% (55/204) | 0/18 | 66.8 |
 | **arcgis** | 18 | given GT | 100.0% (270/270) | 100.0% (270/270) | 24.5% (50/204) | 0/18 | 942.1 |
-| **pelias** | 18 | given GT | 84.3% (188/223) | 100.0% (223/223) | 33.3% (68/204) | 0/18 | 285.8 |
+| **here** | 18 | given GT | 100.0% (242/242) | 98.8% (239/242) | 27.9% (57/204) | 3/18 | 191.6 |
 | **mapbox** | 18 | given GT | 95.8% (23/24) | 100.0% (24/24) | 2.9% (6/204) | 0/18 | 88.0 |
+| **pelias** | 18 | given GT | 84.3% (188/223) | 100.0% (223/223) | 33.3% (68/204) | 0/18 | 285.8 |
 
 - **sqlite Directional Cone Invariant (within ±55° of cardinal bearing):** **100.0%** (27/27 hits across 2 queries)
 - **txg_v2 Directional Cone Invariant (within ±55° of cardinal bearing):** **100.0%** (30/30 hits across 2 queries)
 - **arcgis Directional Cone Invariant (within ±55° of cardinal bearing):** **40.0%** (12/30 hits across 2 queries) *(no native directional cone)*
-- **pelias Directional Cone Invariant (within ±55° of cardinal bearing):** **47.4%** (9/19 hits across 2 queries) *(no native directional cone)*
+- **here Directional Cone Invariant (within ±55° of cardinal bearing):** **23.3%** (7/30 hits across 2 queries) *(no native directional cone)*
 - **mapbox Directional Cone Invariant (within ±55° of cardinal bearing):** **0.0%** (0/3 hits across 2 queries) *(no native directional cone)*
+- **pelias Directional Cone Invariant (within ±55° of cardinal bearing):** **47.4%** (9/19 hits across 2 queries) *(no native directional cone)*
 
 ## Private `TXGO` Overlay Nearby Fusion
 
 - **Recall:** **97.5%** (39/40 expected sites across 8 hub×category queries)
-- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `20.5 ms`
+- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `21.0 ms`
 
 ## Per-Case Breakdown
 

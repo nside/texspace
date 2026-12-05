@@ -384,11 +384,11 @@ pub(super) fn stage_plan_interps(
                             let start = *first_block as usize;
                             let end = (start + *block_count as usize).min(root.post_blocks.len());
                             let max_chunks = if row.entity_count <= 500 {
-                                6
+                                10
                             } else if row.entity_count <= 4_000 {
-                                4
+                                6
                             } else {
-                                2
+                                3
                             };
                             let mut scan_ranges = |ranges: &[(u64, u64)],
                                                    chunk_cap: usize,
@@ -460,9 +460,9 @@ pub(super) fn stage_plan_interps(
                     }
                 }
                 let hid_cap = if has_narrow_amr && row.entity_count > 200 {
-                    24
+                    48
                 } else {
-                    40
+                    64
                 };
                 let vec_hids: Vec<u32> = hids_ord.into_iter().take(hid_cap).collect();
                 for &hid in &vec_hids {

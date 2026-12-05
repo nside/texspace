@@ -166,8 +166,11 @@ fn dfs(
 
         let new_mask = covered_mask | amr.subseq.mask;
 
-        // RemoveIncompatibleAMRs: drop any AMR that either overlaps query tokens (1-cycle bitmask)
-        // OR whose footprint does not overlap `new_focus` (galloping S2 overlap).
+        let cur_attr_id = amr.attr.attr_id;
+        // RemoveIncompatibleAMRs: drop any AMR that overlaps query tokens (1-cycle bitmask),
+        // repeats the exact same geographic attribute ID (prevents web-scraped duplicates like
+        // `"Dublin ... Dublin ... Dublin"` from double-counting coverage), OR whose footprint
+        // does not overlap `new_focus` (galloping S2 overlap).
         let new_unincorporated: Vec<usize> = if next_partial.len() >= ctx.config.max_depth {
             Vec::new()
         } else {
@@ -179,7 +182,7 @@ fn dfs(
                         return false;
                     }
                     let other = &ctx.amrs[other_idx];
-                    if (other.subseq.mask & new_mask) != 0 {
+                    if other.attr.attr_id == cur_attr_id || (other.subseq.mask & new_mask) != 0 {
                         return false;
                     }
                     other.attr.footprint.overlaps(&new_focus)
