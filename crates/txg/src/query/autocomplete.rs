@@ -492,10 +492,7 @@ pub fn step_autocomplete(
         });
         matching_attrs.truncate(16);
 
-        let macros = if root.version >= 3
-            && !root.admin_names_block.is_empty()
-            && leading_hn.is_some()
-        {
+        let macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
             cache
                 .get_shard_admin_names(
                     &shard_path,
@@ -503,22 +500,6 @@ pub fn step_autocomplete(
                     root.admin_names_block,
                     &mut missing,
                 )?
-                .map(|entries| {
-                    std::sync::Arc::new(
-                        entries
-                            .iter()
-                            .map(|an| TxgAdmin {
-                                s2_cell: 0,
-                                layer: an.layer,
-                                pop_q8: an.pop_q8,
-                                lat: 0.0,
-                                lon: 0.0,
-                                name: an.name.clone(),
-                                geometry: None,
-                            })
-                            .collect(),
-                    )
-                })
                 .unwrap_or_default()
         } else {
             cache
@@ -964,8 +945,12 @@ pub fn step_autocomplete(
                         continue;
                     }
                 }
-                let loc_pop =
-                    enclosing_locality_pop(&s2.macros, locals, comps.locality.as_deref());
+                let loc_pop = enclosing_locality_pop(
+                    &s2.macros,
+                    locals,
+                    e.parent_admins[3],
+                    comps.locality.as_deref(),
+                );
                 let loc_boost = if focus_pt.is_none() {
                     loc_pop * 2.6
                 } else {
@@ -1019,8 +1004,12 @@ pub fn step_autocomplete(
                 let en = normalize_attribute(&e.name);
                 let completeness =
                     (street_prefix.len() as f64 / en.len().max(1) as f64).min(1.0);
-                let loc_pop =
-                    enclosing_locality_pop(&s2.macros, locals, comps.locality.as_deref());
+                let loc_pop = enclosing_locality_pop(
+                    &s2.macros,
+                    locals,
+                    e.parent_admins[3],
+                    comps.locality.as_deref(),
+                );
                 let loc_boost = if focus_pt.is_none() {
                     loc_pop * 1.4
                 } else {
@@ -1081,14 +1070,19 @@ fn shard_prominence(sd: &ShardCatalogEntry) -> f64 {
 fn enclosing_locality_pop(
     macros: &[TxgAdmin],
     locals: &[TxgAdmin],
+    parent_loc_idx: u32,
     locality: Option<&str>,
 ) -> f64 {
+    if parent_loc_idx != NO_ADMIN {
+        if let Some(a) = macros.get(parent_loc_idx as usize) {
+            return a.popularity();
+        }
+    }
     let Some(loc) = locality else {
         return 0.0;
     };
     locals
         .iter()
-        .chain(macros.iter())
         .filter(|a| a.layer == LAYER_LOCALITY && a.name.eq_ignore_ascii_case(loc))
         .map(|a| a.popularity())
         .fold(0.0f64, f64::max)
@@ -1096,13 +1090,20 @@ fn enclosing_locality_pop(
 
 fn dedupe_txg_hits(results: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
     let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
+    let mut deduped_norms: Vec<String> = Vec::with_capacity(limit);
     for cand in results {
-        let is_dup = deduped.iter().any(|e| {
-            e.label.eq_ignore_ascii_case(&cand.label)
-                && haversine_meters(e.lat, e.lon, cand.lat, cand.lon) < 250.0
+        let cand_norm = normalize_attribute(&cand.name);
+        let is_dup = deduped.iter().zip(deduped_norms.iter()).any(|(e, e_norm)| {
+            let d = haversine_meters(e.lat, e.lon, cand.lat, cand.lon);
+            (d < 250.0 && e.label.eq_ignore_ascii_case(&cand.label))
+                || (d < 300.0
+                    && !cand_norm.is_empty()
+                    && (e_norm == &cand_norm
+                        || strsim::jaro_winkler(e_norm, &cand_norm) >= 0.85))
         });
         if !is_dup {
             deduped.push(cand);
+            deduped_norms.push(cand_norm);
             if deduped.len() >= limit {
                 break;
             }

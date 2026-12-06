@@ -97,22 +97,6 @@ pub(super) fn stage_load_attrs_and_macros(
         {
             cache
                 .get_shard_admin_names(sp, root.compression, root.admin_names_block, missing)?
-                .map(|entries| {
-                    std::sync::Arc::new(
-                        entries
-                            .iter()
-                            .map(|an| TxgAdmin {
-                                s2_cell: 0,
-                                layer: an.layer,
-                                pop_q8: an.pop_q8,
-                                lat: 0.0,
-                                lon: 0.0,
-                                name: an.name.clone(),
-                                geometry: None,
-                            })
-                            .collect(),
-                    )
-                })
                 .unwrap_or_default()
         } else {
             cache
@@ -1489,7 +1473,7 @@ fn find_rescued_streets(
         }
         best
     };
-    let Some((_top_interp, top_mask, top_anchor_pt)) =
+    let Some((top_interp, top_mask, top_anchor_pt)) =
         select_container(true).or_else(|| select_container(false))
     else {
         return Vec::new();
@@ -1503,7 +1487,19 @@ fn find_rescued_streets(
         return Vec::new();
     };
 
-    let blocked = top_mask | unit_mask | global_query_zip_mask;
+    let mut container_blocked = unit_mask | global_query_zip_mask;
+    for &ai in &top_interp.amr_indices {
+        let m = amrs[ai].mask;
+        if (m & top_mask) == 0 {
+            continue;
+        }
+        let is_container_amr = (m & global_query_zip_mask) != 0
+            || !attr_has_street_suffix(&amrs[ai].row.norm);
+        if is_container_amr {
+            container_blocked |= m;
+        }
+    }
+    let blocked = container_blocked;
     let mut after = Vec::new();
     let mut after_mask = 0u64;
     for j in (*hn_i + 1)..tokens.len().min(*hn_i + 8) {

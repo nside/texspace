@@ -418,7 +418,6 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
                     "emergency center",
                     "infirmary",
                     "urgent care",
-                    "health",
                 ] {
                     add(syn);
                 }
@@ -429,10 +428,7 @@ fn expand_filter_terms(filter: &str) -> Vec<String> {
                     "playground",
                     "garden",
                     "gardens",
-                    "plaza",
-                    "square",
                     "reserve",
-                    "green",
                     "arboretum",
                 ] {
                     add(syn);
@@ -759,22 +755,6 @@ pub fn step_nearby(
             let macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
                 cache
                     .get_shard_admin_names(sp, root.compression, root.admin_names_block, &mut missing)?
-                    .map(|entries| {
-                        std::sync::Arc::new(
-                            entries
-                                .iter()
-                                .map(|an| crate::format::TxgAdmin {
-                                    s2_cell: 0,
-                                    layer: an.layer,
-                                    pop_q8: an.pop_q8,
-                                    lat: 0.0,
-                                    lon: 0.0,
-                                    name: an.name.clone(),
-                                    geometry: None,
-                                })
-                                .collect(),
-                        )
-                    })
                     .unwrap_or_default()
             } else {
                 cache

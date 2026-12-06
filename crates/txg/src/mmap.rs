@@ -24,7 +24,7 @@ use crate::query::{
     step_verify,
 };
 use crate::tz::{TxgTimezoneResponse, step_timezone};
-use crate::v3::{AdminNameEntry, RgeoTile};
+use crate::v3::RgeoTile;
 
 /// Process-wide `mmap` `RangeSource`: opens & maps each `.txg` file ONCE across all threads
 /// (`<= 129` FDs total globally, zero per-query `File::open`/`fstat`/`seek` syscalls!).
@@ -145,7 +145,7 @@ pub(crate) enum SharedDecodedBlock {
     ShardEnt(Arc<Vec<TxgEntity>>),
     ShardAddr(Arc<Vec<TxgAddr>>),
     ShardAdmin(Arc<Vec<TxgAdmin>>),
-    ShardAdminNames(Arc<Vec<AdminNameEntry>>),
+    ShardAdminNames(Arc<Vec<TxgAdmin>>),
     ShardRgeo(Arc<RgeoTile>),
 }
 

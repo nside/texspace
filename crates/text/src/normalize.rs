@@ -5,6 +5,9 @@ use unicode_normalization::UnicodeNormalization;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn nfkc_chars(input: &str) -> Vec<char> {
+    if input.is_ascii() {
+        return input.chars().collect();
+    }
     input.nfkc().collect()
 }
 

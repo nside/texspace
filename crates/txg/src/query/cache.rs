@@ -62,6 +62,28 @@ impl BlockKey {
 type PostPairs = Vec<(u64, u32)>;
 type PostPageLists = Vec<PostPairs>;
 
+/// O(1) normalized-name lookup index built lazily once per decoded macro admin table
+/// so bare place queries never O(N)-scan 100k+ macro rows with per-row NFKC normalization.
+pub(super) struct MacroAdminIndex {
+    pub(super) exact: HashMap<String, Vec<usize>>,
+    pub(super) high_pop: Vec<(usize, String)>,
+}
+
+fn admin_names_to_macros(entries: Vec<AdminNameEntry>) -> Vec<TxgAdmin> {
+    entries
+        .into_iter()
+        .map(|an| TxgAdmin {
+            s2_cell: 0,
+            layer: an.layer,
+            pop_q8: an.pop_q8,
+            lat: 0.0,
+            lon: 0.0,
+            name: an.name,
+            geometry: None,
+        })
+        .collect()
+}
+
 /// Session-scoped immutable range & zero-clone `Arc<T>` decoded-block cache with bounded eviction.
 pub struct TxgCache {
     #[cfg(not(target_arch = "wasm32"))]
@@ -77,7 +99,8 @@ pub struct TxgCache {
     shard_ent_blocks: HashMap<BlockKey, (u64, Arc<Vec<TxgEntity>>)>,
     shard_addr_blocks: HashMap<BlockKey, (u64, Arc<Vec<TxgAddr>>)>,
     shard_admin_blocks: HashMap<BlockKey, Arc<Vec<TxgAdmin>>>,
-    shard_admin_names: HashMap<BlockKey, Arc<Vec<AdminNameEntry>>>,
+    shard_admin_names: HashMap<BlockKey, Arc<Vec<TxgAdmin>>>,
+    shard_macro_indices: HashMap<usize, Arc<MacroAdminIndex>>,
     shard_rgeo_tiles: HashMap<BlockKey, (u64, Arc<RgeoTile>)>,
     tz_roots: HashMap<String, Arc<TzRoot>>,
     tz_polys: HashMap<BlockKey, (u64, Arc<geo::Polygon<f64>>)>,
@@ -131,6 +154,7 @@ impl TxgCache {
             shard_addr_blocks: HashMap::new(),
             shard_admin_blocks: HashMap::new(),
             shard_admin_names: HashMap::new(),
+            shard_macro_indices: HashMap::new(),
             shard_rgeo_tiles: HashMap::new(),
             tz_roots: HashMap::new(),
             tz_polys: HashMap::new(),
@@ -519,7 +543,7 @@ impl TxgCache {
                             offset: an.offset,
                             len: an.comp_len,
                         };
-                        let arc = Arc::new(entries);
+                        let arc = Arc::new(admin_names_to_macros(entries));
                         #[cfg(not(target_arch = "wasm32"))]
                         if let Some(ref sh) = self.shared {
                             sh.put_block(key.to_shared(), SharedDecodedBlock::ShardAdminNames(Arc::clone(&arc)));
@@ -981,15 +1005,15 @@ impl TxgCache {
         Ok(Some(rows))
     }
 
-    /// TXS3 compact `ADMIN_NAMES` block (loaded inside the `0..64 KiB` shard boot window,
-    /// avoiding 207–623 KiB `ADMIN_MACRO` fetches during forward search!).
+    /// TXS3 compact `ADMIN_NAMES` block cached directly as `Arc<Vec<TxgAdmin>>` (zero per-query
+    /// string cloning across search, reverse, autocomplete, and nearby!).
     pub(super) fn get_shard_admin_names(
         &mut self,
         path: &str,
         comp: Compression,
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
-    ) -> Result<Option<Arc<Vec<AdminNameEntry>>>> {
+    ) -> Result<Option<Arc<Vec<TxgAdmin>>>> {
         if bref.is_empty() {
             return Ok(Some(Arc::new(Vec::new())));
         }
@@ -1016,7 +1040,7 @@ impl TxgCache {
             return Ok(None);
         };
         let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(decode_admin_names_block(&raw)?);
+        let rows = Arc::new(admin_names_to_macros(decode_admin_names_block(&raw)?));
         self.raw_ranges.remove(&key);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ref sh) = self.shared {
@@ -1027,6 +1051,32 @@ impl TxgCache {
         }
         self.shard_admin_names.insert(key, Arc::clone(&rows));
         Ok(Some(rows))
+    }
+
+    /// Lazily build and cache an O(1) normalized-name index for a decoded `Arc<Vec<TxgAdmin>>`.
+    pub(super) fn get_or_build_macro_index(
+        &mut self,
+        macros: &Arc<Vec<TxgAdmin>>,
+    ) -> Arc<MacroAdminIndex> {
+        let ptr_key = Arc::as_ptr(macros) as usize;
+        if let Some(idx) = self.shard_macro_indices.get(&ptr_key) {
+            return Arc::clone(idx);
+        }
+        let mut exact: HashMap<String, Vec<usize>> = HashMap::with_capacity(macros.len());
+        let mut high_pop: Vec<(usize, String)> = Vec::new();
+        for (i, a) in macros.iter().enumerate() {
+            let norm = texspace_text::normalize_attribute(&a.name);
+            if norm.is_empty() {
+                continue;
+            }
+            if a.popularity() >= 0.72 {
+                high_pop.push((i, norm.clone()));
+            }
+            exact.entry(norm).or_default().push(i);
+        }
+        let idx = Arc::new(MacroAdminIndex { exact, high_pop });
+        self.shard_macro_indices.insert(ptr_key, Arc::clone(&idx));
+        idx
     }
 
     /// TXS3 Hilbert `RGEO` spatial reverse tile fetcher.

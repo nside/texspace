@@ -344,19 +344,82 @@ pub(super) fn layer_specificity_weight(layer: u8) -> f64 {
     }
 }
 
+fn component_richness(c: &Option<TxgComponents>) -> u8 {
+    let Some(c) = c else {
+        return 0;
+    };
+    (c.country.is_some() as u8)
+        + (c.region.is_some() as u8) * 2
+        + (c.locality.is_some() as u8) * 2
+        + (c.postcode.is_some() as u8)
+        + (c.neighbourhood.is_some() as u8)
+}
+
 pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
-    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+    candidates.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| component_richness(&b.components).cmp(&component_richness(&a.components)))
+    });
     let mut results: Vec<TxgHit> = Vec::with_capacity(limit);
     for c in candidates {
-        let dup = results.iter().any(|e| {
+        if let Some(existing) = results.iter_mut().find(|e| {
             e.name.eq_ignore_ascii_case(&c.name)
                 && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
-        });
-        if !dup {
-            results.push(c);
-            if results.len() >= limit {
-                break;
+        }) {
+            // Merge richer admin hierarchy from overlapping border shards (e.g. `us_ny` supplying
+            // `region = New York` when `us_nj` tied on score, or `fr_idf` over `fr_north`).
+            if let (Some(ec), Some(cc)) = (existing.components.as_mut(), c.components.as_ref()) {
+                let mut changed = false;
+                if (existing.score - c.score).abs() <= 0.05
+                    && component_richness(&c.components) > component_richness(&Some(ec.clone()))
+                {
+                    *ec = cc.clone();
+                    existing.shard_id = c.shard_id.clone();
+                    changed = true;
+                } else {
+                    if ec.country.is_none() && cc.country.is_some() {
+                        ec.country = cc.country.clone();
+                        changed = true;
+                    }
+                    if ec.region.is_none() && cc.region.is_some() {
+                        ec.region = cc.region.clone();
+                        changed = true;
+                    }
+                    if ec.county.is_none() && cc.county.is_some() {
+                        ec.county = cc.county.clone();
+                        changed = true;
+                    }
+                    if ec.locality.is_none() && cc.locality.is_some() {
+                        ec.locality = cc.locality.clone();
+                        changed = true;
+                    }
+                    if ec.neighbourhood.is_none() && cc.neighbourhood.is_some() {
+                        ec.neighbourhood = cc.neighbourhood.clone();
+                        changed = true;
+                    }
+                    if ec.postcode.is_none() && cc.postcode.is_some() {
+                        ec.postcode = cc.postcode.clone();
+                        changed = true;
+                    }
+                }
+                if changed {
+                    if existing.postcode.is_none() && ec.postcode.is_some() {
+                        existing.postcode = ec.postcode.clone();
+                    }
+                    existing.label = super::admin::format_address_label(&existing.name, ec);
+                }
             }
+            if existing.bbox.is_none() && c.bbox.is_some() {
+                existing.bbox = c.bbox;
+            }
+            if existing.geometry.is_none() && c.geometry.is_some() {
+                existing.geometry = c.geometry;
+            }
+            continue;
+        }
+        if results.len() < limit {
+            results.push(c);
         }
     }
     results

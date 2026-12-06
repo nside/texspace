@@ -124,11 +124,69 @@ fn pick_neighbourhood(locals: &[TxgAdmin], lat: f64, lon: f64, has_locality: boo
     best.map(|(_, _, nb)| nb.name.clone())
 }
 
-/// Fill any missing component slots from matched admin entities (never overrides precomputed parents).
+pub(super) fn is_lga_council_name(raw: &str) -> bool {
+    let low = raw.trim().to_ascii_lowercase();
+    low.starts_with("city of ")
+        || low.starts_with("town of ")
+        || low.starts_with("shire of ")
+        || low.starts_with("municipality of ")
+        || low.starts_with("london borough of ")
+        || low.starts_with("royal borough of ")
+        || low.ends_with(" council")
+        || low.ends_with(" shire")
+}
+
+pub(super) fn strip_lga_wrapper(norm: &str) -> &str {
+    for pfx in [
+        "city of ",
+        "town of ",
+        "shire of ",
+        "municipality of ",
+        "london borough of ",
+        "royal borough of ",
+    ] {
+        if let Some(rest) = norm.strip_prefix(pfx) {
+            return rest.trim();
+        }
+    }
+    for suf in [
+        " city council",
+        " shire council",
+        " regional council",
+        " council",
+    ] {
+        if let Some(rest) = norm.strip_suffix(suf) {
+            return rest.trim();
+        }
+    }
+    norm
+}
+
+/// Fill missing component slots from matched admin entities, and promote a matched major metro
+/// (`London`, `東京都`, `Brisbane`) over an LGA wrapper or small sub-locality (`Camden Town`, `渋谷区`).
 pub(super) fn enrich_components_from_matched(comps: &mut TxgComponents, matched: &[&TxgEntity]) {
     for e in matched {
         match e.layer {
-            LAYER_LOCALITY if comps.locality.is_none() => comps.locality = Some(e.name.clone()),
+            LAYER_LOCALITY => {
+                if comps.locality.is_none() {
+                    comps.locality = Some(e.name.clone());
+                } else if let Some(ref cur_loc) = comps.locality {
+                    let cur_norm = normalize_attribute(cur_loc);
+                    let e_norm = normalize_attribute(&e.name);
+                    if !e_norm.is_empty() && cur_norm != e_norm {
+                        let cur_is_lga = is_lga_council_name(cur_loc);
+                        let e_is_lga = is_lga_council_name(&e.name);
+                        let promote_metro = (!e_is_lga && cur_is_lga)
+                            || (!e_is_lga && e.popularity() >= 0.72);
+                        if promote_metro {
+                            if comps.neighbourhood.is_none() && !cur_is_lga {
+                                comps.neighbourhood = Some(cur_loc.clone());
+                            }
+                            comps.locality = Some(e.name.clone());
+                        }
+                    }
+                }
+            }
             LAYER_POSTALCODE if comps.postcode.is_none() => comps.postcode = Some(e.name.clone()),
             LAYER_REGION if comps.region.is_none() => comps.region = Some(e.name.clone()),
             LAYER_COUNTRY if comps.country.is_none() => comps.country = Some(e.name.clone()),
@@ -139,20 +197,46 @@ pub(super) fn enrich_components_from_matched(comps: &mut TxgComponents, matched:
 
 pub(super) fn format_address_label(base: &str, c: &TxgComponents) -> String {
     let mut parts = vec![base.to_string()];
-    let base_l = base.to_lowercase();
-    for val in [
-        c.locality.as_ref(),
-        c.postcode.as_ref(),
-        c.region.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let vl = val.to_lowercase();
-        if !vl.is_empty()
-            && vl != base_l
-            && !parts.iter().any(|p| p.to_lowercase() == vl)
-        {
+    let contains_equiv = |list: &[String], val: &str| -> bool {
+        let vn = normalize_attribute(val);
+        if vn.is_empty() {
+            return true;
+        }
+        let sv = strip_lga_wrapper(&vn);
+        list.iter().any(|p| {
+            if p.eq_ignore_ascii_case(val) {
+                return true;
+            }
+            let pn = normalize_attribute(p);
+            pn == vn || (!sv.is_empty() && (pn == sv || strip_lga_wrapper(&pn) == sv))
+        })
+    };
+    // Prefer true suburb/neighbourhood over regional LGA wrappers (`City of Brisbane`, `City of Westminster`).
+    let loc_is_lga = c.locality.as_deref().is_some_and(is_lga_council_name);
+    let primary_loc: Option<&String> = match (c.locality.as_ref(), c.neighbourhood.as_ref()) {
+        (Some(_), Some(nb)) if loc_is_lga => Some(nb),
+        (Some(loc), _) => Some(loc),
+        (None, Some(nb)) => Some(nb),
+        (None, None) => c.county.as_ref(),
+    };
+    let mut seq: Vec<Option<&String>> = vec![primary_loc];
+    // Preserve sub-locality/neighbourhood alongside a promoted metro (e.g. `Camden Town, London`)
+    // or fallback county when locality was LGA-wrapped.
+    if let (Some(loc), Some(nb)) = (c.locality.as_ref(), c.neighbourhood.as_ref()) {
+        if loc_is_lga {
+            seq.push(Some(loc));
+        } else if !contains_equiv(&parts, nb) {
+            // Keep sub-locality right before metro only when locality != neighbourhood.
+            seq.insert(0, Some(nb));
+        }
+    }
+    seq.push(c.postcode.as_ref());
+    seq.push(c.region.as_ref());
+    if c.region.is_none() {
+        seq.push(c.country.as_ref());
+    }
+    for val in seq.into_iter().flatten() {
+        if !contains_equiv(&parts, val) {
             parts.push(val.clone());
         }
     }
@@ -272,39 +356,59 @@ pub(super) fn find_admin_bounds(
         LAYER_MACROHOOD | LAYER_NEIGHBOURHOOD | LAYER_POSTALCODE => locals,
         _ => return (None, None),
     };
-    let p_norm = normalize_attribute(&primary.name);
-    // Fast-path: check precomputed parent slot for macro admins (`country..=locality`).
+    if pool.is_empty() {
+        return (None, None);
+    }
+    // Fast-path: check precomputed parent slot for macro admins (`country..=locality`) before any scan.
+    let mut p_norm_cache: Option<String> = None;
     if (primary.layer as usize) < 4 {
         let idx = primary.parent_admins[primary.layer as usize];
         if idx != NO_ADMIN {
             if let Some(a) = macros.get(idx as usize) {
-                if a.layer == primary.layer && normalize_attribute(&a.name) == p_norm {
+                if a.layer == primary.layer {
                     if let Some(g) = a.geometry.as_ref() {
-                        let bb = admin_geom_bbox(g);
-                        let gj = geometry_to_compact_geojson(g, 16);
-                        if bb.is_some() || gj.is_some() {
-                            return (bb, gj);
+                        let p_norm = p_norm_cache
+                            .get_or_insert_with(|| normalize_attribute(&primary.name))
+                            .as_str();
+                        if normalize_attribute(&a.name) == p_norm {
+                            let bb = admin_geom_bbox(g);
+                            let gj = geometry_to_compact_geojson(g, 16);
+                            if bb.is_some() || gj.is_some() {
+                                return (bb, gj);
+                            }
                         }
                     }
                 }
             }
         }
     }
-    pool.iter()
-        .filter(|a| a.layer == primary.layer && normalize_attribute(&a.name) == p_norm)
-        .filter_map(|a| {
-            let g = a.geometry.as_ref()?;
-            let bb = admin_geom_bbox(g);
-            let gj = geometry_to_compact_geojson(g, 16);
-            if bb.is_none() && gj.is_none() {
-                return None;
-            }
-            let d = haversine_meters(primary.lat, primary.lon, a.lat, a.lon);
-            Some((d, bb, gj))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, bb, gj)| (bb, gj))
-        .unwrap_or((None, None))
+    // Check `a.geometry.is_some()` BEFORE calling `normalize_attribute(&a.name)` so `ADMIN_NAMES`
+    // tables (where all geometries are `None`) finish in microseconds with zero NFKC allocations!
+    let mut best: Option<(f64, Option<[f64; 4]>, Option<serde_json::Value>)> = None;
+    for a in pool {
+        if a.layer != primary.layer {
+            continue;
+        }
+        let Some(g) = a.geometry.as_ref() else {
+            continue;
+        };
+        let p_norm = p_norm_cache
+            .get_or_insert_with(|| normalize_attribute(&primary.name))
+            .as_str();
+        if normalize_attribute(&a.name) != p_norm {
+            continue;
+        }
+        let bb = admin_geom_bbox(g);
+        let gj = geometry_to_compact_geojson(g, 16);
+        if bb.is_none() && gj.is_none() {
+            continue;
+        }
+        let d = haversine_meters(primary.lat, primary.lon, a.lat, a.lon);
+        if best.as_ref().is_none_or(|b| d < b.0) {
+            best = Some((d, bb, gj));
+        }
+    }
+    best.map(|(_, bb, gj)| (bb, gj)).unwrap_or((None, None))
 }
 
 pub(super) fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {

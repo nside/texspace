@@ -1989,6 +1989,94 @@ pub fn score_focus_entity_match(
             )
     };
 
+    // General non-prefix structural civic/title abbreviations (only applied when anchored by a
+    // distinctive content token so bare abbreviations never trigger false matches).
+    let is_civic_abbrev = |a: &str, b: &str| -> bool {
+        let pair = |x: &str, y: &str| -> bool {
+            matches!(
+                (x, y),
+                ("ctr", "center" | "centre")
+                    | ("stn", "station")
+                    | ("intl", "international")
+                    | ("univ", "university")
+                    | ("hosp", "hospital")
+                    | ("dr", "doctor" | "doutor" | "docteur")
+                    | ("prof", "professor" | "professora" | "professeur")
+                    | ("profa", "professora")
+                    | ("mt", "mount")
+                    | ("ft", "fort")
+                    | ("pt", "point" | "port")
+                    | ("pk", "park")
+                    | ("sq", "square")
+                    | ("bldg", "building")
+                    | ("dept", "department")
+                    | ("natl", "national")
+                    | ("meml", "memorial")
+                    | ("st", "saint" | "sankt" | "santa" | "santo")
+            )
+        };
+        pair(a, b) || pair(b, a)
+    };
+
+    // Bounded Damerau-Levenshtein guard paired with Jaro-Winkler so shared-prefix unrelated words
+    // (e.g. `"alderwood"` vs `"allwood"`, `"silverwood"` vs `"silverton"`) never pass as typos,
+    // while truncated compound stems (`"hauptstr"` <-> `"hauptstrasse"`) still match cleanly.
+    let fuzzy_tok_sim = |qt: &str, ct: &str| -> Option<f64> {
+        if qt.len() < 4 || ct.len() < 4 {
+            return None;
+        }
+        let min_len = qt.len().min(ct.len());
+        let len_diff = qt.len().abs_diff(ct.len());
+        let s = strsim::jaro_winkler(qt, ct);
+        // Exact compound stem truncation (e.g. `"hauptstr"` -> `"hauptstrasse"`): requires one
+        // token to be an exact prefix of the other (`len >= 6`, tail `<= 5`), never unrelated suffixes.
+        if min_len >= 6
+            && len_diff <= 5
+            && s >= 0.90
+            && (ct.starts_with(qt) || qt.starts_with(ct))
+        {
+            return Some(s);
+        }
+        let max_edits = if min_len <= 5 {
+            1
+        } else if min_len <= 10 {
+            2
+        } else {
+            3
+        };
+        if len_diff > max_edits {
+            return None;
+        }
+        let ed = strsim::damerau_levenshtein(qt, ct);
+        if ed > max_edits {
+            return None;
+        }
+        if s >= 0.86 {
+            Some(s)
+        } else if s >= 0.82 && crate::phonetic_match(qt, ct) {
+            Some(0.86)
+        } else {
+            None
+        }
+    };
+
+    // Detect explicit conflicting street-type affixes (`Crescent` vs `Drive`, `Blvd` vs `St`).
+    let q_street_affixes: Vec<&str> = query_toks
+        .iter()
+        .map(String::as_str)
+        .filter(|t| is_bare_street_affix(t))
+        .collect();
+    let c_street_affixes: Vec<&str> = cand_toks
+        .iter()
+        .copied()
+        .filter(|t| is_bare_street_affix(t))
+        .collect();
+    let conflicting_street_affix = !q_street_affixes.is_empty()
+        && !c_street_affixes.is_empty()
+        && !q_street_affixes
+            .iter()
+            .any(|qa| c_street_affixes.contains(qa));
+
     // Pass 1: check whether at least one distinctive content token (`>= 4` chars or CJK) strongly
     // anchors the query to this local candidate entity.
     let mut has_distinctive_anchor = false;
@@ -2000,14 +2088,9 @@ pub fn score_focus_entity_match(
         if !is_cjk && qt.len() < 4 {
             continue;
         }
-        let anchored = cand_toks.iter().any(|&ct| {
-            qt == ct
-                || (qt.len() >= 4
-                    && ct.len() >= 4
-                    && (strsim::jaro_winkler(qt, ct) >= 0.86
-                        || (strsim::jaro_winkler(qt, ct) >= 0.82
-                            && crate::phonetic_match(qt, ct))))
-        });
+        let anchored = cand_toks
+            .iter()
+            .any(|&ct| qt == ct || fuzzy_tok_sim(qt, ct).is_some());
         if anchored {
             has_distinctive_anchor = true;
             break;
@@ -2052,6 +2135,10 @@ pub fn score_focus_entity_match(
                 break;
             }
             if !struct_tok && has_distinctive_anchor {
+                if is_civic_abbrev(qt, ct) {
+                    best_t = best_t.max(0.92);
+                    continue;
+                }
                 // Anchored prefix-abbreviation expansion (`"ch"` -> `"charles"`, `"l"` -> `"louis"`,
                 // `"prof"` -> `"professora"`, `"hosp"` -> `"hospital"`).
                 if qt.len() <= 4 && ct.len() >= qt.len() + 2 && ct.starts_with(qt.as_str()) {
@@ -2072,12 +2159,9 @@ pub fn score_focus_entity_match(
                     continue;
                 }
             }
-            if !struct_tok && qt.len() >= 4 && ct.len() >= 4 {
-                let s = strsim::jaro_winkler(qt, ct);
-                if s >= 0.86 {
+            if !struct_tok {
+                if let Some(s) = fuzzy_tok_sim(qt, ct) {
                     best_t = best_t.max(s);
-                } else if s >= 0.82 && crate::phonetic_match(qt, ct) {
-                    best_t = best_t.max(0.86);
                 }
             }
         }
@@ -2089,6 +2173,8 @@ pub fn score_focus_entity_match(
         tok_score_sum += best_t * w;
     }
 
+    // Allow 1-edit typos even when street suffixes differ (`"Oakwod Rd"` vs `"Oakwood Ave"`),
+    // while keeping bounded Damerau-Levenshtein (`fuzzy_tok_sim`) to reject unrelated fake streets.
     let dist_ok = if dist_total == 0 {
         jw_full >= 0.90
     } else if dist_total <= 2 {
@@ -2098,7 +2184,23 @@ pub fn score_focus_entity_match(
     };
     let abbrev_ok = abbrev_total == 0 || abbrev_matched == abbrev_total;
     if !dist_ok || !abbrev_ok {
-        return if jw_full >= 0.91 { jw_full } else { 0.0 };
+        // If every distinctive content word matched and only an optional middle initial/short
+        // token differed (e.g. `"Via G. Garibaldi"` vs `"Via Garibaldi"`), allow high `jw_full`.
+        if dist_ok && dist_total > 0 && !conflicting_street_affix && jw_full >= 0.91 {
+            return jw_full;
+        }
+        // Recover compound-word spacing splits (`"bahnhof strasse"` vs `"bahnhofstrasse"`) and
+        // strict 1-edit whole-string typos without admitting multi-edit shared-prefix fake names.
+        let q_compact: String = q_joined.chars().filter(|c| !c.is_whitespace()).collect();
+        let c_compact: String = cand_norm.chars().filter(|c| !c.is_whitespace()).collect();
+        let compound_match = q_compact.len() >= 7
+            && q_compact.len().abs_diff(c_compact.len()) <= 1
+            && strsim::damerau_levenshtein(&q_compact, &c_compact) <= 1;
+        return if !conflicting_street_affix && compound_match {
+            jw_full.max(0.93)
+        } else {
+            0.0
+        };
     }
 
     // Check candidate precision so a short query never hijacks a long unrelated entity name.
@@ -2116,7 +2218,12 @@ pub fn score_focus_entity_match(
     } else {
         0.0
     };
-    (tok_avg.max(jw_full) + dir_bonus).min(0.99)
+    let base = if dist_total > 0 && dist_matched == dist_total && !conflicting_street_affix {
+        tok_avg.max(jw_full)
+    } else {
+        tok_avg
+    };
+    (base + dir_bonus).min(0.99)
 }
 
 /// Token-aware fuzzy + initial-expansion + subset-containment scorer for local street rescue.
@@ -2160,7 +2267,23 @@ pub fn should_skip_attr_span(
     if len < tokens.len() && is_prefix_generic_facility_phrase(raw_norm) {
         return true;
     }
+    if len == 2 {
+        if let (Some(a), Some(b)) = (tokens.get(start), tokens.get(start + 1)) {
+            if matches!(b.as_str(), "號" | "号")
+                && !a.is_empty()
+                && a.len() <= 4
+                && a.bytes().all(|ch| ch.is_ascii_digit())
+            {
+                return true;
+            }
+        }
+    }
     if len == 1 {
+        if let Some(num) = raw_norm.strip_suffix('號').or_else(|| raw_norm.strip_suffix('号')) {
+            if !num.is_empty() && num.len() <= 4 && num.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+        }
         if matches!(raw_norm, "no" | "nr" | "us")
             && tokens.get(start + 1).is_some_and(|t| {
                 !t.is_empty() && t.len() <= 3 && t.bytes().all(|b| b.is_ascii_digit())

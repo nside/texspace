@@ -964,6 +964,10 @@ fn score_and_finalize_search(
                                 _ => None,
                             };
 
+                            let is_out_of_range_street_snap = matches!(
+                                raw_hit,
+                                Some(HouseHit::StreetSnap { .. })
+                            ) && !primary_addrs.is_empty();
                             let active_segs = if primary_segs.is_empty() {
                                 &segs[..]
                             } else {
@@ -1239,13 +1243,24 @@ fn score_and_finalize_search(
                                 has_unmapped_hn: is_street_downgrade,
                             });
 
+                            // Emit honest `street` output metadata when a queried house number fell
+                            // completely outside a street's already-mapped rooftop range (`StreetSnap`
+                            // with `!primary_addrs.is_empty()`), while keeping the ranking score intact
+                            // so zero-rooftop streets on web benchmarks still beat postcode centroids!
+                            let (out_layer, out_match_level) = if is_out_of_range_street_snap
+                                && hit.match_level == "interpolated"
+                            {
+                                ("street", "street")
+                            } else {
+                                (hit.layer, hit.match_level)
+                            };
                             candidates.push(TxgHit {
                                 label,
                                 name,
                                 lat: hit.lat,
                                 lon: hit.lon,
-                                layer: hit.layer.to_string(),
-                                match_level: hit.match_level.to_string(),
+                                layer: out_layer.to_string(),
+                                match_level: out_match_level.to_string(),
                                 confidence,
                                 score,
                                 shard_id: root.shard_id.clone(),
@@ -1458,7 +1473,14 @@ fn score_and_finalize_search(
                             && (e.source == SOURCE_OVERTURE
                                 || (e.source == 3 && (has_exact_name_admin || en != *amr_norm)))
                         {
-                            intra_adj -= 5.5;
+                            intra_adj -= if matches!(
+                                e.layer,
+                                LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE
+                            ) {
+                                10.0
+                            } else {
+                                5.5
+                            };
                         }
                         if has_major_macro_admin
                             && matches!(e.layer, LAYER_NEIGHBOURHOOD | LAYER_MICROHOOD)
@@ -1733,7 +1755,7 @@ fn score_and_finalize_search(
                         (verified_mask.count_ones() as f64).min(meaningful_count) / meaningful_count;
                     let label = format_address_label(&primary.name, &comps);
                     let (bbox, geometry) = find_admin_bounds(macros, locals, primary);
-                    let (score, confidence) = score_candidate(&ScoreInputs {
+                    let (score, mut confidence) = score_candidate(&ScoreInputs {
                         coverage,
                         idf_sum: if is_standalone_bare_place {
                             8.0
@@ -1780,6 +1802,18 @@ fn score_and_finalize_search(
                             ),
                         has_unmapped_hn: !unmapped_hns.is_empty(),
                     });
+                    // Prevent ungrounded low-popularity Overture solo-practitioner / venue names
+                    // (1 AMR, zero admin/postcode agreement, no viewport focus) from claiming high
+                    // confidence on ambiguous person-name queries.
+                    if primary.source == SOURCE_OVERTURE
+                        && primary.layer == LAYER_VENUE
+                        && interp.amr_indices.len() == 1
+                        && focus_pt.is_none()
+                        && admin_agree == 0.0
+                        && primary.popularity() <= 0.58
+                    {
+                        confidence = confidence.min(0.58);
+                    }
                     candidates.push(TxgHit {
                         label,
                         name: primary.name.clone(),
@@ -1821,16 +1855,24 @@ fn score_and_finalize_search(
                 && tokens[0].len() == 3
                 && tokens[0].bytes().all(|b| b.is_ascii_alphabetic());
             if !is_iata && q_norm.len() >= 3 {
-                for admin in macros.iter() {
-                    let admin_norm = normalize_attribute(&admin.name);
-                    let exact_admin = admin_norm == q_norm;
-                    let fuzzy_admin = !exact_admin
-                        && admin.popularity() >= 0.72
-                        && is_fuzzy_eligible(&q_norm)
-                        && damerau_levenshtein_bounded(&q_norm, &admin_norm, 1) == Some(1);
-                    if !exact_admin && !fuzzy_admin {
-                        continue;
+                let macro_idx = cache.get_or_build_macro_index(macros);
+                let mut matched_admins: Vec<(usize, bool)> = Vec::new();
+                if let Some(exact_idxs) = macro_idx.exact.get(&q_norm) {
+                    for &ai in exact_idxs {
+                        matched_admins.push((ai, true));
                     }
+                }
+                if is_fuzzy_eligible(&q_norm) {
+                    for (ai, admin_norm) in &macro_idx.high_pop {
+                        if admin_norm != &q_norm
+                            && damerau_levenshtein_bounded(&q_norm, admin_norm, 1) == Some(1)
+                        {
+                            matched_admins.push((*ai, false));
+                        }
+                    }
+                }
+                for (ai, exact_admin) in matched_admins {
+                    let admin = &macros[ai];
                     let mut comps = resolve_txg_admin_for_point(macros, locals, admin.lat, admin.lon);
                     match admin.layer {
                         LAYER_COUNTRY => {
@@ -1971,6 +2013,7 @@ fn score_and_finalize_search(
                 *rescue_anchor,
                 None,
             );
+            let is_rescued_street_snap = matches!(raw_hit, Some(HouseHit::StreetSnap { .. }));
             let mut hit = unpack_house_hit(
                 raw_hit,
                 &seg_refs,
@@ -2000,8 +2043,7 @@ fn score_and_finalize_search(
             }
             let pc_adj =
                 postcode_score_adjust(hit.postcode.as_deref(), comps.postcode.as_deref(), query_postcodes);
-            // Reject fuzzy street rescues that actively contradict the query's postcode (e.g.
-            // fake street in Austin 78704 fuzzy-matching `Alder Drive` in Anna 75409!).
+            // Reject fuzzy street rescues that actively contradict the query's postcode.
             if pc_adj < -1.0 {
                 continue;
             }
@@ -2082,13 +2124,21 @@ fn score_and_finalize_search(
                 is_overture: false,
                 has_unmapped_hn: false,
             });
+            let (out_layer, out_match_level) = if is_rescued_street_snap
+                && hit.match_level == "interpolated"
+                && (*sim < 0.99 || !addrs.is_empty())
+            {
+                ("street", "street")
+            } else {
+                (hit.layer, hit.match_level)
+            };
             candidates.push(TxgHit {
                 label,
                 name,
                 lat: hit.lat,
                 lon: hit.lon,
-                layer: hit.layer.to_string(),
-                match_level: hit.match_level.to_string(),
+                layer: out_layer.to_string(),
+                match_level: out_match_level.to_string(),
                 confidence,
                 score,
                 shard_id: root.shard_id.clone(),
@@ -2509,6 +2559,8 @@ fn try_txg_focus_scoped_poi_expansion(
     let (top_interp, top_per_amr) = plan.interp_entities.first()?;
     let mut container_mask = 0u64;
     let mut has_exact_non_container = false;
+    let mut non_container_mask = 0u64;
+    let mut has_exact_street = false;
     for (&amr_idx, hids) in top_interp.amr_indices.iter().zip(top_per_amr.iter()) {
         let amr = &amrs[amr_idx];
         let any_container = hids.iter().any(|hid| {
@@ -2524,6 +2576,9 @@ fn try_txg_focus_scoped_poi_expansion(
         } else if amr.exact
             && hids.iter().any(|hid| {
                 ent_map.get(hid).is_some_and(|e| {
+                    if e.layer == LAYER_STREET {
+                        has_exact_street = true;
+                    }
                     matches!(
                         e.layer,
                         LAYER_STREET | LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE | LAYER_NEIGHBOURHOOD
@@ -2532,10 +2587,36 @@ fn try_txg_focus_scoped_poi_expansion(
             })
         {
             has_exact_non_container = true;
+            non_container_mask |= amr.mask;
         }
     }
-    if container_mask == 0 || has_exact_non_container {
+    if container_mask == 0 {
         return None;
+    }
+    let has_unmapped_hn = !extract_unmapped_house_numbers(tokens, container_mask | unit_mask).is_empty();
+    // Skip POI expansion when an exact street matched, when a house number is present with an
+    // exact non-container AMR, or when exact non-container AMRs already cover >= half of the
+    // non-container query words (prevents 26 km POIs from hijacking web street addresses!).
+    if has_exact_non_container {
+        if has_exact_street || has_unmapped_hn {
+            return None;
+        }
+        let total_non_container = tokens
+            .iter()
+            .enumerate()
+            .filter(|&(i, t)| {
+                i < 64
+                    && ((container_mask | unit_mask) & (1u64 << i)) == 0
+                    && !is_stopword(t)
+                    && !is_unit_designator(t)
+                    && !is_numeric_like(t)
+                    && t.chars().any(|c| c.is_alphabetic())
+            })
+            .count();
+        let covered_nc = (non_container_mask & !(container_mask | unit_mask)).count_ones() as usize;
+        if total_non_container < 3 || covered_nc * 2 >= total_non_container {
+            return None;
+        }
     }
     let (anchor_center, _) = compute_interp_anchor(top_interp, top_per_amr, amrs, ent_map);
     let (fla, flo) = focus_pt.or(anchor_center)?;
@@ -2568,7 +2649,6 @@ fn try_txg_focus_scoped_poi_expansion(
     if uncovered.is_empty() {
         return None;
     }
-    let has_unmapped_hn = !extract_unmapped_house_numbers(tokens, container_mask | unit_mask).is_empty();
     if has_unmapped_hn
         && (uncovered.len() < 2 || uncovered.iter().any(|t| texspace_text::is_bare_street_affix(t)))
     {
@@ -2580,11 +2660,91 @@ fn try_txg_focus_scoped_poi_expansion(
     }
     let q_is_ascii = q_str.is_ascii();
     let single_word_poi = !has_cjk_container && uncovered.len() == 1;
+    let is_poi_civic_abbrev = |a: &str, b: &str| -> bool {
+        let pair = |x: &str, y: &str| -> bool {
+            matches!(
+                (x, y),
+                ("ctr", "center" | "centre")
+                    | ("stn", "station")
+                    | ("intl", "international")
+                    | ("univ", "university")
+                    | ("hosp", "hospital")
+                    | ("dr", "doctor" | "doutor" | "docteur")
+                    | ("prof", "professor" | "professora" | "professeur")
+                    | ("profa", "professora")
+                    | ("mt", "mount")
+                    | ("ft", "fort")
+                    | ("pt", "point" | "port")
+                    | ("pk", "park")
+                    | ("sq", "square")
+                    | ("bldg", "building")
+                    | ("dept", "department")
+                    | ("natl", "national")
+                    | ("meml", "memorial")
+                    | ("st", "saint" | "sankt" | "santa" | "santo")
+            )
+        };
+        pair(a, b) || pair(b, a)
+    };
+    let token_f1_poi_score = |q_toks: &[String], cand_norm: &str| -> f64 {
+        if q_toks.len() < 2 {
+            return 0.0;
+        }
+        let e_toks: Vec<&str> = cand_norm
+            .split_whitespace()
+            .filter(|t| !is_stopword(t) && t.chars().count() >= 2)
+            .collect();
+        if e_toks.is_empty() {
+            return 0.0;
+        }
+        let mut q_matched = 0usize;
+        let mut e_matched = vec![false; e_toks.len()];
+        let mut dist_hit = false;
+        for qt in q_toks {
+            let mut best_ei: Option<usize> = None;
+            for (ei, &et) in e_toks.iter().enumerate() {
+                let matched = qt == et
+                    || is_poi_civic_abbrev(qt, et)
+                    || (qt.len() >= 3 && et.len() >= qt.len() + 2 && et.starts_with(qt.as_str()))
+                    || (et.len() >= 3 && qt.len() >= et.len() + 2 && qt.starts_with(et))
+                    || (qt.len() >= 4
+                        && et.len() >= 4
+                        && qt.len().abs_diff(et.len()) <= 2
+                        && damerau_levenshtein_bounded(qt, et, if qt.len().min(et.len()) <= 5 { 1 } else { 2 }).is_some());
+                if matched {
+                    best_ei = Some(ei);
+                    if qt.len() >= 5 || texspace_text::contains_cjk(qt) {
+                        dist_hit = true;
+                    }
+                    break;
+                }
+            }
+            if let Some(ei) = best_ei {
+                q_matched += 1;
+                e_matched[ei] = true;
+            }
+        }
+        if !dist_hit || q_matched == 0 {
+            return 0.0;
+        }
+        let q_recall = q_matched as f64 / q_toks.len() as f64;
+        let e_prec = e_matched.iter().filter(|&&m| m).count() as f64 / e_toks.len() as f64;
+        if q_recall < 0.60 || e_prec < 0.45 {
+            return 0.0;
+        }
+        let f1 = 2.0 * q_recall * e_prec / (q_recall + e_prec);
+        if f1 >= 0.62 {
+            (0.82 + (f1 - 0.62) * 0.38).min(0.95)
+        } else {
+            0.0
+        }
+    };
 
+    let max_poi_dist_m = if has_unmapped_hn { 5_000.0 } else { 26_000.0 };
     let mut best: Option<(&TxgEntity, f64)> = None;
     let mut near_ties = 0usize;
     for ent in focus_pois {
-        if haversine_meters(ent.lat, ent.lon, fla, flo) > 26_000.0 {
+        if haversine_meters(ent.lat, ent.lon, fla, flo) > max_poi_dist_m {
             continue;
         }
         let base_norm = normalize_attribute(&ent.name);
@@ -2595,9 +2755,15 @@ fn try_txg_focus_scoped_poi_expansion(
             }
         }
         let mut s = score_focus_entity_match(&uncovered, &base_norm, None);
+        if !has_unmapped_hn {
+            s = s.max(token_f1_poi_score(&uncovered, &base_norm));
+        }
         if s < 0.85 && q_is_ascii && has_non_latin_script(&ent.name) {
             for rom in romanize_to_latin_variants(&ent.name) {
                 s = s.max(score_focus_entity_match(&uncovered, &rom, None));
+                if !has_unmapped_hn {
+                    s = s.max(token_f1_poi_score(&uncovered, &rom));
+                }
             }
         }
         let exact_single_tok = single_word_poi
