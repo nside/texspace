@@ -50,6 +50,112 @@ pub fn compute_mid_paren_mask(raw_query: &str, tokens: &[String]) -> u64 {
     mask
 }
 
+/// Identify token indices `i` immediately followed by a hard clause separator (`,`, `;`, `\n`)
+/// in `raw_query`. Used to prevent cross-clause Frankenstein spans such as `"astana ul"` from
+/// `"Астана, ул. Пушкина, 23"` or `"st austin"` from `"123 Main St, Austin"`.
+pub fn compute_clause_break_mask(raw_query: &str, tokens: &[String]) -> u64 {
+    if !raw_query.contains([',', ';', '\n']) || tokens.len() < 2 {
+        return 0;
+    }
+    let mut mask = 0u64;
+    let mut pos = 0usize;
+    let parts: Vec<&str> = raw_query.split([',', ';', '\n']).collect();
+    for (idx, part) in parts.iter().enumerate() {
+        let ptoks = tokenize(part);
+        if ptoks.is_empty() {
+            continue;
+        }
+        if pos + ptoks.len() > tokens.len() || tokens[pos..pos + ptoks.len()] != ptoks[..] {
+            return 0;
+        }
+        pos += ptoks.len();
+        if idx + 1 < parts.len() && pos > 0 && pos < tokens.len() && (pos - 1) < 64 {
+            mask |= 1u64 << (pos - 1);
+        }
+    }
+    mask
+}
+
+/// True if a multi-token span crosses a hard clause boundary (`,` / `;` / `\n`) AND either ends
+/// with a street-prefix token (beginning the next clause, e.g. `"Astana, ul."` -> `"astana ul"`)
+/// or begins with a trailing street-suffix token (ending the prior clause, e.g. `"Main St, Austin"`
+/// -> `"st austin"`).
+pub fn is_clause_breaking_street_span(
+    tokens: &[String],
+    start: usize,
+    len: usize,
+    clause_break_mask: u64,
+) -> bool {
+    if len < 2 || clause_break_mask == 0 || start + len > tokens.len() {
+        return false;
+    }
+    let mut crosses = false;
+    for i in start..(start + len - 1) {
+        if i < 64 && (clause_break_mask & (1u64 << i)) != 0 {
+            crosses = true;
+            break;
+        }
+    }
+    if !crosses {
+        return false;
+    }
+    let first = tokens[start].as_str();
+    let last = tokens[start + len - 1].as_str();
+    let last_is_prefix_street = matches!(
+        last,
+        "ul" | "ulitsa"
+            | "rue"
+            | "via"
+            | "viale"
+            | "corso"
+            | "calle"
+            | "rua"
+            | "paseo"
+            | "impasse"
+            | "allee"
+            | "chemin"
+            | "route"
+            | "carretera"
+            | "travessa"
+            | "prospekt"
+            | "pereulok"
+            | "shosse"
+            | "улица"
+            | "ул"
+            | "проспект"
+            | "пр"
+            | "переулок"
+            | "пер"
+            | "шоссе"
+            | "бульвар"
+            | "набережная"
+    );
+    let first_is_suffix_street = matches!(
+        first,
+        "st" | "rd"
+            | "dr"
+            | "ln"
+            | "ct"
+            | "cir"
+            | "ter"
+            | "pkwy"
+            | "fwy"
+            | "expy"
+            | "trl"
+            | "way"
+            | "aly"
+            | "strasse"
+            | "str"
+            | "weg"
+            | "straat"
+            | "laan"
+            | "gatan"
+            | "vagen"
+            | "gatve"
+    );
+    last_is_prefix_street || first_is_suffix_street
+}
+
 /// Enumerate subsequences from `tokens`, excluding `skip_mask`, plus bridged spans skipping
 /// mid-query parentheticals (`paren_mask`).
 pub fn enumerate_subsequences_with_paren(
@@ -254,12 +360,16 @@ pub fn attr_has_street_suffix(norm: &str) -> bool {
     matches!(
         first,
         "rue" | "ave" | "blvd" | "calle" | "rua" | "via" | "viale" | "corso" | "paseo" | "impasse"
-            | "allee" | "chemin" | "route" | "carretera" | "travessa" | "ulitsa" | "prospekt"
+            | "allee" | "chemin" | "route" | "carretera" | "travessa" | "ul" | "ulitsa"
+            | "prospekt" | "pereulok" | "shosse" | "улица" | "ул" | "проспект" | "пр"
+            | "переулок" | "пер" | "шоссе" | "бульвар" | "набережная"
     ) || matches!(
         last,
         "st" | "ave" | "blvd" | "dr" | "rd" | "ln" | "ct" | "pl" | "cir" | "ter" | "pkwy" | "hwy"
             | "fwy" | "expy" | "trl" | "sq" | "way" | "aly" | "plz" | "strasse" | "str" | "weg"
-            | "platz" | "laan" | "straat" | "gracht" | "gatan" | "vagen" | "gatve"
+            | "platz" | "laan" | "straat" | "gracht" | "gatan" | "vagen" | "gatve" | "ulitsa"
+            | "prospekt" | "pereulok" | "shosse" | "улица" | "проспект" | "переулок" | "шоссе"
+            | "бульвар" | "набережная"
     )
 }
 
@@ -1505,6 +1615,9 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
                 ("проспект ", " проспект", "пр "),
                 ("переулок ", " переулок", "пер "),
                 ("шоссе ", " шоссе", "ш "),
+                ("бульвар ", " бульвар", "бул "),
+                ("набережная ", " набережная", "наб "),
+                ("площадь ", " площадь", "пл "),
             ];
             for &(full_pfx, full_suf, short_pfx) in CYRILLIC_AFFIXES {
                 if let Some(rest) = norm.strip_prefix(full_pfx) {
@@ -1573,8 +1686,8 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
         }
     }
 
-    // Municipalities (`layer == 5 | 6`): Lithuanian `"rajono savivaldybe"` -> `"rajonas"`.
-    if matches!(layer, 5 | 6) {
+    // Municipalities (`layer == 2..=6`): Lithuanian `"rajono savivaldybe"` -> `"rajonas"`.
+    if matches!(layer, 2..=6) {
         if let Some(stem) = norm.strip_suffix(" rajono savivaldybe") {
             if stem.len() >= 3 {
                 push_u(format!("{stem} rajonas"));
@@ -1582,9 +1695,10 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
         }
     }
 
-    // Transit stations / civic landmarks (`layer == 10 | 11 | 12`): index canonical station forms
-    // once at pack time so `"Waterloo Underground Station"` hits `"Waterloo tube station"` directly.
-    if matches!(layer, 10..=12) {
+    // Transit stations, airports, & civic landmarks (`layer == 8 CAMPUS | 10 LANDMARK | 11 VENUE`):
+    // index canonical station, airport, and article-stripped forms once at pack time so query-time
+    // lookup hits directly in 1 exact ATTR probe.
+    if matches!(layer, 8 | 10 | 11) {
         const STATION_EQUIVS: &[(&str, &[&str])] = &[
             (" tube station", &[" underground station", " station"]),
             (
@@ -1601,6 +1715,16 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
             (" train station", &[" railway station", " station"]),
             (" overground station", &[" station"]),
             (" dlr station", &[" station"]),
+            (
+                " international airport",
+                &[" airport", " intl airport"],
+            ),
+            (
+                " intl airport",
+                &[" international airport", " airport"],
+            ),
+            (" regional airport", &[" airport"]),
+            (" metropolitan airport", &[" airport"]),
         ];
         for &(suf, alts) in STATION_EQUIVS {
             if let Some(stem) = norm.strip_suffix(suf) {
@@ -1609,6 +1733,11 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
                         push_u(format!("{stem}{alt}"));
                     }
                 }
+            }
+        }
+        if let Some(rest) = norm.strip_prefix("the ") {
+            if rest.len() >= 6 && rest.contains(' ') {
+                push_u(rest.to_string());
             }
         }
     }

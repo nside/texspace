@@ -34,6 +34,7 @@ pub(super) struct ShardInterpPlan {
     pub(super) entity_ids: Vec<u32>,
     /// Compact S2 Hilbert focus cells for TEXSPACE Section 5.5 lazy local expansion.
     pub(super) focus_expansion_cells: Vec<u64>,
+    pub(super) focus_expansion_center: Option<(f64, f64)>,
     pub(super) focus_expansion_is_address: bool,
 }
 

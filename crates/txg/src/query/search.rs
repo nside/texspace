@@ -128,7 +128,8 @@ impl SearchSession {
         let unit_mask =
             expand_unit_mask(&tokens, sub_premise.as_ref().map(|u| u.token_mask).unwrap_or(0));
         let paren_mask = compute_mid_paren_mask(&trimmed, &tokens);
-        let spans = build_query_spans(&tokens, unit_mask, paren_mask);
+        let clause_break_mask = compute_clause_break_mask(&trimmed, &tokens);
+        let spans = build_query_spans(&tokens, unit_mask, paren_mask, clause_break_mask);
         // Merge mid-query parenthetical notes (`(25 mi SW of Grants, Hwy 53)`, `(H&C Line)`)
         // into `unit_mask` after span building so parenthetical numbers never hijack house-number
         // extraction and parenthetical notes never penalize conflicting-token counts.
@@ -1386,6 +1387,17 @@ fn score_and_finalize_search(
                             2.8
                         } else if same_script && amr.exact && en == *amr_norm {
                             1.8
+                        } else if same_script
+                            && amr.exact
+                            && e.layer == LAYER_STREET
+                            && texspace_text::strip_directional_affix(&en).as_deref()
+                                == Some(amr_norm.as_str())
+                        {
+                            // Directional street (`"East Madison Street"`) matching a bare street
+                            // query (`"Madison Street"`): keep nearly tied with exact name so
+                            // viewport focus / anchor proximity picks the downtown street over a
+                            // distant suburb segment.
+                            1.65
                         } else if is_standalone_bare_place
                             && amr.exact
                             && e.layer <= LAYER_LOCALITY
@@ -2588,7 +2600,14 @@ fn try_txg_focus_scoped_poi_expansion(
                 s = s.max(score_focus_entity_match(&uncovered, &rom, None));
             }
         }
-        let min_poi_sim = if single_word_poi { 0.92 } else { 0.82 };
+        let exact_single_tok = single_word_poi
+            && uncovered[0].len() >= 5
+            && base_norm.split_whitespace().any(|w| w == uncovered[0]);
+        let min_poi_sim = if single_word_poi {
+            if exact_single_tok { 0.86 } else { 0.92 }
+        } else {
+            0.82
+        };
         if s < min_poi_sim {
             continue;
         }

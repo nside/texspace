@@ -14,10 +14,10 @@ use texspace_text::normalize_attribute;
 use crate::codec::*;
 use crate::format::*;
 use crate::v3::{
-    AdminNameEntry, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, decode_admin_names_block,
+    AdminNameEntry, PoiFence, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, decode_admin_names_block,
     encode_addr_block_v3, encode_admin_names_block, encode_attr_block_v3,
-    encode_attr_shard_block_v3, encode_ent_block_v3, encode_post_page_v3, encode_rgeo_tile,
-    encode_router_admin_block_v3,
+    encode_attr_shard_block_v3, encode_ent_block_v3, encode_poi_block_v3, encode_post_page_v3,
+    encode_rgeo_tile, encode_router_admin_block_v3,
 };
 
 const ROUTER_ATTR_BLOCK_TARGET_RAW: usize = 96 * 1024;
@@ -29,6 +29,7 @@ const SHARD_ENT_BLOCK_TARGET_RAW: usize = 96 * 1024;
 const SHARD_ADDR_BLOCK_TARGET_RAW: usize = 96 * 1024;
 const SHARD_ADMIN_BLOCK_TARGET_RAW: usize = 64 * 1024;
 const SHARD_RGEO_TILE_TARGET_RAW: usize = 16 * 1024;
+const SHARD_POI_BLOCK_TARGET_RAW: usize = 24 * 1024;
 const INLINE_POSTING_MAX: usize = 24;
 const INLINE_POSTING_MAX_V3: usize = 64;
 const ROUTER_BOOT_TOP_ADMINS_MAX: usize = 4_000;
@@ -191,10 +192,11 @@ pub fn write_router_txg_v3(
     });
 
     // Populate inline `top_shards` on `AttrShardRow` from `admins` when not already set,
-    // so multi-shard place attributes carry inline prominence directly inside `ATTR` blocks!
+    // so multi-shard place attributes (countries, states, cities, boroughs, neighbourhoods,
+    // major campuses/airports, and landmarks) carry inline prominence directly inside `ATTR` blocks!
     let mut admin_prom_map: HashMap<&str, Vec<(u16, u8, u8)>> = HashMap::new();
     for a in &admins {
-        if a.layer <= 3 || a.layer == 10 {
+        if matches!(a.layer, 0..=6 | 8 | 10) {
             let entry = admin_prom_map.entry(a.name_norm.as_str()).or_default();
             if let Some(ex) = entry.iter_mut().find(|x| x.0 == a.shard_idx) {
                 if a.pop_q8 > ex.1 || (a.pop_q8 == ex.1 && a.layer < ex.2) {
@@ -811,6 +813,7 @@ pub fn write_shard_txg(
         addr_fences: addr_fences_rel.clone(),
         admin_fences: admin_fences_rel.clone(),
         rgeo_fences: Vec::new(),
+        poi_fences: Vec::new(),
     };
     let root_raw = root.encode_versioned(2, 0);
     let root_raw_len = root_raw.len() as u64;
@@ -1343,6 +1346,61 @@ pub fn write_shard_txg_v3(
         }
     }
 
+    // 9b. Write Section 7 (TXS3 Hilbert `POIS` blocks: `LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE`
+    //     only, zero polylines — 20-30x denser POI recall per HTTP Range byte!).
+    let mut poi_fences_rel: Vec<PoiFence> = Vec::new();
+    let poi_indices: Vec<usize> = sorted_entities
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| matches!(e.layer, 8 | 10 | 11).then_some(i))
+        .collect();
+    if !poi_indices.is_empty() {
+        let mut start = 0usize;
+        while start < poi_indices.len() {
+            let mut end = start;
+            let mut approx = 0usize;
+            while end < poi_indices.len() && (end == start || approx < SHARD_POI_BLOCK_TARGET_RAW) {
+                let idx = poi_indices[end];
+                approx += sorted_entities[idx].name.len() + 24;
+                end += 1;
+            }
+            let block_pois: Vec<TxgEntity> = poi_indices[start..end]
+                .iter()
+                .map(|&i| {
+                    let e = &sorted_entities[i];
+                    TxgEntity {
+                        hilbert_id: i as u32,
+                        s2_cell: ordered_cells[i],
+                        layer: e.layer,
+                        source: e.source,
+                        pop_q8: (e.popularity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        flags: 0,
+                        lat: e.lat,
+                        lon: e.lon,
+                        name: e.name.clone(),
+                        polyline: Vec::new(),
+                        polyline_breaks: Vec::new(),
+                        parent_admins: ent_parents[i],
+                    }
+                })
+                .collect();
+            let raw = encode_poi_block_v3(&block_pois);
+            let comp = compress_block(&raw, compression)?;
+            let rel_off = data_buf.len() as u64;
+            data_buf.extend_from_slice(&comp);
+            poi_fences_rel.push(PoiFence {
+                first_s2_cell: ordered_cells[poi_indices[start]],
+                last_s2_cell: ordered_cells[poi_indices[end - 1]],
+                block: BlockRef {
+                    offset: rel_off,
+                    comp_len: comp.len() as u32,
+                    raw_len: raw.len() as u32,
+                },
+            });
+            start = end;
+        }
+    }
+
     // 10. Write Section 5 (Lazy `ADMIN_MACRO` polygons + `ADMIN` Local blocks at tail of file).
     let macro_raw = encode_admin_block(&macro_admins, 4, 48);
     let macro_comp = compress_block(&macro_raw, compression)?;
@@ -1397,6 +1455,7 @@ pub fn write_shard_txg_v3(
         addr_fences: addr_fences_rel.clone(),
         admin_fences: admin_fences_rel.clone(),
         rgeo_fences: rgeo_fences_rel,
+        poi_fences: poi_fences_rel,
     };
     let root_raw = root.encode_versioned(3, 0);
     let root_raw_len = root_raw.len() as u64;

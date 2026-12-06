@@ -26,9 +26,9 @@ use crate::tz::{
     decode_tz_root,
 };
 use crate::v3::{
-    AdminNameEntry, RgeoTile, decode_addr_block_v3, decode_admin_names_block,
-    decode_attr_block_v3, decode_attr_shard_block_v3, decode_ent_block_v3, decode_post_page_v3,
-    decode_rgeo_tile, decode_router_admin_block_v3,
+    AdminNameEntry, PoiFence, RgeoTile, decode_addr_block_v3, decode_admin_names_block,
+    decode_attr_block_v3, decode_attr_shard_block_v3, decode_ent_block_v3, decode_poi_block_v3,
+    decode_post_page_v3, decode_rgeo_tile, decode_router_admin_block_v3,
 };
 use super::types::*;
 
@@ -828,6 +828,54 @@ impl TxgCache {
         } else {
             decode_ent_block(&raw, ef.first_hilbert_id)?
         });
+        self.raw_ranges.remove(&key);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = self.shared {
+            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardEnt(Arc::clone(&rows)));
+        }
+        let t = self.next_tick();
+        self.shard_ent_blocks.insert(key, (t, Arc::clone(&rows)));
+        self.maybe_evict();
+        Ok(Some(rows))
+    }
+
+    /// TXS3 compact Hilbert `POIS` block fetcher (shares `shard_ent_blocks` cache by disjoint byte offset).
+    pub(super) fn get_shard_poi_block(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        pf: PoiFence,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Arc<Vec<TxgEntity>>>> {
+        let key = BlockKey {
+            path: path.to_string(),
+            offset: pf.block.offset,
+            len: pf.block.comp_len,
+        };
+        if self.shard_ent_blocks.contains_key(&key) {
+            let t = self.next_tick();
+            self.cur_stats.cache_hits += 1;
+            self.total_cache_hits += 1;
+            let entry = self.shard_ent_blocks.get_mut(&key).unwrap();
+            entry.0 = t;
+            return Ok(Some(Arc::clone(&entry.1)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = self.shared {
+            if let Some(SharedDecodedBlock::ShardEnt(v)) = sh.get_block(&key.to_shared()) {
+                self.cur_stats.cache_hits += 1;
+                self.total_cache_hits += 1;
+                let t = self.next_tick();
+                self.shard_ent_blocks.insert(key, (t, Arc::clone(&v)));
+                return Ok(Some(v));
+            }
+        }
+        let Some(bytes) = self.fetch_raw(path, pf.block.offset, pf.block.comp_len, false, missing)
+        else {
+            return Ok(None);
+        };
+        let raw = decompress_block(bytes, comp, pf.block.raw_len as usize)?;
+        let rows = Arc::new(decode_poi_block_v3(&raw)?);
         self.raw_ranges.remove(&key);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ref sh) = self.shared {

@@ -4,9 +4,10 @@ use anyhow::Result;
 use s2rst::s2::CellId;
 use texspace_spatial::{cover_point, haversine_meters};
 
-use crate::codec::NO_ADMIN;
+use crate::codec::{NO_ADMIN, s2_cell_l30};
 use crate::format::*;
 use crate::overlay::collect_overlay_reverse_hits;
+use crate::v3::PoiFence;
 use super::admin::*;
 use super::cache::TxgCache;
 use super::router::pick_shards_for_point;
@@ -59,25 +60,30 @@ pub fn step_reverse(
         };
 
         // TXS3 1-RTT Hilbert `RGEO` Spatial Reverse Fast Path!
-        // Resolves urban/suburban rooftops & parcels (including 30-km arterials like Mission St
-        // whose street centroid sits km away!) in ONE single Range fetch (`~16 KiB`!), skipping
-        // `ENTS`, `ADDR`, AND `ADMIN_MACRO` when a Tier-1 rooftop/parcel sits directly under the
-        // pin (`<= 3.0 m`, where no Stage 3 Tier-1 POI using `sort_d = d + 3.0` can outrank it).
-        // When the closest rooftop is farther than `3.0 m`, retain all `RGEO` rooftop hits in
-        // `candidates` and fall through to Stage 3 (`ENTS` + `ADMIN`) so nearby landmarks/POIs
-        // (`<= 120 m`) and streets still rank accurately, while skipping redundant Stage 4 `ADDR`
-        // fetches!
+        // Probe the exact `s2_cell_l30(lat, lon)` tile FIRST so dense urban S2 coverings never
+        // fill the tile budget in Hilbert order before reaching `(lat, lon)` itself!
+        let p_cell = s2_cell_l30(lat, lon);
         let mut shard_used_rgeo = false;
         if root.version >= 3 && !root.rgeo_fences.is_empty() {
-            let rgeo_cap = cover_point(lat, lon, 250.0, 8);
             let mut rgeo_fences: Vec<crate::v3::RgeoFence> = Vec::new();
-            for &c in rgeo_cap.cells() {
-                let cid = CellId(c);
-                for rf in root.find_rgeo_tiles_for_s2_range(cid.range_min().0, cid.range_max().0, 2) {
-                    if rgeo_fences.len() < 4
-                        && !rgeo_fences.iter().any(|x| x.block.offset == rf.block.offset)
+            let mut push_rgeo = |rf: crate::v3::RgeoFence| {
+                if rgeo_fences.len() < 8
+                    && !rgeo_fences.iter().any(|x| x.block.offset == rf.block.offset)
+                {
+                    rgeo_fences.push(rf);
+                }
+            };
+            for rf in root.find_rgeo_tiles_for_s2_range(p_cell, p_cell, 1) {
+                push_rgeo(rf);
+            }
+            for &(rad_m, max_cells) in &[(120.0_f64, 6usize), (250.0, 8)] {
+                let rgeo_cap = cover_point(lat, lon, rad_m, max_cells);
+                for &c in rgeo_cap.cells() {
+                    let cid = CellId(c);
+                    for rf in
+                        root.find_rgeo_tiles_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
                     {
-                        rgeo_fences.push(rf);
+                        push_rgeo(rf);
                     }
                 }
             }
@@ -102,7 +108,6 @@ pub fn step_reverse(
             if !missing.is_empty() {
                 return Ok(Step::NeedRanges(missing));
             }
-            shard_used_rgeo = true;
             let mut rgeo_hits: Vec<(f64, &crate::v3::RgeoStreet, &crate::v3::RgeoAddr)> = Vec::new();
             for tile in &rgeo_tiles {
                 for a in &tile.addrs {
@@ -115,6 +120,7 @@ pub fn step_reverse(
                 }
             }
             if !rgeo_hits.is_empty() {
+                shard_used_rgeo = true;
                 rgeo_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let best_rgeo_d = rgeo_hits[0].0;
                 let synth_macros: Vec<TxgAdmin> = admin_names
@@ -151,7 +157,13 @@ pub fn step_reverse(
                     c.street = Some(st.name.clone());
                     let name = format!("{} {}", a.housenumber, st.name);
                     let label = format_address_label(&name, &c);
-                    let tier = if d <= 60.0 { 1 } else { 3 };
+                    let tier = if d <= 60.0 {
+                        1
+                    } else if d <= 140.0 {
+                        3
+                    } else {
+                        4
+                    };
                     let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
                     let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
                     candidates.push((
@@ -184,14 +196,46 @@ pub fn step_reverse(
             }
         }
 
-        // Stage 3: Compute S2 cap covering around `(lat, lon)` -> fetch ENTS + ADMIN_MACRO + ADMIN in 1 parallel RTT!
-        let ent_cap = cover_point(lat, lon, 600.0, 8);
+        // Stage 3: Compute S2 cap covering around `(lat, lon)` -> fetch ENTS + POIS + ADMIN_MACRO + ADMIN in 1 parallel RTT!
+        // Always include the exact `s2_cell_l30(lat, lon)` block FIRST so Hilbert ordering never starves the pin's own block.
         let mut ent_fences: Vec<EntFence> = Vec::new();
-        for &c in ent_cap.cells() {
-            let cid = CellId(c);
-            for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2) {
-                if ent_fences.len() < 8 && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset) {
-                    ent_fences.push(ef);
+        let mut push_ent = |ef: EntFence| {
+            if ent_fences.len() < 12 && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset)
+            {
+                ent_fences.push(ef);
+            }
+        };
+        for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
+            push_ent(ef);
+        }
+        for &(rad_m, max_cells) in &[(200.0_f64, 6usize), (600.0, 8)] {
+            let ent_cap = cover_point(lat, lon, rad_m, max_cells);
+            for &c in ent_cap.cells() {
+                let cid = CellId(c);
+                for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
+                {
+                    push_ent(ef);
+                }
+            }
+        }
+        let mut poi_fences: Vec<PoiFence> = Vec::new();
+        if !root.poi_fences.is_empty() {
+            let mut push_poi = |pf: PoiFence| {
+                if poi_fences.len() < 4
+                    && !poi_fences.iter().any(|x| x.block.offset == pf.block.offset)
+                {
+                    poi_fences.push(pf);
+                }
+            };
+            for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
+                push_poi(pf);
+            }
+            let poi_cap = cover_point(lat, lon, 250.0, 6);
+            for &c in poi_cap.cells() {
+                let cid = CellId(c);
+                for pf in root.find_poi_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
+                {
+                    push_poi(pf);
                 }
             }
         }
@@ -208,10 +252,25 @@ pub fn step_reverse(
         }
 
         let mut nearby_ents: Vec<TxgEntity> = Vec::new();
+        let mut seen_ent_hids: std::collections::HashSet<u32> = std::collections::HashSet::new();
         for ef in ent_fences {
             if let Some(rows) = cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
             {
-                nearby_ents.extend(rows.iter().cloned());
+                for e in rows.iter() {
+                    if seen_ent_hids.insert(e.hilbert_id) {
+                        nearby_ents.push(e.clone());
+                    }
+                }
+            }
+        }
+        for pf in poi_fences {
+            if let Some(rows) = cache.get_shard_poi_block(&shard_path, root.compression, pf, &mut missing)?
+            {
+                for e in rows.iter() {
+                    if seen_ent_hids.insert(e.hilbert_id) {
+                        nearby_ents.push(e.clone());
+                    }
+                }
             }
         }
         let macros = cache
@@ -287,7 +346,13 @@ pub fn step_reverse(
             c.street = Some(st.name.clone());
             let name = format!("{} {}", a.housenumber, st.name);
             let label = format_address_label(&name, &c);
-            let tier = if d <= 60.0 { 1 } else { 3 };
+            let tier = if d <= 60.0 {
+                1
+            } else if d <= 140.0 {
+                3
+            } else {
+                4
+            };
             let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
             let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
             candidates.push((
@@ -327,7 +392,15 @@ pub fn step_reverse(
                     NO_ADMIN,
                 );
                 let label = format_address_label(&poi.name, &poi_comps);
-                let tier = if d <= 25.0 { 1 } else if d <= 120.0 { 2 } else { 3 };
+                let tier = if d <= 25.0 {
+                    1
+                } else if d <= 120.0 {
+                    2
+                } else if d <= 140.0 {
+                    3
+                } else {
+                    4
+                };
                 let sort_d = if tier == 1 { d + 3.0 } else { d };
                 let conf = (0.90 - d / 350.0).clamp(0.45, 0.90);
                 candidates.push((
@@ -385,7 +458,11 @@ pub fn step_reverse(
             ));
         }
 
-        if candidates.len() > before_len {
+        let best_cand_d = candidates
+            .iter()
+            .map(|c| c.2.distance_m)
+            .fold(f64::INFINITY, f64::min);
+        if candidates.len() > before_len && best_cand_d <= 80.0 {
             break;
         }
         if fallback_admin_hit.is_none() {

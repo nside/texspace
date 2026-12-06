@@ -31,11 +31,18 @@ pub(super) struct SpanCandidate {
 }
 
 
-pub(super) fn build_query_spans(tokens: &[String], unit_mask: u64, paren_mask: u64) -> Vec<SpanCandidate> {
+pub(super) fn build_query_spans(
+    tokens: &[String],
+    unit_mask: u64,
+    paren_mask: u64,
+    clause_break_mask: u64,
+) -> Vec<SpanCandidate> {
     let subseqs = enumerate_subsequences_with_paren(tokens, 8, unit_mask, paren_mask);
     let mut out = Vec::with_capacity(subseqs.len());
     for sub in subseqs {
-        if sub.text.len() < 2 {
+        if sub.text.len() < 2
+            || is_clause_breaking_street_span(tokens, sub.start, sub.len, clause_break_mask)
+        {
             continue;
         }
         let mut lookups: Vec<(String, f64, bool, bool)> = Vec::new();
@@ -119,7 +126,7 @@ pub(super) fn route_query_shards(
     missing: &mut Vec<RangeReq>,
 ) -> Result<Option<RoutedShardList>> {
     let is_admin_prominence_span = |sc: &SpanCandidate| -> bool {
-        (1..=3).contains(&sc.len)
+        (1..=5).contains(&sc.len)
             && sc.raw_norm.len() >= 2
             && !sc.raw_norm.bytes().all(|b| b.is_ascii_digit())
             && !texspace_text::is_stopword(&sc.raw_norm)
@@ -278,6 +285,21 @@ pub(super) fn route_query_shards(
                                     cands.push(h.shard_idx);
                                     break;
                                 }
+                            }
+                            // Never short-circuit a focused query on a non-country `boot_admin`
+                            // unless the visitor's own focus shard is already included (prevents
+                            // `"Washington"` / `"Lincoln"` / `"Victoria"` streets or local homonyms
+                            // in the focus metro from being locked out by a distant capital!).
+                            let focus_covered = best.layer == 0
+                                || pick_shard_for_point(&router.shards, fla, flo).is_some_and(|fs| {
+                                    router
+                                        .shards
+                                        .iter()
+                                        .position(|x| x.rel_path == fs.rel_path)
+                                        .is_some_and(|fi| cands.contains(&(fi as u16)))
+                                });
+                            if !focus_covered {
+                                cands.clear();
                             }
                         }
                         if !cands.is_empty() {
@@ -619,6 +641,7 @@ pub(super) fn route_query_shards(
     let mut shard_masks: Vec<u64> = vec![0u64; n];
     let mut shard_weight: Vec<f64> = vec![0.0; n];
     let mut shard_has_postal: Vec<bool> = vec![false; n];
+    let mut shard_has_prom: Vec<bool> = vec![false; n];
     let mut seen_routed_texts: HashSet<String> = HashSet::with_capacity(spans.len());
     let mut standalone_center_sid: Option<usize> = None;
 
@@ -757,6 +780,9 @@ pub(super) fn route_query_shards(
                         let p = (pop_u8 as f64) / 255.0;
                         let mult = if is_standalone_span { 1.4 } else { 1.15 };
                         shard_weight[sid] += p * p * 2.20 * mult * subspan_factor;
+                        if pop_u8 >= 155 {
+                            shard_has_prom[sid] = true;
+                        }
                     }
                 }
             } else if !best_by_shard.is_empty() {
@@ -772,7 +798,8 @@ pub(super) fn route_query_shards(
                 let total_admin_shards = top.len();
                 let top_pop = top[0].1;
                 let top_layer = top[0].2;
-                let center_sid = if (is_standalone_span && (top[0].2 <= 3 || top[0].2 == 10))
+                let center_sid = if (is_standalone_span
+                    && (top[0].2 <= 3 || top[0].2 == 8 || top[0].2 == 10))
                     || (!is_standalone_span && top[0].1 >= 190 && top[0].2 <= 3 && total_admin_shards <= 8)
                 {
                     pick_shard_for_point(&router.shards, top[0].3, top[0].4)
@@ -795,10 +822,15 @@ pub(super) fn route_query_shards(
                         let p = (pop_u8 as f64) / 255.0;
                         let layer_mult = if layer <= 3 {
                             if is_standalone_span { 1.4 } else { 1.15 }
+                        } else if matches!(layer, 4 | 5 | 8 | 10) && (is_standalone_span || pop_u8 >= 150) {
+                            0.90
                         } else {
                             0.45
                         };
                         shard_weight[sid] += p * p * 2.20 * layer_mult * subspan_factor;
+                        if pop_u8 >= 155 {
+                            shard_has_prom[sid] = true;
+                        }
                     }
                     if let Some(csid) = center_sid {
                         if best_by_shard.contains_key(&csid) {
@@ -907,9 +939,15 @@ pub(super) fn route_query_shards(
     let top_has_postal = ranked
         .first()
         .is_some_and(|&(i, _, _)| shard_has_postal[i]);
+    let runner_up_prom = ranked.get(1).is_some_and(|r1| {
+        shard_has_prom[r1.0]
+            && r1.1 + 1 >= ranked[0].1
+            && score_of(r1) + 1.8 >= score_of(&ranked[0])
+    });
     let take_n = if (ranked.len() >= 2
         && ranked[0].1 > ranked[1].1
         && ranked[0].2 >= ranked[1].2
+        && !runner_up_prom
         && (!any_postal_shard || top_has_postal))
         || is_dominant_standalone_admin
     {
@@ -942,11 +980,10 @@ pub(super) fn route_query_shards(
         }
     }
 
-    // When a focus point is provided, ensure the enclosing focus shard is eligible if it matches
-    // within 1 token of `max_cov` (prevents a single remote token coincidence from locking out
-    // the visitor's own shard while avoiding local fan-out on explicit multi-token foreign queries).
+    // When a focus point is provided, ensure enclosing focus shard(s) (up to 2 on overlapping
+    // metro borders like NYC/NJ or DC/MD/VA) are eligible if they match within 1 token of `max_cov`.
     if let Some((la, lo)) = focus_pt {
-        if let Some(s) = pick_shard_for_point(&router.shards, la, lo) {
+        for s in pick_shards_for_point(&router.shards, la, lo, 2) {
             let already = out.iter().any(|(p, _)| p == &s.rel_path);
             let local_cov = router
                 .shards

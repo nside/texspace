@@ -887,6 +887,183 @@ pub fn decode_addr_block_v3(raw: &[u8]) -> Result<Vec<TxgAddr>> {
 }
 
 // ---------------------------------------------------------------------------
+// TXS3 Hilbert `POIS` Spatial POI Blocks (20-30x denser Nearby & Focus POI!)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct PoiFence {
+    pub first_s2_cell: u64,
+    pub last_s2_cell: u64,
+    pub block: BlockRef,
+}
+
+/// Compact SoA columnar `POIS` block encoder (`LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE` only,
+/// zero polylines, exact original `hilbert_id`s preserved via uvarint deltas).
+pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
+    let n = rows.len();
+    let mut out = Vec::with_capacity(n * 24);
+    write_uvarint(&mut out, n as u64);
+    if n == 0 {
+        return out;
+    }
+
+    // Column 1: exact hilbert_id deltas (monotonically increasing since sorted_entities is Hilbert-ordered).
+    let mut prev_hid = 0u32;
+    for e in rows {
+        write_uvarint(&mut out, (e.hilbert_id - prev_hid) as u64);
+        prev_hid = e.hilbert_id;
+    }
+    // Column 2: s2_cell (first raw u64, rest uvarint deltas).
+    let mut prev_cell = 0u64;
+    for (i, e) in rows.iter().enumerate() {
+        if i == 0 {
+            out.extend_from_slice(&e.s2_cell.to_le_bytes());
+        } else {
+            write_uvarint(&mut out, e.s2_cell.wrapping_sub(prev_cell));
+        }
+        prev_cell = e.s2_cell;
+    }
+    // Column 3..6: layers, sources, pops, parent-RLE bitflags.
+    for e in rows {
+        out.push(e.layer);
+    }
+    for e in rows {
+        out.push(e.source);
+    }
+    for e in rows {
+        out.push(e.pop_q8);
+    }
+    let mut flags_vec = Vec::with_capacity(n);
+    let mut prev_parents = [NO_ADMIN; 4];
+    for (i, e) in rows.iter().enumerate() {
+        let mut fl = 0u8;
+        if i > 0 && e.parent_admins == prev_parents {
+            fl |= ENT_FLAG_SAME_PARENTS;
+        }
+        prev_parents = e.parent_admins;
+        flags_vec.push(fl);
+        out.push(fl);
+    }
+    // Column 7 & 8: delta lat_e7 & delta lon_e7.
+    let mut prev_la = 0i64;
+    for e in rows {
+        let la = deg_to_e7(e.lat) as i64;
+        write_svarint(&mut out, la - prev_la);
+        prev_la = la;
+    }
+    let mut prev_lo = 0i64;
+    for e in rows {
+        let lo = deg_to_e7(e.lon) as i64;
+        write_svarint(&mut out, lo - prev_lo);
+        prev_lo = lo;
+    }
+    // Column 9: parent_admins (RLE via ENT_FLAG_SAME_PARENTS).
+    for (i, e) in rows.iter().enumerate() {
+        if flags_vec[i] & ENT_FLAG_SAME_PARENTS != 0 {
+            continue;
+        }
+        let mut pmask = 0u8;
+        for (slot, &idx) in e.parent_admins.iter().enumerate() {
+            if idx != NO_ADMIN {
+                pmask |= 1u8 << slot;
+            }
+        }
+        out.push(pmask);
+        for &idx in &e.parent_admins {
+            if idx != NO_ADMIN {
+                write_uvarint(&mut out, idx as u64);
+            }
+        }
+    }
+    // Column 10: UTF-8 names.
+    for e in rows {
+        write_str(&mut out, &e.name);
+    }
+    out
+}
+
+pub fn decode_poi_block_v3(raw: &[u8]) -> Result<Vec<TxgEntity>> {
+    let mut r = BinReader::new(raw);
+    let n = r.read_uvarint()? as usize;
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let mut hids = Vec::with_capacity(n);
+    let mut prev_hid = 0u32;
+    for _ in 0..n {
+        prev_hid += r.read_uvarint()? as u32;
+        hids.push(prev_hid);
+    }
+    let mut cells = Vec::with_capacity(n);
+    let mut prev_cell = 0u64;
+    for i in 0..n {
+        let c = if i == 0 {
+            r.read_u64()?
+        } else {
+            prev_cell.wrapping_add(r.read_uvarint()?)
+        };
+        cells.push(c);
+        prev_cell = c;
+    }
+    let layers = r.read_exact(n)?.to_vec();
+    let sources = r.read_exact(n)?.to_vec();
+    let pops = r.read_exact(n)?.to_vec();
+    let flags = r.read_exact(n)?.to_vec();
+
+    let mut lats = Vec::with_capacity(n);
+    let mut la = 0i64;
+    for _ in 0..n {
+        la += r.read_svarint()?;
+        lats.push(e7_to_deg(la as i32));
+    }
+    let mut lons = Vec::with_capacity(n);
+    let mut lo = 0i64;
+    for _ in 0..n {
+        lo += r.read_svarint()?;
+        lons.push(e7_to_deg(lo as i32));
+    }
+    let mut parents = Vec::with_capacity(n);
+    let mut prev_p = [NO_ADMIN; 4];
+    for &fl in &flags {
+        if fl & ENT_FLAG_SAME_PARENTS != 0 {
+            parents.push(prev_p);
+        } else {
+            let pmask = r.read_u8()?;
+            let mut p = [NO_ADMIN; 4];
+            for (slot, item) in p.iter_mut().enumerate() {
+                if (pmask & (1u8 << slot)) != 0 {
+                    *item = r.read_uvarint()? as u32;
+                }
+            }
+            prev_p = p;
+            parents.push(p);
+        }
+    }
+    let mut names = Vec::with_capacity(n);
+    for _ in 0..n {
+        names.push(r.read_str()?);
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        out.push(TxgEntity {
+            hilbert_id: hids[i],
+            s2_cell: cells[i],
+            layer: layers[i],
+            source: sources[i],
+            pop_q8: pops[i],
+            flags: 0,
+            lat: lats[i],
+            lon: lons[i],
+            name: std::mem::take(&mut names[i]),
+            polyline: Vec::new(),
+            polyline_breaks: Vec::new(),
+            parent_admins: parents[i],
+        });
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
 // TXS3 Hilbert `RGEO` Spatial Reverse Tiles (1-RTT Reverse Anywhere on Earth!)
 // ---------------------------------------------------------------------------
 
@@ -1235,6 +1412,9 @@ pub fn repack_shard_codec(
     }
     for rg in &mut root.rgeo_fences {
         copy_one(&mut rg.block, &mut data_out, &mut remap)?;
+    }
+    for pf in &mut root.poi_fences {
+        copy_one(&mut pf.block, &mut data_out, &mut remap)?;
     }
     copy_one(&mut root.macro_admin_block, &mut data_out, &mut remap)?;
 

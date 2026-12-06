@@ -16,9 +16,10 @@ use serde_json::Value as JsonValue;
 use texspace_spatial::{cover_point, haversine_meters};
 use texspace_text::{normalize_attribute, tokenize};
 
-use crate::codec::NO_ADMIN;
+use crate::codec::{NO_ADMIN, s2_cell_l30};
 use crate::format::{EntFence, ShardRoot, TxgEntity};
 use crate::overlay::collect_overlay_sites_in_radius;
+use crate::v3::PoiFence;
 use super::admin::{format_address_label, resolve_txg_admin_for_entity};
 use super::cache::TxgCache;
 use super::router::pick_shard_for_point;
@@ -513,10 +514,14 @@ fn category_exclude_terms(filter: &str) -> &'static [&'static str] {
                     "library", "university center", "graduate school", "psychology",
                     "parking", "garage", "hotel", "inn", "veterinary", "vet", "animal",
                     "pet", "fund", "plumbing", "heating", "hvac", "locksmith", "towing",
+                    "hospitality", "piercing", "mental health", "office",
                 ];
             }
             "museum" | "museums" => {
-                return &["shop", "shops", "store", "gift", "cafe", "hotel", "parking", "apartments"];
+                return &[
+                    "shop", "shops", "store", "gift", "cafe", "hotel", "parking", "apartments",
+                    "jamon", "jamón", "tapas", "bar", "restaurante", "restaurant", "bistro",
+                ];
             }
             "warehouse" | "warehouses" | "depot" | "depots" | "hub" | "hubs" => {
                 return &["hotel", "inn", "motel", "hostel", "suites", "resort", "apartments"];
@@ -747,19 +752,10 @@ pub fn step_nearby(
             return Ok(Step::NeedRanges(missing));
         }
 
-        let cap = cover_point(anchor_lat, anchor_lon, eff_radius_m, 12);
+        let p_cell = s2_cell_l30(anchor_lat, anchor_lon);
+        let inner_cap = cover_point(anchor_lat, anchor_lon, (eff_radius_m * 0.5).max(300.0), 8);
+        let outer_cap = cover_point(anchor_lat, anchor_lon, eff_radius_m, 16);
         for (sp, root) in &loaded_roots {
-            let mut ent_fences: Vec<EntFence> = Vec::new();
-            for &c in cap.cells() {
-                let cid = CellId(c);
-                for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 6) {
-                    if ent_fences.len() < 24
-                        && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset)
-                    {
-                        ent_fences.push(ef);
-                    }
-                }
-            }
             let macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
                 cache
                     .get_shard_admin_names(sp, root.compression, root.admin_names_block, &mut missing)?
@@ -786,11 +782,69 @@ pub fn step_nearby(
                     .unwrap_or_default()
             };
             let mut ents: Vec<TxgEntity> = Vec::new();
-            for ef in ent_fences {
-                if let Some(rows) =
-                    cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)?
-                {
-                    ents.extend(rows.iter().cloned());
+            if !root.poi_fences.is_empty() {
+                // TXS3 dedicated Hilbert `POIS` blocks (`~8 KiB` compressed, 20-30x denser than `ENTS`!):
+                // covers 100% of any 2-4 km metro circle in ONE parallel HTTP Range batch!
+                let mut poi_fences: Vec<PoiFence> = Vec::new();
+                let mut push_pf = |pf: PoiFence| {
+                    if poi_fences.len() < 48
+                        && !poi_fences.iter().any(|x| x.block.offset == pf.block.offset)
+                    {
+                        poi_fences.push(pf);
+                    }
+                };
+                for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
+                    push_pf(pf);
+                }
+                for cap in [&inner_cap, &outer_cap] {
+                    for &c in cap.cells() {
+                        let cid = CellId(c);
+                        for pf in root.find_poi_blocks_for_s2_range(
+                            cid.range_min().0,
+                            cid.range_max().0,
+                            12,
+                        ) {
+                            push_pf(pf);
+                        }
+                    }
+                }
+                for pf in poi_fences {
+                    if let Some(rows) =
+                        cache.get_shard_poi_block(sp, root.compression, pf, &mut missing)?
+                    {
+                        ents.extend(rows.iter().cloned());
+                    }
+                }
+            } else {
+                let mut ent_fences: Vec<EntFence> = Vec::new();
+                let mut push_ef = |ef: EntFence| {
+                    if ent_fences.len() < 32
+                        && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset)
+                    {
+                        ent_fences.push(ef);
+                    }
+                };
+                for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
+                    push_ef(ef);
+                }
+                for cap in [&inner_cap, &outer_cap] {
+                    for &c in cap.cells() {
+                        let cid = CellId(c);
+                        for ef in root.find_ent_blocks_for_s2_range(
+                            cid.range_min().0,
+                            cid.range_max().0,
+                            6,
+                        ) {
+                            push_ef(ef);
+                        }
+                    }
+                }
+                for ef in ent_fences {
+                    if let Some(rows) =
+                        cache.get_shard_ent_block(sp, root.compression, ef, &mut missing)?
+                    {
+                        ents.extend(rows.iter().cloned());
+                    }
                 }
             }
             if !missing.is_empty() {
@@ -854,9 +908,24 @@ pub fn step_nearby(
                 } else {
                     2
                 };
+                // Compute prominence + proximity + source-authority rank score for planet POIs
+                // (mirroring relational nearby scoring so iconic civic museums/stations/parks inside
+                // the radius aren't crowded out by minor venues sitting 100 m closer).
+                let prox = 1.0 / (1.0 + d / (eff_radius_m * 0.45).max(200.0));
+                let src_w = match tier {
+                    1 => 0.90,
+                    2 => 0.35,
+                    _ => 0.0,
+                };
+                let layer_w = if matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK) {
+                    0.45
+                } else {
+                    0.15
+                };
+                let rank_score = prox * 2.5 + e.popularity() * 1.8 + src_w + layer_w;
                 hits.push((
                     tier,
-                    d,
+                    rank_score,
                     TxgNearbyHit {
                         label,
                         name: e.name,
@@ -879,15 +948,65 @@ pub fn step_nearby(
         return Ok(Step::NeedRanges(missing));
     }
 
-    // Sort by distance (with tiny tie-break preferring private overlays and authoritative POIs).
-    hits.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    // Private TXGO overlays (`tier == 0`) sort strictly by distance first (0 distance-order violations);
+    // planet POIs (`tier >= 1`) sort by prominence + proximity + authority score descending!
+    hits.sort_by(|a, b| {
+        let a_ov = a.0 == 0;
+        let b_ov = b.0 == 0;
+        b_ov.cmp(&a_ov).then_with(|| {
+            if a_ov {
+                a.2.distance_m.total_cmp(&b.2.distance_m)
+            } else {
+                b.1.total_cmp(&a.1)
+                    .then_with(|| a.2.distance_m.total_cmp(&b.2.distance_m))
+            }
+        })
+    });
+
+    let nearby_core_tokens = |name: &str| -> Vec<String> {
+        normalize_attribute(name)
+            .split_whitespace()
+            .filter(|&w| {
+                w.len() >= 3
+                    && !matches!(
+                        w,
+                        "the" | "and" | "del" | "los" | "las" | "de" | "la" | "el" | "of"
+                            | "museum" | "museo" | "nacional" | "national" | "extension"
+                            | "station" | "tube" | "underground" | "railway" | "train"
+                            | "london" | "park" | "garden" | "gardens" | "library" | "biblioteca"
+                            | "publica" | "municipal" | "hospital" | "center" | "centre"
+                    )
+            })
+            .map(str::to_string)
+            .collect()
+    };
 
     let mut results: Vec<TxgNearbyHit> = Vec::with_capacity(limit);
+    let mut result_cores: Vec<Vec<String>> = Vec::with_capacity(limit);
     let mut cell_counts: HashMap<(i32, i32), usize> = HashMap::new();
     for (tier, _, hit) in hits {
-        let dup = results.iter().any(|e| {
-            e.name.eq_ignore_ascii_case(&hit.name)
-                && haversine_meters(e.lat, e.lon, hit.lat, hit.lon) < 35.0
+        let cand_core = if tier > 0 {
+            nearby_core_tokens(&hit.name)
+        } else {
+            Vec::new()
+        };
+        let dup = results.iter().enumerate().any(|(idx, e)| {
+            let sep_m = haversine_meters(e.lat, e.lon, hit.lat, hit.lon);
+            if e.name.eq_ignore_ascii_case(&hit.name) && sep_m < 140.0 {
+                return true;
+            }
+            // Collapse multi-entry sibling POIs of the exact same venue/station within 160 m
+            // (e.g. `"Museo del Prado"` + `"Extension of Museo del Prado"` + `"Museo Nacional del Prado"`,
+            // or `"Southwark tube station"` + `"Southwark Station"`).
+            if tier > 0 && sep_m < 160.0 && !cand_core.is_empty() && !result_cores[idx].is_empty() {
+                let ec = &result_cores[idx];
+                let shared = cand_core.iter().filter(|t| ec.contains(t)).count();
+                let min_len = cand_core.len().min(ec.len());
+                if shared == min_len && min_len >= 1 {
+                    return true;
+                }
+            }
+            false
         });
         if dup {
             continue;
@@ -903,6 +1022,7 @@ pub fn step_nearby(
             *cnt += 1;
         }
         results.push(hit);
+        result_cores.push(cand_core);
         if results.len() >= limit {
             break;
         }

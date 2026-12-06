@@ -9,8 +9,9 @@ use texspace_spatial::{Footprint, cover_point, haversine_meters};
 use texspace_text::{double_metaphone, normalize_attribute};
 use texspace_text::query_parse::*;
 
-use crate::codec::{BlockRef, hn_sort_key};
+use crate::codec::{BlockRef, hn_sort_key, s2_cell_l30};
 use crate::format::*;
+use crate::v3::PoiFence;
 use super::cache::TxgCache;
 use super::fuzzy::{
     early_transposition_variants, find_neighbor_str_fences, fuzzy_find_in_sorted_rows_weighted,
@@ -378,6 +379,7 @@ pub(super) fn stage_plan_interps(
         let mut entity_ids: BTreeSet<u32> = BTreeSet::new();
         let mut interp_entities: Vec<(Interp, Vec<Vec<u32>>)> = Vec::new();
         let mut focus_expansion_cells: Vec<u64> = Vec::new();
+        let mut focus_expansion_center: Option<(f64, f64)> = None;
         let mut focus_expansion_is_address = false;
 
         // Materialize an interpretation's AMR postings inside its spatial focus.
@@ -750,31 +752,29 @@ pub(super) fn stage_plan_interps(
             };
             if unmatched_words > 0 {
                 focus_expansion_is_address = !unmapped_hns.is_empty();
+                let loc_center = top
+                    .amr_indices
+                    .iter()
+                    .map(|&ai| &amrs[ai])
+                    .filter(|a| {
+                        (a.mask & top_verified_mask) != 0
+                            && !a.row.norm.bytes().all(|b| b.is_ascii_digit())
+                            && !attr_has_street_suffix(&a.row.norm)
+                            && a.row.footprint.area_steradians() < 1.5e-3
+                    })
+                    .min_by(|a, b| {
+                        a.row
+                            .footprint
+                            .area_steradians()
+                            .total_cmp(&b.row.footprint.area_steradians())
+                    })
+                    .and_then(|a| a.row.footprint.approx_center());
                 let (center, rad_m) = if focus_expansion_is_address {
-                    // Prefer the tightest matched non-postcode locality/admin footprint center when
-                    // available so multi-town rural postcodes (e.g. IT `35020` centered 10 km away)
-                    // don't pull the 5.5 km local street expansion away from the named municipality!
-                    let loc_center = top
-                        .amr_indices
-                        .iter()
-                        .map(|&ai| &amrs[ai])
-                        .filter(|a| {
-                            (a.mask & top_verified_mask) != 0
-                                && !a.row.norm.bytes().all(|b| b.is_ascii_digit())
-                                && !attr_has_street_suffix(&a.row.norm)
-                                && a.row.footprint.area_steradians() < 1.5e-3
-                        })
-                        .min_by(|a, b| {
-                            a.row
-                                .footprint
-                                .area_steradians()
-                                .total_cmp(&b.row.footprint.area_steradians())
-                        })
-                        .and_then(|a| a.row.footprint.approx_center());
                     (loc_center.or_else(|| top.focus.approx_center()), 5_500.0)
                 } else {
-                    (focus_pt.or_else(|| top.focus.approx_center()), 12_000.0)
+                    (focus_pt.or_else(|| top.focus.approx_center()), 14_000.0)
                 };
+                focus_expansion_center = center;
                 if let Some((la, lo)) = center {
                     for &c in cover_point(la, lo, rad_m, 10).cells() {
                         if !focus_expansion_cells.contains(&c) {
@@ -794,6 +794,7 @@ pub(super) fn stage_plan_interps(
             interp_entities,
             entity_ids: entity_ids.into_iter().collect(),
             focus_expansion_cells,
+            focus_expansion_center,
             focus_expansion_is_address,
         });
     }
@@ -828,18 +829,64 @@ pub(super) fn stage_load_entities(
                 }
             }
         }
+        let use_dedicated_pois = !plan.focus_expansion_is_address
+            && !plan.focus_expansion_cells.is_empty()
+            && !root.poi_fences.is_empty();
         let mut focus_fences: Vec<EntFence> = Vec::new();
-        for &cell in plan.focus_expansion_cells.iter().take(24) {
-            let cid = CellId(cell);
-            let rmin = cid.range_min().0;
-            let rmax = cid.range_max().0;
-            for ef in root.find_ent_blocks_for_s2_range(rmin, rmax, 8) {
+        let mut focus_poi_fences: Vec<PoiFence> = Vec::new();
+        if use_dedicated_pois {
+            let mut push_pf = |pf: PoiFence| {
+                if focus_poi_fences.len() < 32
+                    && !focus_poi_fences
+                        .iter()
+                        .any(|x| x.block.offset == pf.block.offset)
+                {
+                    focus_poi_fences.push(pf);
+                }
+            };
+            if let Some((cla, clo)) = plan.focus_expansion_center {
+                let p_cell = s2_cell_l30(cla, clo);
+                for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
+                    push_pf(pf);
+                }
+                for &c in cover_point(cla, clo, 6_000.0, 8).cells() {
+                    let cid = CellId(c);
+                    for pf in
+                        root.find_poi_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 6)
+                    {
+                        push_pf(pf);
+                    }
+                }
+            }
+            for &cell in plan.focus_expansion_cells.iter().take(24) {
+                let cid = CellId(cell);
+                for pf in root.find_poi_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 6)
+                {
+                    push_pf(pf);
+                }
+            }
+        } else if !plan.focus_expansion_cells.is_empty() {
+            let mut push_ef = |ef: EntFence| {
                 if focus_fences.len() < 24
                     && !focus_fences
                         .iter()
                         .any(|x| x.block.offset == ef.block.offset)
                 {
                     focus_fences.push(ef);
+                }
+            };
+            if let Some((cla, clo)) = plan.focus_expansion_center {
+                let p_cell = s2_cell_l30(cla, clo);
+                for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
+                    push_ef(ef);
+                }
+            }
+            for &cell in plan.focus_expansion_cells.iter().take(24) {
+                let cid = CellId(cell);
+                let rmin = cid.range_min().0;
+                let rmax = cid.range_max().0;
+                for ef in root.find_ent_blocks_for_s2_range(rmin, rmax, 8) {
+                    push_ef(ef);
                 }
             }
         }
@@ -875,6 +922,17 @@ pub(super) fn stage_load_entities(
                     }
                     if plan.entity_ids.binary_search(&e.hilbert_id).is_ok() {
                         ent_map.insert(e.hilbert_id, e.clone());
+                    }
+                }
+            }
+        }
+        for pf in &focus_poi_fences {
+            if let Some(pois) =
+                cache.get_shard_poi_block(sp, root.compression, *pf, missing)?
+            {
+                for e in pois.iter() {
+                    if seen_poi.insert(e.hilbert_id) {
+                        focus_pois.push(e.clone());
                     }
                 }
             }

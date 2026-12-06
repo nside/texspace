@@ -145,8 +145,9 @@ fn enrich_router_admins_from_admin_attrs(
     {
         let mut stmt = conn.prepare(
             "SELECT norm, layer, pop FROM admin_attrs
-             WHERE (layer IN (0, 1, 2, 3) AND pop >= 0.48)
-                OR (layer = 10 AND pop >= 0.65)",
+             WHERE (layer IN (0, 1, 2, 3, 4, 5, 6) AND pop >= 0.48)
+                OR (layer = 8 AND pop >= 0.55)
+                OR (layer = 10 AND pop >= 0.62)",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -282,10 +283,11 @@ pub fn export_sqlite_shard_to_txg_with_opts(
                     Some(g)
                 })
             };
-            // Collect notable global admin places / landmarks for `router.txg` zero-shard autocomplete.
-            // Tighten `layer == 10` (Landmark) to `>= 0.72` so 8.9M minor POIs don't bloat `RouterRoot`!
-            if (matches!(layer, 0..=3 | 5 | 6) && popularity >= 0.48)
-                || (layer == 10 && popularity >= 0.72)
+            // Collect notable global admin places / macrohoods / neighbourhoods / campuses / landmarks
+            // for `router.txg` zero-shard autocomplete & TXR3 inline `top_shards` prominence hints.
+            if (matches!(layer, 0..=6) && popularity >= 0.48)
+                || (layer == 8 && popularity >= 0.55)
+                || (layer == 10 && popularity >= 0.65)
             {
                 let norm = normalize_attribute(&name);
                 if norm.len() >= 2 {

@@ -28,8 +28,8 @@ pub use codec::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use mmap::{MmapRangeSource, SharedBlockCache, TxgLocalEngine};
 pub use v3::{
-    AdminNameEntry, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, ShardSet, repack_router_codec,
-    repack_shard_codec,
+    AdminNameEntry, PoiFence, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, ShardSet,
+    repack_router_codec, repack_shard_codec,
 };
 pub use format::{
     AttrShardRow, RouterAdminRow, RouterHeader, RouterRoot, ShardCatalogEntry, ShardHeader,
@@ -1114,6 +1114,46 @@ mod tests {
         assert_eq!(rev_addr.results[0].name, "50 Shad Thames");
         assert_eq!(rev_addr.results[0].match_level, "rooftop");
 
+        // Also verify TXS3 `POIS` section roundtrips through LZ4 <-> Deflate repack AND powers nearby!
+        let repacked = dir.join("gb_lon_deflate.txg");
+        repack_shard_codec(&shard_path, &repacked, Compression::Deflate).unwrap();
+        let eng2 = TxgLocalEngine::open(&repacked).unwrap();
+        let nb = eng2
+            .nearby(&TxgNearbyRequest {
+                query: None,
+                category: Some("tower".into()),
+                lat: Some(51.5050),
+                lon: Some(-0.0750),
+                radius_m: 1_000.0,
+                limit: 5,
+                include_planet: true,
+                include_overlays: false,
+                direction: None,
+                focus_lat: None,
+                focus_lon: None,
+            })
+            .unwrap();
+        assert_eq!(nb.results.len(), 1);
+        assert_eq!(nb.results[0].name, "Tower Bridge");
+
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clause_break_guard_blocks_cross_comma_street_affixes() {
+        let q = "Астана, ул. Александра Пушкина, 23 Астана";
+        let toks = texspace_text::tokenize(q);
+        let mask = texspace_text::query_parse::compute_clause_break_mask(q, &toks);
+        assert_ne!(mask, 0);
+        // `"астана ул"` crosses comma after `"астана"` and ends with street-prefix `"ул"` -> blocked!
+        assert!(texspace_text::query_parse::is_clause_breaking_street_span(&toks, 0, 2, mask));
+        // `"ул александра пушкина"` stays inside its clause -> allowed!
+        assert!(!texspace_text::query_parse::is_clause_breaking_street_span(&toks, 1, 3, mask));
+
+        let q2 = "123 Main St, Austin";
+        let toks2 = texspace_text::tokenize(q2);
+        let mask2 = texspace_text::query_parse::compute_clause_break_mask(q2, &toks2);
+        assert!(texspace_text::query_parse::is_clause_breaking_street_span(&toks2, 2, 2, mask2));
+        assert!(!texspace_text::query_parse::is_clause_breaking_street_span(&toks2, 1, 2, mask2));
     }
 }

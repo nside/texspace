@@ -1,6 +1,6 @@
-# TXG — TEXSPACE GeoArchive Specification (v2)
+# TXG — TEXSPACE GeoArchive Specification (v2 / v3)
 
-**Status:** Stable v2 (`TXGR\x02` / `TXGS\x02`) + Sidecar Archives (`TXGZ\x01` / `TXGL\x01` / `TXGO\x01`)  
+**Status:** Stable v3 (`TXGR\x03` / `TXGS\x03`, backwards-compatible with v2 `TXGR\x02` / `TXGS\x02`) + Sidecar Archives (`TXGZ\x01` / `TXGL\x01` / `TXGO\x01`)  
 **Goal:** Cloud-native, immutable, HTTP-Range-queryable binary geocoding, timezone, spatial-join, and private-overlay archives that serve planet-scale forward geocoding, address verification, autocomplete, reverse geocoding, point-in-polygon spatial joins, and relational nearby search directly from static object storage (S3, Cloudflare R2, GCS, or local disk) with **zero backend servers**.
 
 ---
@@ -168,6 +168,17 @@ Each block begins with a mini postcode dictionary (`uvarint(n_pcs)` + strings) f
 
 - **`ADMIN_MACRO`** (1 block per shard, cached once): all `Country`, `Region`, `County`, and `Locality` entities in the shard with simplified exterior polygon rings (`delta-e7` vertices). Referenced in O(1) at runtime via precomputed full-resolution `parent_admins` / `locality_override` indices computed once at pack time before polygon simplification.
 - **`ADMIN` Local Blocks** (sorted by `s2_cell_l30`): `Macrohood`, `Neighbourhood`, and `PostalCode` entities with simplified exterior polygon rings (or point-only centroids) for fine-grained reverse geocoding and display label enrichment.
+
+### 4.8 TXG v3 (`TXGR\x03` / `TXGS\x03`) Extensions
+
+TXG v3 preserves full backwards-compatibility with v2 readers and adds:
+1. **`TXGR\x03` (`router.txg`):** Variable-width `u16` `ShardSet` (lifting the 128-shard ceiling to `65,535`), inline top-3 `(shard_id, pop_q8)` prominence hints per `AttrShardRow`, boot-resident `postal_prefixes`, and boot-resident `top_admins`.
+2. **`TXGS\x03` (`<shard>.txg`):**
+   - Contiguous `ADMIN_NAMES` block immediately following `ShardRoot` (loaded in the single `0..shard_root_end` boot probe; polygon-heavy `ADMIN_MACRO` becomes lazy).
+   - SoA columnar `ENTS` (with multi-segment polylines) & `ADDR` blocks + bucketed `SpilledPages` `POST` pages (eliminating `POST_dir` from `ShardRoot`).
+   - **Section 6 — Hilbert `RGEO` Reverse Tiles (`rgeo_fences`):** `~16 KiB` raw spatial tiles indexing rooftops & parcels directly by `s2_cell_l30` for 1-RTT global reverse geocoding.
+   - **Section 7 — Optional Hilbert `POIS` Spatial Blocks (`poi_fences`, trailing in `ShardRoot` when present):** `~24 KiB` raw SoA columnar blocks containing only `LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE` entities (zero polylines, exact original `hilbert_id` deltas) — 20–30× denser POI coverage per HTTP Range byte for serverless `nearby`, focused `autocomplete`, and Section 5.5 focus-scoped POI expansion.
+   - Lossless block codec repacking (`Deflate <-> Lz4 <-> None`) via `texspace repack-txg`.
 
 ---
 

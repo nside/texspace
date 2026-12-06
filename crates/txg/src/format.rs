@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use texspace_spatial::S2Footprint;
 
 use crate::codec::*;
-use crate::v3::{RgeoFence, ShardSet};
+use crate::v3::{PoiFence, RgeoFence, ShardSet};
 
 // ---------------------------------------------------------------------------
 // 64-byte Archive Headers (Supports BOTH TXG v2 and TXG v3!)
@@ -557,6 +557,9 @@ pub struct ShardRoot {
     pub admin_fences: Vec<AdminFence>,
     /// TXS3 Hilbert `RGEO` spatial reverse tiles for 1-RTT rooftop/street reverse geocoding.
     pub rgeo_fences: Vec<RgeoFence>,
+    /// Optional TXS3 Hilbert `POIS` blocks (`LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE` only)
+    /// for 20-30x denser serverless nearby search, focused autocomplete, and Section 5.5 POI expansion.
+    pub poi_fences: Vec<PoiFence>,
 }
 
 impl ShardRoot {
@@ -652,6 +655,21 @@ impl ShardRoot {
                 write_uvarint(&mut out, rg.block.raw_len as u64);
                 prev_cell = rg.first_s2_cell;
                 cursor = rg.block.offset as i64 + rg.block.comp_len as i64;
+            }
+
+            if !self.poi_fences.is_empty() {
+                write_uvarint(&mut out, self.poi_fences.len() as u64);
+                let mut prev_cell = 0u64;
+                let mut cursor = data_base as i64;
+                for pf in &self.poi_fences {
+                    write_uvarint(&mut out, pf.first_s2_cell.wrapping_sub(prev_cell));
+                    write_uvarint(&mut out, pf.last_s2_cell.wrapping_sub(pf.first_s2_cell));
+                    write_svarint(&mut out, pf.block.offset as i64 - cursor);
+                    write_uvarint(&mut out, pf.block.comp_len as u64);
+                    write_uvarint(&mut out, pf.block.raw_len as u64);
+                    prev_cell = pf.first_s2_cell;
+                    cursor = pf.block.offset as i64 + pf.block.comp_len as i64;
+                }
             }
         }
         out
@@ -775,7 +793,7 @@ impl ShardRoot {
             });
         }
 
-        let (admin_names_block, rgeo_fences) = if version >= 3 && r.remaining() > 0 {
+        let (admin_names_block, rgeo_fences, poi_fences) = if version >= 3 && r.remaining() > 0 {
             let an_off = r.read_uvarint()?;
             let an_comp = r.read_uvarint()? as u32;
             let an_raw = r.read_uvarint()? as u32;
@@ -806,9 +824,36 @@ impl ShardRoot {
                     },
                 });
             }
-            (an_blk, rgeos)
+            let pois = if r.remaining() > 0 {
+                let n_poi = r.read_uvarint()? as usize;
+                let mut out_p = Vec::with_capacity(n_poi);
+                let mut prev_cell = 0u64;
+                let mut cursor = data_base as i64;
+                for _ in 0..n_poi {
+                    let first_cell = prev_cell.wrapping_add(r.read_uvarint()?);
+                    let last_cell = first_cell.wrapping_add(r.read_uvarint()?);
+                    let off = (cursor + r.read_svarint()?) as u64;
+                    let comp_len = r.read_uvarint()? as u32;
+                    let raw_len = r.read_uvarint()? as u32;
+                    prev_cell = first_cell;
+                    cursor = off as i64 + comp_len as i64;
+                    out_p.push(PoiFence {
+                        first_s2_cell: first_cell,
+                        last_s2_cell: last_cell,
+                        block: BlockRef {
+                            offset: off,
+                            comp_len,
+                            raw_len,
+                        },
+                    });
+                }
+                out_p
+            } else {
+                Vec::new()
+            };
+            (an_blk, rgeos, pois)
         } else {
-            (BlockRef::default(), Vec::new())
+            (BlockRef::default(), Vec::new(), Vec::new())
         };
 
         Ok(Self {
@@ -827,7 +872,28 @@ impl ShardRoot {
             addr_fences,
             admin_fences,
             rgeo_fences,
+            poi_fences,
         })
+    }
+
+    pub fn find_poi_blocks_for_s2_range(
+        &self,
+        min_cell: u64,
+        max_cell: u64,
+        limit: usize,
+    ) -> Vec<PoiFence> {
+        if self.poi_fences.is_empty() {
+            return Vec::new();
+        }
+        let start = self.poi_fences.partition_point(|f| f.last_s2_cell < min_cell);
+        let mut out = Vec::new();
+        for f in &self.poi_fences[start..] {
+            if f.first_s2_cell > max_cell || out.len() >= limit {
+                break;
+            }
+            out.push(*f);
+        }
+        out
     }
 
     pub fn find_rgeo_tiles_for_s2_range(

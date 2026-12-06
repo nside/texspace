@@ -96,7 +96,7 @@ Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-
 
 | Engine | Mode | Top-1 Pass | Top-3 Pass | Median Error | Misses | Latency (p50) | Cost / 1M |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v3, 14.2 GB)** | **0 servers / HTTP 206 or mmap** | **96.4%** | **96.8%** | **14.0 m** | **0.0%** | **11.0 ms** *(Deflate mmap; LZ4: 7.9 ms / 544 QPS; CDN: 166 KB / 3 RTTs)* | **$0** |
+| **`texspace` (`.txg` v3, 14.6 GB)** | **0 servers / HTTP 206 or mmap** | **96.4%** | **96.8%** | **14.0 m** | **0.0%** | **10.7 ms** *(Deflate mmap; LZ4: 7.9 ms / 544 QPS; CDN: 166 KB / 3 RTTs)* | **$0** |
 | ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 269.2 ms | $40–$500 |
 | Google Maps | Paid API | 93.6% | 93.9% | 20.9 m | 0.0% | 170.7 ms | $5,000 |
 | HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 173.3 ms | $830 |

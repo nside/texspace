@@ -7,8 +7,8 @@ use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, cover_point, haversine_meters, parse_direct_location};
 use texspace_text::{
     compute_highlights, expand_autocomplete_prefix_variants, is_bare_street_affix,
-    normalize_attribute, normalize_housenumber, split_comma_admin_prefix, strip_directional_affix,
-    strip_romance_street_connectors, tokenize,
+    normalize_attribute, normalize_housenumber, romanize_to_latin_variants,
+    split_comma_admin_prefix, strip_directional_affix, strip_romance_street_connectors, tokenize,
 };
 
 use super::admin::*;
@@ -19,9 +19,10 @@ use super::house::{
 use super::rank::{focus_proximity_bias, unpack_house_hit};
 use super::router::pick_shard_for_point;
 use super::types::*;
-use crate::codec::{NO_ADMIN, hn_sort_key};
+use crate::codec::{NO_ADMIN, hn_sort_key, s2_cell_l30};
 use crate::format::*;
 use crate::overlay::collect_overlay_search_hits;
+use crate::v3::PoiFence;
 
 pub fn step_autocomplete(
     target: &TxgTarget,
@@ -224,7 +225,11 @@ pub fn step_autocomplete(
                             .iter()
                             .all(|h| haversine_meters(fla, flo, h.lat, h.lon) <= 30_000.0)
                 } else {
-                    !deduped.is_empty()
+                    // Unfocused: only short-circuit when high-prominence global admins fill the list
+                    // so a single obscure village never blocks major landmarks, airports, or streets!
+                    deduped.len() >= limit
+                        && deduped[0].score >= 6.8
+                        && deduped.iter().take(limit).all(|h| h.score >= 5.6)
                 };
                 if early_return {
                     let mut final_hits = deduped;
@@ -293,10 +298,11 @@ pub fn step_autocomplete(
                     Vec::new()
                 }
             } else {
-                // Unfocused global typeahead: union shard bitmasks across all prefix variants
-                // (partial suffixes, Romance connectors) and rank candidate shards by metro
-                // density (`address_count + 4*entity_count / area`) instead of shard ID 0!
+                // Unfocused global typeahead: union shard bitmasks across all prefix variants AND
+                // accumulate TXR3 inline `top_shards` / exact-prefix specificity so unique global
+                // landmarks/airports/streets outside the top-6 densest US/EU shards still route cleanly!
                 let mut bm = crate::v3::ShardSet::default();
+                let mut shard_match_score: HashMap<usize, f64> = HashMap::new();
                 let mut seen_router_blocks: HashSet<u64> = HashSet::new();
                 for vp in &prefix_variants {
                     for f in find_str_prefix_fences(&router.attr_fences, vp, 2) {
@@ -312,6 +318,23 @@ pub fn step_autocomplete(
                             for r in rows.iter() {
                                 if prefix_variants.iter().any(|p| r.attr_norm.starts_with(p)) {
                                     bm.union_with(&r.shard_set);
+                                    let scnt = r.shard_set.len().max(1) as f64;
+                                    let exact_b = if prefix_variants.contains(&r.attr_norm) {
+                                        2.2
+                                    } else {
+                                        1.0 / (1.0 + (r.attr_norm.len().saturating_sub(street_prefix.len())) as f64 * 0.15)
+                                    };
+                                    if scnt <= 12.0 {
+                                        for sid in r.shard_set.iter() {
+                                            *shard_match_score.entry(sid as usize).or_insert(0.0) +=
+                                                exact_b / scnt.sqrt();
+                                        }
+                                    }
+                                    for &(sid, pop_u8) in &r.top_shards {
+                                        let p = (pop_u8 as f64) / 255.0;
+                                        *shard_match_score.entry(sid as usize).or_insert(0.0) +=
+                                            exact_b * p * p * 4.0;
+                                    }
                                 }
                             }
                         }
@@ -366,8 +389,14 @@ pub fn step_autocomplete(
                         .filter(|&i| i < router.shards.len())
                         .collect();
                     cand_idxs.sort_unstable_by(|&a, &b| {
-                        shard_prominence(&router.shards[b])
-                            .total_cmp(&shard_prominence(&router.shards[a]))
+                        let sa = shard_match_score.get(&a).copied().unwrap_or(0.0);
+                        let sb = shard_match_score.get(&b).copied().unwrap_or(0.0);
+                        let pa = sa + (shard_prominence(&router.shards[a]) / 1e6).min(0.6);
+                        let pb = sb + (shard_prominence(&router.shards[b]) / 1e6).min(0.6);
+                        pb.total_cmp(&pa).then_with(|| {
+                            shard_prominence(&router.shards[b])
+                                .total_cmp(&shard_prominence(&router.shards[a]))
+                        })
                     });
                     cand_idxs.truncate(6);
                     chosen = cand_idxs;
@@ -502,61 +531,136 @@ pub fn step_autocomplete(
                 .unwrap_or_default()
         };
 
-        // Fast viewport-local Hilbert `ENTS` scan whenever `focus_pt` is set (BOTH leading house
-        // number AND place/POI/street prefixes!): guarantees nearby streets, parks, airports, and
-        // Romance streets (`Calle de Numancia`, `Rua do Inverno`, `School Road Park`, `4230 Duval St`)
-        // surface in 1 RTT even on 4-char prefixes or when prefix spans many ATTR blocks.
+        // Fast viewport-local Hilbert `ENTS` + TXS3 `POIS` scan whenever `focus_pt` is set!
+        // Always probe exact `s2_cell_l30(fla, flo)` + tight core FIRST so Hilbert ordering never
+        // starves nearby streets/POIs in dense metros, and scan dedicated `POIS` blocks up to 8 km!
         let mut viewport_ents: Vec<TxgEntity> = Vec::new();
         if let Some((fla, flo)) = focus_pt {
+            let p_cell = s2_cell_l30(fla, flo);
             let vp_radius_m = if leading_hn.is_some() { 3_000.0 } else { 4_000.0 };
-            let vp_cap = cover_point(fla, flo, vp_radius_m, 8);
             let mut vp_fences: Vec<EntFence> = Vec::new();
-            for &c in vp_cap.cells() {
-                let cid = CellId(c);
-                for ef in root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 4)
+            let mut push_vp = |ef: EntFence| {
+                if vp_fences.len() < 20
+                    && !vp_fences.iter().any(|x| x.block.offset == ef.block.offset)
                 {
-                    if vp_fences.len() < 16
-                        && !vp_fences.iter().any(|x| x.block.offset == ef.block.offset)
+                    vp_fences.push(ef);
+                }
+            };
+            for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
+                push_vp(ef);
+            }
+            for &(rad_m, max_cells) in &[(1_500.0_f64, 6usize), (vp_radius_m, 8)] {
+                let vp_cap = cover_point(fla, flo, rad_m, max_cells);
+                for &c in vp_cap.cells() {
+                    let cid = CellId(c);
+                    for ef in
+                        root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 4)
                     {
-                        vp_fences.push(ef);
+                        push_vp(ef);
                     }
                 }
             }
+            let mut vp_poi_fences: Vec<PoiFence> = Vec::new();
+            if leading_hn.is_none() && !root.poi_fences.is_empty() {
+                let mut push_pf = |pf: PoiFence| {
+                    if vp_poi_fences.len() < 12
+                        && !vp_poi_fences.iter().any(|x| x.block.offset == pf.block.offset)
+                    {
+                        vp_poi_fences.push(pf);
+                    }
+                };
+                for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
+                    push_pf(pf);
+                }
+                for &(rad_m, max_cells) in &[(2_000.0_f64, 6usize), (8_000.0, 8)] {
+                    let cap = cover_point(fla, flo, rad_m, max_cells);
+                    for &c in cap.cells() {
+                        let cid = CellId(c);
+                        for pf in root.find_poi_blocks_for_s2_range(
+                            cid.range_min().0,
+                            cid.range_max().0,
+                            4,
+                        ) {
+                            push_pf(pf);
+                        }
+                    }
+                }
+            }
+            let sp_is_ascii = street_prefix.is_ascii();
+            let matches_vp_entity = |e: &TxgEntity, max_r: f64| -> bool {
+                if leading_hn.is_some() {
+                    if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
+                        return false;
+                    }
+                } else if !matches!(
+                    e.layer,
+                    LAYER_LOCALITY
+                        | LAYER_MACROHOOD
+                        | LAYER_NEIGHBOURHOOD
+                        | LAYER_STREET
+                        | LAYER_CAMPUS
+                        | LAYER_LANDMARK
+                        | LAYER_VENUE
+                ) {
+                    return false;
+                }
+                if haversine_meters(fla, flo, e.lat, e.lon) > max_r {
+                    return false;
+                }
+                if street_prefix.is_empty() {
+                    return true;
+                }
+                let sn = normalize_attribute(&e.name);
+                let sn_nodir = strip_directional_affix(&sn);
+                let sn_norom = strip_romance_street_connectors(&sn);
+                let sn_noart = sn
+                    .strip_prefix("the ")
+                    .or_else(|| sn.strip_prefix("la "))
+                    .or_else(|| sn.strip_prefix("le "))
+                    .or_else(|| sn.strip_prefix("el "));
+                let direct_ok = prefix_variants.iter().any(|vp| {
+                    sn.starts_with(vp)
+                        || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(vp))
+                        || sn_norom.as_deref().is_some_and(|nr| nr.starts_with(vp))
+                        || sn_noart.is_some_and(|na| na.starts_with(vp))
+                }) || pref_nodir.as_deref().is_some_and(|np| {
+                    !np.is_empty()
+                        && (sn.starts_with(np)
+                            || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(np)))
+                });
+                if direct_ok {
+                    return true;
+                }
+                if sp_is_ascii && !e.name.is_ascii() {
+                    for rom in romanize_to_latin_variants(&e.name) {
+                        let rn = normalize_attribute(&rom);
+                        if prefix_variants.iter().any(|vp| rn.starts_with(vp)) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            };
+            let mut seen_vp_hids: HashSet<u32> = HashSet::new();
             for ef in vp_fences {
                 if let Some(rows) =
                     cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
                 {
                     for e in rows.iter() {
-                        if leading_hn.is_some() {
-                            if e.layer != LAYER_STREET || (e.flags & ENT_FLAG_HAS_ADDRS) == 0 {
-                                continue;
-                            }
-                        } else if !matches!(
-                            e.layer,
-                            LAYER_STREET | LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE
-                        ) {
-                            continue;
+                        if matches_vp_entity(e, vp_radius_m + 800.0)
+                            && seen_vp_hids.insert(e.hilbert_id)
+                        {
+                            viewport_ents.push(e.clone());
                         }
-                        if haversine_meters(fla, flo, e.lat, e.lon) > vp_radius_m + 800.0 {
-                            continue;
-                        }
-                        let sn = normalize_attribute(&e.name);
-                        let sn_nodir = strip_directional_affix(&sn);
-                        let sn_norom = strip_romance_street_connectors(&sn);
-                        let ok = street_prefix.is_empty()
-                            || prefix_variants.iter().any(|vp| {
-                                sn.starts_with(vp)
-                                    || sn_nodir.as_deref().is_some_and(|nd| nd.starts_with(vp))
-                                    || sn_norom.as_deref().is_some_and(|nr| nr.starts_with(vp))
-                            })
-                            || pref_nodir.as_deref().is_some_and(|np| {
-                                !np.is_empty()
-                                    && (sn.starts_with(np)
-                                        || sn_nodir
-                                            .as_deref()
-                                            .is_some_and(|nd| nd.starts_with(np)))
-                            });
-                        if ok {
+                    }
+                }
+            }
+            for pf in vp_poi_fences {
+                if let Some(rows) =
+                    cache.get_shard_poi_block(&shard_path, root.compression, pf, &mut missing)?
+                {
+                    for e in rows.iter() {
+                        if matches_vp_entity(e, 8_500.0) && seen_vp_hids.insert(e.hilbert_id) {
                             viewport_ents.push(e.clone());
                         }
                     }
@@ -584,23 +688,41 @@ pub fn step_autocomplete(
         macros: std::sync::Arc<Vec<TxgAdmin>>,
         ents: Vec<TxgEntity>,
     }
+    let inner_focus_fp = focus_pt.map(|(la, lo)| cover_point(la, lo, 5_000.0, 8));
     let mut stage2_hids: Vec<(ShardStage1, Vec<u32>)> = Vec::with_capacity(stage1.len());
     for s1 in stage1 {
+        let local_focus_ranges = if s1.used_fallback {
+            None
+        } else {
+            inner_focus_fp.as_ref().map(footprint_to_ranges)
+        };
         let focus_ranges = if s1.used_fallback {
             None
         } else {
             focus_fp.as_ref().map(footprint_to_ranges)
         };
+        // Preserve local-first insertion order so `.truncate(48)` NEVER drops high-Hilbert-ID
+        // focused entities behind low-Hilbert-ID entities elsewhere in the shard!
         let mut cand_hids: Vec<u32> = Vec::new();
+        let mut seen_cands: HashSet<u32> = HashSet::new();
+        let push_cand = |hid: u32, ord: &mut Vec<u32>, seen: &mut HashSet<u32>| {
+            if seen.insert(hid) {
+                ord.push(hid);
+            }
+        };
+        let range_tiers: Vec<Option<&[(u64, u64)]>> = match (local_focus_ranges.as_deref(), focus_ranges.as_deref()) {
+            (Some(lr), Some(fr)) => vec![Some(lr), Some(fr)],
+            (None, Some(fr)) => vec![Some(fr)],
+            _ => vec![None],
+        };
         for a in &s1.matching_attrs {
             match &a.postings {
                 AttrPostings::Inline(pairs) => {
-                    for &(c, hid) in pairs {
-                        if focus_ranges
-                            .as_ref()
-                            .is_none_or(|fr| cell_overlaps_ranges(c, fr))
-                        {
-                            cand_hids.push(hid);
+                    for tier in &range_tiers {
+                        for &(c, hid) in pairs {
+                            if tier.is_none_or(|fr| cell_overlaps_ranges(c, fr)) {
+                                push_cand(hid, &mut cand_hids, &mut seen_cands);
+                            }
                         }
                     }
                 }
@@ -610,76 +732,79 @@ pub fn step_autocomplete(
                 } => {
                     let start = *first_block as usize;
                     let end = (start + *block_count as usize).min(s1.root.post_blocks.len());
-                    let mut chunks = 0usize;
-                    for pb in &s1.root.post_blocks[start..end] {
-                        if let Some(ref fr) = focus_ranges {
-                            if !block_overlaps_ranges(pb.first_s2_cell, pb.last_s2_cell, fr) {
-                                continue;
-                            }
-                        }
-                        chunks += 1;
-                        if chunks > 2 {
-                            break;
-                        }
-                        if let Some(pairs) = cache.get_shard_post_block(
-                            &s1.shard_path,
-                            s1.root.compression,
-                            pb.block,
-                            &mut missing,
-                        )? {
-                            for &(c, hid) in pairs.iter() {
-                                if focus_ranges
-                                    .as_ref()
-                                    .is_none_or(|fr| cell_overlaps_ranges(c, fr))
-                                {
-                                    cand_hids.push(hid);
-                                    if cand_hids.len() >= 48 {
-                                        break;
-                                    }
+                    for tier in &range_tiers {
+                        let mut chunks = 0usize;
+                        for pb in &s1.root.post_blocks[start..end] {
+                            if let Some(fr) = tier {
+                                if !block_overlaps_ranges(pb.first_s2_cell, pb.last_s2_cell, fr) {
+                                    continue;
                                 }
                             }
-                        }
-                    }
-                }
-                AttrPostings::SpilledPages(pages) => {
-                    let mut chunks = 0usize;
-                    for p in pages {
-                        if let Some(ref fr) = focus_ranges {
-                            if !block_overlaps_ranges(p.first_s2_cell, p.last_s2_cell, fr) {
-                                continue;
+                            chunks += 1;
+                            if chunks > 4 {
+                                break;
                             }
-                        }
-                        chunks += 1;
-                        if chunks > 2 {
-                            break;
-                        }
-                        if let Some(lists) = cache.get_shard_post_page(
-                            &s1.shard_path,
-                            s1.root.compression,
-                            p.page,
-                            &mut missing,
-                        )? {
-                            if let Some(pairs) = lists.get(p.sub_idx as usize) {
-                                for &(c, hid) in pairs {
-                                    if focus_ranges
-                                        .as_ref()
-                                        .is_none_or(|fr| cell_overlaps_ranges(c, fr))
-                                    {
-                                        cand_hids.push(hid);
-                                        if cand_hids.len() >= 48 {
+                            if let Some(pairs) = cache.get_shard_post_block(
+                                &s1.shard_path,
+                                s1.root.compression,
+                                pb.block,
+                                &mut missing,
+                            )? {
+                                for &(c, hid) in pairs.iter() {
+                                    if tier.is_none_or(|fr| cell_overlaps_ranges(c, fr)) {
+                                        push_cand(hid, &mut cand_hids, &mut seen_cands);
+                                        if cand_hids.len() >= 64 {
                                             break;
                                         }
                                     }
                                 }
                             }
                         }
+                        if cand_hids.len() >= 24 {
+                            break;
+                        }
+                    }
+                }
+                AttrPostings::SpilledPages(pages) => {
+                    for tier in &range_tiers {
+                        let mut chunks = 0usize;
+                        for p in pages {
+                            if let Some(fr) = tier {
+                                if !block_overlaps_ranges(p.first_s2_cell, p.last_s2_cell, fr) {
+                                    continue;
+                                }
+                            }
+                            chunks += 1;
+                            if chunks > 4 {
+                                break;
+                            }
+                            if let Some(lists) = cache.get_shard_post_page(
+                                &s1.shard_path,
+                                s1.root.compression,
+                                p.page,
+                                &mut missing,
+                            )? {
+                                if let Some(pairs) = lists.get(p.sub_idx as usize) {
+                                    for &(c, hid) in pairs {
+                                        if tier.is_none_or(|fr| cell_overlaps_ranges(c, fr)) {
+                                            push_cand(hid, &mut cand_hids, &mut seen_cands);
+                                            if cand_hids.len() >= 64 {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if cand_hids.len() >= 24 {
+                            break;
+                        }
                     }
                 }
             }
         }
+        cand_hids.truncate(48);
         cand_hids.sort_unstable();
-        cand_hids.dedup();
-        cand_hids.truncate(32);
         stage2_hids.push((s1, cand_hids));
     }
     if !missing.is_empty() {
