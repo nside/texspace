@@ -1,18 +1,32 @@
 #!/usr/bin/env python3
 """
-Unified Competitor Eval Scorecard Generator (`eval/COMPETITOR_SCORECARD.md`).
+Unified Competitor Eval Scorecard Generator & Zero-Regression Benchmark Gate.
 
 Aggregates all texspace benchmark reports across addresses, non-addresses, web addresses
-(MESSY STREETS), reverse geocoding, autocomplete, nearby/directional search, and sidecars
-into a single side-by-side competitive tracking scorecard.
+(MESSY STREETS), reverse geocoding, autocomplete, nearby/directional search, viewport-focused
+local geocoding, and offline sidecars into `eval/COMPETITOR_SCORECARD.md`, and enforces
+monotonic zero-regression floors tracked in `eval/benchmark_floors.json`.
+
+Usage:
+  python3 scripts/eval_scorecard.py                    # regenerate scorecard + enforce floors
+  python3 scripts/eval_scorecard.py --check            # read-only CI / release / pre-push gate
+  python3 scripts/eval_scorecard.py --check --base-ref origin/main
+                                                       # also verify floors were never weakened
+  python3 scripts/eval_scorecard.py --ratchet          # monotonically raise floors after improvements
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
+
+EPS = 1e-9
 
 
 def parse_md_table(text: str, heading_substr: str) -> list[dict[str, str]]:
@@ -50,6 +64,30 @@ def first_pct(s: str) -> str:
     return m.group(0) if m else clean(s) or "—"
 
 
+def parse_pct(s: str | None) -> float | None:
+    if not s:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)%", clean(s))
+    return float(m.group(1)) if m else None
+
+
+def parse_meters(s: str | None) -> float | None:
+    if not s:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(km|m)\b", clean(s), flags=re.IGNORECASE)
+    if not m:
+        return None
+    val = float(m.group(1))
+    return val * 1000.0 if m.group(2).lower() == "km" else val
+
+
+def parse_num(s: str | None) -> float | None:
+    if not s:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)", clean(s))
+    return float(m.group(1)) if m else None
+
+
 def canonical_engine(raw: str) -> str:
     k = clean(raw).lower()
     if k.startswith("texspace txg") or "txg" in k or k in ("texspace_txg", "txg_v2"):
@@ -73,7 +111,9 @@ def canonical_engine(raw: str) -> str:
     return k
 
 
-def extract_provider_col(rows: list[dict[str, str]], key_col: str, val_col: str, pct_only: bool = True) -> dict[str, str]:
+def extract_provider_col(
+    rows: list[dict[str, str]], key_col: str, val_col: str, pct_only: bool = True
+) -> dict[str, str]:
     out: dict[str, str] = {}
     for r in rows:
         eng = canonical_engine(r.get(key_col, ""))
@@ -82,13 +122,17 @@ def extract_provider_col(rows: list[dict[str, str]], key_col: str, val_col: str,
     return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Generate unified eval/COMPETITOR_SCORECARD.md from eval reports")
-    ap.add_argument("--eval-dir", type=Path, default=Path("eval"))
-    ap.add_argument("--out", type=Path, default=Path("eval/COMPETITOR_SCORECARD.md"))
-    args = ap.parse_args()
+def find_kv_row(rows: list[dict[str, str]], key_col: str, substr: str, val_col: str) -> str | None:
+    needle = substr.lower()
+    for r in rows:
+        if needle in clean(r.get(key_col, "")).lower():
+            return clean(r.get(val_col, ""))
+    return None
 
-    ed = args.eval_dir
+
+def collect_reports(ed: Path) -> tuple[str, dict[str, float | None]]:
+    """Parse all eval reports, returning (scorecard_markdown, observed_metrics)."""
+
     def read_opt(name: str) -> str:
         p = ed / name
         return p.read_text(encoding="utf-8") if p.is_file() else ""
@@ -103,12 +147,29 @@ def main() -> None:
     local_foc = read_opt("local_focus_report.md")
     enrich = read_opt("enrich_sidecars_report.md")
 
-    # Extract metrics per engine
-    m_tp_addr = extract_provider_col(parse_md_table(tp_addr, "## Overall Summary"), "Provider", "Top-1 Pass (95% CI)")
-    m_g_blind = extract_provider_col(parse_md_table(g_blind, "## Overall Summary"), "Provider", "Top-1 Pass (95% CI)")
-    m_g_fpr = extract_provider_col(parse_md_table(g_blind, "## Negative / Unmatchable Slice"), "Provider", "Hallucination FPR (↓)")
-    m_tp_na = extract_provider_col(parse_md_table(tp_na, "## Overall Summary"), "Provider", "Top-1 Pass (95% CI)")
-    m_na_fpr = extract_provider_col(parse_md_table(tp_na, "## Negative / Unmatchable Slice"), "Provider", "Hallucination FPR (↓)")
+    # Extract metrics per engine for unified scorecard
+    tp_addr_summary = parse_md_table(tp_addr, "## Overall Summary")
+    tp_addr_spatial = parse_md_table(tp_addr, "## Spatial Error Distribution")
+    m_tp_addr = extract_provider_col(tp_addr_summary, "Provider", "Top-1 Pass (95% CI)")
+    m_tp_addr_t3 = extract_provider_col(tp_addr_summary, "Provider", "Top-3 Pass")
+    m_tp_addr_med = extract_provider_col(tp_addr_spatial, "Provider", "Median (P50)", pct_only=False)
+
+    g_blind_summary = parse_md_table(g_blind, "## Overall Summary")
+    g_blind_cal = parse_md_table(g_blind, "## Structured Component Accuracy")
+    g_blind_neg = parse_md_table(g_blind, "## Negative / Unmatchable Slice")
+    m_g_blind = extract_provider_col(g_blind_summary, "Provider", "Top-1 Pass (95% CI)")
+    m_g_blind_t3 = extract_provider_col(g_blind_summary, "Provider", "Top-3 Pass")
+    m_g_house = extract_provider_col(g_blind_cal, "Provider", "House# Match")
+    m_g_ece = extract_provider_col(g_blind_cal, "Provider", "ECE (↓ better)", pct_only=False)
+    m_g_fpr = extract_provider_col(g_blind_neg, "Provider", "Hallucination FPR (↓)")
+
+    tp_na_summary = parse_md_table(tp_na, "## Overall Summary")
+    tp_na_cal = parse_md_table(tp_na, "## Structured Component Accuracy")
+    tp_na_neg = parse_md_table(tp_na, "## Negative / Unmatchable Slice")
+    m_tp_na = extract_provider_col(tp_na_summary, "Provider", "Top-1 Pass (95% CI)")
+    m_tp_na_t3 = extract_provider_col(tp_na_summary, "Provider", "Top-3 Pass")
+    m_na_ece = extract_provider_col(tp_na_cal, "Provider", "ECE (↓ better)", pct_only=False)
+    m_na_fpr = extract_provider_col(tp_na_neg, "Provider", "Hallucination FPR (↓)")
 
     # Per-slice non-address breakdown
     na_slice_rows = parse_md_table(tp_na, "## Per-Slice Top-1 Accuracy")
@@ -121,32 +182,131 @@ def main() -> None:
                 eng = canonical_engine(k.replace("Top-1", "").strip())
                 na_slices[sl][eng] = first_pct(v)
 
-    # MESSY STREETS Table 4 GH6
+    # MESSY STREETS Table 4, Table 5, and Full Gold 10k
     m_messy: dict[str, str] = {}
     for r in parse_md_table(messy_sq, "## Paper Table 4"):
         eng = canonical_engine(r.get("Geocoder", ""))
         m_messy[eng] = first_pct(r.get("GH6 (±0.6 km)", ""))
-    for r in parse_md_table(messy_tx, "## Paper Table 4"):
+
+    messy_tx_src = messy_tx or messy_sq
+    messy_t4_tx: dict[str, str] = {}
+    for r in parse_md_table(messy_tx_src, "## Paper Table 4"):
         eng = canonical_engine(r.get("Geocoder", ""))
         if eng in ("texspace", "texspace_txg"):
             m_messy["texspace_txg"] = first_pct(r.get("GH6 (±0.6 km)", ""))
+            messy_t4_tx = r
+    messy_t5_tx: dict[str, str] = {}
+    for r in parse_md_table(messy_tx_src, "## Paper Table 5"):
+        eng = canonical_engine(r.get("Geocoder", ""))
+        if eng in ("texspace", "texspace_txg"):
+            messy_t5_tx = r
+    messy_10k_rows = parse_md_table(messy_tx_src, "## Full Gold Tier")
 
     # Reverse & Autocomplete
-    m_rev_150 = extract_provider_col(parse_md_table(rev_ac, "## 1. Global Reverse Geocoding"), "Engine", "Top-1 ≤150m")
-    m_rev_med = extract_provider_col(parse_md_table(rev_ac, "## 1. Global Reverse Geocoding"), "Engine", "Median Err", pct_only=False)
+    rev_rows = parse_md_table(rev_ac, "## 1. Global Reverse Geocoding")
+    m_rev_50 = extract_provider_col(rev_rows, "Engine", "Top-1 ≤50m")
+    m_rev_150 = extract_provider_col(rev_rows, "Engine", "Top-1 ≤150m")
+    m_rev_med = extract_provider_col(rev_rows, "Engine", "Median Err", pct_only=False)
     m_ac_foc8 = extract_provider_col(parse_md_table(rev_ac, "### Focus-Biased"), "Engine", "8 chars (Addr/NA)")
     m_ac_foc12 = extract_provider_col(parse_md_table(rev_ac, "### Focus-Biased"), "Engine", "12 chars (Addr/NA)")
     m_ac_unf12 = extract_provider_col(parse_md_table(rev_ac, "### Unfocused"), "Engine", "12 chars (Addr/NA)")
 
-    # Nearby & Viewport-Focused Local Geocoding
-    m_nb_rad = extract_provider_col(parse_md_table(nearby, "## Summary"), "Engine", "Radius Invariant")
-    m_nb_cat = extract_provider_col(parse_md_table(nearby, "## Summary"), "Engine", "Category Precision")
-    m_nb_rec = extract_provider_col(parse_md_table(nearby, "## Summary"), "Engine", "Third-Party Recall@15")
-    m_loc_t1 = extract_provider_col(parse_md_table(local_foc, "## 1. Overall Viewport-Focused"), "Engine", "Top-1 Pass")
-    m_loc_st = extract_provider_col(parse_md_table(local_foc, "## 1. Overall Viewport-Focused"), "Engine", "Streets (30)")
-    m_loc_hm = extract_provider_col(parse_md_table(local_foc, "## 1. Overall Viewport-Focused"), "Engine", "Homonyms (30)")
-    m_loc_ch = extract_provider_col(parse_md_table(local_foc, "## 1. Overall Viewport-Focused"), "Engine", "Chains (24)")
+    # Nearby & Directional Search
+    nb_rows = parse_md_table(nearby, "## Summary")
+    m_nb_anc = extract_provider_col(nb_rows, "Engine", "Anchor Pass")
+    m_nb_rad = extract_provider_col(nb_rows, "Engine", "Radius Invariant")
+    m_nb_cat = extract_provider_col(nb_rows, "Engine", "Category Precision")
+    m_nb_rec = extract_provider_col(nb_rows, "Engine", "Third-Party Recall@15")
 
+    nb_dir_match = re.search(
+        r"-\s+\*\*(?:txg\w*|texspace_txg)\s+Directional Cone Invariant[^:]*:\*\*\s*\*\*(\d+(?:\.\d+)?)%",
+        nearby,
+        flags=re.IGNORECASE,
+    )
+    nb_dir_pct = float(nb_dir_match.group(1)) if nb_dir_match else None
+
+    txgo_sec = nearby[nearby.find("## Private") :] if "## Private" in nearby else ""
+    nb_txgo_match = re.search(r"-\s+\*\*Recall:\*\*\s*\*\*(\d+(?:\.\d+)?)%", txgo_sec)
+    nb_txgo_pct = float(nb_txgo_match.group(1)) if nb_txgo_match else None
+
+    # Viewport-Focused Local Geocoding
+    loc_rows = parse_md_table(local_foc, "## 1. Overall Viewport-Focused")
+    loc_rel_rows = parse_md_table(local_foc, "## 2. Relational")
+    m_loc_t1 = extract_provider_col(loc_rows, "Engine", "Top-1 Pass")
+    m_loc_st = extract_provider_col(loc_rows, "Engine", "Streets (30)")
+    m_loc_hm = extract_provider_col(loc_rows, "Engine", "Homonyms (30)")
+    m_loc_ch = extract_provider_col(loc_rows, "Engine", "Chains (24)")
+    m_loc_rel_pass = extract_provider_col(loc_rel_rows, "Engine", "Queries Passing (Anchor + ≥3 hits)")
+    m_loc_rel_cat = extract_provider_col(loc_rel_rows, "Engine", "Category Precision")
+
+    # Offline Sidecars
+    enrich_rows = parse_md_table(enrich, "## 1. IANA Timezone") + parse_md_table(enrich, "## 2. Serverless")
+
+    # Assemble observed metric dictionary for texspace (.txg v3)
+    observed: dict[str, float | None] = {
+        "third_party_global_top1_pct": parse_pct(m_tp_addr.get("texspace_txg")),
+        "third_party_global_top3_pct": parse_pct(m_tp_addr_t3.get("texspace_txg")),
+        "third_party_global_median_m": parse_meters(m_tp_addr_med.get("texspace_txg")),
+        "global_blind_top1_pct": parse_pct(m_g_blind.get("texspace_txg")),
+        "global_blind_top3_pct": parse_pct(m_g_blind_t3.get("texspace_txg")),
+        "global_blind_fpr_pct": parse_pct(m_g_fpr.get("texspace_txg")),
+        "global_blind_house_match_pct": parse_pct(m_g_house.get("texspace_txg")),
+        "global_blind_ece": parse_num(m_g_ece.get("texspace_txg")),
+        "messy_t4_crr_pct": parse_pct(messy_t4_tx.get("CRR (Found)")),
+        "messy_t4_gh1_pct": parse_pct(messy_t4_tx.get("GH1 (±2,500 km)")),
+        "messy_t4_gh4_pct": parse_pct(messy_t4_tx.get("GH4 (±20 km)")),
+        "messy_t4_gh6_pct": parse_pct(messy_t4_tx.get("GH6 (±0.6 km)")),
+        "messy_t5_gold_low_gh6_pct": parse_pct(messy_t5_tx.get("Gold Low-Div GH6")),
+        "messy_t5_gold_high_gh6_pct": parse_pct(messy_t5_tx.get("Gold High-Div GH6")),
+        "messy_t5_silver_low_gh6_pct": parse_pct(messy_t5_tx.get("Silver Low-Div GH6")),
+        "messy_t5_silver_high_gh6_pct": parse_pct(messy_t5_tx.get("Silver High-Div GH6")),
+        "messy_gold_10k_gh4_pct": parse_pct(find_kv_row(messy_10k_rows, "Metric", "Geohash 4", "Value")),
+        "messy_gold_10k_gh6_pct": parse_pct(find_kv_row(messy_10k_rows, "Metric", "Geohash 6", "Value")),
+        "non_address_top1_pct": parse_pct(m_tp_na.get("texspace_txg")),
+        "non_address_top3_pct": parse_pct(m_tp_na_t3.get("texspace_txg")),
+        "non_address_fpr_pct": parse_pct(m_na_fpr.get("texspace_txg")),
+        "non_address_ece": parse_num(m_na_ece.get("texspace_txg")),
+        "reverse_le_50m_pct": parse_pct(m_rev_50.get("texspace_txg")),
+        "reverse_le_150m_pct": parse_pct(m_rev_150.get("texspace_txg")),
+        "reverse_median_m": parse_meters(m_rev_med.get("texspace_txg")),
+        "autocomplete_focused_8c_pct": parse_pct(m_ac_foc8.get("texspace_txg")),
+        "autocomplete_focused_12c_pct": parse_pct(m_ac_foc12.get("texspace_txg")),
+        "autocomplete_unfocused_12c_pct": parse_pct(m_ac_unf12.get("texspace_txg")),
+        "nearby_anchor_pass_pct": parse_pct(m_nb_anc.get("texspace_txg")),
+        "nearby_radius_invariant_pct": parse_pct(m_nb_rad.get("texspace_txg")),
+        "nearby_category_precision_pct": parse_pct(m_nb_cat.get("texspace_txg")),
+        "nearby_recall_at_15_pct": parse_pct(m_nb_rec.get("texspace_txg")),
+        "nearby_directional_cone_pct": nb_dir_pct,
+        "nearby_txgo_overlay_recall_pct": nb_txgo_pct,
+        "local_focus_top1_pct": parse_pct(m_loc_t1.get("texspace_txg")),
+        "local_focus_streets_pct": parse_pct(m_loc_st.get("texspace_txg")),
+        "local_focus_homonyms_pct": parse_pct(m_loc_hm.get("texspace_txg")),
+        "local_focus_chains_pct": parse_pct(m_loc_ch.get("texspace_txg")),
+        "local_focus_relational_pass_pct": parse_pct(m_loc_rel_pass.get("texspace_txg")),
+        "local_focus_relational_cat_prec_pct": parse_pct(m_loc_rel_cat.get("texspace_txg")),
+        "sidecar_tz_txg_accuracy_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "tz.txg", "Result")
+        ),
+        "sidecar_tz_parity_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "exact TZID parity", "Result")
+        ),
+        "sidecar_world_countries_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "world_countries.txg", "Result")
+        ),
+        "sidecar_us_states_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "us_states.txg", "Result")
+        ),
+        "sidecar_open_ocean_zero_fp_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "Open-ocean zero false polygon match", "Result")
+        ),
+        "sidecar_spatial_grids_pct": parse_pct(
+            find_kv_row(enrich_rows, "Metric", "Spatial grid encodings", "Result")
+        ),
+    }
+    for sl, eng_map in na_slices.items():
+        observed[f"non_address_slice_{sl}_pct"] = parse_pct(eng_map.get("texspace_txg"))
+
+    # Render unified COMPETITOR_SCORECARD.md
     engines = [
         ("texspace_txg", "**texspace (.txg v3)**"),
         ("google", "Google Maps"),
@@ -204,21 +364,219 @@ def main() -> None:
         "## Offline Sidecars & Serverless `enrich` (Texspace-Native)",
         "",
     ]
-    for row in parse_md_table(enrich, "## 1. IANA Timezone") + parse_md_table(enrich, "## 2. Serverless"):
+    for row in enrich_rows:
         lines.append(f"- **{clean(row.get('Metric', ''))}:** {clean(row.get('Result', ''))}")
 
     lines += [
         "",
-        "## Re-run Scorecard",
+        "## Re-run Scorecard & Regression Gate",
         "",
         "```bash",
-        "python3 scripts/eval_scorecard.py",
+        "python3 scripts/eval_scorecard.py --check",
         "```",
         "",
     ]
 
-    args.out.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Wrote unified scorecard -> {args.out}")
+    return "\n".join(lines), observed
+
+
+def fmt_val(val: float | None, unit: str) -> str:
+    if val is None:
+        return "MISSING"
+    if unit == "%":
+        return f"{val:g}%"
+    if unit == "m":
+        return f"{val:g}m"
+    return f"{val:g}"
+
+
+def strip_updated_line(md: str) -> str:
+    return "\n".join(
+        line for line in md.splitlines() if not line.startswith("- **Updated:** ")
+    ).strip()
+
+
+def check_base_ref_monotonicity(floors_path: Path, current_floors: dict[str, Any], base_ref: str) -> list[str]:
+    """Ensure benchmark_floors.json was never weakened relative to `base_ref`."""
+    try:
+        rel = floors_path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        rel = floors_path.as_posix()
+
+    proc = subprocess.run(
+        ["git", "show", f"{base_ref}:{rel}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        print(f"[info] {rel} does not exist at {base_ref}; skipping floor-weakening check.")
+        return []
+
+    base_data = json.loads(proc.stdout)
+    base_metrics: dict[str, dict[str, Any]] = base_data.get("metrics", {})
+    curr_metrics: dict[str, dict[str, Any]] = current_floors.get("metrics", {})
+    violations: list[str] = []
+
+    for key, base_spec in base_metrics.items():
+        if key not in curr_metrics:
+            violations.append(f"REMOVED FLOOR: `{key}` was removed relative to {base_ref}")
+            continue
+        curr_spec = curr_metrics[key]
+        direction = base_spec["direction"]
+        if curr_spec.get("direction") != direction:
+            violations.append(
+                f"DIRECTION FLIPPED: `{key}` changed from `{direction}` to `{curr_spec.get('direction')}`"
+            )
+            continue
+        old_f = float(base_spec["floor"])
+        new_f = float(curr_spec["floor"])
+        unit = base_spec.get("unit", "")
+        if direction == "higher" and new_f + EPS < old_f:
+            violations.append(
+                f"WEAKENED FLOOR: `{key}` lowered from {fmt_val(old_f, unit)} -> {fmt_val(new_f, unit)} (vs {base_ref})"
+            )
+        elif direction == "lower" and new_f - EPS > old_f:
+            violations.append(
+                f"WEAKENED CEILING: `{key}` raised from {fmt_val(old_f, unit)} -> {fmt_val(new_f, unit)} (vs {base_ref})"
+            )
+
+    return violations
+
+
+def evaluate_floors(
+    floors_data: dict[str, Any], observed: dict[str, float | None]
+) -> tuple[list[str], list[tuple[str, float, float, str]]]:
+    """Compare observed metrics against floors. Returns (failures, improvements)."""
+    failures: list[str] = []
+    improvements: list[tuple[str, float, float, str]] = []
+
+    for key, spec in floors_data.get("metrics", {}).items():
+        direction = spec["direction"]
+        floor = float(spec["floor"])
+        unit = spec.get("unit", "")
+        label = spec.get("label", key)
+        report = spec.get("report", "")
+        cur = observed.get(key)
+
+        if cur is None:
+            failures.append(
+                f"MISSING: {label} (`{key}`) not found in {report} (required {direction} {fmt_val(floor, unit)})"
+            )
+            continue
+
+        if direction == "higher":
+            if cur + EPS < floor:
+                failures.append(
+                    f"REGRESSION: {label} (`{key}`): {fmt_val(cur, unit)} < floor {fmt_val(floor, unit)} "
+                    f"(delta {cur - floor:+.3g}{unit}) [{report}]"
+                )
+            elif cur - EPS > floor:
+                improvements.append((key, floor, cur, unit))
+        elif direction == "lower":
+            if cur - EPS > floor:
+                failures.append(
+                    f"REGRESSION: {label} (`{key}`): {fmt_val(cur, unit)} > ceiling {fmt_val(floor, unit)} "
+                    f"(delta {cur - floor:+.3g}{unit}) [{report}]"
+                )
+            elif cur + EPS < floor:
+                improvements.append((key, floor, cur, unit))
+        else:
+            failures.append(f"INVALID DIRECTION `{direction}` for `{key}`")
+
+    return failures, improvements
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description="Generate unified eval/COMPETITOR_SCORECARD.md and enforce zero-regression benchmark floors."
+    )
+    ap.add_argument("--eval-dir", type=Path, default=Path("eval"))
+    ap.add_argument("--out", type=Path, default=Path("eval/COMPETITOR_SCORECARD.md"))
+    ap.add_argument("--floors", type=Path, default=Path("eval/benchmark_floors.json"))
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only regression & scorecard sync gate (exits non-zero on any regression or drift).",
+    )
+    ap.add_argument(
+        "--ratchet",
+        action="store_true",
+        help="Monotonically tighten eval/benchmark_floors.json after verified benchmark improvements (never lowers floors).",
+    )
+    ap.add_argument(
+        "--base-ref",
+        default=None,
+        help="Optional git ref (e.g. origin/main) to verify benchmark_floors.json was never weakened.",
+    )
+    args = ap.parse_args()
+
+    rendered_md, observed = collect_reports(args.eval_dir)
+
+    if not args.floors.is_file():
+        if args.check or args.ratchet:
+            print(f"ERROR: benchmark floors file missing: {args.floors}", file=sys.stderr)
+            sys.exit(1)
+        args.out.write_text(rendered_md, encoding="utf-8")
+        print(f"Wrote unified scorecard -> {args.out}")
+        return
+
+    floors_data = json.loads(args.floors.read_text(encoding="utf-8"))
+    total_metrics = len(floors_data.get("metrics", {}))
+
+    errors: list[str] = []
+    if args.base_ref:
+        errors.extend(check_base_ref_monotonicity(args.floors, floors_data, args.base_ref))
+
+    regressions, improvements = evaluate_floors(floors_data, observed)
+    errors.extend(regressions)
+
+    if args.check:
+        if not args.out.is_file():
+            errors.append(f"MISSING SCORECARD: {args.out} does not exist (run `python3 scripts/eval_scorecard.py`)")
+        else:
+            existing_md = args.out.read_text(encoding="utf-8")
+            if strip_updated_line(existing_md) != strip_updated_line(rendered_md):
+                errors.append(
+                    f"STALE SCORECARD: {args.out} is out of sync with eval/*.md reports "
+                    "(run `python3 scripts/eval_scorecard.py`)"
+                )
+
+    if errors:
+        print(f"BENCHMARK REGRESSION GATE FAILED ({len(errors)} violation(s) across {total_metrics} metrics):", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.ratchet:
+        if improvements:
+            for key, old_f, new_f, unit in improvements:
+                floors_data["metrics"][key]["floor"] = new_f
+                print(f"  [ratchet] {key}: {fmt_val(old_f, unit)} -> {fmt_val(new_f, unit)}")
+            rev = subprocess.run(
+                ["git", "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if rev.returncode == 0 and rev.stdout.strip():
+                floors_data["baseline_commit"] = rev.stdout.strip()
+            args.floors.write_text(json.dumps(floors_data, indent=2) + "\n", encoding="utf-8")
+            print(f"Ratcheted {len(improvements)} floor(s) upward -> {args.floors}")
+        else:
+            print(f"All {total_metrics} benchmark floors already at current high-water mark.")
+        args.out.write_text(rendered_md, encoding="utf-8")
+        print(f"Wrote unified scorecard -> {args.out}")
+        return
+
+    if not args.check:
+        args.out.write_text(rendered_md, encoding="utf-8")
+        print(f"Wrote unified scorecard -> {args.out}")
+
+    msg = f"BENCHMARK GATE PASSED: 0 regressions across {total_metrics} tracked metrics."
+    if improvements:
+        msg += f" ({len(improvements)} metric(s) beat current floors — run `python3 scripts/eval_scorecard.py --ratchet` to lock them in.)"
+    print(msg)
 
 
 if __name__ == "__main__":

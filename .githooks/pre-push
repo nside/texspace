@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+  python3 scripts/eval_scorecard.py --check --base-ref origin/main
+else
+  python3 scripts/eval_scorecard.py --check
+fi

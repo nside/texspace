@@ -1,0 +1,378 @@
+{
+  "schema_version": 1,
+  "policy": "Monotonic zero-regression benchmark floors for texspace (.txg v3). Floors may only be tightened via `python3 scripts/eval_scorecard.py --ratchet`, never relaxed.",
+  "baseline_commit": "2a4dc92",
+  "metrics": {
+    "third_party_global_top1_pct": {
+      "label": "Third-Party Global Addresses Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.4,
+      "report": "third_party_global_holdout_report.md"
+    },
+    "third_party_global_top3_pct": {
+      "label": "Third-Party Global Addresses Top-3",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.8,
+      "report": "third_party_global_holdout_report.md"
+    },
+    "third_party_global_median_m": {
+      "label": "Third-Party Global Addresses Median Error",
+      "direction": "lower",
+      "unit": "m",
+      "floor": 14.0,
+      "report": "third_party_global_holdout_report.md"
+    },
+    "global_blind_top1_pct": {
+      "label": "Global Blind Holdout Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 97.5,
+      "report": "global_blind_holdout_report.md"
+    },
+    "global_blind_top3_pct": {
+      "label": "Global Blind Holdout Top-3",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 98.4,
+      "report": "global_blind_holdout_report.md"
+    },
+    "global_blind_fpr_pct": {
+      "label": "Global Blind Unmatchable Hallucination FPR",
+      "direction": "lower",
+      "unit": "%",
+      "floor": 0.0,
+      "report": "global_blind_holdout_report.md"
+    },
+    "global_blind_house_match_pct": {
+      "label": "Global Blind House# Match",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "global_blind_holdout_report.md"
+    },
+    "global_blind_ece": {
+      "label": "Global Blind Calibration ECE",
+      "direction": "lower",
+      "unit": "",
+      "floor": 0.015,
+      "report": "global_blind_holdout_report.md"
+    },
+    "messy_t4_crr_pct": {
+      "label": "MESSY STREETS Table 4 CRR",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t4_gh1_pct": {
+      "label": "MESSY STREETS Table 4 GH1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 99.6,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t4_gh4_pct": {
+      "label": "MESSY STREETS Table 4 GH4",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.2,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t4_gh6_pct": {
+      "label": "MESSY STREETS Table 4 GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 78.4,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t5_gold_low_gh6_pct": {
+      "label": "MESSY STREETS Table 5 Gold Low-Div GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 83.4,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t5_gold_high_gh6_pct": {
+      "label": "MESSY STREETS Table 5 Gold High-Div GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 70.5,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t5_silver_low_gh6_pct": {
+      "label": "MESSY STREETS Table 5 Silver Low-Div GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 83.8,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_t5_silver_high_gh6_pct": {
+      "label": "MESSY STREETS Table 5 Silver High-Div GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 72.4,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_gold_10k_gh4_pct": {
+      "label": "MESSY STREETS Full Gold 10k GH4",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.1,
+      "report": "txg_messy_streets_report.md"
+    },
+    "messy_gold_10k_gh6_pct": {
+      "label": "MESSY STREETS Full Gold 10k GH6",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 78.08,
+      "report": "txg_messy_streets_report.md"
+    },
+    "non_address_top1_pct": {
+      "label": "Third-Party Non-Address Holdout Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 77.7,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_top3_pct": {
+      "label": "Third-Party Non-Address Holdout Top-3",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 83.1,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_fpr_pct": {
+      "label": "Non-Address Unmatchable Hallucination FPR",
+      "direction": "lower",
+      "unit": "%",
+      "floor": 10.0,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_ece": {
+      "label": "Non-Address Calibration ECE",
+      "direction": "lower",
+      "unit": "",
+      "floor": 0.091,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_airport_iata_pct": {
+      "label": "Non-Address Slice: na_airport_iata",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 95.0,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_airport_name_pct": {
+      "label": "Non-Address Slice: na_airport_name",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 87.5,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_civic_pois_pct": {
+      "label": "Non-Address Slice: na_civic_pois",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 69.6,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_commercial_venues_pct": {
+      "label": "Non-Address Slice: na_commercial_venues",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 15.8,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_global_postcodes_pct": {
+      "label": "Non-Address Slice: na_global_postcodes",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 86.0,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_intersections_pct": {
+      "label": "Non-Address Slice: na_intersections",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.0,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "non_address_slice_na_neighborhood_admin_pct": {
+      "label": "Non-Address Slice: na_neighborhood_admin",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.8,
+      "report": "third_party_non_address_holdout_report.md"
+    },
+    "reverse_le_50m_pct": {
+      "label": "Global Reverse Geocoding Top-1 <=50m",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.7,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "reverse_le_150m_pct": {
+      "label": "Global Reverse Geocoding Top-1 <=150m",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 99.2,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "reverse_median_m": {
+      "label": "Global Reverse Geocoding Median Error",
+      "direction": "lower",
+      "unit": "m",
+      "floor": 3.1,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "autocomplete_focused_8c_pct": {
+      "label": "Focused Autocomplete 8-char Top-5",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.0,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "autocomplete_focused_12c_pct": {
+      "label": "Focused Autocomplete 12-char Top-5",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 96.5,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "autocomplete_unfocused_12c_pct": {
+      "label": "Unfocused Autocomplete 12-char Top-5",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 59.6,
+      "report": "global_reverse_autocomplete_report.md"
+    },
+    "nearby_anchor_pass_pct": {
+      "label": "Nearby Search Anchor Pass",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "nearby_report.md"
+    },
+    "nearby_radius_invariant_pct": {
+      "label": "Nearby Search Radius Invariant",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "nearby_report.md"
+    },
+    "nearby_category_precision_pct": {
+      "label": "Nearby Search Category Precision",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 94.1,
+      "report": "nearby_report.md"
+    },
+    "nearby_recall_at_15_pct": {
+      "label": "Nearby Search Third-Party Recall@15",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 58.3,
+      "report": "nearby_report.md"
+    },
+    "nearby_directional_cone_pct": {
+      "label": "Nearby Search Directional Cone Invariant",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "nearby_report.md"
+    },
+    "nearby_txgo_overlay_recall_pct": {
+      "label": "Private TXGO Overlay Nearby Recall",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "nearby_report.md"
+    },
+    "local_focus_top1_pct": {
+      "label": "Viewport-Focused Local Geocoding Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 94.0,
+      "report": "local_focus_report.md"
+    },
+    "local_focus_streets_pct": {
+      "label": "Viewport-Focused Ambiguous Streets",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "local_focus_report.md"
+    },
+    "local_focus_homonyms_pct": {
+      "label": "Viewport-Focused Homonyms",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.3,
+      "report": "local_focus_report.md"
+    },
+    "local_focus_chains_pct": {
+      "label": "Viewport-Focused Chains",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 87.5,
+      "report": "local_focus_report.md"
+    },
+    "local_focus_relational_pass_pct": {
+      "label": "Viewport-Focused Relational <cat> in <place> Pass",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "local_focus_report.md"
+    },
+    "local_focus_relational_cat_prec_pct": {
+      "label": "Viewport-Focused Relational Category Precision",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.3,
+      "report": "local_focus_report.md"
+    },
+    "sidecar_tz_txg_accuracy_pct": {
+      "label": "Sidecar tz.txg Edge-Case TZID Accuracy",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    },
+    "sidecar_tz_parity_pct": {
+      "label": "Sidecar TZID Exact Parity",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    },
+    "sidecar_world_countries_pct": {
+      "label": "Sidecar world_countries.txg Exact Match",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    },
+    "sidecar_us_states_pct": {
+      "label": "Sidecar us_states.txg Exact Match",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    },
+    "sidecar_open_ocean_zero_fp_pct": {
+      "label": "Sidecar Open-Ocean Zero False Polygon Match",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    },
+    "sidecar_spatial_grids_pct": {
+      "label": "Sidecar Spatial Grid Encodings",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "enrich_sidecars_report.md"
+    }
+  }
+}

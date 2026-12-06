@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -70,6 +71,13 @@ def main() -> None:
     ap.add_argument("--jobs", type=int, default=12, help="Parallel upload workers")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+
+    # Enforce zero benchmark regressions before publishing shards to Cloudflare R2
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "eval_scorecard.py"), "--check"],
+        cwd=ROOT,
+        check=True,
+    )
 
     load_dotenv(ROOT / ".env")
     bucket = os.environ["R2_BUCKET"]

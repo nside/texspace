@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-06 01:20 UTC
+- **Updated:** 2026-12-06 02:58 UTC
 - **Engines tracked:** `texspace` (`.txg` v3 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -51,8 +51,8 @@
 - **Spatial grid encodings (S2 + H3 + Geohash + Plus Code):** 100.0% (114/114)
 - **Combined `enrich` cold CLI latency p50 / p95:** 18.9 ms / 42.6 ms
 
-## Re-run Scorecard
+## Re-run Scorecard & Regression Gate
 
 ```bash
-python3 scripts/eval_scorecard.py
+python3 scripts/eval_scorecard.py --check
 ```
