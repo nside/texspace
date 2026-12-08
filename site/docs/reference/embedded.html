@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/reference/embedded" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/reference/embedded" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -89,7 +89,7 @@
     run_sync, step_enrich, step_nearby, step_search, step_verify,
 };
 
-let source = FileRangeSource::new(&quot;data/txg_planet_v3&quot;);
+let source = FileRangeSource::new(&quot;data/txg_planet_v4&quot;);
 let target = TxgTarget::Routed { router_path: &quot;router.txg&quot;.into() };
 let mut cache = TxgCache::new();
 
@@ -217,6 +217,6 @@ FROM (
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

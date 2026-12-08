@@ -1,8 +1,9 @@
-//! TXG v3 (`TXGR\x03` / `TXGS\x03`) columnar block codecs, variable-width `ShardSet`,
-//! contiguous `ADMIN_NAMES`, bucketed `POST` pages, Hilbert `RGEO` spatial reverse tiles,
-//! and lossless codec repacking (`Deflate <-> Lz4 <-> None`).
+//! TXG v4 (`TXGR\x04` / `TXGS\x04`) columnar block codecs, variable-width `ShardSet`,
+//! contiguous `ADMIN_NAMES`, lazy bbox-fenced `MACRO_POLY`, popularity-tiered `HOT_PLACES`,
+//! lazy global `ADMIN_TRIGRAM`, bucketed `POST` pages, 5-slot parent hierarchy,
+//! category-tagged Hilbert `POIS`, Hilbert `RGEO` spatial reverse tiles, and lossless codec repacking.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -10,16 +11,319 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use geo::Geometry;
 use texspace_spatial::S2Footprint;
+use texspace_text::normalize_attribute;
 
 use crate::codec::*;
 use crate::format::{
-    ADDR_FLAG_CUSTOM_LOCALITY, ADDR_FLAG_IS_PARCEL, AttrPostings, AttrRow, AttrShardRow,
-    ENT_FLAG_HAS_ADDRS, ENT_FLAG_HAS_POLYLINE, ENT_FLAG_SAME_PARENTS, RouterAdminRow,
-    RouterHeader, ShardHeader, TxgAddr, TxgEntity,
+    ADDR_FLAG_CUSTOM_LOCALITY, ADDR_FLAG_HAS_RANGE, ADDR_FLAG_IS_PARCEL, ADDR_FLAG_RANGE_ANCHOR,
+    AttrPostings, AttrRow,
+    AttrShardRow, ENT_FLAG_HAS_ADDRS, ENT_FLAG_HAS_POLYLINE, ENT_FLAG_SAME_PARENTS,
+    RouterAdminRow, RouterHeader, ShardHeader, SpilledPostPageRef, TxgAddr, TxgEntity,
 };
 
 // ---------------------------------------------------------------------------
-// Variable-width ShardSet (lifts the u128 128-shard cap up to 65,535 shards)
+// POI Category Bitmask (`u16` natively stored in TXS4 `POIS` blocks)
+// ---------------------------------------------------------------------------
+
+pub const POI_CAT_TRANSIT: u16 = 1 << 0;
+pub const POI_CAT_HOSPITAL: u16 = 1 << 1;
+pub const POI_CAT_PARK: u16 = 1 << 2;
+pub const POI_CAT_MUSEUM: u16 = 1 << 3;
+pub const POI_CAT_LIBRARY: u16 = 1 << 4;
+pub const POI_CAT_SCHOOL: u16 = 1 << 5;
+pub const POI_CAT_HOTEL: u16 = 1 << 6;
+pub const POI_CAT_AIRPORT: u16 = 1 << 7;
+pub const POI_CAT_COFFEE: u16 = 1 << 8;
+pub const POI_CAT_RESTAURANT: u16 = 1 << 9;
+pub const POI_CAT_GROCERY: u16 = 1 << 10;
+pub const POI_CAT_PHARMACY: u16 = 1 << 11;
+pub const POI_CAT_BANK: u16 = 1 << 12;
+pub const POI_CAT_STADIUM: u16 = 1 << 13;
+pub const POI_CAT_CIVIC: u16 = 1 << 14;
+pub const POI_CAT_ATTRACTION: u16 = 1 << 15;
+
+fn has_word_or_phrase(hay: &str, needle: &str) -> bool {
+    if needle.contains(' ') {
+        return hay.contains(needle);
+    }
+    hay.split(|c: char| !c.is_alphanumeric())
+        .any(|w| w == needle)
+}
+
+pub(crate) const POI_EXCL_TRANSIT: &[&str] = &[
+    "fire station", "police station", "gas station", "petrol", "fuel", "food station",
+    "radio station", "tv station", "bus station", "ferry terminal", "car wash", "hotel",
+    "inn", "zedwell", "apartments", "supermarket", "sandwich",
+];
+
+pub(crate) const POI_EXCL_HOSPITAL: &[&str] = &[
+    "library", "university center", "graduate school", "psychology", "parking", "garage",
+    "hotel", "inn", "veterinary", "vet", "animal", "pet", "fund", "plumbing", "heating",
+    "hvac", "locksmith", "towing", "hospitality", "piercing", "mental health", "office",
+];
+
+pub(crate) const POI_EXCL_PARK: &[&str] = &[
+    "hotel", "inn", "motel", "suites", "dental", "smile", "design", "day care", "daycare",
+    "nursery", "preschool", "school", "high school", "university", "college", "library",
+    "academy", "studio", "salon", "parking", "car park", "carpark", "business park",
+    "industrial park", "office park", "retail park", "holiday park", "trailer park", "rv park",
+    "park and ride", "park & ride", "garage", "apartments", "condo", "residences",
+    "tower", "lofts", " at ", "clinic", "medical", "hospital", "restaurant", "grill", "cafe",
+    "coffee", "bar", "pub", "tavern", "bakery", "pizza", "bistro", "kitchen", "supermarket",
+    "shopping", "market", "pharmacy", "store", "shop", "boutique", "bank", "fitness", "gym",
+    "club", "theater", "theatre", "cinema", "museum", "church", "station", "fm", "inc", "llc",
+    "corp", "plumbing", "auto", "repair",
+];
+
+pub(crate) const POI_EXCL_MUSEUM: &[&str] = &[
+    "shop", "shops", "store", "gift", "souvenir", "tienda", "boutique", "cafe", "cafeteria",
+    "cafetería", "hotel", "hostal", "hostel", "parking", "car park", "apartments", "jamon",
+    "jamón", "tapas", "bar", "pub", "restaurante", "restaurant", "bistro",
+];
+
+/// Pack-time language-agnostic POI category classifier (`u16` bitmask stored directly in TXS4 `POIS`).
+pub fn classify_poi_categories(layer: u8, name: &str) -> u16 {
+    let low = name.to_lowercase();
+    let norm = normalize_attribute(name);
+    let mut bits = 0u16;
+    let check = |terms: &[&str]| -> bool {
+        terms
+            .iter()
+            .any(|t| has_word_or_phrase(&low, t) || has_word_or_phrase(&norm, t))
+    };
+
+    if check(&[
+        "station",
+        "tube station",
+        "underground",
+        "metro",
+        "subway station",
+        "train",
+        "terminal",
+        "bart",
+        "caltrain",
+        "gare",
+        "bahnhof",
+        "u-bahn",
+        "s-bahn",
+        "eki",
+        "rail",
+    ]) && !check(POI_EXCL_TRANSIT)
+    {
+        bits |= POI_CAT_TRANSIT;
+    }
+    if check(&[
+        "hospital",
+        "medical center",
+        "health center",
+        "clinic",
+        "emergency room",
+        "emergency center",
+        "infirmary",
+        "urgent care",
+        "krankenhaus",
+        "hopital",
+        "hôpital",
+        "ospedale",
+        "clinica",
+        "clínica",
+    ]) && !check(POI_EXCL_HOSPITAL)
+    {
+        bits |= POI_CAT_HOSPITAL;
+    }
+    let is_park_venue_ok = layer != 11
+        || check(&["botanical", "arboretum", "playground", "national park", "state park"]);
+    if is_park_venue_ok
+        && check(&[
+            "park",
+            "playground",
+            "garden",
+            "gardens",
+            "reserve",
+            "arboretum",
+            "parque",
+            "jardin",
+            "jardín",
+            "botanical",
+            "parc",
+            "giardino",
+            "parkland",
+        ])
+        && !check(POI_EXCL_PARK)
+    {
+        bits |= POI_CAT_PARK;
+    }
+    if check(&[
+        "museum",
+        "museo",
+        "musée",
+        "musee",
+        "galerie",
+        "gallery",
+        "pinacoteca",
+        "memorial",
+    ]) && !check(POI_EXCL_MUSEUM)
+    {
+        bits |= POI_CAT_MUSEUM;
+    }
+    if check(&[
+        "library",
+        "biblioteca",
+        "bibliothèque",
+        "bibliotheque",
+        "bibliothek",
+        "mediathek",
+    ]) {
+        bits |= POI_CAT_LIBRARY;
+    }
+    if check(&[
+        "school",
+        "academy",
+        "college",
+        "university",
+        "campus",
+        "institute",
+        "école",
+        "ecole",
+        "lycée",
+        "lycee",
+        "universidad",
+        "universität",
+        "universitat",
+        "schule",
+        "colegio",
+        "escola",
+    ]) {
+        bits |= POI_CAT_SCHOOL;
+    }
+    if check(&["hotel", "inn", "resort", "hostel", "suites", "motel", "lodge"]) {
+        bits |= POI_CAT_HOTEL;
+    }
+    if check(&[
+        "airport",
+        "aeroport",
+        "aéroport",
+        "aeropuerto",
+        "flughafen",
+        "aeroporto",
+        "airfield",
+    ]) {
+        bits |= POI_CAT_AIRPORT;
+    }
+    if check(&[
+        "coffee",
+        "cafe",
+        "café",
+        "espresso",
+        "roasters",
+        "starbucks",
+        "peet",
+        "bakery",
+    ]) {
+        bits |= POI_CAT_COFFEE;
+    }
+    if check(&[
+        "restaurant",
+        "bistro",
+        "diner",
+        "grill",
+        "pizza",
+        "pizzeria",
+        "sushi",
+        "ramen",
+        "taqueria",
+        "trattoria",
+        "brasserie",
+        "steakhouse",
+        "mcdonald",
+        "burger",
+    ]) {
+        bits |= POI_CAT_RESTAURANT;
+    }
+    if check(&[
+        "grocery",
+        "supermarket",
+        "market",
+        "trader joe",
+        "whole foods",
+        "safeway",
+        "tesco",
+        "carrefour",
+        "aldi",
+        "lidl",
+        "kroger",
+        "walmart",
+        "target",
+        "costco",
+    ]) {
+        bits |= POI_CAT_GROCERY;
+    }
+    if check(&[
+        "pharmacy",
+        "chemist",
+        "apotheke",
+        "pharmacie",
+        "farmacia",
+        "drugstore",
+        "cvs",
+        "walgreens",
+    ]) {
+        bits |= POI_CAT_PHARMACY;
+    }
+    if check(&["bank", "credit union", "chase", "wells fargo", "hsbc", "barclays"]) {
+        bits |= POI_CAT_BANK;
+    }
+    if check(&[
+        "stadium",
+        "arena",
+        "ballpark",
+        "coliseum",
+        "amphitheatre",
+        "amphitheater",
+        "theatre",
+        "theater",
+        "opera house",
+        "concert hall",
+    ]) {
+        bits |= POI_CAT_STADIUM;
+    }
+    if check(&[
+        "city hall",
+        "town hall",
+        "courthouse",
+        "post office",
+        "police",
+        "fire station",
+        "embassy",
+        "consulate",
+        "capitol",
+        "parliament",
+        "ministry",
+    ]) {
+        bits |= POI_CAT_CIVIC;
+    }
+    if layer == 10
+        || check(&[
+            "monument",
+            "castle",
+            "palace",
+            "cathedral",
+            "basilica",
+            "tower",
+            "bridge",
+            "zoo",
+            "aquarium",
+            "shrine",
+            "temple",
+        ])
+    {
+        bits |= POI_CAT_ATTRACTION;
+    }
+    bits
+}
+
+// ---------------------------------------------------------------------------
+// Variable-width ShardSet (up to 65,535 shards)
 // ---------------------------------------------------------------------------
 
 /// Compact shard-membership set with zero heap allocation for shards `0..128`
@@ -109,34 +413,6 @@ impl ShardSet {
         out.extend_from_slice(&self.extra);
         out
     }
-}
-
-pub struct ShardSetIter<'a> {
-    lo: u128,
-    extra: &'a [u16],
-    extra_pos: usize,
-}
-
-impl Iterator for ShardSetIter<'_> {
-    type Item = u16;
-
-    #[inline]
-    fn next(&mut self) -> Option<u16> {
-        if self.lo != 0 {
-            let b = self.lo.trailing_zeros() as u16;
-            self.lo &= self.lo - 1;
-            Some(b)
-        } else if self.extra_pos < self.extra.len() {
-            let v = self.extra[self.extra_pos];
-            self.extra_pos += 1;
-            Some(v)
-        } else {
-            None
-        }
-    }
-}
-
-impl ShardSet {
 
     pub fn encode(&self, out: &mut Vec<u8>) {
         let ids = self.to_vec();
@@ -177,19 +453,42 @@ impl ShardSet {
     }
 }
 
+pub struct ShardSetIter<'a> {
+    lo: u128,
+    extra: &'a [u16],
+    extra_pos: usize,
+}
+
+impl Iterator for ShardSetIter<'_> {
+    type Item = u16;
+
+    #[inline]
+    fn next(&mut self) -> Option<u16> {
+        if self.lo != 0 {
+            let b = self.lo.trailing_zeros() as u16;
+            self.lo &= self.lo - 1;
+            Some(b)
+        } else if self.extra_pos < self.extra.len() {
+            let v = self.extra[self.extra_pos];
+            self.extra_pos += 1;
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
-// TXR3 Router Leaf Blocks (variable u16 shard sets + inline top_shards)
+// TXR4 Router Leaf Blocks (`ATTR_SHARDS`, `ADMIN`/`HOT_PLACES`, `ADMIN_TRIGRAM`)
 // ---------------------------------------------------------------------------
 
-pub fn encode_attr_shard_block_v3(rows: &[AttrShardRow]) -> Vec<u8> {
+pub fn encode_attr_shard_block(rows: &[AttrShardRow]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rows.len() * 18);
     write_uvarint(&mut out, rows.len() as u64);
     let mut prev = "";
     for row in rows {
         write_front_coded(&mut out, prev, &row.attr_norm);
         row.shard_set.encode(&mut out);
-        // Inline up to 3 `(shard_id: u16, pop_q8: u8)` prominence entries to eliminate
-        // 15–20 wasted `ADMIN` block fetches per cold query in `router.rs`!
         let n_top = row.top_shards.len().min(3);
         out.push(n_top as u8);
         for &(sid, pop) in &row.top_shards[..n_top] {
@@ -201,7 +500,7 @@ pub fn encode_attr_shard_block_v3(rows: &[AttrShardRow]) -> Vec<u8> {
     out
 }
 
-pub fn decode_attr_shard_block_v3(raw: &[u8]) -> Result<Vec<AttrShardRow>> {
+pub fn decode_attr_shard_block(raw: &[u8]) -> Result<Vec<AttrShardRow>> {
     let mut r = BinReader::new(raw);
     let n = r.read_uvarint()? as usize;
     let mut out = Vec::with_capacity(n);
@@ -228,7 +527,7 @@ pub fn decode_attr_shard_block_v3(raw: &[u8]) -> Result<Vec<AttrShardRow>> {
     Ok(out)
 }
 
-pub fn encode_router_admin_block_v3(rows: &[RouterAdminRow]) -> Vec<u8> {
+pub fn encode_router_admin_block(rows: &[RouterAdminRow]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rows.len() * 25);
     write_uvarint(&mut out, rows.len() as u64);
     let mut prev = "";
@@ -249,7 +548,7 @@ pub fn encode_router_admin_block_v3(rows: &[RouterAdminRow]) -> Vec<u8> {
     out
 }
 
-pub fn decode_router_admin_block_v3(raw: &[u8]) -> Result<Vec<RouterAdminRow>> {
+pub fn decode_router_admin_block(raw: &[u8]) -> Result<Vec<RouterAdminRow>> {
     let mut r = BinReader::new(raw);
     let n = r.read_uvarint()? as usize;
     let mut out = Vec::with_capacity(n);
@@ -257,7 +556,11 @@ pub fn decode_router_admin_block_v3(raw: &[u8]) -> Result<Vec<RouterAdminRow>> {
     for _ in 0..n {
         let name_norm = r.read_front_coded(&prev)?;
         let disp = r.read_str()?;
-        let display_name = if disp.is_empty() { name_norm.clone() } else { disp };
+        let display_name = if disp.is_empty() {
+            name_norm.clone()
+        } else {
+            disp
+        };
         let layer = r.read_u8()?;
         let pop_q8 = r.read_u8()?;
         let shard_idx = r.read_u16()?;
@@ -277,12 +580,232 @@ pub fn decode_router_admin_block_v3(raw: &[u8]) -> Result<Vec<RouterAdminRow>> {
     Ok(out)
 }
 
+/// Extract unique 3-char trigrams (sliding character window) from a normalized place name.
+pub fn extract_trigrams(norm: &str) -> Vec<String> {
+    let chars: Vec<char> = norm.chars().collect();
+    if chars.len() < 3 {
+        return Vec::new();
+    }
+    let mut seen: HashSet<String> = HashSet::with_capacity(chars.len());
+    let mut out = Vec::with_capacity(chars.len());
+    for w in chars.windows(3) {
+        if w.iter().all(|c| c.is_whitespace()) {
+            continue;
+        }
+        let tg: String = w.iter().collect();
+        if seen.insert(tg.clone()) {
+            out.push(tg);
+        }
+    }
+    out
+}
+
+/// One row in TXR4's lazy global `ADMIN_TRIGRAM` table (fetched ONLY on char-0/1 typo misses!).
+#[derive(Clone, Debug)]
+pub struct TrigramRow {
+    pub trigram: String,
+    /// Up to 48 top prominent `(shard_idx, pop_q8, name_norm)` entries sharing this trigram.
+    pub entries: Vec<(u16, u8, String)>,
+}
+
+/// Inverted distinctive-token -> sorted POI `hilbert_id`s row in TXS4 `POI_TOK` blocks.
+#[derive(Clone, Debug)]
+pub struct PoiTokRow {
+    pub token: String,
+    pub hids: Vec<u32>,
+}
+
+/// Extract normalized distinctive index tokens from a POI name (plus Latin romanization for
+/// non-Latin scripts) for the TXS4 per-shard `POI_TOK` inverted index.
+pub fn extract_poi_index_tokens(name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push_tok = |tok: &str| {
+        if !out.iter().any(|x| x == tok) {
+            out.push(tok.to_string());
+        }
+    };
+    let mut push_from = |s: &str| {
+        for tok in s.split_whitespace() {
+            let is_cjk = texspace_text::contains_cjk(tok);
+            let char_len = tok.chars().count();
+            if (!is_cjk && char_len < 3) || (is_cjk && char_len < 2) {
+                continue;
+            }
+            if tok.bytes().all(|b| b.is_ascii_digit())
+                || texspace_text::is_stopword(tok)
+                || texspace_text::is_bare_street_affix(tok)
+            {
+                continue;
+            }
+            push_tok(tok);
+            // For unspaced CJK POI titles (`"國立故宮博物院"`, `"東京タワー"`), also emit
+            // up to 6 2-char CJK bigrams so partial CJK queries hit `POI_TOK` cleanly!
+            if is_cjk && char_len >= 4 {
+                let chars: Vec<char> = tok.chars().collect();
+                for w in chars.windows(2).take(6) {
+                    if w.iter().all(|c| !c.is_ascii_alphanumeric()) {
+                        let bg: String = w.iter().collect();
+                        push_tok(&bg);
+                    }
+                }
+            }
+        }
+    };
+    let norm = texspace_text::normalize_attribute(name);
+    push_from(&norm);
+    if !name.is_ascii() {
+        for rom in texspace_text::romanize_to_latin_variants(name) {
+            let rn = texspace_text::normalize_attribute(&rom);
+            push_from(&rn);
+        }
+    }
+    out
+}
+
+/// Extract distinctive non-stopword, non-affix street-name tokens (plus Germanic/Nordic/Dutch
+/// compound street stems and CJK bigrams) for the per-shard `ST_TOK` inverted index.
+pub fn extract_street_index_tokens(name: &str) -> Vec<String> {
+    const COMPOUND_SFX: &[&str] = &[
+        "bulevardi", "chaussee", "strasse", "strase", "straat", "gracht", "stigen", "torget",
+        "backen", "singel", "brucke", "raitti", "stigur", "platz", "allee", "gasse", "plein",
+        "gatan", "vagen", "veien", "korut", "steig", "dreef", "steeg", "markt", "polku", "braut",
+        "laan", "kade", "gata", "gade", "utca", "damm", "ring", "ufer", "pfad", "katu", "kuja",
+        "weg", "vej", "str", "hof", "tie", "ter", "koz",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    let mut push_tok = |tok: &str| {
+        if !out.iter().any(|x| x == tok) {
+            out.push(tok.to_string());
+        }
+    };
+    let mut push_from = |s: &str| {
+        for tok in s.split_whitespace() {
+            let is_cjk = texspace_text::contains_cjk(tok);
+            let char_len = tok.chars().count();
+            if (!is_cjk && char_len < 3) || (is_cjk && char_len < 2) {
+                continue;
+            }
+            if tok.bytes().all(|b| b.is_ascii_digit())
+                || texspace_text::is_stopword(tok)
+                || texspace_text::is_bare_street_affix(tok)
+                || texspace_text::is_directional(tok)
+            {
+                continue;
+            }
+            push_tok(tok);
+            if tok.is_ascii() && tok.len() >= 6 {
+                for &sfx in COMPOUND_SFX {
+                    if let Some(stem) = tok.strip_suffix(sfx) {
+                        let min_stem = if sfx.len() >= 5 { 3 } else { 4 };
+                        if stem.len() >= min_stem {
+                            push_tok(stem);
+                        }
+                        break;
+                    }
+                }
+            }
+            if is_cjk && char_len >= 4 {
+                let chars: Vec<char> = tok.chars().collect();
+                for w in chars.windows(2).take(4) {
+                    if w.iter().all(|c| !c.is_ascii_alphanumeric()) {
+                        let bg: String = w.iter().collect();
+                        push_tok(&bg);
+                    }
+                }
+            }
+        }
+    };
+    let norm = texspace_text::normalize_attribute(name);
+    push_from(&norm);
+    if !name.is_ascii() {
+        for rom in texspace_text::romanize_to_latin_variants(name) {
+            let rn = texspace_text::normalize_attribute(&rom);
+            push_from(&rn);
+        }
+    }
+    out
+}
+
+pub fn encode_poi_tok_block(rows: &[PoiTokRow]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rows.len() * 48);
+    write_uvarint(&mut out, rows.len() as u64);
+    let mut prev = "";
+    for row in rows {
+        write_front_coded(&mut out, prev, &row.token);
+        write_uvarint(&mut out, row.hids.len() as u64);
+        let mut prev_hid = 0u32;
+        for &hid in &row.hids {
+            write_uvarint(&mut out, (hid - prev_hid) as u64);
+            prev_hid = hid;
+        }
+        prev = &row.token;
+    }
+    out
+}
+
+pub fn decode_poi_tok_block(raw: &[u8]) -> Result<Vec<PoiTokRow>> {
+    let mut r = BinReader::new(raw);
+    let n = r.read_uvarint()? as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut prev = String::new();
+    for _ in 0..n {
+        let token = r.read_front_coded(&prev)?;
+        let nh = r.read_uvarint()? as usize;
+        let mut hids = Vec::with_capacity(nh);
+        let mut prev_hid = 0u32;
+        for _ in 0..nh {
+            prev_hid += r.read_uvarint()? as u32;
+            hids.push(prev_hid);
+        }
+        prev = token.clone();
+        out.push(PoiTokRow { token, hids });
+    }
+    Ok(out)
+}
+
+pub fn encode_trigram_block(rows: &[TrigramRow]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rows.len() * 128);
+    write_uvarint(&mut out, rows.len() as u64);
+    let mut prev = "";
+    for row in rows {
+        write_front_coded(&mut out, prev, &row.trigram);
+        write_uvarint(&mut out, row.entries.len() as u64);
+        for (sid, pop, name) in &row.entries {
+            out.extend_from_slice(&sid.to_le_bytes());
+            out.push(*pop);
+            write_str(&mut out, name);
+        }
+        prev = &row.trigram;
+    }
+    out
+}
+
+pub fn decode_trigram_block(raw: &[u8]) -> Result<Vec<TrigramRow>> {
+    let mut r = BinReader::new(raw);
+    let n = r.read_uvarint()? as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut prev = String::new();
+    for _ in 0..n {
+        let trigram = r.read_front_coded(&prev)?;
+        let ne = r.read_uvarint()? as usize;
+        let mut entries = Vec::with_capacity(ne);
+        for _ in 0..ne {
+            let sid = r.read_u16()?;
+            let pop = r.read_u8()?;
+            let name = r.read_str()?;
+            entries.push((sid, pop, name));
+        }
+        prev = trigram.clone();
+        out.push(TrigramRow { trigram, entries });
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
-// TXS3 Contiguous `ADMIN_NAMES` Block (86–94% smaller than `ADMIN_MACRO`!)
+// TXS4 Contiguous `ADMIN_NAMES` + Lazy Partitioned `MACRO_POLY` Fences
 // ---------------------------------------------------------------------------
 
-/// Ultra-compact macro admin table loaded in the `0..64 KiB` shard boot window
-/// (`29.2 KiB` for `us_ca`, `7.9 KiB` for `jp_kanto`, `26.1 KiB` for `fr_idf`).
+/// Ultra-compact macro admin table loaded in the `0..shard_root_end` boot window.
 #[derive(Clone, Debug)]
 pub struct AdminNameEntry {
     pub layer: u8,
@@ -293,7 +816,6 @@ pub struct AdminNameEntry {
 pub fn encode_admin_names_block(rows: &[AdminNameEntry]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rows.len() * 14);
     write_uvarint(&mut out, rows.len() as u64);
-    // SoA: pack layers, pops, then front-coded names for optimal Deflate/LZ4 compression.
     for r in rows {
         out.push(r.layer);
     }
@@ -327,13 +849,25 @@ pub fn decode_admin_names_block(raw: &[u8]) -> Result<Vec<AdminNameEntry>> {
     Ok(out)
 }
 
+/// Partitioned 24 KiB `MACRO_POLY` fence replacing TXG v2/v3's monolithic `macro_admin_block`.
+/// Supports BOTH O(log B) lookup by `admin_idx` (1 Range for bare-place coords/bbox/GeoJSON)
+/// AND union-bbox point filtering (1–2 Ranges for ocean/wilderness reverse PIP instead of 9.9 MB!).
+#[derive(Clone, Copy, Debug)]
+pub struct MacroPolyFence {
+    pub first_admin_idx: u32,
+    pub last_admin_idx: u32,
+    pub min_lat: f64,
+    pub min_lon: f64,
+    pub max_lat: f64,
+    pub max_lon: f64,
+    pub block: BlockRef,
+}
+
 // ---------------------------------------------------------------------------
-// TXS3 Bucketed `POST` Pages + Direct `SpilledPage` `ATTR` Blocks
+// TXS4 Bucketed `POST` Pages + Direct `SpilledPages` `ATTR` Blocks
 // ---------------------------------------------------------------------------
 
-/// Encode multiple spilled posting lists into one `16–24 KiB` bucketed `POST` page
-/// (eliminates 29k–90k tiny `POST_dir` entries from `ShardRoot`!).
-pub fn encode_post_page_v3(lists: &[Vec<(u64, u32)>]) -> Vec<u8> {
+pub fn encode_post_page(lists: &[Vec<(u64, u32)>]) -> Vec<u8> {
     let mut out = Vec::with_capacity(lists.len() * 256);
     write_uvarint(&mut out, lists.len() as u64);
     for pairs in lists {
@@ -352,7 +886,7 @@ pub fn encode_post_page_v3(lists: &[Vec<(u64, u32)>]) -> Vec<u8> {
     out
 }
 
-pub fn decode_post_page_v3(raw: &[u8]) -> Result<Vec<Vec<(u64, u32)>>> {
+pub fn decode_post_page(raw: &[u8]) -> Result<Vec<Vec<(u64, u32)>>> {
     let mut r = BinReader::new(raw);
     let n_lists = r.read_uvarint()? as usize;
     let mut out = Vec::with_capacity(n_lists);
@@ -375,7 +909,7 @@ pub fn decode_post_page_v3(raw: &[u8]) -> Result<Vec<Vec<(u64, u32)>>> {
     Ok(out)
 }
 
-pub fn encode_attr_block_v3(rows: &[AttrRow], data_base: u64) -> Vec<u8> {
+pub fn encode_attr_block(rows: &[AttrRow], data_base: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(rows.len() * 52);
     write_uvarint(&mut out, rows.len() as u64);
     let mut prev = "";
@@ -409,16 +943,8 @@ pub fn encode_attr_block_v3(rows: &[AttrRow], data_base: u64) -> Vec<u8> {
                     pc = c;
                 }
             }
-            AttrPostings::Spilled {
-                first_block,
-                block_count,
-            } => {
-                out.push(1);
-                write_uvarint(&mut out, *first_block as u64);
-                write_uvarint(&mut out, *block_count as u64);
-            }
             AttrPostings::SpilledPages(pages) => {
-                out.push(2);
+                out.push(1);
                 write_uvarint(&mut out, pages.len() as u64);
                 for p in pages {
                     out.extend_from_slice(&p.first_s2_cell.to_le_bytes());
@@ -435,7 +961,7 @@ pub fn encode_attr_block_v3(rows: &[AttrRow], data_base: u64) -> Vec<u8> {
     out
 }
 
-pub fn decode_attr_block_v3(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> {
+pub fn decode_attr_block(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> {
     let mut r = BinReader::new(raw);
     let n = r.read_uvarint()? as usize;
     let mut out = Vec::with_capacity(n);
@@ -475,14 +1001,6 @@ pub fn decode_attr_block_v3(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> 
                 AttrPostings::Inline(pairs)
             }
             1 => {
-                let first_block = r.read_uvarint()? as u32;
-                let block_count = r.read_uvarint()? as u16;
-                AttrPostings::Spilled {
-                    first_block,
-                    block_count,
-                }
-            }
-            2 => {
                 let np = r.read_uvarint()? as usize;
                 let mut pages = Vec::with_capacity(np);
                 for _ in 0..np {
@@ -492,7 +1010,7 @@ pub fn decode_attr_block_v3(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> 
                     let comp_len = r.read_uvarint()? as u32;
                     let raw_len = r.read_uvarint()? as u32;
                     let sub_idx = r.read_uvarint()? as u16;
-                    pages.push(crate::format::SpilledPostPageRef {
+                    pages.push(SpilledPostPageRef {
                         first_s2_cell,
                         last_s2_cell,
                         page: BlockRef {
@@ -505,7 +1023,7 @@ pub fn decode_attr_block_v3(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> 
                 }
                 AttrPostings::SpilledPages(pages)
             }
-            other => bail!("unsupported TXG v3 attr posting mode: {other}"),
+            other => bail!("unsupported TXG v4 attr posting mode: {other}"),
         };
         prev = norm.clone();
         out.push(AttrRow {
@@ -520,11 +1038,10 @@ pub fn decode_attr_block_v3(raw: &[u8], data_base: u64) -> Result<Vec<AttrRow>> 
 }
 
 // ---------------------------------------------------------------------------
-// TXS3 SoA Columnar `ENTS` & `ADDR` Blocks (Beats AoS Zstd-12 on Deflate-6!)
+// TXS4 SoA Columnar `ENTS` & `ADDR` Blocks (5-slot parents + ranged parcels)
 // ---------------------------------------------------------------------------
 
-/// Structure-of-Arrays (SoA) columnar `ENTS` block encoder with multi-segment polylines.
-pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64>>]) -> Vec<u8> {
+pub fn encode_ent_block(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64>>]) -> Vec<u8> {
     let n = rows.len();
     let mut out = Vec::with_capacity(n * 44);
     write_uvarint(&mut out, n as u64);
@@ -532,7 +1049,6 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
         return out;
     }
 
-    // Column 1: Hilbert S2 cell deltas.
     let mut prev_cell = 0u64;
     for (i, e) in rows.iter().enumerate() {
         if i == 0 {
@@ -542,7 +1058,6 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
         }
         prev_cell = e.s2_cell;
     }
-    // Column 2..4: contiguous layers, sources, pops (compress tightly under Deflate/LZ4!).
     for e in rows {
         out.push(e.layer);
     }
@@ -552,9 +1067,8 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
     for e in rows {
         out.push(e.pop_q8);
     }
-    // Column 5: flags (computed per entity).
     let mut flags_vec = Vec::with_capacity(n);
-    let mut prev_parents = [NO_ADMIN; 4];
+    let mut prev_parents = [NO_ADMIN; 5];
     for (i, e) in rows.iter().enumerate() {
         let has_line = raw_geoms
             .get(i)
@@ -573,7 +1087,6 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
         out.push(fl);
         prev_parents = e.parent_admins;
     }
-    // Column 6 & 7: delta lat_e7 & delta lon_e7.
     let mut prev_la = 0i64;
     for e in rows {
         let la = deg_to_e7(e.lat) as i64;
@@ -586,7 +1099,6 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
         write_svarint(&mut out, lo - prev_lo);
         prev_lo = lo;
     }
-    // Column 8: parent_admins (RLE via ENT_FLAG_SAME_PARENTS).
     for (i, e) in rows.iter().enumerate() {
         if flags_vec[i] & ENT_FLAG_SAME_PARENTS != 0 {
             continue;
@@ -604,11 +1116,9 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
             }
         }
     }
-    // Column 9: UTF-8 names (clustered consecutively for better LZ77 dictionary matches).
     for e in rows {
         write_str(&mut out, &e.name);
     }
-    // Column 10: multi-segment compact polylines (preserving all segments of MultiLineString!).
     for (i, e) in rows.iter().enumerate() {
         if flags_vec[i] & ENT_FLAG_HAS_POLYLINE == 0 {
             continue;
@@ -636,7 +1146,7 @@ pub fn encode_ent_block_v3(rows: &[TxgEntity], raw_geoms: &[Option<&Geometry<f64
     out
 }
 
-pub fn decode_ent_block_v3(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEntity>> {
+pub fn decode_ent_block(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgEntity>> {
     let mut r = BinReader::new(raw);
     let n = r.read_uvarint()? as usize;
     if n == 0 {
@@ -672,13 +1182,13 @@ pub fn decode_ent_block_v3(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgE
     }
 
     let mut parents = Vec::with_capacity(n);
-    let mut prev_p = [NO_ADMIN; 4];
+    let mut prev_p = [NO_ADMIN; 5];
     for &fl in &flags {
         if fl & ENT_FLAG_SAME_PARENTS != 0 {
             parents.push(prev_p);
         } else {
             let pmask = r.read_u8()?;
-            let mut p = [NO_ADMIN; 4];
+            let mut p = [NO_ADMIN; 5];
             for (slot, item) in p.iter_mut().enumerate() {
                 if (pmask & (1u8 << slot)) != 0 {
                     *item = r.read_uvarint()? as u32;
@@ -714,14 +1224,13 @@ pub fn decode_ent_block_v3(raw: &[u8], first_hilbert_id: u32) -> Result<Vec<TxgE
             polyline,
             polyline_breaks,
             parent_admins: parents[i],
+            category_bits: 0,
         });
     }
     Ok(out)
 }
 
-/// Structure-of-Arrays (SoA) columnar `ADDR` block encoder (`-10.2%` smaller than AoS Deflate,
-/// beating AoS Zstd-12 with zero WASM codec cost!).
-pub fn encode_addr_block_v3(rows: &[TxgAddr]) -> Vec<u8> {
+pub fn encode_addr_block(rows: &[TxgAddr]) -> Vec<u8> {
     let mut pc_dict: Vec<&str> = Vec::new();
     let mut pc_map: HashMap<&str, usize> = HashMap::new();
     for r in rows {
@@ -742,13 +1251,11 @@ pub fn encode_addr_block_v3(rows: &[TxgAddr]) -> Vec<u8> {
         return out;
     }
 
-    // Column 1: street_hilbert_id deltas.
     let mut prev_sid = 0u32;
     for r in rows {
         write_uvarint(&mut out, (r.street_hilbert_id - prev_sid) as u64);
         prev_sid = r.street_hilbert_id;
     }
-    // Column 2: kind flags.
     for r in rows {
         let mut kind = 0u8;
         if r.is_parcel {
@@ -757,9 +1264,14 @@ pub fn encode_addr_block_v3(rows: &[TxgAddr]) -> Vec<u8> {
         if r.locality_override != NO_ADMIN {
             kind |= ADDR_FLAG_CUSTOM_LOCALITY;
         }
+        if r.to_hn > 0 {
+            kind |= ADDR_FLAG_HAS_RANGE;
+        }
+        if r.is_range_anchor {
+            kind |= ADDR_FLAG_RANGE_ANCHOR;
+        }
         out.push(kind);
     }
-    // Column 3: postcode dictionary indices.
     for r in rows {
         let pc_idx = if r.postcode.is_empty() {
             0
@@ -768,7 +1280,6 @@ pub fn encode_addr_block_v3(rows: &[TxgAddr]) -> Vec<u8> {
         };
         write_uvarint(&mut out, pc_idx as u64);
     }
-    // Column 4 & 5: delta lat_e7 & delta lon_e7.
     let mut prev_la = 0i64;
     for r in rows {
         let la = deg_to_e7(r.lat) as i64;
@@ -781,28 +1292,30 @@ pub fn encode_addr_block_v3(rows: &[TxgAddr]) -> Vec<u8> {
         write_svarint(&mut out, lo - prev_lo);
         prev_lo = lo;
     }
-    // Column 6: house numbers (front-coded within sorted street ranges!).
     let mut prev_hn = "";
     for r in rows {
         write_front_coded(&mut out, prev_hn, &r.housenumber);
         prev_hn = &r.housenumber;
     }
-    // Column 7: optional parcel APNs (only for parcel rows).
     for r in rows {
         if r.is_parcel {
             write_str(&mut out, &r.apn);
         }
     }
-    // Column 8: optional locality overrides (only for override rows).
     for r in rows {
         if r.locality_override != NO_ADMIN {
             write_uvarint(&mut out, r.locality_override as u64);
         }
     }
+    for r in rows {
+        if r.to_hn > 0 {
+            write_uvarint(&mut out, r.to_hn as u64);
+        }
+    }
     out
 }
 
-pub fn decode_addr_block_v3(raw: &[u8]) -> Result<Vec<TxgAddr>> {
+pub fn decode_addr_block(raw: &[u8]) -> Result<Vec<TxgAddr>> {
     let mut r = BinReader::new(raw);
     let n_pc = r.read_uvarint()? as usize;
     let mut pc_dict = Vec::with_capacity(n_pc);
@@ -860,6 +1373,14 @@ pub fn decode_addr_block_v3(raw: &[u8]) -> Result<Vec<TxgAddr>> {
             overrides.push(NO_ADMIN);
         }
     }
+    let mut to_hns = Vec::with_capacity(n);
+    for &k in &kinds {
+        if k & ADDR_FLAG_HAS_RANGE != 0 {
+            to_hns.push(r.read_uvarint()? as u32);
+        } else {
+            to_hns.push(0);
+        }
+    }
 
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -879,15 +1400,17 @@ pub fn decode_addr_block_v3(raw: &[u8]) -> Result<Vec<TxgAddr>> {
             lon: lons[i],
             postcode,
             is_parcel: (kinds[i] & ADDR_FLAG_IS_PARCEL) != 0,
+            is_range_anchor: (kinds[i] & ADDR_FLAG_RANGE_ANCHOR) != 0,
             apn: std::mem::take(&mut apns[i]),
             locality_override: overrides[i],
+            to_hn: to_hns[i],
         });
     }
     Ok(out)
 }
 
 // ---------------------------------------------------------------------------
-// TXS3 Hilbert `POIS` Spatial POI Blocks (20-30x denser Nearby & Focus POI!)
+// TXS4 Hilbert `POIS` Spatial POI Blocks (5-slot parents + `category_bits: u16`)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug)]
@@ -897,23 +1420,19 @@ pub struct PoiFence {
     pub block: BlockRef,
 }
 
-/// Compact SoA columnar `POIS` block encoder (`LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE` only,
-/// zero polylines, exact original `hilbert_id`s preserved via uvarint deltas).
-pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
+pub fn encode_poi_block(rows: &[TxgEntity]) -> Vec<u8> {
     let n = rows.len();
-    let mut out = Vec::with_capacity(n * 24);
+    let mut out = Vec::with_capacity(n * 26);
     write_uvarint(&mut out, n as u64);
     if n == 0 {
         return out;
     }
 
-    // Column 1: exact hilbert_id deltas (monotonically increasing since sorted_entities is Hilbert-ordered).
     let mut prev_hid = 0u32;
     for e in rows {
         write_uvarint(&mut out, (e.hilbert_id - prev_hid) as u64);
         prev_hid = e.hilbert_id;
     }
-    // Column 2: s2_cell (first raw u64, rest uvarint deltas).
     let mut prev_cell = 0u64;
     for (i, e) in rows.iter().enumerate() {
         if i == 0 {
@@ -923,7 +1442,6 @@ pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
         }
         prev_cell = e.s2_cell;
     }
-    // Column 3..6: layers, sources, pops, parent-RLE bitflags.
     for e in rows {
         out.push(e.layer);
     }
@@ -933,8 +1451,11 @@ pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
     for e in rows {
         out.push(e.pop_q8);
     }
+    for e in rows {
+        out.extend_from_slice(&e.category_bits.to_le_bytes());
+    }
     let mut flags_vec = Vec::with_capacity(n);
-    let mut prev_parents = [NO_ADMIN; 4];
+    let mut prev_parents = [NO_ADMIN; 5];
     for (i, e) in rows.iter().enumerate() {
         let mut fl = 0u8;
         if i > 0 && e.parent_admins == prev_parents {
@@ -944,7 +1465,6 @@ pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
         flags_vec.push(fl);
         out.push(fl);
     }
-    // Column 7 & 8: delta lat_e7 & delta lon_e7.
     let mut prev_la = 0i64;
     for e in rows {
         let la = deg_to_e7(e.lat) as i64;
@@ -957,7 +1477,6 @@ pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
         write_svarint(&mut out, lo - prev_lo);
         prev_lo = lo;
     }
-    // Column 9: parent_admins (RLE via ENT_FLAG_SAME_PARENTS).
     for (i, e) in rows.iter().enumerate() {
         if flags_vec[i] & ENT_FLAG_SAME_PARENTS != 0 {
             continue;
@@ -975,14 +1494,13 @@ pub fn encode_poi_block_v3(rows: &[TxgEntity]) -> Vec<u8> {
             }
         }
     }
-    // Column 10: UTF-8 names.
     for e in rows {
         write_str(&mut out, &e.name);
     }
     out
 }
 
-pub fn decode_poi_block_v3(raw: &[u8]) -> Result<Vec<TxgEntity>> {
+pub fn decode_poi_block(raw: &[u8]) -> Result<Vec<TxgEntity>> {
     let mut r = BinReader::new(raw);
     let n = r.read_uvarint()? as usize;
     if n == 0 {
@@ -1008,6 +1526,10 @@ pub fn decode_poi_block_v3(raw: &[u8]) -> Result<Vec<TxgEntity>> {
     let layers = r.read_exact(n)?.to_vec();
     let sources = r.read_exact(n)?.to_vec();
     let pops = r.read_exact(n)?.to_vec();
+    let mut cats = Vec::with_capacity(n);
+    for _ in 0..n {
+        cats.push(r.read_u16()?);
+    }
     let flags = r.read_exact(n)?.to_vec();
 
     let mut lats = Vec::with_capacity(n);
@@ -1023,13 +1545,13 @@ pub fn decode_poi_block_v3(raw: &[u8]) -> Result<Vec<TxgEntity>> {
         lons.push(e7_to_deg(lo as i32));
     }
     let mut parents = Vec::with_capacity(n);
-    let mut prev_p = [NO_ADMIN; 4];
+    let mut prev_p = [NO_ADMIN; 5];
     for &fl in &flags {
         if fl & ENT_FLAG_SAME_PARENTS != 0 {
             parents.push(prev_p);
         } else {
             let pmask = r.read_u8()?;
-            let mut p = [NO_ADMIN; 4];
+            let mut p = [NO_ADMIN; 5];
             for (slot, item) in p.iter_mut().enumerate() {
                 if (pmask & (1u8 << slot)) != 0 {
                     *item = r.read_uvarint()? as u32;
@@ -1058,13 +1580,14 @@ pub fn decode_poi_block_v3(raw: &[u8]) -> Result<Vec<TxgEntity>> {
             polyline: Vec::new(),
             polyline_breaks: Vec::new(),
             parent_admins: parents[i],
+            category_bits: cats[i],
         });
     }
     Ok(out)
 }
 
 // ---------------------------------------------------------------------------
-// TXS3 Hilbert `RGEO` Spatial Reverse Tiles (1-RTT Reverse Anywhere on Earth!)
+// TXS4 Hilbert `RGEO` Spatial Reverse Tiles (5-slot parents)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug)]
@@ -1092,11 +1615,9 @@ pub struct RgeoStreet {
     pub hilbert_id: u32,
     pub pop_q8: u8,
     pub name: String,
-    pub parent_admins: [u32; 4],
+    pub parent_admins: [u32; 5],
 }
 
-/// Self-contained Hilbert spatial reverse tile (~16 KiB compressed) storing nearby rooftops
-/// and their parent street metadata so 30-km arterials (`4865 Mission St`) resolve in 1 RTT!
 #[derive(Clone, Debug, Default)]
 pub struct RgeoTile {
     pub streets: Vec<RgeoStreet>,
@@ -1141,7 +1662,6 @@ pub fn encode_rgeo_tile(tile: &RgeoTile) -> Vec<u8> {
     if n == 0 {
         return out;
     }
-    // SoA encoding of spatial rooftop entries.
     let mut prev_c = 0u64;
     for (i, a) in tile.addrs.iter().enumerate() {
         if i == 0 {
@@ -1209,7 +1729,7 @@ pub fn decode_rgeo_tile(raw: &[u8]) -> Result<RgeoTile> {
         let pop_q8 = r.read_u8()?;
         let name = r.read_str()?;
         let pmask = r.read_u8()?;
-        let mut p = [NO_ADMIN; 4];
+        let mut p = [NO_ADMIN; 5];
         for (slot, item) in p.iter_mut().enumerate() {
             if (pmask & (1u8 << slot)) != 0 {
                 *item = r.read_uvarint()? as u32;
@@ -1310,12 +1830,9 @@ pub fn decode_rgeo_tile(raw: &[u8]) -> Result<RgeoTile> {
 }
 
 // ---------------------------------------------------------------------------
-// Lossless TXG Codec Repacker (`Deflate <-> Lz4 <-> None`)
+// Lossless TXG v4 Codec Repacker (`Deflate <-> Lz4 <-> None`)
 // ---------------------------------------------------------------------------
 
-/// Repack a TXG v2 or v3 shard archive to a different block compression codec
-/// (e.g., convert a CDN `Deflate` archive into a local NVMe `Lz4` archive for 15–20× faster decode).
-/// Returns `(in_bytes, out_bytes, new_shard_root_end)`.
 pub fn repack_shard_codec(
     in_path: &Path,
     out_path: &Path,
@@ -1330,15 +1847,8 @@ pub fn repack_shard_codec(
         hdr.compression,
         hdr.root_raw_len as usize,
     )?;
-    let mut root = crate::format::ShardRoot::decode_versioned(
-        &raw_root,
-        hdr.version,
-        hdr.compression,
-        old_data_base,
-    )?;
+    let mut root = crate::format::ShardRoot::decode(&raw_root, hdr.compression, old_data_base)?;
 
-    // Single-pass deterministic repack: all offsets in `root` and v3 `SpilledPages` are stored
-    // relative to `data_base`, so `ShardRoot` encoded bytes are completely invariant to `data_base`!
     let mut data_out: Vec<u8> = Vec::with_capacity(buf.len());
     let mut remap: HashMap<u64, BlockRef> = HashMap::new();
     let copy_one = |bref: &mut BlockRef,
@@ -1367,39 +1877,28 @@ pub fn repack_shard_codec(
         Ok(())
     };
 
-    // Place `admin_names_block` FIRST in `data_out` (immediately contiguous after `ShardRoot`!)
-    // so `0..shard_root_end` single-probe boot still captures BOTH `ShardRoot` and `ADMIN_NAMES`!
     copy_one(&mut root.admin_names_block, &mut data_out, &mut remap)?;
-
-    // Recompress `ATTR` blocks (and any v3 bucketed `POST` pages they point to) in one clean pass.
     for f in &mut root.attr_fences {
-        if hdr.version >= 3 {
-            let s = f.block.offset as usize;
-            let e = s + f.block.comp_len as usize;
-            let raw = decompress_block(&buf[s..e], hdr.compression, f.block.raw_len as usize)?;
-            let mut rows = decode_attr_block_v3(&raw, old_data_base)?;
-            for row in &mut rows {
-                if let AttrPostings::SpilledPages(pages) = &mut row.postings {
-                    for p in pages {
-                        copy_one(&mut p.page, &mut data_out, &mut remap)?;
-                    }
+        let s = f.block.offset as usize;
+        let e = s + f.block.comp_len as usize;
+        let raw = decompress_block(&buf[s..e], hdr.compression, f.block.raw_len as usize)?;
+        let mut rows = decode_attr_block(&raw, old_data_base)?;
+        for row in &mut rows {
+            if let AttrPostings::SpilledPages(pages) = &mut row.postings {
+                for p in pages {
+                    copy_one(&mut p.page, &mut data_out, &mut remap)?;
                 }
             }
-            let new_raw = encode_attr_block_v3(&rows, 0);
-            let new_comp = compress_block(&new_raw, target_codec)?;
-            let new_ref = BlockRef {
-                offset: data_out.len() as u64,
-                comp_len: new_comp.len() as u32,
-                raw_len: new_raw.len() as u32,
-            };
-            data_out.extend_from_slice(&new_comp);
-            f.block = new_ref;
-        } else {
-            copy_one(&mut f.block, &mut data_out, &mut remap)?;
         }
-    }
-    for pb in &mut root.post_blocks {
-        copy_one(&mut pb.block, &mut data_out, &mut remap)?;
+        let new_raw = encode_attr_block(&rows, 0);
+        let new_comp = compress_block(&new_raw, target_codec)?;
+        let new_ref = BlockRef {
+            offset: data_out.len() as u64,
+            comp_len: new_comp.len() as u32,
+            raw_len: new_raw.len() as u32,
+        };
+        data_out.extend_from_slice(&new_comp);
+        f.block = new_ref;
     }
     for ef in &mut root.ent_fences {
         copy_one(&mut ef.block, &mut data_out, &mut remap)?;
@@ -1416,15 +1915,23 @@ pub fn repack_shard_codec(
     for pf in &mut root.poi_fences {
         copy_one(&mut pf.block, &mut data_out, &mut remap)?;
     }
-    copy_one(&mut root.macro_admin_block, &mut data_out, &mut remap)?;
+    for ptf in &mut root.poi_tok_fences {
+        copy_one(&mut ptf.block, &mut data_out, &mut remap)?;
+    }
+    for stf in &mut root.st_tok_fences {
+        copy_one(&mut stf.block, &mut data_out, &mut remap)?;
+    }
+    for mp in &mut root.macro_poly_fences {
+        copy_one(&mut mp.block, &mut data_out, &mut remap)?;
+    }
 
     root.compression = target_codec;
-    let final_root_raw = root.encode_versioned(hdr.version, 0);
+    let final_root_raw = root.encode(0);
     let final_root_raw_len = final_root_raw.len() as u64;
     let final_root_comp = compress_block(&final_root_raw, target_codec)?;
 
     let out_hdr = ShardHeader {
-        version: hdr.version,
+        version: TXG_VERSION,
         compression: target_codec,
         flags: hdr.flags,
         entity_count: hdr.entity_count,
@@ -1449,15 +1956,10 @@ pub fn repack_shard_codec(
     let out_size = HEADER_SIZE as u64 + final_root_comp.len() as u64 + data_out.len() as u64;
     let new_root_end = (HEADER_SIZE as u64
         + final_root_comp.len() as u64
-        + if hdr.version >= 3 && !root.admin_names_block.is_empty() {
-            root.admin_names_block.comp_len as u64
-        } else {
-            0
-        }) as u32;
+        + root.admin_names_block.comp_len as u64) as u32;
     Ok((buf.len() as u64, out_size, new_root_end))
 }
 
-/// Repack a TXG v2 or v3 router archive to a different compression codec (`Lz4`, `Deflate`, `None`).
 pub fn repack_router_codec(
     in_path: &Path,
     out_path: &Path,
@@ -1473,9 +1975,8 @@ pub fn repack_router_codec(
         hdr.compression,
         hdr.root_raw_len as usize,
     )?;
-    let mut root = crate::format::RouterRoot::decode_versioned(
+    let mut root = crate::format::RouterRoot::decode(
         &raw_root,
-        hdr.version,
         hdr.compression,
         hdr.root_offset + hdr.root_comp_len,
     )?;
@@ -1507,14 +2008,20 @@ pub fn repack_router_codec(
     for f in &mut root.admin_fences {
         copy_blk(&mut f.block)?;
     }
+    for f in &mut root.hot_place_fences {
+        copy_blk(&mut f.block)?;
+    }
+    for f in &mut root.trigram_fences {
+        copy_blk(&mut f.block)?;
+    }
     root.compression = target_codec;
 
-    let final_root_raw = root.encode_versioned(hdr.version, 0);
+    let final_root_raw = root.encode(0);
     let final_root_raw_len = final_root_raw.len() as u64;
     let final_root_comp = compress_block(&final_root_raw, target_codec)?;
 
     let out_hdr = RouterHeader {
-        version: hdr.version,
+        version: TXG_VERSION,
         compression: target_codec,
         flags: hdr.flags,
         shard_count: hdr.shard_count,

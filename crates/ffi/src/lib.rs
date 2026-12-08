@@ -1788,7 +1788,7 @@ mod tests {
             "sf.txg",
             0,
             texspace_index::TxgPackOptions {
-                format_version: 3,
+                format_version: 4,
                 compression: texspace_txg::Compression::Lz4,
             },
         )

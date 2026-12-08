@@ -388,9 +388,9 @@ async fn main() -> Result<()> {
             );
         }
 
-        Commands::ExtractOsmAddresses { osm, out } => {
+        Commands::ExtractOsmAddresses { osm, out, poi_out } => {
             let t0 = Instant::now();
-            let addresses = osm::read_osm_addresses_only(&osm)?;
+            let (addresses, pois) = osm::read_osm_addresses_and_pois(&osm, poi_out.is_some())?;
             if let Some(parent) = out.parent() {
                 if !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent)?;
@@ -409,9 +409,28 @@ async fn main() -> Result<()> {
                 ])?;
             }
             wtr.flush()?;
+            if let Some(ref ppath) = poi_out {
+                use std::io::Write;
+                if let Some(parent) = ppath.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                }
+                let mut pf = std::io::BufWriter::new(std::fs::File::create(ppath)?);
+                writeln!(pf, "id\tname\tcategory\tconfidence\tlat\tlon\talt_names\tbrand")?;
+                for p in &pois {
+                    writeln!(
+                        pf,
+                        "{}\t{}\t{}\t0.95\t{:.6}\t{:.6}\t{}\t{}",
+                        p.id, p.name, p.category, p.lat, p.lon, p.alt_names, p.brand
+                    )?;
+                }
+                pf.flush()?;
+            }
             println!(
-                "Extracted {} OSM rooftop addresses from {} -> {} in {:.2}s",
+                "Extracted {} OSM rooftops & {} POIs from {} -> {} in {:.2}s",
                 addresses.len(),
+                pois.len(),
                 osm.display(),
                 out.display(),
                 t0.elapsed().as_secs_f64()

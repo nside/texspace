@@ -11,14 +11,13 @@ use flate2::write::DeflateEncoder;
 use geo::{Coord, Geometry, LineString, MultiPolygon, Polygon, Simplify};
 use s2rst::s2::{CellId, LatLng};
 
-pub const MAGIC_ROUTER: [u8; 8] = *b"TXGR\x02\x00\x00\x00";
-pub const MAGIC_SHARD: [u8; 8] = *b"TXGS\x02\x00\x00\x00";
-pub const MAGIC_ROUTER_V3: [u8; 8] = *b"TXGR\x03\x00\x00\x00";
-pub const MAGIC_SHARD_V3: [u8; 8] = *b"TXGS\x03\x00\x00\x00";
+pub const MAGIC_ROUTER: [u8; 8] = *b"TXGR\x04\x00\x00\x00";
+pub const MAGIC_SHARD: [u8; 8] = *b"TXGS\x04\x00\x00\x00";
+pub const TXG_VERSION: u8 = 4;
 pub const HEADER_SIZE: usize = 64;
-/// Sentinel index indicating no precomputed parent admin in `ADMIN_MACRO` / `ADMIN_NAMES`.
+/// Sentinel index indicating no precomputed parent admin in `ADMIN_NAMES` / `MACRO_POLY`.
 pub const NO_ADMIN: u32 = u32::MAX;
-/// Sentinel index indicating no precomputed `ADDR` fence hint in TXG v3 street postings.
+/// Sentinel index indicating no precomputed `ADDR` fence hint in street postings.
 pub const NO_ADDR_FENCE: u16 = u16::MAX;
 
 /// Block compression codec recorded in the 64-byte archive header.

@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.8.0'} · MIT · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.9.0'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -268,7 +268,7 @@
         { label: 'H3 Hex', val: '8928308280fffff' },
         { label: 'Reverse SF', val: '37.7485, -122.5020' },
       ],
-      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v3/router.txg → 128 shards · 0 API calls`,
+      buildUrl: (v) => `HTTP 206 Range · shards.texspace.dev/txg/v4/router.txg → 128 shards · 0 API calls`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
       extractCoords: (d) => {
         const hit = d?.results?.[0];
@@ -508,8 +508,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=30', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=30', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=31', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=31', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -580,7 +580,7 @@
       }
     }
 
-    const TXG_CACHE_NAME = 'texspace-txg-v3';
+    const TXG_CACHE_NAME = 'texspace-txg-v4';
 
     function getTxgBrowserCache() {
       if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
@@ -602,7 +602,7 @@
     }
 
     function fetchTxgRange(r) {
-      const baseUrl = 'https://shards.texspace.dev/txg/v3';
+      const baseUrl = 'https://shards.texspace.dev/txg/v4';
       const end = r.offset + r.len - 1;
       const url = `${baseUrl}/${r.path}`;
       const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
@@ -1154,15 +1154,15 @@
         : projectedShards.filter((s) => matchPreset(s, activePreset));
       const totalEnt = list.reduce((a, s) => a + (s.entities || 0), 0);
       const shardsMb = list.reduce((a, s) => a + shardTxgMb(s), 0);
-      const routerExtraMb = list.length > 1 ? 331.2 : 0; // router.txg (331.2 MB) for multi-shard routing
+      const routerExtraMb = list.length > 1 ? 504.3 : 0; // router.txg (504.3 MB) for multi-shard routing
       const totalGb = (shardsMb + routerExtraMb) / 1000;
       const target = selectedShard ? selectedShard.id : activePreset;
       if (cmdText) {
         if (list.length === 1) {
           const id = escapeHtml(list[0].id);
-          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v3/shards/${id}.txg</strong> "Main St"`;
+          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v4/shards/${id}.txg</strong> "Main St"`;
         } else {
-          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v3</strong> "10 Downing Street, London"`;
+          cmdText.innerHTML = `<span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v4</strong> "10 Downing Street, London"`;
         }
       }
       if (statCount) statCount.textContent = `${list.length} shard${list.length === 1 ? '' : 's'}`;

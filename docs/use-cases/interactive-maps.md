@@ -16,7 +16,7 @@ demo_label: Open Serverless MapLibre Prototype
 
 Putting a reliable search bar onto an interactive web map usually ties you to a metered platform: you pay per map load, pay again per autocomplete session, and pay again every time a user clicks the map to inspect an address.
 
-With `texspace/maplibre`, you add a drop-in search control directly to any **MapLibre GL JS** map in three lines of code. Pair it with free vector tiles (like OpenFreeMap or your own static map tiles) and you can deploy a complete worldwide interactive map with 450M+ searchable addresses on GitHub Pages, Vercel, Netlify, or Cloudflare Pages for **$0/mo**.
+With `texspace/maplibre`, you add a drop-in search control directly to any **MapLibre GL JS** map in three lines of code. Pair it with free vector tiles (like OpenFreeMap or your own static map tiles) and you can deploy a complete worldwide interactive map with 529.8M searchable addresses on GitHub Pages, Vercel, Netlify, or Cloudflare Pages for **$0/mo**.
 
 ## What this solves
 
@@ -41,7 +41,7 @@ const map = new maplibregl.Map({
   zoom: 12,
 });
 
-const geocoder = new TexspaceControl("https://shards.texspace.dev/txg/v3", {
+const geocoder = new TexspaceControl("https://shards.texspace.dev/txg/v4", {
   maplibre: maplibregl,
   placeholder: "Search any address, landmark, or coordinate...",
   proximity: true,
@@ -76,7 +76,7 @@ map.addControl(geocoder, "top-left");
   });
 
   map.addControl(
-    new TexspaceControl("https://shards.texspace.dev/txg/v3", { reverseOnClick: true }),
+    new TexspaceControl("https://shards.texspace.dev/txg/v4", { reverseOnClick: true }),
     "top-left"
   );
 </script>

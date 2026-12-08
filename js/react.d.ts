@@ -35,7 +35,7 @@ export {
 } from "./element.js";
 
 export interface TexspaceAddressInputProps {
-  /** Base TXG v3 archive URL or single `.txg` shard URL (default: `"https://shards.texspace.dev/txg/v3"`). */
+  /** Base TXG v4 archive URL or single `.txg` shard URL (default: `"https://shards.texspace.dev/txg/v4"`). */
   src?: string;
   /** Optional pre-opened `Texspace` client instance to share across components. */
   client?: Texspace | Promise<Texspace>;

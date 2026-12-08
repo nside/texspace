@@ -2,7 +2,7 @@
 
 Native DuckDB C-API loadable extension (`texspace.duckdb_extension`) for vectorized, multi-threaded offline geocoding, reverse geocoding, GeoIP, and IANA timezone lookups directly in SQL.
 
-- **Zero external services or API fees:** runs in-process over mmap SQLite shards (`data/global` or any single regional shard / mobile pack).
+- **Zero external services or API fees:** runs in-process over mmap `.txg` v4 archives (`data/txg_planet_v4` or any single regional `.txg` shard / mobile pack).
 - **Vectorized + Rayon-parallel:** geocodes entire 2,048-row DuckDB chunks across all CPU cores while caching open mmap index handles across queries.
 - **Stable DuckDB C Extension ABI (`v1.2.0`):** compatible with DuckDB 1.2 through 1.5+ with zero C++ or `libduckdb` linking.
 
@@ -32,14 +32,14 @@ SELECT
   g.unit,
   g.apn
 FROM (
-  SELECT id, address, texspace_geocode('data/global', address) AS g
+  SELECT id, address, texspace_geocode('data/txg_planet_v4', address) AS g
   FROM read_csv('customers.csv')
 );
 
 -- Reverse geocoding, offline GeoIP, and IANA timezone (compact JSON)
-SELECT texspace_reverse('data/global', 48.8566, 2.3522);
-SELECT texspace_geoip('data/global', '8.8.8.8');
-SELECT texspace_timezone('data/global', 35.6762, 139.6503);
+SELECT texspace_reverse('data/txg_planet_v4', 48.8566, 2.3522);
+SELECT texspace_geoip('data/txg_planet_v4', '8.8.8.8');
+SELECT texspace_timezone('data/txg_planet_v4', 35.6762, 139.6503);
 ```
 
 ## Exported SQL Functions

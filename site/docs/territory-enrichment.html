@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/territory-enrichment" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/territory-enrichment" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -104,7 +104,7 @@
 <p>Use <code>geo.enrich()</code> to fetch the street address, local timezone, and matches across any number of boundary layers simultaneously — mixing public hosted layers with your own private bucket URLs:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;);
 
 const profile = await geo.enrich(37.72047, -122.43765, {
   reverse: true,
@@ -158,12 +158,12 @@ if (match.count &gt; 0) {
   <pre id="sb-enr-out" class="sb-out">// Output appears here (reverse address, timezone, state/country matches)</pre>
 </div>
 <h2 id="ready-to-use-public-boundary-layers">Ready-to-Use Public Boundary Layers<a class="heading-anchor" href="#ready-to-use-public-boundary-layers" aria-label="Link to Ready-to-Use Public Boundary Layers">#</a></h2>
-<p>You can start testing <code>geo.lookupLayer()</code> and <code>geo.enrich()</code> right away with these hosted public boundary layers (relative to <code>https://shards.texspace.dev/txg/v3</code>):</p>
+<p>You can start testing <code>geo.lookupLayer()</code> and <code>geo.enrich()</code> right away with these hosted public boundary layers (relative to <code>https://shards.texspace.dev/txg/v4</code>):</p>
 <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Layer Path</th><th>Coverage</th><th style="text-align:right">File Size</th></tr></thead><tbody><tr><td><code>layers/us_states.txg</code></td><td>All 50 US states, District of Columbia &amp; Puerto Rico</td><td style="text-align:right"><code>283 KB</code></td></tr><tr><td><code>layers/world_countries.txg</code></td><td>172 world country boundaries</td><td style="text-align:right"><code>2.74 MB</code></td></tr><tr><td><code>tz.txg</code></td><td>All 444 IANA timezones with full Daylight Saving Time rules</td><td style="text-align:right"><code>4.6 MB</code></td></tr></tbody></table></div>
 <h3 id="cli-equivalent">CLI Equivalent<a class="heading-anchor" href="#cli-equivalent" aria-label="Link to CLI Equivalent">#</a></h3>
 <p>Test any boundary file or parallel enrichment straight from your terminal:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>texspace txg \
-  --txg https://shards.texspace.dev/txg/v3 \
+  --txg https://shards.texspace.dev/txg/v4 \
   --mode enrich \
   --lat 37.72047 --lon -122.43765 \
   --layers layers/us_states.txg,layers/world_countries.txg \
@@ -215,6 +215,6 @@ if (match.count &gt; 0) {
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

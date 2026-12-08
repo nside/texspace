@@ -67,7 +67,7 @@ pub fn run_mcp_server(
     Ok(())
 }
 
-/// Zero-SQLite `mmap` TXG v2/v3 MCP JSON-RPC 2.0 server (`texspace mcp --db <txg_dir>`).
+/// Zero-SQLite `mmap` TXG v4 MCP JSON-RPC 2.0 server (`texspace mcp --db <txg_dir>`).
 fn run_mcp_server_txg(
     txg_path: PathBuf,
     overlays: Vec<PathBuf>,

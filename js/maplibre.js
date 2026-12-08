@@ -4,7 +4,7 @@
  *
  * 3-line usage:
  *   import { TexspaceControl } from "texspace/maplibre";
- *   map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v3"), "top-left");
+ *   map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v4"), "top-left");
  */
 
 import { Texspace } from "./index.js";
@@ -261,11 +261,11 @@ export class TexspaceControl {
   #onMapClickBound = null;
 
   /**
-   * @param {string | Texspace | Promise<Texspace>} source TXG archive base URL (e.g. `"https://shards.texspace.dev/txg/v3"`) or `Texspace` instance.
+   * @param {string | Texspace | Promise<Texspace>} source TXG archive base URL (e.g. `"https://shards.texspace.dev/txg/v4"`) or `Texspace` instance.
    * @param {import("./maplibre.d.ts").TexspaceControlOptions} [options]
    */
   constructor(source, options = {}) {
-    this.#source = source || "https://shards.texspace.dev/txg/v3";
+    this.#source = source || "https://shards.texspace.dev/txg/v4";
     this.#opts = {
       placeholder: options.placeholder ?? "Search any address or place...",
       limit: options.limit ?? 5,

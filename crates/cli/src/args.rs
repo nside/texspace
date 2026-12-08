@@ -404,6 +404,10 @@ pub(crate) enum Commands {
         /// Output OpenAddresses-format CSV path
         #[arg(long, short = 'o')]
         out: PathBuf,
+
+        /// Optional output TSV path for authoritative OSM civic & commercial POIs
+        #[arg(long)]
+        poi_out: Option<PathBuf>,
     },
 
     /// Download pre-built regional/planet SQLite shards or ultra-compact mobile packs from Cloudflare R2 CDN.
@@ -576,8 +580,8 @@ pub(crate) enum Commands {
         #[arg(long)]
         router_only: bool,
 
-        /// TXG archive format version (`v2` or `v3`; `v3` adds SoA columnar blocks, bucketed POST pages, contiguous `ADMIN_NAMES`, Hilbert `RGEO` 1-RTT reverse, and boot-resident router tables)
-        #[arg(long, default_value = "v3")]
+        /// TXG archive format version (`v4`: `TXGR\x04`/`TXGS\x04` with `HOT_PLACES`, `ADMIN_TRIGRAM`, partitioned `MACRO_POLY`, 5-slot parents, category-tagged `POIS`, ranged parcels, and `RGEO`)
+        #[arg(long, default_value = "v4")]
         format: String,
 
         /// Block compression codec (`deflate` for CDN/browser, `lz4` for local NVMe `mmap`, `none` for uncompressed)
@@ -589,7 +593,7 @@ pub(crate) enum Commands {
         jobs: usize,
     },
 
-    /// Losslessly repack an existing TXG v2/v3 file or directory (`router.txg` + `shards/*.txg`) to a different compression codec (`lz4`, `deflate`, `none`).
+    /// Losslessly repack an existing TXG v4 file or directory (`router.txg` + `shards/*.txg`) to a different compression codec (`lz4`, `deflate`, `none`).
     RepackTxg {
         /// Source `.txg` file or TXG directory containing `router.txg` + `shards/*.txg`
         #[arg(long, short = 'i')]
@@ -614,7 +618,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         from: PathBuf,
 
-        /// Output path for `tz.txg` (e.g. `data/txg_planet_v3/tz.txg`)
+        /// Output path for `tz.txg` (e.g. `data/txg_planet_v4/tz.txg`)
         #[arg(long, short = 'o')]
         out: PathBuf,
     },
@@ -669,7 +673,7 @@ pub(crate) enum Commands {
 
     /// Query a local directory or remote HTTP/HTTPS `.txg` archive directly via HTTP `Range:` requests (zero server).
     Txg {
-        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg_planet_v3` or `https://shards.texspace.dev/txg/v3`)
+        /// Local `.txg` directory/file or remote `http(s)://` base URL (e.g. `data/txg_planet_v4` or `https://shards.texspace.dev/txg/v4`)
         #[arg(long)]
         txg: String,
 

@@ -33,5 +33,5 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Warm TXG v2 CDN & verify demo examples
+      - name: Warm TXG v4 CDN & verify demo examples
         run: node scripts/warm_demos.mjs --mode=${{ inputs.mode || 'full' }} --include-api

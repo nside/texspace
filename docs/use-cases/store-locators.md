@@ -30,7 +30,7 @@ With `texspace`, you load your own private location list directly alongside the 
 ```ts
 import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 
 // 1. Load your private locations right in browser memory (no build step needed)
 geo.mountGeoJSON("acme", {
@@ -128,7 +128,7 @@ texspace pack-overlay \
 Then connect that hosted file when opening `texspace`:
 
 ```ts
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4", {
   overlays: ["https://cdn.example.com/overlays/acme_stores.txg"],
 });
 ```

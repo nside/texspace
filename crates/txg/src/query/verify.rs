@@ -100,10 +100,10 @@ pub fn step_prefetch(
             let Some(root) = cache.ensure_shard(shard_path, None, &mut missing)? else {
                 return Ok(Step::NeedRanges(missing));
             };
-            let Some(macros) = cache.get_shard_admin_block(
+            let Some(macros) = cache.get_shard_admin_names(
                 shard_path,
                 root.compression,
-                root.macro_admin_block,
+                root.admin_names_block,
                 &mut missing,
             )?
             else {
@@ -143,10 +143,10 @@ pub fn step_prefetch(
             let Some(root) = cache.ensure_shard(&sp, Some(sd.shard_root_end), &mut missing)? else {
                 return Ok(Step::NeedRanges(missing));
             };
-            let Some(macros) = cache.get_shard_admin_block(
+            let Some(macros) = cache.get_shard_admin_names(
                 &sp,
                 root.compression,
-                root.macro_admin_block,
+                root.admin_names_block,
                 &mut missing,
             )?
             else {

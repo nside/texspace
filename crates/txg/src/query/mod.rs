@@ -7,16 +7,21 @@
 //!    HTTP keep-alive or local `pread` in Rust).
 //! 3. Caller inserts fetched bytes into `TxgCache` and calls `step_*` again until `Step::Done(res)`.
 
-mod admin;
+pub(crate) mod admin;
 mod autocomplete;
 mod cache;
 pub(crate) mod fuzzy;
+mod helpers;
 mod house;
 mod nearby;
 mod rank;
 mod reverse;
 mod router;
 mod search;
+mod search_addr;
+mod search_place;
+mod search_poi_expand;
+mod search_rescue;
 mod search_stages;
 mod structured;
 mod types;
@@ -25,6 +30,7 @@ mod verify;
 pub use autocomplete::step_autocomplete;
 pub use cache::{TxgCache, run_sync};
 pub use nearby::{TxgNearbyHit, TxgNearbyRequest, TxgNearbyResponse, step_nearby};
+pub use rank::set_dump_rank_features;
 pub use reverse::step_reverse;
 pub use search::{SearchSession, search_sync, step_search};
 pub use structured::{

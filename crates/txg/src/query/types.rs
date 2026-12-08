@@ -19,6 +19,31 @@ pub const LAYER_VENUE: u8 = 11;
 pub const LAYER_ADDRESS: u8 = 12;
 pub const LAYER_PARCEL: u8 = 13;
 
+#[inline]
+pub(super) fn is_macro_admin_layer(layer: u8) -> bool {
+    matches!(layer, LAYER_COUNTRY..=LAYER_LOCALITY)
+}
+
+#[inline]
+pub(super) fn is_admin_or_subadmin_layer(layer: u8) -> bool {
+    matches!(layer, LAYER_COUNTRY..=LAYER_NEIGHBOURHOOD)
+}
+
+#[inline]
+pub(super) fn is_admin_division_layer(layer: u8) -> bool {
+    matches!(layer, LAYER_COUNTRY..=LAYER_MICROHOOD | LAYER_POSTALCODE)
+}
+
+#[inline]
+pub(super) fn is_container_layer(layer: u8) -> bool {
+    matches!(layer, LAYER_COUNTRY..=LAYER_MACROHOOD | LAYER_POSTALCODE)
+}
+
+#[inline]
+pub(super) fn is_poi_layer(layer: u8) -> bool {
+    matches!(layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE)
+}
+
 pub fn layer_name(layer: u8) -> &'static str {
     match layer {
         0 => "country",
@@ -79,7 +104,7 @@ pub struct TxgQueryOptions {
 }
 
 /// A single geocoding hit returned by TXG search / autocomplete.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TxgHit {
     pub label: String,
     pub name: String,
@@ -118,6 +143,39 @@ pub struct TxgHit {
     /// Optional custom JSON properties attached to private overlay hits (`TXGO` / `mountGeoJSON`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub properties: Option<serde_json::Value>,
+    /// Optional 20-dimensional ranking/calibration feature vector (emitted only with `--dump-features`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank_features: Option<Vec<f32>>,
+}
+
+impl TxgHit {
+    /// Construct a hit from a parsed direct coordinate/cell/Plus-Code location (`0` Range requests).
+    pub(super) fn from_direct_location(
+        loc: texspace_spatial::DirectLocation,
+        trimmed: &str,
+    ) -> Self {
+        let geometry = loc
+            .polygon
+            .as_ref()
+            .map(|ring| serde_json::json!({ "type": "Polygon", "coordinates": [ring] }));
+        Self {
+            label: loc.label,
+            name: trimmed.to_string(),
+            lat: loc.lat,
+            lon: loc.lon,
+            layer: loc.kind.to_string(),
+            match_level: loc.kind.to_string(),
+            confidence: 0.99,
+            score: 12.0,
+            shard_id: "direct".to_string(),
+            matched_tokens: vec![trimmed.to_string()],
+            bbox: loc.bbox,
+            polygon: loc.polygon,
+            geometry,
+            zoom: loc.zoom,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -140,6 +198,62 @@ pub struct TxgComponents {
     pub postcode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+}
+
+impl TxgComponents {
+    /// Set the component for an admin/street/postcode primary entity and clear any finer sub-admin fields.
+    pub(super) fn clamp_to_layer(&mut self, layer: u8, name: String) {
+        match layer {
+            LAYER_STREET => self.street = Some(name),
+            LAYER_COUNTRY => {
+                self.country = Some(name);
+                self.region = None;
+                self.county = None;
+                self.locality = None;
+                self.postcode = None;
+                self.neighbourhood = None;
+            }
+            LAYER_REGION => {
+                self.region = Some(name);
+                self.county = None;
+                self.locality = None;
+                self.postcode = None;
+                self.neighbourhood = None;
+            }
+            LAYER_COUNTY => {
+                self.county = Some(name);
+                self.locality = None;
+                self.postcode = None;
+                self.neighbourhood = None;
+            }
+            LAYER_LOCALITY => {
+                self.locality = Some(name);
+                self.postcode = None;
+                self.neighbourhood = None;
+            }
+            LAYER_POSTALCODE => self.postcode = Some(name),
+            _ => {}
+        }
+    }
+
+    /// Backfill any `None` administrative fields from `other`, returning `true` if any slot changed.
+    pub(super) fn merge_missing_from(&mut self, other: &TxgComponents) -> bool {
+        let mut changed = false;
+        for (dst, src) in [
+            (&mut self.country, &other.country),
+            (&mut self.region, &other.region),
+            (&mut self.county, &other.county),
+            (&mut self.locality, &other.locality),
+            (&mut self.neighbourhood, &other.neighbourhood),
+            (&mut self.postcode, &other.postcode),
+        ] {
+            if dst.is_none() && src.is_some() {
+                *dst = src.clone();
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Free Serverless Address Autocomplete (Web Component &amp; React) — texspace</title>
-  <meta name="description" content="Drop-in Google Places Autocomplete alternative for checkout forms. Native &lt;texspace-address-input&gt; Web Component and React wrapper powered by 450M global rooftops in WebAssembly — $0/mo, zero API keys, zero customer PII uploaded." />
+  <meta name="description" content="Drop-in Google Places Autocomplete alternative for checkout forms. Native &lt;texspace-address-input&gt; Web Component and React wrapper powered by 529.8M global rooftops in WebAssembly — $0/mo, zero API keys, zero customer PII uploaded." />
   <meta name="keywords" content="google places autocomplete alternative, free address autocomplete react, address autocomplete web component, checkout address autofill, private address verification, serverless geocoder, open source places autocomplete" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
@@ -14,7 +14,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/checkout" />
   <meta property="og:title" content="Free Serverless Address Autocomplete — Web Component &amp; React ($0/mo)" />
-  <meta property="og:description" content="Replace Google Places Autocomplete in 3 lines of HTML or React. 450M global rooftops queried directly in the browser via HTTP 206 Range requests — $0/mo, 0 servers, 0 PII sent to third parties." />
+  <meta property="og:description" content="Replace Google Places Autocomplete in 3 lines of HTML or React. 529.8M global rooftops queried directly in the browser via HTTP 206 Range requests — $0/mo, 0 servers, 0 PII sent to third parties." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -23,8 +23,8 @@
   <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=30" as="fetch" crossorigin />
-  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=30" />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=31" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=31" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
@@ -281,7 +281,7 @@
         </div>
         <h1>Serverless Checkout Address Autocomplete</h1>
         <p class="ck-lead">
-          Drop-in replacement for Google Places Autocomplete. One zero-dependency Web Component (or React wrapper) queries <strong>450M global rooftops</strong> directly inside the browser over static HTTP 206 Range requests &mdash; auto-filling shipping fields, extracting apartment units, and verifying deliverability with zero backend servers.
+          Drop-in replacement for Google Places Autocomplete. One zero-dependency Web Component (or React wrapper) queries <strong>529.8M global rooftops</strong> directly inside the browser over static HTTP 206 Range requests &mdash; auto-filling shipping fields, extracting apartment units, and verifying deliverability with zero backend servers.
         </p>
 
         <div class="ck-grid">
@@ -532,7 +532,7 @@ export function CheckoutForm() {
           <div class="faq-item">
             <h3>Can I self-host the static index on my own S3 or R2 bucket?</h3>
             <p>
-              Yes. Point <code>src="https://your-cdn.example.com/txg/v3"</code> (or a single regional shard like <code>us_ca.txg</code>) to any static bucket that supports HTTP Range requests and CORS. Zero compute required.
+              Yes. Point <code>src="https://your-cdn.example.com/txg/v4"</code> (or a single regional shard like <code>us_ca.txg</code>) to any static bucket that supports HTTP Range requests and CORS. Zero compute required.
             </p>
           </div>
           <div class="faq-item">
@@ -555,7 +555,7 @@ export function CheckoutForm() {
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <strong>texspace</strong> &middot; MIT License &middot; Serverless checkout address autocomplete powered by pure-Rust WebAssembly + static TXG v2 HTTP 206 Range requests.
+        <strong>texspace</strong> &middot; MIT License &middot; Serverless checkout address autocomplete powered by pure-Rust WebAssembly + static TXG v4 HTTP 206 Range requests.
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
@@ -572,6 +572,6 @@ export function CheckoutForm() {
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/checkout.js?v=6"></script>
+  <script type="module" src="./assets/checkout.js?v=7"></script>
 </body>
 </html>

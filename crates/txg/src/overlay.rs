@@ -1001,6 +1001,7 @@ fn overlay_site_to_hit(
         geometry: None,
         zoom: Some(16.0),
         properties: props,
+        rank_features: None,
     }
 }
 

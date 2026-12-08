@@ -42,6 +42,13 @@ pub fn extract_sub_premise(raw_query: &str, tokens: &[String]) -> Option<SubPrem
         return Some(u);
     }
 
+    // 1c. Leading slash unit/house notation (`"3/45 George St, Sydney"`, `"2A/120 Collins St"`),
+    //     preserving consecutive same-parity street ranges (`"12/14 High St"`) and US fractions
+    //     (`"123 1/2 Main St"`).
+    if let Some(u) = detect_leading_slash_unit(raw_query, tokens) {
+        return Some(u);
+    }
+
     // 2. Explicit unit designator + value (`Apt 4B`, `Suite 300`, `Unit #5`, `Floor 3`, `Bldg C`, etc.)
     //    and reversed ordinal floors (`3rd Floor`, `2nd Fl`).
     if let Some(u) = detect_designator_unit(tokens) {
@@ -538,6 +545,88 @@ fn detect_designator_unit(tokens: &[String]) -> Option<SubPremise> {
     primary
 }
 
+fn detect_leading_slash_unit(raw_query: &str, tokens: &[String]) -> Option<SubPremise> {
+    if !raw_query.contains('/') || tokens.len() < 4 {
+        return None;
+    }
+    let bytes = raw_query.as_bytes();
+    let n = bytes.len();
+    let mut pos = 0usize;
+    while let Some(rel) = raw_query[pos..].find('/') {
+        let slash = pos + rel;
+        pos = slash + 1;
+        if slash == 0 || slash + 1 >= n {
+            continue;
+        }
+        // Extract contiguous alphanumeric token immediately before and after `/`.
+        let mut u_start = slash;
+        while u_start > 0 && bytes[u_start - 1].is_ascii_alphanumeric() {
+            u_start -= 1;
+        }
+        let mut h_end = slash + 1;
+        while h_end < n && bytes[h_end].is_ascii_alphanumeric() {
+            h_end += 1;
+        }
+        let u_raw = &raw_query[u_start..slash];
+        let h_raw = &raw_query[slash + 1..h_end];
+        // Never match dates (`12/05/2024`) or trailing slashes.
+        if h_end < n && bytes[h_end] == b'/' {
+            continue;
+        }
+        // Only match at query start or immediately after a clause separator (`,`, `;`, `\n`) —
+        // never after a house number (`123 1/2 Main St`) or after a street name (`Via Roma 12/4`).
+        let before_trimmed = raw_query[..u_start].trim_end();
+        let at_clause_start = before_trimmed.is_empty()
+            || before_trimmed
+                .as_bytes()
+                .last()
+                .is_some_and(|&b| matches!(b, b',' | b';' | b'\n'));
+        if !at_clause_start {
+            continue;
+        }
+        if u_raw.is_empty()
+            || u_raw.len() > 4
+            || h_raw.is_empty()
+            || h_raw.len() > 5
+            || !h_raw.bytes().all(|b| b.is_ascii_digit())
+            || !(u_raw.bytes().any(|b| b.is_ascii_digit())
+                || u_raw.eq_ignore_ascii_case("g")
+                || u_raw.eq_ignore_ascii_case("b"))
+        {
+            continue;
+        }
+        // Preserve consecutive same-parity street ranges written with a slash (`12/14 High St`).
+        if let (Ok(n1), Ok(n2)) = (u_raw.parse::<u32>(), h_raw.parse::<u32>()) {
+            if n1 >= 2 && n2 > n1 && (n2 - n1) <= 4 && (n1 % 2 == n2 % 2) {
+                continue;
+            }
+        }
+        let u_norm = u_raw.to_ascii_lowercase();
+        let h_norm = h_raw.to_ascii_lowercase();
+        let before_toks = crate::tokenize(before_trimmed);
+        let idx = before_toks.len();
+        if idx + 2 < tokens.len()
+            && tokens[idx] == u_norm
+            && tokens[idx + 1] == h_norm
+            && tokens[idx + 2]
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphabetic())
+            && !is_likely_trailing_postal(tokens, idx + 1)
+        {
+            let val = u_raw.to_ascii_uppercase();
+            return Some(SubPremise {
+                unit_type: "Unit".to_string(),
+                display: format!("Unit {val}"),
+                value: val,
+                is_po_box: false,
+                token_mask: bit(idx),
+            });
+        }
+    }
+    None
+}
+
 fn detect_hash_unit(raw_query: &str, tokens: &[String]) -> Option<SubPremise> {
     let bytes = raw_query.as_bytes();
     for (pos, &b) in bytes.iter().enumerate() {
@@ -556,14 +645,19 @@ fn detect_hash_unit(raw_query: &str, tokens: &[String]) -> Option<SubPremise> {
         if !is_valid_unit_value(&norm_val, true) {
             continue;
         }
-        // Match the normalized `#val` token at position >= 2 (after house# + street).
+        // Match the normalized `#val` token at position >= 2 ONLY when a preceding digit token
+        // (primary house number) already exists — never stripping the primary house number on
+        // Latin American / European addresses like `"Av. Reforma #250, Mexico"` or `"Main St #45"`.
         if let Some((idx, _)) = tokens
             .iter()
             .enumerate()
             .skip(2)
             .find(|&(ti, tok)| *tok == norm_val && !is_likely_trailing_postal(tokens, ti))
         {
-            if has_preceding_address_context(tokens, idx) {
+            let has_preceding_digit = tokens[..idx]
+                .iter()
+                .any(|t| t.bytes().any(|b| b.is_ascii_digit()));
+            if has_preceding_digit && has_preceding_address_context(tokens, idx) {
                 let val = norm_val.to_ascii_uppercase();
                 return Some(SubPremise {
                     unit_type: "Unit".to_string(),
@@ -597,6 +691,224 @@ fn detect_standalone_suffix_unit(tokens: &[String]) -> Option<SubPremise> {
         }
     }
     None
+}
+
+/// Compute a bitmask of non-geographic web-address noise tokens that should NOT generate entity
+/// spans, hijack house-number extraction, or inflate conflicting-token penalties — without
+/// polluting structured `components.unit`:
+/// - French postal routing markers (`CEDEX`, `CEDEX 01`, `BP 123`, `CS 456`)
+/// - Explicit telephone/fax suffixes (`Tel: 512-555-1234`, `Phone ...`, trailing `(512) 555-0199`)
+/// - Spanish post-address floor/door/local qualifiers (`Local 2`, `Planta 3`, `Piso 2`, `Puerta A`,
+///   `Bajo`, `Entresuelo`, `Izq`, `Dcha`)
+pub fn compute_web_noise_mask(raw_query: &str, tokens: &[String]) -> u64 {
+    let n = tokens.len();
+    if n < 3 {
+        return 0;
+    }
+    let mut mask = 0u64;
+    // 0. Descriptive parenthetical notes after an address (`"123 Main St, Austin, TX 78701 (Near Downtown)"`,
+    //    `"123 Main St (Corner of 2nd Ave), Austin TX"`, `"Calle Mayor 12 (Edificio Norte), Madrid"`),
+    //    masked BEFORE span building so they never generate spurious neighbourhood/POI AMRs or false
+    //    house numbers. Short 1-token disambiguators (`Paris (TX)`), multi-word country/state names
+    //    (`San Jose (United States)`), and transit lines (`Hammersmith (H&C Line) Underground Station`)
+    //    are preserved.
+    if raw_query.contains('(') && raw_query.contains(')') {
+        let mut search_start = 0usize;
+        while let Some(rel_open) = raw_query[search_start..].find('(') {
+            let open = search_start + rel_open;
+            let Some(rel_close) = raw_query[open + 1..].find(')') else {
+                break;
+            };
+            let close = open + 1 + rel_close;
+            let before = &raw_query[..open];
+            let inside = &raw_query[open + 1..close];
+            let after = raw_query[close + 1..].trim_start_matches(|c: char| {
+                c.is_whitespace() || matches!(c, ',' | ';' | '-' | '/')
+            });
+            let is_trailing_paren = !after.chars().any(|c| c.is_alphanumeric());
+            if before.chars().any(|c| c.is_alphanumeric()) {
+                let before_toks = crate::tokenize(before);
+                let inside_toks = crate::tokenize(inside);
+                if before_toks.len() >= 2 && inside_toks.len() >= 2 {
+                    let inside_joined = inside_toks.join(" ");
+                    let is_multiword_admin = matches!(
+                        inside_joined.as_str(),
+                        "united states"
+                            | "united states of america"
+                            | "united kingdom"
+                            | "new zealand"
+                            | "south africa"
+                            | "czech republic"
+                            | "saudi arabia"
+                            | "costa rica"
+                            | "puerto rico"
+                            | "hong kong"
+                            | "south korea"
+                            | "united arab emirates"
+                            | "dominican republic"
+                            | "el salvador"
+                            | "sri lanka"
+                            | "new york"
+                            | "new jersey"
+                            | "new mexico"
+                            | "new hampshire"
+                            | "north carolina"
+                            | "south carolina"
+                            | "north dakota"
+                            | "south dakota"
+                            | "west virginia"
+                            | "rhode island"
+                            | "british columbia"
+                            | "nova scotia"
+                            | "new brunswick"
+                            | "new south wales"
+                            | "western australia"
+                            | "south australia"
+                            | "northern territory"
+                            | "sao paulo"
+                            | "rio de janeiro"
+                            | "minas gerais"
+                            | "ile de france"
+                            | "pais vasco"
+                            | "comunidad de madrid"
+                    );
+                    let is_strict_note_cue = matches!(
+                        inside_toks[0].as_str(),
+                        "near" | "next" | "behind" | "opposite" | "across" | "adjacent"
+                            | "formerly" | "aka" | "see" | "attn" | "entrance" | "corner"
+                            | "esquina" | "esq" | "frente" | "junto" | "entre" | "face"
+                            | "angle" | "edificio" | "edif" | "acceso" | "entrada"
+                    );
+                    let before_has_digit = before_toks
+                        .iter()
+                        .any(|t| t.bytes().any(|b| b.is_ascii_digit()));
+                    let before_has_affix = before_toks
+                        .iter()
+                        .any(|t| crate::is_bare_street_affix(t));
+                    let before_has_addr = before_toks.len() >= 3
+                        && if is_trailing_paren {
+                            before_has_digit || before_has_affix
+                        } else {
+                            before_has_digit && before_has_affix
+                        };
+                    if !is_multiword_admin
+                        && (is_strict_note_cue || before_has_addr)
+                        && before_toks.len() + inside_toks.len() <= tokens.len()
+                    {
+                        let start = before_toks.len();
+                        if tokens[start..start + inside_toks.len()] == inside_toks[..] {
+                            for idx in start..(start + inside_toks.len()) {
+                                mask |= bit(idx);
+                            }
+                        }
+                    }
+                }
+            }
+            search_start = close + 1;
+        }
+    }
+    let mut i = 0usize;
+    while i < n {
+        let t = tokens[i].as_str();
+        // 1. French `CEDEX` (+ optional 1-2 digit delivery bureau number, e.g. `75001 Paris Cedex 01`).
+        if t == "cedex" && i >= 2 {
+            mask |= bit(i);
+            if i + 1 < n
+                && (1..=2).contains(&tokens[i + 1].len())
+                && tokens[i + 1].bytes().all(|b| b.is_ascii_digit())
+            {
+                mask |= bit(i + 1);
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        // 2. French `BP <digits>` postal box prefix/suffix (never mask 2-letter Italian/Spanish
+        //    province code `"CS"` before a 5-digit postcode like `"Cosenza, CS 87100"`!).
+        if ((t == "bp"
+            && i + 1 < n
+            && (1..=4).contains(&tokens[i + 1].len())
+            && tokens[i + 1].bytes().all(|b| b.is_ascii_digit())
+            && !is_likely_trailing_postal(tokens, i + 1))
+            || (t == "cs"
+                && i + 1 < n
+                && (1..=5).contains(&tokens[i + 1].len())
+                && tokens[i + 1].bytes().all(|b| b.is_ascii_digit())
+                && tokens.iter().any(|tk| tk == "cedex")))
+            && n >= 5
+        {
+            mask |= bit(i) | bit(i + 1);
+            i += 2;
+            continue;
+        }
+        // 3. Explicit phone/fax label (`tel`, `phone`, `fax`) followed by >= 2 numeric groups.
+        if matches!(t, "tel" | "phone" | "fax") && i >= 2 && i + 2 < n {
+            let mut j = i + 1;
+            let mut num_groups = 0usize;
+            while j < n
+                && tokens[j].len() <= 11
+                && tokens[j].bytes().all(|b| b.is_ascii_digit())
+            {
+                num_groups += 1;
+                j += 1;
+            }
+            if num_groups >= 2 || (num_groups == 1 && tokens[i + 1].len() >= 7) {
+                for k in i..j {
+                    mask |= bit(k);
+                }
+                i = j;
+                continue;
+            }
+        }
+        // 4. Trailing North American 10-digit phone sequence (`512 555 0199`) at end of query
+        //    after preceding address context (never triggers on 3-digit + 3-digit + 4-digit unless
+        //    strictly 3-3-4 at the end of a >= 6-token address query!).
+        if i >= 4
+            && i + 3 == n
+            && tokens[i].len() == 3
+            && tokens[i + 1].len() == 3
+            && tokens[i + 2].len() == 4
+            && tokens[i].bytes().all(|b| b.is_ascii_digit())
+            && tokens[i + 1].bytes().all(|b| b.is_ascii_digit())
+            && tokens[i + 2].bytes().all(|b| b.is_ascii_digit())
+            && has_preceding_address_context(tokens, i)
+        {
+            mask |= bit(i) | bit(i + 1) | bit(i + 2);
+            i += 3;
+            continue;
+        }
+        // 5. Spanish post-address sub-premise markers (`Local 2`, `Planta 3`, `Piso 2`, `Puerta B`,
+        //    `Bajo`, `Entresuelo`, `2º Izq`, `3º Dcha`) strictly after a street+number.
+        if i >= 2 && has_preceding_address_context(tokens, i) {
+            if matches!(t, "bajo" | "entresuelo" | "izq" | "izda" | "dcha" | "drcha") {
+                mask |= bit(i);
+                if matches!(t, "izq" | "izda" | "dcha" | "drcha")
+                    && i >= 3
+                    && (1..=2).contains(&tokens[i - 1].len())
+                    && tokens[i - 1].bytes().all(|b| b.is_ascii_digit())
+                    && tokens[i - 1].parse::<u32>().is_ok_and(|f| (1..=30).contains(&f))
+                    && has_preceding_address_context(tokens, i - 1)
+                {
+                    mask |= bit(i - 1);
+                }
+                i += 1;
+                continue;
+            }
+            if matches!(t, "local" | "planta" | "piso" | "puerta")
+                && i + 1 < n
+                && !is_likely_trailing_postal(tokens, i + 1)
+                && is_valid_unit_value(&tokens[i + 1], true)
+                && tokens[i + 1].len() <= 3
+            {
+                mask |= bit(i) | bit(i + 1);
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    mask
 }
 
 /// Canonicalize an explicitly provided structured `unit` field (`"apt 4b"` -> `"Apt 4B"`,
@@ -780,5 +1092,45 @@ mod tests {
         let q5 = "Россия, г Москва, ш Варшавское, д 36, этаж 1 г Москва";
         let u5 = extract_sub_premise(q5, &tokenize(q5)).unwrap();
         assert_eq!(u5.display, "Floor 1");
+    }
+
+    #[test]
+    fn masks_mid_address_parentheticals_and_preserves_disambiguators() {
+        let q1 = "123 Main St (Corner of 2nd Ave), Austin, TX 78701";
+        let t1 = tokenize(q1);
+        let m1 = compute_web_noise_mask(q1, &t1);
+        let corner_i = t1.iter().position(|t| t == "corner").unwrap();
+        let ave_i = t1.iter().position(|t| t == "ave").unwrap();
+        assert_ne!(m1 & (1u64 << corner_i), 0);
+        assert_ne!(m1 & (1u64 << ave_i), 0);
+
+        let q2 = "Calle Mayor 12 (Edificio Norte), 28013 Madrid";
+        let t2 = tokenize(q2);
+        let m2 = compute_web_noise_mask(q2, &t2);
+        let edif_i = t2.iter().position(|t| t == "edificio").unwrap();
+        assert_ne!(m2 & (1u64 << edif_i), 0);
+
+        // Preserve 1-token disambiguators and transit-line parentheticals.
+        let q3 = "Paris (TX) USA";
+        assert_eq!(compute_web_noise_mask(q3, &tokenize(q3)), 0);
+        let q4 = "Hammersmith (H&C Line) Underground Station, London";
+        assert_eq!(compute_web_noise_mask(q4, &tokenize(q4)), 0);
+
+        // Bidirectional trailing house range parsing must NOT fuse across a comma.
+        let q5 = "Calle Mayor 12-14, 28013 Madrid";
+        let t5 = tokenize(q5);
+        let cb5 = crate::query_parse::compute_clause_break_mask(q5, &t5);
+        let r5 = crate::query_parse::parse_adjacent_house_range_span(&t5, 2, 0, 2, 200, cb5, 0);
+        assert_eq!(r5, Some(("12-14".to_string(), "14".to_string(), 3)));
+
+        let q6 = "Via Roma 12, 20121 Milano";
+        let t6 = tokenize(q6);
+        let cb6 = crate::query_parse::compute_clause_break_mask(q6, &t6);
+        let r6 = crate::query_parse::parse_adjacent_house_range_span(&t6, 2, 0, 2, 200, cb6, 0);
+        assert_eq!(r6, None);
+
+        // Latin American / European `#<hn>` must NOT be stripped as a secondary unit when no prior HN exists.
+        let q7 = "Av. Reforma #250, Ciudad de Mexico";
+        assert_eq!(extract_sub_premise(q7, &tokenize(q7)), None);
     }
 }

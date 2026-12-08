@@ -242,7 +242,7 @@ def collect_reports(ed: Path) -> tuple[str, dict[str, float | None]]:
     # Offline Sidecars
     enrich_rows = parse_md_table(enrich, "## 1. IANA Timezone") + parse_md_table(enrich, "## 2. Serverless")
 
-    # Assemble observed metric dictionary for texspace (.txg v3)
+    # Assemble observed metric dictionary for texspace (.txg v4)
     observed: dict[str, float | None] = {
         "third_party_global_top1_pct": parse_pct(m_tp_addr.get("texspace_txg")),
         "third_party_global_top3_pct": parse_pct(m_tp_addr_t3.get("texspace_txg")),
@@ -308,7 +308,7 @@ def collect_reports(ed: Path) -> tuple[str, dict[str, float | None]]:
 
     # Render unified COMPETITOR_SCORECARD.md
     engines = [
-        ("texspace_txg", "**texspace (.txg v3)**"),
+        ("texspace_txg", "**texspace (.txg v4)**"),
         ("google", "Google Maps"),
         ("arcgis", "ArcGIS World"),
         ("here", "HERE v7"),
@@ -326,7 +326,7 @@ def collect_reports(ed: Path) -> tuple[str, dict[str, float | None]]:
         "# Texspace Unified Competitor Evaluation Scorecard",
         "",
         f"- **Updated:** {now_str}",
-        "- **Engines tracked:** `texspace` (`.txg` v3 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)",
+        "- **Engines tracked:** `texspace` (`.txg` v4 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)",
         "- **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs",
         "",
         "## Cross-Suite Head-to-Head Matrix",

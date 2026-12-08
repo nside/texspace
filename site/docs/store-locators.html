@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/store-locators" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/store-locators" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -92,7 +92,7 @@
 <h2 id="quick-example-mount-private-locations--search-nearby">Quick Example: Mount Private Locations &amp; Search Nearby<a class="heading-anchor" href="#quick-example-mount-private-locations--search-nearby" aria-label="Link to Quick Example: Mount Private Locations &amp; Search Nearby">#</a></h2>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;);
 
 // 1. Load your private locations right in browser memory (no build step needed)
 geo.mountGeoJSON(&quot;acme&quot;, {
@@ -147,7 +147,7 @@ console.log(near.results[0]);
     <div class="sb-title">Try It Live: Private Locations + Natural-Language Nearby Search</div>
     <span class="sb-badge">LIVE IN BROWSER &middot; 0 SERVERS</span>
   </div>
-  <p class="sb-desc">Three demo Acme locations (a San Francisco warehouse, a Palo Alto EV superhub, and a London flagship store) are mounted in browser memory alongside 450M global public places.</p>
+  <p class="sb-desc">Three demo Acme locations (a San Francisco warehouse, a Palo Alto EV superhub, and a London flagship store) are mounted in browser memory alongside 529.8M global public rooftops and places.</p>
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-nb="warehouses within 2km of 4865 Mission St, San Francisco, CA 94112">Warehouses near 4865 Mission St</button>
     <button type="button" class="sb-chip" data-sb-nb="chargers within 3km of 2750 Middlefield Rd, Palo Alto, CA">EV chargers near Palo Alto</button>
@@ -188,7 +188,7 @@ EV-02,Acme Palo Alto Superhub,charger,&quot;2750 Middlefield Rd, Palo Alto, CA&q
   --name acme_stores \
   --out acme_stores.txg</code></pre></div>
 <p>Then connect that hosted file when opening <code>texspace</code>:</p>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;, {
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;, {
   overlays: [&quot;https://cdn.example.com/overlays/acme_stores.txg&quot;],
 });</code></pre></div>
 <p>Every column besides <code>lat</code>/<code>lon</code> is automatically preserved inside <code>result.properties</code>.</p>
@@ -254,6 +254,6 @@ EV-02,Acme Palo Alto Superhub,charger,&quot;2750 Middlefield Rd, Palo Alto, CA&q
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
 /**
  * texspace.dev/batch — 100% Zero-Upload Private Browser Batch Geocoder
- * Powered by pure-Rust WebAssembly + HTTP 206 Partial Content against static TXG v2 + tz.txg.
+ * Powered by pure-Rust WebAssembly + HTTP 206 Partial Content against static TXG v4 + tz.txg.
  */
 
-const TXG_BASE = "https://shards.texspace.dev/txg/v3";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=30", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=30", import.meta.url).href;
+const TXG_BASE = "https://shards.texspace.dev/txg/v4";
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=31", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=31", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,10 Downing Street, London, SW1A 2AA
@@ -89,7 +89,7 @@ function getBrowserCache() {
     cachePromise = Promise.resolve(null);
     return cachePromise;
   }
-  cachePromise = window.caches.open("texspace-txg-v3").catch(() => null);
+  cachePromise = window.caches.open("texspace-txg-v4").catch(() => null);
   return cachePromise;
 }
 

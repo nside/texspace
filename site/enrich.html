@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=30" as="fetch" crossorigin />
-  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=30" />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=31" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=31" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="/assets/styles.css?v=13" />
@@ -381,7 +381,7 @@ const profile = await geo.enrich(lat, lon, {
   <script src="/assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { Texspace } from "/sdk/index.js?v=30";
+    import { Texspace } from "/sdk/index.js?v=31";
 
     // Sample custom GeoJSON territories: SF Peninsula Express (with an interior exclusion hole over SFO airport) + Silicon Valley Same-Day
     const DEFAULT_CUSTOM_ZONES = {
@@ -541,7 +541,7 @@ const profile = await geo.enrich(lat, lon, {
     }
 
     async function ensureClient() {
-      if (!geo) geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+      if (!geo) geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
       return geo;
     }
 

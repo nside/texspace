@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Live Store Locator &amp; Nearby Search Prototype — texspace</title>
-  <meta name="description" content="Working serverless store locator and nearby search prototype. Mount your own GeoJSON stores, warehouses, or EV chargers directly in browser memory alongside 450M global addresses — zero servers, zero API fees." />
+  <meta name="description" content="Working serverless store locator and nearby search prototype. Mount your own GeoJSON stores, warehouses, or EV chargers directly in browser memory alongside 529.8M global addresses — zero servers, zero API fees." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/locator" />
@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=30" as="fetch" crossorigin />
-  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=30" />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=31" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=31" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="/assets/styles.css?v=13" />
@@ -39,7 +39,7 @@
         "operatingSystem": "Web",
         "license": "https://opensource.org/licenses/MIT",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "description": "Zero-server store, warehouse, and EV charger locator running in WebAssembly. Mount private GeoJSON or static overlay archives alongside 450M global addresses with zero API fees."
+        "description": "Zero-server store, warehouse, and EV charger locator running in WebAssembly. Mount private GeoJSON or static overlay archives alongside 529.8M global addresses with zero API fees."
       },
       {
         "@type": "FAQPage",
@@ -381,7 +381,7 @@
           <h2>Mount private locations in 3 lines</h2>
           <pre class="proto-code"><code>import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 geo.mountGeoJSON("stores", myStoresGeoJSON);
 
 const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
@@ -396,7 +396,7 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
                 <tr><th>Capability</th><th>Algolia Geo / PostGIS</th><th>texspace Locator</th></tr>
               </thead>
               <tbody>
-                <tr><td>Global address resolution</td><td>Separate geocoding API</td><td class="win">450M rooftops built-in</td></tr>
+                <tr><td>Global address resolution</td><td>Separate geocoding API</td><td class="win">529.8M rooftops built-in</td></tr>
                 <tr><td>Private site privacy</td><td>Uploaded to vendor index</td><td class="win">Stays in RAM or your S3/R2</td></tr>
                 <tr><td>Server infrastructure</td><td>Managed index / DB cluster</td><td class="win">0 backend servers</td></tr>
                 <tr><td>Monthly cost (1M lookups)</td><td>$500&ndash;$5,000+/mo</td><td class="win">~$0 (MIT license)</td></tr>
@@ -426,7 +426,7 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
   <script src="/assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { Texspace } from "/sdk/index.js?v=30";
+    import { Texspace } from "/sdk/index.js?v=31";
 
     const DEFAULT_SITES = {
       type: "FeatureCollection",
@@ -697,7 +697,7 @@ const hits = await geo.nearby("warehouses within 10km of 4865 Mission St, SF");
 
     async function ensureClient() {
       if (!geo) {
-        geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+        geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
         const count = geo.mountGeoJSON("acme_live", mountedGeoJSON);
         editorCount.textContent = `${count} mounted sites`;
       }

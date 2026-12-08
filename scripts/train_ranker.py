@@ -525,6 +525,12 @@ def sample_global_training_queries(db_dir: Path) -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Train leak-free GBDT ranker & Platt calibrator")
     ap.add_argument("--db", type=Path, default=Path("data/global"))
+    ap.add_argument(
+        "--txg-db",
+        type=Path,
+        default=None,
+        help="Optional TXG v4 archive directory to run batch feature extraction against while sampling leak-free synthetic queries from --db",
+    )
     ap.add_argument("--ca-hi-only", action="store_true", help="Legacy CA+HI local training mode")
     ap.add_argument("--dry-run", action="store_true", help="Evaluate metrics without overwriting gbdt_model.rs")
     args = ap.parse_args()
@@ -537,9 +543,10 @@ def main() -> None:
         queries = sample_global_training_queries(args.db)
     print(f"[train_ranker] generated {len(queries)} synthetic queries (zero blind-holdout overlap)")
 
+    batch_db = args.txg_db if args.txg_db is not None else args.db
     inp = "\n".join(json.dumps({"id": q["id"], "query": q["query"]}) for q in queries) + "\n"
     out = subprocess.check_output(
-        ["./target/release/texspace", "batch", "--db", str(args.db), "--limit", "6", "--dump-features", "--threads", "0"],
+        ["./target/release/texspace", "batch", "--db", str(batch_db), "--limit", "6", "--dump-features", "--threads", "0"],
         input=inp,
         text=True,
     )

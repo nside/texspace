@@ -4,6 +4,39 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-08
+
+### Breaking Changes
+- **TXG v4 Archive Format (`TXGR\x04` / `TXGS\x04`, `crates/txg`, `TXG_SPEC.md`):**
+  - Clean breaking format removing legacy v2/v3 reader baggage (`crates/txg/src/v3.rs` deleted) while keeping sidecar formats (`TXGZ\x01`, `TXGL\x01`, `TXGO\x01`) compatible.
+  - Added popularity-tiered `HOT_PLACES` and lazy 3-char `ADMIN_TRIGRAM` global typo recovery to `router.txg` (`TXGR\x04`), plus partitioned `24 KiB` bbox-fenced `MACRO_POLY` blocks, 5-slot `[country, region, county, locality, sublocality]` parent hierarchy with megacity promotion over LGA wrappers, category-tagged (`u16` bitmask) Hilbert `POIS` blocks, inverted `POI_TOK` and `ST_TOK` distinctive-token blocks, and ranged address/parcel flags (`ADDR_FLAG_HAS_RANGE`, `ADDR_FLAG_RANGE_ANCHOR`) to shard archives (`TXGS\x04`).
+  - Expanded full 128-shard planet coverage to **`529.8M` rooftops** and **`102.8M` entities** in **`17.9 GB`** Deflate (`router.txg` `504 MB`, `376 KiB` boot root), targeting `https://shards.texspace.dev/txg/v4` and browser Cache API bucket `texspace-txg-v4`.
+
+### Added & Improved
+- **Major accuracy leaps across all 8 benchmark suites (monotonically gated by 53 floors in `eval/benchmark_floors.json`, 0 regressions):**
+  - **Third-Party Non-Address Holdout:** climbed to **`88.4%` Top-1 / `90.9%` Top-3 / `0.052` ECE / `0.0%` FPR** — **solo #1 (+3.1 pp ahead of Google Maps `85.3%`)** (`na_airport_iata 97.5%`, `na_airport_name 92.5%`, `na_civic_pois 88.4%`, `na_commercial_venues 44.7%`, `na_global_postcodes 92.0%`, `na_intersections 100.0%`, `na_neighborhood_admin 100.0%`).
+  - **MESSY STREETS Full Suite (15,000 verbatim):** reached **`82.8%` GH6 / `97.3%` GH4 / `99.8%` GH1 / `100.0%` CRR** (`26.3 m` median; `81.9%` GH6 / `97.1%` GH4 across all 10k Gold), surpassing Mapbox (`81.0%`) and extending the `#1` open-source lead.
+  - **Viewport-Focused Local Geocoding:** reached **`100.0%` Top-1 / `100.0%` Top-3** (`84/84` across ambiguous streets, homonyms, and chains) plus **`100.0%` (6/6)** relational `<category> in <place>` queries.
+  - **Global Blind Holdout & Civic Holdout:** **`99.5%` Top-1 / `99.8%` Top-3 / `0.008` ECE / `0.0%` FPR** on Global Blind Holdout (`11/12` slices at `100.0%`) and **`96.8%` Top-1 / `97.7%` Top-3 / `14.0 m` median / `0.024` ECE** on Third-Party Global Addresses (`p = 0.0013**` vs. Google).
+  - **Global Reverse, Autocomplete & Nearby:** **`100.0%` ≤150 m (`2.6 m` median)** reverse, **`96.5%` (8c) / `98.2%` (12c)** focused autocomplete, **`70.2%`** unfocused autocomplete, and **`98.9%` cat precision / `62.7%` recall@15** nearby search.
+- **Fullwidth Unicode & international address fidelity (`crates/ingest/src/oa.rs`, `crates/txg/src/query/`):**
+  - Added fullwidth Unicode digit/letter/hyphen folding (`５６號 -> 56`) at ingest (restoring `tw_hk_mo` to `5.39M` rooftops and `100.0%` Taipei CJK accuracy), compound range house-number dedup, and airport campus focus expansion.
+- **Monotonic zero-regression release gate (`scripts/eval_scorecard.py`, `.githooks/pre-push`, CI):**
+  - Added `eval/benchmark_floors.json` enforcing 53 deterministic high-water floors across CI, releases, R2 uploads, and git pushes.
+
+### Changed & Fixed
+- **3-round codebase modularization & cleanup (`crates/txg`, `crates/text`):**
+  - Decomposed `crates/txg/src/query/search.rs` (`6,436 → ~1,000` lines) into `search.rs`, `search_addr.rs`, `search_place.rs`, `search_poi_expand.rs`, `search_rescue.rs`, and `helpers.rs`; split `crates/txg/src/writer.rs` into `writer/{mod,pip,router,shard}.rs`; split `crates/text/src/query_parse.rs` into `query_parse/{mod,aliases,focus,house,poi,street}.rs`.
+  - Eliminated all `43` `#[allow(clippy::too_many_arguments)]` suppressions (`43 → 0`) and removed hardcoded country lists in favor of shard-scoped data-driven `LAYER_COUNTRY` / city-state detection.
+  - Fixed 15 latent bugs including 131-shard `u128` truncation in `autocomplete.rs`, `ST_TOK` duplicate voting, 3 `reverse.rs` edge cases, multi-token typo masking and short-word transpositions in `router.rs`/`fuzzy.rs`, shared-cache eviction in `cache.rs`, unbalanced parenthetical stripping, and inner-loop allocations in `house.rs`.
+
+## [v0.8.0] - 2026-12-05
+
+### Added & Changed
+- **TXG v3 (`TXR3`/`TXS3`), local `mmap` engine (`TxgLocalEngine`), and slim WASM:**
+  - Introduced SoA columnar `ENTS`/`ADDR` blocks, bucketed `POST` pages, boot-piggybacked `ADMIN_NAMES`, 1-RTT Hilbert `RGEO` reverse tiles, multi-segment polylines, pure-Rust LZ4 codec & lossless `repack-txg`, process-wide `MmapRangeSource` + 16-shard `SharedBlockCache` across `serve`, `batch`, `mcp`, FFI, Python, and DuckDB, and replaced `deunicode` with a compact deterministic transliteration table.
+  - Added Cloudflare R2 per-range edge caching Worker (`deploy/cf-shards-worker/`), unified TXG browser Cache API buckets, and `Texspace.warm()` across all web prototypes.
+
 ## [v0.7.1] - 2026-12-04
 
 ### Fixed

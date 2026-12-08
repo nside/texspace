@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -94,7 +94,7 @@
 <p>To embed client-side batch geocoding inside your own admin dashboard or web app:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;);
 
 const addresses = [
   &quot;2750 Middlefield Rd, Palo Alto, CA 94306&quot;,
@@ -205,6 +205,6 @@ texspace batch \
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

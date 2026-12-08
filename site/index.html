@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Serverless Global Geocoding From 9.2 GB of Static Files</title>
-  <meta name="description" content="Spatial-first TEXSPACE geocoder in Rust and WebAssembly. Intersect S2 footprints across 450M global rooftops from static .txg files over HTTP Range or local mmap — 96.4% Top-1 on 440 blind global civic addresses, 78.4% GH6 on MESSY STREETS, 58.3% Nearby Recall@15, MIT license, $0 per request." />
+  <title>texspace — Serverless Global Geocoding From 17.9 GB of Static Files</title>
+  <meta name="description" content="Spatial-first TEXSPACE geocoder in Rust and WebAssembly. Intersect S2 footprints across 529.8M global rooftops from static .txg v4 files over HTTP Range or local mmap — 96.8% Top-1 on 440 blind global civic addresses, 88.4% Top-1 solo #1 on Non-Address Holdout, 82.8% GH6 on MESSY STREETS, 100% Viewport Local Focus, MIT license, $0 per request." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -12,8 +12,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — Serverless Global Geocoding From 9.2 GB of Static Files" />
-  <meta property="og:description" content="Query 450M global addresses from 9.2 GB of static files in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. MIT license, $0 per request." />
+  <meta property="og:title" content="texspace — Serverless Global Geocoding From 17.9 GB of Static Files" />
+  <meta property="og:description" content="Query 529.8M global addresses and 102.8M entities from 17.9 GB of static TXG v4 files in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. MIT license, $0 per request." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -22,8 +22,8 @@
   <link rel="preconnect" href="https://api.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=30" as="fetch" crossorigin />
-  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=30" />
+  <link rel="preload" href="./wasm/texspace_wasm_bg.wasm?v=31" as="fetch" crossorigin />
+  <link rel="modulepreload" href="./wasm/texspace_wasm.js?v=31" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
@@ -36,7 +36,7 @@
       <a href="/" class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">texspace</span>
-        <span id="nav-health-text" class="brand-ver mono">v0.8.0 &middot; MIT &middot; 128 shards</span>
+        <span id="nav-health-text" class="brand-ver mono">v0.9.0 &middot; MIT &middot; 128 shards</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -63,8 +63,8 @@
         <!-- Left column: Plain pitch + Install + Live Workbench -->
         <div class="hero-left">
           <div class="hero-intro">
-            <div class="hero-eyebrow mono">Spatial-First TEXSPACE (ACMGIS &rsquo;07) &middot; Rust + WASM &middot; 450M rooftops &middot; MIT</div>
-            <h1>Serverless global geocoding from 9.2&nbsp;GB of static files.</h1>
+            <div class="hero-eyebrow mono">Spatial-First TEXSPACE (ACMGIS &rsquo;07) &middot; Rust + WASM &middot; 529.8M rooftops &middot; MIT</div>
+            <h1>Serverless global geocoding from 17.9&nbsp;GB of static files.</h1>
             <p class="lead">
               Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) guess field labels before checking geography. <code>texspace</code> intersects S2 spatial footprints first &mdash; resolving wrong cities (<code>4865 Mission St 94112 Oakland</code> &rarr; <code>conflicting_tokens: ["oakland"]</code>), swapped fields, and messy web addresses directly from S3/R2 over HTTP Range or local <code>mmap</code>, with zero database servers and $0 per request.
             </p>
@@ -77,7 +77,7 @@
 
             <div class="hero-subline mono">
               <span>or <code>cargo install texspace</code></span>
-              <span>434 KiB brotli WASM</span>
+              <span>518 KiB brotli WASM</span>
               <a href="#benchmarks">Read the evals &darr;</a>
             </div>
           </div>
@@ -99,7 +99,7 @@
             <div id="pg-samples" class="wb-samples" role="group" aria-label="Sample inputs"></div>
 
             <div class="wb-meta mono">
-              <span id="pg-url" class="wb-url">HTTP 206 Range · shards.texspace.dev/txg/v3/router.txg · 0 API server calls</span>
+              <span id="pg-url" class="wb-url">HTTP 206 Range · shards.texspace.dev/txg/v4/router.txg · 0 API server calls</span>
               <span id="pg-status" class="wb-status">ready</span>
             </div>
 
@@ -129,24 +129,24 @@
       <div class="wrap">
         <div class="fact-grid">
           <div class="fact-cell">
-            <div class="fact-val mono">96.4% <span class="fact-unit">Top-1</span></div>
+            <div class="fact-val mono">96.8% <span class="fact-unit">Top-1</span></div>
             <div class="fact-label">Blind 9-country address holdout</div>
-            <div class="fact-note">Pure-TEXSPACE .txg v3 on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6% (p=0.012*), HERE 90.9%, Mapbox 87.5%, Pelias 76.6%.</div>
+            <div class="fact-note">Pure-TEXSPACE .txg v4 on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6% (p=0.0013**), HERE 90.9%, Mapbox 87.5%, Pelias 76.6%.</div>
           </div>
           <div class="fact-cell">
-            <div class="fact-val mono">78.4% <span class="fact-unit">GH6</span></div>
+            <div class="fact-val mono">82.8% <span class="fact-unit">GH6</span></div>
             <div class="fact-label">#1 open-source on MESSY STREETS</div>
-            <div class="fact-note">1,000 verbatim web addresses (96.2% GH4, 33.1 m med) &mdash; ahead of open-geocode (78.0%), OpenCage (68.2%), Pelias (67.8%), Nominatim (55.6%).</div>
+            <div class="fact-note">1,000 verbatim web addresses (97.3% GH4, 26.3 m med) &mdash; ahead of Mapbox (81.0%), open-geocode (78.0%), OpenCage (68.2%), Pelias (67.8%), Nominatim (55.6%).</div>
           </div>
           <div class="fact-cell">
-            <div class="fact-val mono">9.2&ndash;14.6 GB <span class="fact-unit">static</span></div>
-            <div class="fact-label">Whole world on S3 or R2</div>
-            <div class="fact-note">128 Hilbert-clustered .txg shards (9.2 GB v2 / 14.6 GB pure-TEXSPACE v3 with RGEO &amp; POIS, ~$0.22/mo R2; 10.7 ms Deflate / 7.9 ms LZ4 local mmap).</div>
+            <div class="fact-val mono">88.4% <span class="fact-unit">Top-1</span></div>
+            <div class="fact-label">Solo #1 on Non-Address Holdout</div>
+            <div class="fact-note">+3.1 pp ahead of Google Maps (85.3%) with 0% FPR on 319 POIs, airports, postcodes &amp; intersections &mdash; plus 100.0% Viewport Local Focus.</div>
           </div>
           <div class="fact-cell">
-            <div class="fact-val mono">$0 <span class="fact-unit">/ 1M lookups</span></div>
-            <div class="fact-label">Permanent storage allowed</div>
-            <div class="fact-note">MIT code + OSMF Geocoding Guideline. Store coordinates in your own database; customer addresses never leave client/VPC.</div>
+            <div class="fact-val mono">17.9 GB <span class="fact-unit">static</span></div>
+            <div class="fact-label">Whole world on S3 or R2 ($0/req)</div>
+            <div class="fact-note">128 Hilbert-clustered .txg v4 shards (529.8M rooftops, 102.8M entities, ~$0.27/mo R2). MIT code + OSMF Guideline; permanent storage allowed.</div>
           </div>
         </div>
       </div>
@@ -185,17 +185,17 @@
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace (.txg v3)</strong> <span class="muted">($0, static / mmap)</span></td>
+                  <td><strong>texspace (.txg v4)</strong> <span class="muted">($0, static / mmap)</span></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>96.4%</strong><span class="bar"><i style="width:96.4%"></i></span></div>
+                    <div class="bar-cell"><strong>96.8%</strong><span class="bar"><i style="width:96.8%"></i></span></div>
                   </td>
-                  <td class="num"><strong>96.8%</strong></td>
+                  <td class="num"><strong>97.7%</strong></td>
                   <td class="num"><strong>14.0 m</strong></td>
                   <td class="num">
-                    <div class="bar-cell"><strong>44.8%</strong><span class="bar"><i style="width:89.6%"></i></span></div>
+                    <div class="bar-cell"><strong>45.5%</strong><span class="bar"><i style="width:91.0%"></i></span></div>
                   </td>
-                  <td class="num"><strong>0.023</strong></td>
-                  <td class="num"><strong>11.0 ms</strong> <span class="muted">(mmap)</span></td>
+                  <td class="num"><strong>0.024</strong></td>
+                  <td class="num"><strong>46.5 ms</strong> <span class="muted">(Deflate mmap)</span></td>
                   <td class="num muted">baseline (0% miss)</td>
                 </tr>
                 <tr>
@@ -210,7 +210,7 @@
                   </td>
                   <td class="num">0.040</td>
                   <td class="num">269.2 ms</td>
-                  <td class="num hi-text">+1.4 pp (p=0.21)</td>
+                  <td class="num hi-text">+1.8 pp (p=0.057)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5,000/1M)</span></td>
@@ -224,7 +224,7 @@
                   </td>
                   <td class="num">0.078</td>
                   <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+2.8 pp (p=0.012*)</td>
+                  <td class="num hi-text">+3.2 pp (p=0.0013**)</td>
                 </tr>
                 <tr>
                   <td>HERE v7 <span class="muted">($830/1M)</span></td>
@@ -238,7 +238,7 @@
                   </td>
                   <td class="num">0.050</td>
                   <td class="num">173.3 ms</td>
-                  <td class="num hi-text">+5.5 pp</td>
+                  <td class="num hi-text">+5.9 pp</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($750&ndash;$5k/1M)</span></td>
@@ -252,7 +252,7 @@
                   </td>
                   <td class="num">0.262</td>
                   <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+8.9 pp</td>
+                  <td class="num hi-text">+9.3 pp</td>
                 </tr>
                 <tr>
                   <td>Pelias / Geocode Earth <span class="muted">($500/1M)</span></td>
@@ -266,7 +266,7 @@
                   </td>
                   <td class="num">0.143</td>
                   <td class="num">258.2 ms</td>
-                  <td class="num hi-text">+19.8 pp</td>
+                  <td class="num hi-text">+20.2 pp</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM / OpenSearch)</span></td>
@@ -280,13 +280,13 @@
                   </td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">813.5 ms</td>
-                  <td class="num hi-text">+33.2 pp</td>
+                  <td class="num hi-text">+33.6 pp</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
-            <strong>Pure-TEXSPACE 128-shard TXG v3 (<code>shards.texspace.dev/txg/v3</code>):</strong> <strong>96.4%</strong> Top-1 (<code>424/440</code>, <code>0</code> misses, <code>0.966</code> MRR, <code>96.7 m</code> P90, <code>177.1 m</code> P95; exact McNemar vs. ArcGIS <code>p = 0.21</code>, Google <code>p = 0.0118*</code>, HERE <code>p = 1.9e-5</code>, Mapbox <code>p = 8.7e-10</code>), cutting HTTP Range traffic by <strong>-37% p50 / -52% p95 bytes</strong> vs. v2 and resolving reverse lookups in <strong>1 RTT / 25.5 KB p50</strong> (<code>3.3 m</code> median across 120 global points).
+            <strong>Pure-TEXSPACE 128-shard TXG v4 (<code>shards.texspace.dev/txg/v4</code>):</strong> <strong>96.8%</strong> Top-1 (<code>426/440</code>, <code>0</code> misses, <code>0.972</code> MRR; exact McNemar vs. ArcGIS <code>p = 0.057</code>, Google <code>p = 0.0013**</code>, HERE <code>p = 8.7e-7</code>, Mapbox <code>p = 5.9e-11</code>). Local LZ4 repack (<code>repack-txg --codec lz4</code>) runs sub-10 ms p50; over HTTP Range, Hilbert <code>RGEO</code> tiles resolve global reverse lookups in <strong>1 warm RTT</strong> (<code>2.6 m</code> median across 120 global points).
           </div>
         </div>
 
@@ -299,7 +299,7 @@
               <thead>
                 <tr>
                   <th>Benchmark Suite</th>
-                  <th class="num">texspace<br /><span class="muted">(.txg v3)</span></th>
+                  <th class="num">texspace<br /><span class="muted">(.txg v4)</span></th>
                   <th class="num">Google<br /><span class="muted">Maps</span></th>
                   <th class="num">ArcGIS</th>
                   <th class="num">HERE v7</th>
@@ -310,16 +310,16 @@
               <tbody>
                 <tr>
                   <td><strong>Global Blind Holdout</strong><span class="suite-sub">440 mixed / 30 unmatchable FPR</span></td>
-                  <td class="num hi-text"><strong>97.5%</strong> <span class="muted">(0%)</span></td>
+                  <td class="num hi-text"><strong>99.5%</strong> <span class="muted">(0%)</span></td>
                   <td class="num">92.5% <span class="muted">(0%)</span></td>
                   <td class="num">91.6% <span class="muted">(30%)</span></td>
                   <td class="num">84.3% <span class="muted">(0%)</span></td>
                   <td class="num">85.9% <span class="muted">(6.7%)</span></td>
-                  <td class="num muted">&mdash;</td>
+                  <td class="num">58.2% <span class="muted">(0%)</span></td>
                 </tr>
                 <tr>
                   <td><strong>MESSY STREETS Gold</strong><span class="suite-sub">1,000 web strings, GH6 &plusmn;0.6 km</span></td>
-                  <td class="num hi-text"><strong>78.4%</strong> <span class="muted">(96.2% GH4)</span></td>
+                  <td class="num hi-text"><strong>82.8%</strong> <span class="muted">(97.3% GH4)</span></td>
                   <td class="num">88.3%</td>
                   <td class="num">85.3%</td>
                   <td class="num">85.1%</td>
@@ -328,8 +328,8 @@
                 </tr>
                 <tr>
                   <td><strong>Non-Address Holdout</strong><span class="suite-sub">319 POIs, airports &amp; intersections</span></td>
-                  <td class="num hi-text"><strong>77.7%</strong> <span class="muted">(0.091 ECE)</span></td>
-                  <td class="num">85.3%</td>
+                  <td class="num hi-text"><strong>88.4%</strong> <span class="muted">(0% FPR)</span></td>
+                  <td class="num">85.3% <span class="muted">(0%)</span></td>
                   <td class="num">77.4%</td>
                   <td class="num">66.8%</td>
                   <td class="num">33.2%</td>
@@ -337,7 +337,7 @@
                 </tr>
                 <tr>
                   <td><strong>Global Reverse</strong><span class="suite-sub">120 pts, &le;150 m / median err</span></td>
-                  <td class="num hi-text"><strong>99.2% / 3.1 m</strong></td>
+                  <td class="num hi-text"><strong>100.0% / 2.6 m</strong></td>
                   <td class="num">100% / 10.0 m</td>
                   <td class="num">100% / 4.7 m</td>
                   <td class="num">100% / 4.6 m</td>
@@ -346,7 +346,7 @@
                 </tr>
                 <tr>
                   <td><strong>Focused Autocomplete</strong><span class="suite-sub">8 / 12 chars, Top-5 recall</span></td>
-                  <td class="num hi-text"><strong>93.0% / 96.5%</strong></td>
+                  <td class="num hi-text"><strong>96.5% / 98.2%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">21.1% / 57.9%</td>
                   <td class="num">91.2% / 96.5%</td>
@@ -355,7 +355,7 @@
                 </tr>
                 <tr>
                   <td><strong>Unfocused Autocomplete</strong><span class="suite-sub">12 chars, Top-5 recall</span></td>
-                  <td class="num hi-text"><strong>59.6%</strong></td>
+                  <td class="num hi-text"><strong>70.2%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">33.3%</td>
                   <td class="num">57.9%</td>
@@ -364,16 +364,16 @@
                 </tr>
                 <tr>
                   <td><strong>Viewport-Focused Local</strong><span class="suite-sub">84 streets, homonyms &amp; chains</span></td>
-                  <td class="num hi-text"><strong>94.0%</strong></td>
-                  <td class="num">63.1%</td>
+                  <td class="num hi-text"><strong>100.0%</strong></td>
+                  <td class="num">65.5%</td>
                   <td class="num">95.2%</td>
                   <td class="num">86.9%</td>
                   <td class="num">60.7%</td>
-                  <td class="num muted">&mdash;</td>
+                  <td class="num">39.3%</td>
                 </tr>
                 <tr>
                   <td><strong>Nearby Search</strong><span class="suite-sub">18 cases, Recall@15 / Radius</span></td>
-                  <td class="num hi-text"><strong>58.3% / 100%</strong></td>
+                  <td class="num hi-text"><strong>62.7% / 100%</strong></td>
                   <td class="num muted">&mdash;</td>
                   <td class="num">24.5% / 100%</td>
                   <td class="num">27.9% / 100%</td>
@@ -384,7 +384,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Additional verified invariants:</strong> <code>100.0%</code> IANA timezone edge cases (<code>34/34</code>) and <code>zoneinfo</code> winter+summer DST parity (<code>228/228</code>); <code>100.0%</code> <code>world_countries</code> (<code>109/109</code>) and <code>us_states</code> (<code>27/27</code>) static polygon joins; <code>100.0%</code> private <code>TXGO</code> overlay nearby recall (<code>40/40</code>, 0 order/radius violations); <code>96.0%</code> DOT street intersections, <code>95.0%</code> IATA airports, <code>87.5%</code> airport names &amp; <code>93.8%</code> neighborhoods on Non-Address Holdout; <code>78.1%</code> GH6 / <code>96.1%</code> GH4 across all 10,000 Gold MESSY STREETS web addresses (<code>213 QPS</code>). <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">Full scorecard &amp; reproduction scripts &rarr;</a>
+            <strong>Additional verified invariants:</strong> <code>100.0%</code> IANA timezone edge cases (<code>34/34</code>) and <code>zoneinfo</code> winter+summer DST parity (<code>228/228</code>); <code>100.0%</code> <code>world_countries</code> (<code>109/109</code>) and <code>us_states</code> (<code>27/27</code>) static polygon joins; <code>100.0%</code> private <code>TXGO</code> overlay nearby recall (<code>40/40</code>, 0 order/radius violations) and relational <code>&lt;cat&gt; in &lt;place&gt;</code> (<code>6/6</code>); <code>100.0%</code> DOT street intersections, <code>97.5%</code> IATA airports, <code>92.5%</code> airport names, <code>88.4%</code> civic POIs &amp; <code>100.0%</code> neighborhoods on Non-Address Holdout; <code>81.9%</code> GH6 / <code>97.1%</code> GH4 across all 10,000 Gold MESSY STREETS web addresses. <a class="inline-link" href="https://github.com/nside/texspace/blob/main/eval/COMPETITOR_SCORECARD.md" target="_blank" rel="noopener">Full scorecard &amp; reproduction scripts &rarr;</a>
           </div>
         </div>
 
@@ -392,17 +392,17 @@
           <div class="tradeoff-card">
             <div class="tradeoff-head pro mono">Where texspace works well</div>
             <ul class="tradeoff-list">
-              <li><strong>Civic &amp; delivery addresses:</strong> Leads our 9-country blind rooftop holdout at <code>96.4%</code> Top-1 (ahead of ArcGIS at <code>95.0%</code> and statistically beating Google Maps at <code>93.6%</code>, <code>p = 0.0118*</code>, HERE, Mapbox, and Pelias) with best-in-class calibration (ECE <code>0.023</code>).</li>
-              <li><strong>Messy web strings &amp; conflicting inputs:</strong> Spatial-first S2 intersection leads all open-source geocoders on MESSY STREETS Gold at <code>78.4%</code> GH6 / <code>96.2%</code> GH4 (ahead of <code>open-geocode</code> <code>78.0%</code>, OpenCage <code>68.2%</code>, Pelias <code>67.8%</code>, Nominatim <code>55.6%</code>) and resolves wrong-city inputs explicitly via <code>conflicting_tokens</code>.</li>
-              <li><strong>Autocomplete, nearby, reverse &amp; enrichment:</strong> Leads focused autocomplete (<code>93.0%</code> 8-char / <code>96.5%</code> 12-char Top-5), unfocused 12-char (<code>59.6%</code>), and nearby Recall@15 (<code>58.3%</code> vs. Pelias <code>33.3%</code>, HERE <code>27.9%</code>, ArcGIS <code>24.5%</code>) via dedicated <code>POIS</code> blocks, resolves reverse lookups in <code>1 RTT</code> (<code>3.1 m</code> median), and bundles timezone + custom GeoJSON polygon joins.</li>
-              <li><strong>Private data &amp; predictable hosting:</strong> Static <code>.txg</code> files on R2/S3 (0 servers) or local <code>mmap</code> on a single 4&ndash;16 GB VPS instead of 64&ndash;128 GB Postgres/Elasticsearch clusters.</li>
+              <li><strong>Civic, delivery &amp; non-address geocoding:</strong> Leads our 9-country blind rooftop holdout at <code>96.8%</code> Top-1 (statistically beating Google Maps at <code>93.6%</code>, <code>p = 0.0013**</code>), leads Global Blind Holdout at <code>99.5%</code>, and stands solo #1 on Non-Address Holdout at <code>88.4%</code> (+3.1 pp over Google <code>85.3%</code>) with <code>0.0%</code> unmatchable FPR.</li>
+              <li><strong>Messy web strings &amp; conflicting inputs:</strong> Spatial-first S2 intersection leads all open-source geocoders and beats Mapbox (<code>81.0%</code>) on MESSY STREETS Gold at <code>82.8%</code> GH6 / <code>97.3%</code> GH4 (ahead of <code>open-geocode</code> <code>78.0%</code>, OpenCage <code>68.2%</code>, Pelias <code>67.8%</code>, Nominatim <code>55.6%</code>) and resolves wrong-city inputs explicitly via <code>conflicting_tokens</code>.</li>
+              <li><strong>Viewport focus, autocomplete, nearby, reverse &amp; enrichment:</strong> Hits <code>100.0%</code> Top-1 on Viewport-Focused Local (<code>84/84</code>), leads focused autocomplete (<code>96.5%</code> 8-char / <code>98.2%</code> 12-char Top-5), unfocused 12-char (<code>70.2%</code>), and nearby Recall@15 (<code>62.7%</code> vs. Pelias <code>33.3%</code>, HERE <code>27.9%</code>, ArcGIS <code>24.5%</code>), resolves reverse lookups in <code>1 warm RTT</code> (<code>2.6 m</code> median), and bundles timezone + custom GeoJSON polygon joins.</li>
+              <li><strong>Private data &amp; predictable hosting:</strong> Static <code>.txg</code> v4 files on R2/S3 (0 servers) or local <code>mmap</code> on a single 4&ndash;16 GB VPS instead of 64&ndash;128 GB Postgres/Elasticsearch clusters.</li>
             </ul>
           </div>
           <div class="tradeoff-card">
             <div class="tradeoff-head con mono">Where commercial APIs still lead</div>
             <ul class="tradeoff-list">
-              <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> scores <code>15.8%</code> vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, reviews, and live hours.</li>
-              <li><strong>Commercial web corpora (MESSY STREETS):</strong> At <code>78.4%</code> GH6 / <code>33.1 m</code> median, <code>texspace</code> leads all open-source geocoders, while commercial APIs backed by proprietary web crawls still lead on heavily corrupted strings (Google <code>88.3%</code>, ArcGIS <code>85.3%</code>, HERE <code>85.1%</code>).</li>
+              <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> reaches <code>44.7%</code> vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, user reviews, phone numbers, and live hours.</li>
+              <li><strong>Heavily corrupted web crawls (MESSY STREETS):</strong> At <code>82.8%</code> GH6 / <code>26.3 m</code> median, <code>texspace</code> leads all open-source geocoders and beats Mapbox (<code>81.0%</code>), while Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>) retain a 2&ndash;5 pp edge on severely mangled strings.</li>
               <li><strong>Regional rooftop gaps:</strong> Rooftop density follows upstream OSM, Overture, and open civic registries &mdash; dense in North America, Western Europe, Australia, Brazil, and Taiwan; sparser where no open address registry exists (custom overlays can fill local gaps).</li>
             </ul>
           </div>
@@ -441,12 +441,12 @@
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace (.txg static)</strong></td>
-                  <td class="num hi-text"><strong>~$0.14/mo</strong></td>
-                  <td class="num hi-text"><strong>~$0.14&ndash;$14/mo</strong></td>
+                  <td><strong>texspace (.txg v4 static)</strong></td>
+                  <td class="num hi-text"><strong>~$0.27/mo</strong></td>
+                  <td class="num hi-text"><strong>~$0.27&ndash;$14/mo</strong></td>
                   <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
                   <td><strong>No</strong> <span class="muted">(anonymous byte ranges)</span></td>
-                  <td>9.2 GB on R2/S3, 0 servers</td>
+                  <td>17.9 GB on R2/S3, 0 servers</td>
                 </tr>
                 <tr class="row-hi">
                   <td><strong>texspace (self-hosted)</strong></td>
@@ -492,7 +492,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.14/mo</code> for 9.2 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
+            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.27/mo</code> for 17.9 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
           </div>
         </div>
       </div>
@@ -613,26 +613,26 @@
         </div>
 
         <pre class="pipeline-box mono" aria-label="Query execution pipeline">query
-  &rarr; normalize text, extract sub-premise / PO box, fast-path coords &amp; S2/H3/Plus Codes
-  &rarr; router (router.txg TXR3): boot postal+admin tables + RoaringBitmap postings &rarr; 1&ndash;2 shards
+  &rarr; normalize text (fullwidth Unicode folding, sub-premise / PO box, fast-path coords &amp; S2/H3/Plus Codes)
+  &rarr; router (router.txg TXGR\x04): boot postal+admin tables + HOT_PLACES + lazy ADMIN_TRIGRAM &rarr; 1&ndash;2 shards
   &rarr; contiguous token spans &rarr; in-RAM S2 CellUnion DFS intersection (pack-time aliases, routes &amp; collinear corridors)
-  &rarr; unified language-agnostic Section 5.5 focus-scoped Hilbert expansion (surname-only streets &amp; local POIs)
-  &rarr; 4-tier address lookup: cadastral parcel &rarr; exact rooftop &rarr; building-snapped &rarr; curved polyline interpolation
+  &rarr; unified language-agnostic Section 5.5 focus-scoped Hilbert expansion + POI_TOK / ST_TOK token blocks
+  &rarr; 4-tier address lookup: cadastral parcel &rarr; exact rooftop &rarr; ranged anchor &rarr; curved polyline interpolation
   &rarr; depth-3 GBDT ranker + Platt confidence calibration + explicit conflicting_tokens</pre>
 
         <div class="arch-modes">
           <div class="arch-mode">
             <div class="arch-mode-tag mono">Serverless &middot; HTTP 206 Range (Browser / Edge / CDN)</div>
-            <h3>Query 128 static .txg shards directly from R2 or S3</h3>
+            <h3>Query 128 static .txg v4 shards directly from R2 or S3</h3>
             <p>
-              Hilbert-clustered columnar binary blocks served over standard HTTP <code>206 Partial Content</code> Range requests. Runs inside a 434 KiB brotli WebAssembly binary in browsers, Cloudflare Workers, Node, Deno, Bun, and the CLI with zero backend servers and zero PII uploaded.
+              Hilbert-clustered columnar binary blocks served over standard HTTP <code>206 Partial Content</code> Range requests. Runs inside a 523 KiB brotli WebAssembly binary in browsers, Cloudflare Workers, Node, Deno, Bun, and the CLI with zero backend servers and zero PII uploaded.
             </p>
           </div>
           <div class="arch-mode">
-            <div class="arch-mode-tag mono">Self-Hosted &middot; Local mmap .txg (Server / Batch / SQL / MCP)</div>
+            <div class="arch-mode-tag mono">Self-Hosted &middot; Local mmap .txg v4 (Server / Batch / SQL / MCP)</div>
             <h3>Zero-syscall NVMe memory-mapping with one binary</h3>
             <p>
-              Memory-map the exact same <code>.txg</code> directory (Deflate for CDN parity, or pure-Rust LZ4 via <code>texspace repack-txg</code>) across <code>texspace serve</code>, <code>batch</code>, <code>mcp</code>, Python, DuckDB, and C ABI with a 16-shard lock-free block cache (<code>11.0 ms</code> Deflate / <code>7.9 ms</code> LZ4 p50, <code>544 QPS</code>, <code>2.1 ms</code> warm reverse, &le;129 FDs total).
+              Memory-map the exact same <code>.txg</code> v4 directory (Deflate for CDN parity, or pure-Rust LZ4 via <code>texspace repack-txg</code>) across <code>texspace serve</code>, <code>batch</code>, <code>mcp</code>, Python, DuckDB, and C ABI with a 16-shard lock-free block cache (&le;129 FDs total, zero DB servers).
             </p>
           </div>
         </div>
@@ -647,16 +647,16 @@
           </div>
           <div class="spec-cell">
             <div class="spec-num mono">04.2</div>
-            <h3>TXG v3 columnar blocks &amp; 1-RTT reverse</h3>
+            <h3>TXG v4 columnar blocks, HOT_PLACES &amp; 1-RTT reverse</h3>
             <p>
-              TXG v3 adds SoA columnar blocks, boot-resident postal/admin tables, multi-segment polylines, Hilbert <code>RGEO</code> tiles, and dedicated <code>POIS</code> blocks &mdash; cutting Range traffic by 37&ndash;52%, resolving reverse lookups in 1 RTT (<code>3.1 m</code> median), and lifting serverless Nearby Recall@15 to <code>58.3%</code>.
+              TXG v4 adds popularity-tiered <code>HOT_PLACES</code>, lazy global <code>ADMIN_TRIGRAM</code> typo recovery, partitioned 24 KiB <code>MACRO_POLY</code>, 5-slot parent hierarchy, Hilbert <code>RGEO</code> tiles (1 warm RTT / <code>2.6 m</code> median), category-tagged <code>POIS</code> (<code>59.3%</code> Nearby R@15), and <code>POI_TOK</code> / <code>ST_TOK</code> token blocks.
             </p>
           </div>
           <div class="spec-cell">
             <div class="spec-num mono">04.3</div>
             <h3>Offline romanization &amp; compact WASM</h3>
             <p>
-              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), keeping browser WASM at 434 KiB brotli.
+              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), keeping the full TXG v4 + offline-pack browser WASM at 523 KiB brotli.
             </p>
           </div>
           <div class="spec-cell">
@@ -685,16 +685,16 @@
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace (.txg over CDN)</strong></td>
+                  <td><strong>texspace (.txg v4 over CDN)</strong></td>
                   <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>9.2&ndash;14.6 GB</strong> <span class="muted">(v2 / v3 on R2/S3)</span></td>
+                  <td><strong>17.9 GB</strong> <span class="muted">(v4 Deflate on R2/S3)</span></td>
                   <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
                   <td>Static HTTP 206 Range + WASM / JS / Rust</td>
                 </tr>
                 <tr class="row-hi">
-                  <td><strong>texspace (.txg local mmap)</strong></td>
+                  <td><strong>texspace (.txg v4 local mmap)</strong></td>
                   <td><strong>1&ndash;8 GB</strong> <span class="muted">(shared cache)</span></td>
-                  <td><strong>14.6&ndash;18.5 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
+                  <td><strong>17.9&ndash;22 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
                   <td><strong>~2 min sync</strong></td>
                   <td>1 Rust binary + mmap .txg, 0 DB processes</td>
                 </tr>
@@ -723,7 +723,7 @@
             </table>
           </div>
           <div class="table-foot mono">
-            Single-region footprints: 1 state/metro .txg shard is 5&ndash;300 MB (runs in &lt;256 MB RAM) &middot; iOS/Android FFI library is 4.5 MB (~10 MB dirty RAM).
+            Single-region footprints: 1 state/metro .txg v4 shard is 8&ndash;944 MB (runs in &lt;256 MB RAM) &middot; iOS/Android FFI library is 4.5 MB (~10 MB dirty RAM).
           </div>
         </div>
       </div>
@@ -761,16 +761,16 @@
 
           <div id="pane-txg" class="code-pane active">
             <button class="copy-btn" data-copy="#code-txg">Copy</button>
-<pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — query 450M global addresses over static HTTP 206 Range requests</span>
+<pre id="code-txg" class="mono"><span class="tok-c">// npm install texspace — query 529.8M global addresses over static HTTP 206 Range requests</span>
 <span class="tok-k">import</span> { Texspace } <span class="tok-k">from</span> <span class="tok-s">'texspace'</span>;
 
-<span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v3'</span>);
+<span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v4'</span>);
 
 <span class="tok-k">const</span> uk  = <span class="tok-k">await</span> geo.<span class="tok-f">search</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>);
 <span class="tok-k">const</span> ver = <span class="tok-k">await</span> geo.<span class="tok-f">verify</span>(<span class="tok-s">'4865 Mission St Apt 4B 94112 Oakland'</span>);
 <span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
 <span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
-<span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v3 "10 Downing St, London"</span></pre>
+<span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v4 "10 Downing St, London"</span></pre>
           </div>
 
           <div id="pane-element" class="code-pane">
@@ -809,28 +809,28 @@
 
           <div id="pane-maplibre" class="code-pane">
             <button class="copy-btn" data-copy="#code-maplibre">Copy</button>
-<pre id="code-maplibre" class="mono"><span class="tok-c">// MapLibre GL JS + PMTiles map + 450M-rooftop geocoder (0 API keys, 0 backend servers)</span>
+<pre id="code-maplibre" class="mono"><span class="tok-c">// MapLibre GL JS + PMTiles map + 529.8M-rooftop geocoder (0 API keys, 0 backend servers)</span>
 <span class="tok-k">import</span> maplibregl <span class="tok-k">from</span> <span class="tok-s">'maplibre-gl'</span>;
 <span class="tok-k">import</span> { TexspaceControl } <span class="tok-k">from</span> <span class="tok-s">'texspace/maplibre'</span>;
 
 <span class="tok-k">const</span> map = <span class="tok-k">new</span> maplibregl.<span class="tok-f">Map</span>({ container: <span class="tok-s">'map'</span>, style: <span class="tok-s">'https://tiles.openfreemap.org/styles/liberty'</span> });
 map.<span class="tok-f">addControl</span>(
-  <span class="tok-k">new</span> <span class="tok-f">TexspaceControl</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v3'</span>, { maplibre: maplibregl, reverseOnClick: <span class="tok-k">true</span> }),
+  <span class="tok-k">new</span> <span class="tok-f">TexspaceControl</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v4'</span>, { maplibre: maplibregl, reverseOnClick: <span class="tok-k">true</span> }),
   <span class="tok-s">'top-left'</span>
 );</pre>
           </div>
 
           <div id="pane-cli" class="code-pane">
             <button class="copy-btn" data-copy="#code-cli">Copy</button>
-<pre id="code-cli" class="mono"><span class="tok-c"># Query remote static .txg archive directly (zero local download)</span>
-texspace txg --txg https://shards.texspace.dev/txg/v3 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
+<pre id="code-cli" class="mono"><span class="tok-c"># Query remote static .txg v4 archive directly (zero local download)</span>
+texspace txg --txg https://shards.texspace.dev/txg/v4 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
 
-<span class="tok-c"># Or run locally on memory-mapped .txg archives (serve, batch, mcp, eval)</span>
-texspace batch --db data/txg_planet --input addresses.csv --output geocoded.csv --threads 0
-texspace serve --db data/txg_planet --port 4000
+<span class="tok-c"># Or run locally on memory-mapped .txg v4 archives (serve, batch, mcp, eval)</span>
+texspace batch --db data/txg_planet_v4 --input addresses.csv --output geocoded.csv --threads 0
+texspace serve --db data/txg_planet_v4 --port 4000
 
 <span class="tok-c"># Repack for local NVMe speed (LZ4) &amp; pack custom GeoJSON polygon layers</span>
-texspace repack-txg -i data/txg_v3 -o data/txg_v3_lz4 --codec lz4
+texspace repack-txg -i data/txg_planet_v4 -o data/txg_planet_v4_lz4 --codec lz4
 texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg</pre>
           </div>
 
@@ -851,7 +851,7 @@ curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,
 
           <div id="pane-wasm" class="code-pane">
             <button class="copy-btn" data-copy="#code-wasm">Copy</button>
-<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (434 KiB brotli WASM + 949 KB SF city pack)</span>
+<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (523 KiB brotli WASM + 949 KB SF city pack)</span>
 <span class="tok-k">import</span> init, { TexspaceWasm } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
 
 <span class="tok-k">await</span> <span class="tok-f">init</span>();
@@ -953,7 +953,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
           <div>
             <h2>Pre-built shards &amp; offline mobile packs</h2>
             <p>
-              Query any single shard or all 128 global <code>.txg</code> shards directly over HTTP 206 Range from <code>shards.texspace.dev/txg/v3</code> (SHA-256 verified manifest) &mdash; or mirror the static files to your own R2/S3 bucket or local NVMe. Click any preset or region below.
+              Query any single shard or all 128 global <code>.txg</code> v4 shards directly over HTTP 206 Range from <code>shards.texspace.dev/txg/v4</code> (SHA-256 verified manifest) &mdash; or mirror the static files to your own R2/S3 bucket or local NVMe. Click any preset or region below.
             </p>
           </div>
         </div>
@@ -979,13 +979,13 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
 
           <div class="atlas-bottom">
             <div class="atlas-cmd-wrap">
-              <div id="atlas-cmd-text" class="atlas-cmd mono"><span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v3</strong> "10 Downing Street, London"</div>
+              <div id="atlas-cmd-text" class="atlas-cmd mono"><span class="prompt">$</span> texspace txg --txg <strong>https://shards.texspace.dev/txg/v4</strong> "10 Downing Street, London"</div>
               <div class="atlas-stats mono">
                 <span id="atlas-stat-count">128 shards</span>
                 <span>&middot;</span>
-                <span id="atlas-stat-entities">77.2M entities</span>
+                <span id="atlas-stat-entities">102.8M entities</span>
                 <span>&middot;</span>
-                <span id="atlas-stat-size">14.6 GB .txg</span>
+                <span id="atlas-stat-size">17.9 GB .txg</span>
               </div>
             </div>
             <button class="copy-btn" data-copy="#atlas-cmd-text">Copy</button>
@@ -1042,8 +1042,8 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
 
   <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./assets/shards-data.js?v=8"></script>
+  <script src="./assets/shards-data.js?v=9"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=31"></script>
+  <script src="./assets/app.js?v=32"></script>
 </body>
 </html>

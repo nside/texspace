@@ -1,6 +1,6 @@
 # `texspace` — JavaScript / TypeScript SDK
 
-Open-source global geocoding from 9.2 GB of static files (`394 KiB` brotli WASM): fuzzy typo-tolerant search, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
+Open-source global geocoding from **17.9 GB** of static TXG v4 files (`518 KiB` brotli WASM): fuzzy typo-tolerant search across **529.8M rooftops** and **102.8M entities**, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
 
 Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg` + `tz.txg` + custom `TXGL`/`TXGO` files) via HTTP `206 Partial Content` Range requests.
 
@@ -21,7 +21,7 @@ npm install texspace
 import { Texspace } from "texspace";
 
 // Zero servers — fetches only the compressed blocks needed via HTTP 206 Range
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 
 // Forward search (with pure-Rust bounded Damerau-Levenshtein typo tolerance)
 const hits = await geo.search("4865 Mision St, San Francisco, CA 94112");
@@ -90,7 +90,7 @@ const nearby = await geo.nearby({
 
 ### Prefetching, Background `warm()` & Persistent Browser Cache
 
-In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v3")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
+In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v4")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
 
 ```ts
 await geo.prefetch(37.7749, -122.4194); // warms router.txg + us_ca.txg root & macro polygons
@@ -148,7 +148,7 @@ export function ShippingForm() {
 
 ## MapLibre GL + PMTiles Drop-in Control (`texspace/maplibre`)
 
-100% serverless global vector map + 427M-rooftop geocoder in 3 lines (zero API keys, zero backend servers, zero external CSS):
+100% serverless global vector map + 529.8M-rooftop geocoder in 3 lines (zero API keys, zero backend servers, zero external CSS):
 
 ```ts
 import maplibregl from "maplibre-gl";
@@ -162,7 +162,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v3", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v4", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -185,9 +185,9 @@ import wasmModule from "texspace/wasm/texspace_wasm_bg.wasm";
 
 export default {
   async fetch(request: Request, env: Env) {
-    const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
+    const geo = await Texspace.open("https://shards.texspace.dev/txg/v4", {
       wasm: wasmModule,
-      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v3"),
+      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v4"),
     });
     const q = new URL(request.url).searchParams.get("text") || "";
     return Response.json(await geo.search(q));

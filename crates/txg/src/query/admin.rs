@@ -1,7 +1,7 @@
 //! Admin hierarchy resolution (TXG v2 O(1) precomputed full-res parents + exact PIP point fallback),
 //! label formatting, and geometry helpers.
 
-use geo::{BoundingRect, Contains, Coord, Geometry, LineString, Point};
+use geo::{BoundingRect, Contains, Geometry, Point};
 use texspace_spatial::{geometry_to_compact_geojson, haversine_meters};
 use texspace_text::normalize_attribute;
 
@@ -9,14 +9,22 @@ use crate::codec::NO_ADMIN;
 use crate::format::*;
 use super::types::*;
 
-/// O(1) TXG v2 admin hierarchy lookup using build-time full-resolution PIP parent indices on
-/// `TxgEntity` + optional cross-border rooftop `locality_override` on `TxgAddr`.
+/// Pack-time sublocality name from slot 4 of `e.parent_admins`, if present.
+#[inline]
+pub(super) fn sublocality_name<'a>(macros: &'a [TxgAdmin], e: &TxgEntity) -> Option<&'a str> {
+    (e.parent_admins[4] != NO_ADMIN)
+        .then(|| macros.get(e.parent_admins[4] as usize).map(|a| a.name.as_str()))
+        .flatten()
+}
+
+/// O(1) TXG v4 admin hierarchy lookup using build-time 5-slot full-resolution PIP parent indices
+/// on `TxgEntity` (`[country, region, county, locality, sublocality]`) + optional rooftop override.
 pub(super) fn resolve_txg_admin_for_entity(
     macros: &[TxgAdmin],
     locals: &[TxgAdmin],
     lat: f64,
     lon: f64,
-    parents: [u32; 4],
+    parents: [u32; 5],
     locality_override: u32,
 ) -> TxgComponents {
     let get_macro = |idx: u32| -> Option<String> {
@@ -37,7 +45,23 @@ pub(super) fn resolve_txg_admin_for_entity(
         ..TxgComponents::default()
     };
     comps.postcode = pick_postalcode(locals, lat, lon);
-    comps.neighbourhood = pick_neighbourhood(locals, lat, lon, comps.locality.is_some());
+    comps.neighbourhood = pick_neighbourhood(locals, lat, lon, comps.locality.is_some()).or_else(
+        || {
+            // Fall back to pack-time sublocality (slot 4) when non-LGA and distinct from locality.
+            let sub = get_macro(parents[4])?;
+            if is_lga_council_name(&sub) {
+                return None;
+            }
+            if comps
+                .locality
+                .as_deref()
+                .is_some_and(|loc| loc.eq_ignore_ascii_case(&sub))
+            {
+                return None;
+            }
+            Some(sub)
+        },
+    );
     comps
 }
 
@@ -124,7 +148,7 @@ fn pick_neighbourhood(locals: &[TxgAdmin], lat: f64, lon: f64, has_locality: boo
     best.map(|(_, _, nb)| nb.name.clone())
 }
 
-pub(super) fn is_lga_council_name(raw: &str) -> bool {
+pub(crate) fn is_lga_council_name(raw: &str) -> bool {
     let low = raw.trim().to_ascii_lowercase();
     low.starts_with("city of ")
         || low.starts_with("town of ")
@@ -136,7 +160,7 @@ pub(super) fn is_lga_council_name(raw: &str) -> bool {
         || low.ends_with(" shire")
 }
 
-pub(super) fn strip_lga_wrapper(norm: &str) -> &str {
+pub(crate) fn strip_lga_wrapper(norm: &str) -> &str {
     for pfx in [
         "city of ",
         "town of ",
@@ -164,7 +188,12 @@ pub(super) fn strip_lga_wrapper(norm: &str) -> &str {
 
 /// Fill missing component slots from matched admin entities, and promote a matched major metro
 /// (`London`, `東京都`, `Brisbane`) over an LGA wrapper or small sub-locality (`Camden Town`, `渋谷区`).
-pub(super) fn enrich_components_from_matched(comps: &mut TxgComponents, matched: &[&TxgEntity]) {
+pub(super) fn enrich_components_from_matched(
+    comps: &mut TxgComponents,
+    matched: &[&TxgEntity],
+    macros: &[TxgAdmin],
+) {
+    let cur_county_norm = comps.county.as_deref().map(normalize_attribute);
     for e in matched {
         match e.layer {
             LAYER_LOCALITY => {
@@ -176,8 +205,20 @@ pub(super) fn enrich_components_from_matched(comps: &mut TxgComponents, matched:
                     if !e_norm.is_empty() && cur_norm != e_norm {
                         let cur_is_lga = is_lga_council_name(cur_loc);
                         let e_is_lga = is_lga_council_name(&e.name);
+                        let cur_is_city_county =
+                            cur_county_norm.as_deref() == Some(cur_norm.as_str());
+                        let different_county = e.parent_admins[2] != NO_ADMIN
+                            && cur_county_norm.as_deref().is_some_and(|cc| {
+                                !cc.is_empty()
+                                    && macros
+                                        .get(e.parent_admins[2] as usize)
+                                        .is_some_and(|ec| normalize_attribute(&ec.name) != cc)
+                            });
                         let promote_metro = (!e_is_lga && cur_is_lga)
-                            || (!e_is_lga && e.popularity() >= 0.72);
+                            || (!e_is_lga
+                                && !cur_is_city_county
+                                && !different_county
+                                && e.popularity() >= 0.72);
                         if promote_metro {
                             if comps.neighbourhood.is_none() && !cur_is_lga {
                                 comps.neighbourhood = Some(cur_loc.clone());
@@ -286,23 +327,74 @@ pub(super) fn format_postal_lines(c: &TxgComponents, fallback_name: &str) -> Vec
     lines
 }
 
-pub(super) fn entity_dist_m(lat: f64, lon: f64, e: &TxgEntity) -> f64 {
-    let mut best = f64::INFINITY;
+/// Project `(lat, lon)` orthogonally onto segment `a -> b`, returning `(proj_lat, proj_lon, dist_m)`.
+pub(super) fn project_point_to_seg(
+    p: (f64, f64),
+    a: (f64, f64),
+    b: (f64, f64),
+) -> (f64, f64, f64) {
+    let cos_lat = p.0.to_radians().cos().abs().max(0.2);
+    let dx = (b.1 - a.1) * cos_lat;
+    let dy = b.0 - a.0;
+    let denom = dx * dx + dy * dy;
+    let t = if denom > 1e-18 {
+        (((p.1 - a.1) * cos_lat * dx + (p.0 - a.0) * dy) / denom).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cla = a.0 + t * (b.0 - a.0);
+    let clo = a.1 + t * (b.1 - a.1);
+    (cla, clo, haversine_meters(p.0, p.1, cla, clo))
+}
+
+pub(super) fn entity_closest_point_and_dist_m(lat: f64, lon: f64, e: &TxgEntity) -> (f64, f64, f64) {
+    let mut best_d = f64::INFINITY;
+    let mut best_pt = (e.lat, e.lon);
     for seg in e.polyline_segments() {
-        if seg.len() >= 2 {
-            let ls = LineString::from(
-                seg.iter()
-                    .map(|&(la, lo)| Coord { x: lo, y: la })
-                    .collect::<Vec<_>>(),
-            );
-            best = best.min(point_to_linestring_m(lat, lon, &ls));
+        if seg.len() < 2 {
+            continue;
+        }
+        for w in seg.windows(2) {
+            let (pla, plo, d) = project_point_to_seg((lat, lon), w[0], w[1]);
+            if d < best_d {
+                best_d = d;
+                best_pt = (pla, plo);
+            }
         }
     }
-    if best.is_finite() {
-        best
+    if best_d.is_finite() {
+        (best_pt.0, best_pt.1, best_d)
     } else {
-        haversine_meters(lat, lon, e.lat, e.lon)
+        (e.lat, e.lon, haversine_meters(lat, lon, e.lat, e.lon))
     }
+}
+
+/// Closest projected point and distance in meters from `(lat, lon)` across a pool of street segments.
+/// When `include_centroids` is false, segments without a polyline are ignored.
+pub(super) fn closest_point_on_segs(
+    lat: f64,
+    lon: f64,
+    segs: &[&TxgEntity],
+    include_centroids: bool,
+) -> Option<(f64, (f64, f64))> {
+    let mut best: Option<(f64, (f64, f64))> = None;
+    for st in segs {
+        if !include_centroids && st.polyline.is_empty() {
+            continue;
+        }
+        let (pla, plo, d) = entity_closest_point_and_dist_m(lat, lon, st);
+        if best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, (pla, plo)));
+        }
+    }
+    best
+}
+
+/// Minimum distance in meters from `(lat, lon)` to any segment polyline (or centroid) in `segs`.
+pub(super) fn min_dist_to_street_segs(lat: f64, lon: f64, segs: &[&TxgEntity]) -> f64 {
+    closest_point_on_segs(lat, lon, segs, true)
+        .map(|(d, _)| d)
+        .unwrap_or(f64::INFINITY)
 }
 
 pub(super) fn geom_contains_point(geom: &Geometry<f64>, lat: f64, lon: f64) -> bool {
@@ -411,30 +503,84 @@ pub(super) fn find_admin_bounds(
     best.map(|(_, bb, gj)| (bb, gj)).unwrap_or((None, None))
 }
 
-pub(super) fn point_to_linestring_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {
-    if ls.0.len() < 2 {
-        return ls
-            .0
-            .first()
-            .map(|c| haversine_meters(lat, lon, c.y, c.x))
-            .unwrap_or(f64::INFINITY);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_point_to_seg_handles_midpoint_endpoints_and_degenerate_seg() {
+        // Midpoint projection onto horizontal segment
+        let (la, lo, d) = project_point_to_seg((37.01, -122.05), (37.0, -122.1), (37.0, -122.0));
+        assert!((la - 37.0).abs() < 1e-6);
+        assert!((lo - -122.05).abs() < 1e-6);
+        assert!(d > 1_000.0 && d < 1_200.0);
+
+        // Clamp before start and after end
+        let (la0, lo0, _) = project_point_to_seg((37.0, -122.5), (37.0, -122.1), (37.0, -122.0));
+        assert!((la0 - 37.0).abs() < 1e-9 && (lo0 - -122.1).abs() < 1e-9);
+        let (la1, lo1, _) = project_point_to_seg((37.0, -121.5), (37.0, -122.1), (37.0, -122.0));
+        assert!((la1 - 37.0).abs() < 1e-9 && (lo1 - -122.0).abs() < 1e-9);
+
+        // Zero-length degenerate segment does not produce NaN
+        let (lad, lod, dd) = project_point_to_seg((37.01, -122.0), (37.0, -122.0), (37.0, -122.0));
+        assert!(lad.is_finite() && lod.is_finite() && dd.is_finite());
+        assert!((lad - 37.0).abs() < 1e-9);
     }
-    let cos_lat = lat.to_radians().cos().abs().max(0.2);
-    let mut best = f64::INFINITY;
-    for w in ls.0.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let dx = (b.x - a.x) * cos_lat;
-        let dy = b.y - a.y;
-        let denom = dx * dx + dy * dy;
-        let t = if denom > 1e-18 {
-            (((lon - a.x) * cos_lat * dx + (lat - a.y) * dy) / denom).clamp(0.0, 1.0)
-        } else {
-            0.0
+
+    #[test]
+    fn components_clamp_to_layer_clears_finer_hierarchy_fields() {
+        let full = || TxgComponents {
+            country: Some("United States".into()),
+            region: Some("California".into()),
+            county: Some("San Francisco County".into()),
+            locality: Some("San Francisco".into()),
+            postcode: Some("94107".into()),
+            neighbourhood: Some("SoMa".into()),
+            ..TxgComponents::default()
         };
-        let d = haversine_meters(lat, lon, a.y + t * (b.y - a.y), a.x + t * (b.x - a.x));
-        if d < best {
-            best = d;
-        }
+
+        let mut c = full();
+        c.clamp_to_layer(LAYER_COUNTRY, "France".into());
+        assert_eq!(c.country.as_deref(), Some("France"));
+        assert!(c.region.is_none() && c.county.is_none() && c.locality.is_none() && c.postcode.is_none() && c.neighbourhood.is_none());
+
+        let mut r = full();
+        r.clamp_to_layer(LAYER_REGION, "Oregon".into());
+        assert_eq!(r.country.as_deref(), Some("United States"));
+        assert_eq!(r.region.as_deref(), Some("Oregon"));
+        assert!(r.county.is_none() && r.locality.is_none() && r.postcode.is_none() && r.neighbourhood.is_none());
+
+        let mut l = full();
+        l.clamp_to_layer(LAYER_LOCALITY, "Oakland".into());
+        assert_eq!(l.locality.as_deref(), Some("Oakland"));
+        assert_eq!(l.county.as_deref(), Some("San Francisco County"));
+        assert!(l.postcode.is_none() && l.neighbourhood.is_none());
+
+        let mut pc = full();
+        pc.clamp_to_layer(LAYER_POSTALCODE, "94110".into());
+        assert_eq!(pc.postcode.as_deref(), Some("94110"));
+        assert_eq!(pc.locality.as_deref(), Some("San Francisco"));
     }
-    best
+
+    #[test]
+    fn components_merge_missing_from_only_fills_empty_slots() {
+        let mut dst = TxgComponents {
+            locality: Some("New York".into()),
+            postcode: Some("10001".into()),
+            ..TxgComponents::default()
+        };
+        let src = TxgComponents {
+            country: Some("United States".into()),
+            region: Some("New York".into()),
+            locality: Some("Hoboken".into()),
+            postcode: Some("07030".into()),
+            ..TxgComponents::default()
+        };
+        assert!(dst.merge_missing_from(&src));
+        assert_eq!(dst.country.as_deref(), Some("United States"));
+        assert_eq!(dst.region.as_deref(), Some("New York"));
+        assert_eq!(dst.locality.as_deref(), Some("New York"));
+        assert_eq!(dst.postcode.as_deref(), Some("10001"));
+        assert!(!dst.merge_missing_from(&src));
+    }
 }

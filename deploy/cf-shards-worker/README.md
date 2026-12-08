@@ -1,6 +1,6 @@
 # Cloudflare R2 Per-Range Edge Worker (`shards.texspace.dev/txg/*`)
 
-Eliminates Cloudflare R2 custom-domain whole-file cache-fill stalls (`1.2–15.6 s` on cold shards) and the `>512 MB` `HTTP 200` bypass bug (`br_se.txg` 807 MB / `br_other.txg` 547 MB) by:
+Eliminates Cloudflare R2 custom-domain whole-file cache-fill stalls (`1.2–15.6 s` on cold shards) and the `>512 MB` `HTTP 200` bypass bug (`br_se.txg` 944 MB) by:
 
 1. Reading **only the requested byte range** directly from R2 (`env.SHARDS_BUCKET.get(key, { range })`).
 2. Caching **each individual 16–64 KB byte slice** in Cloudflare's POP edge cache (`caches.default`), keyed by `${origin}${pathname}?__txg_r=${start}-${end}`.
@@ -17,13 +17,13 @@ npx wrangler deploy
 ## Verify Live
 
 ```bash
-# 1. 807 MB shard must return HTTP 206 with 16,384 bytes (NOT HTTP 200 846 MB!)
+# 1. 944 MB shard must return HTTP 206 with 16,384 bytes (NOT HTTP 200 944 MB!)
 curl -sS -D - -o /dev/null -H "Range: bytes=800000000-800016383" \
-  https://shards.texspace.dev/txg/v3/shards/br_se.txg
+  https://shards.texspace.dev/txg/v4/shards/br_se.txg
 
 # 2. Second identical request must return X-Txg-Cache: HIT in ~15-30 ms
 curl -sS -D - -o /dev/null -H "Range: bytes=800000000-800016383" \
-  https://shards.texspace.dev/txg/v3/shards/br_se.txg
+  https://shards.texspace.dev/txg/v4/shards/br_se.txg
 ```
 
 ## Local Unit Test

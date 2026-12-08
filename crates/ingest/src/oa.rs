@@ -2,10 +2,49 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use texspace_spatial::cover::is_valid_lat_lon;
-use texspace_text::{is_junk_attribute, normalize_attribute, normalize_housenumber};
+use texspace_text::{is_junk_attribute, normalize_attribute};
 use tracing::info;
 
 use crate::RawAddress;
+
+/// Preserve internal `-` and `/` separators in compound/range/Queens/European/East-Asian house
+/// numbers (`"133-36"`, `"7-9"`, `"25/4"`, `"380-386"`, `"５６號"` -> `"56"`, `"１２之１"` -> `"12-1"`)
+/// so `match_addr_housenumber` matches both exact compound numbers and range members, while never
+/// smashing `"380-386"` into bogus `"380386"` and never dropping fullwidth CJK digits.
+pub fn normalize_indexed_housenumber(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let fold_char = |c: char| -> char {
+        match c {
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            '–' | '—' | '−' | 'ー' | '之' => '-',
+            _ => c,
+        }
+    };
+    let chars: Vec<char> = trimmed.chars().map(fold_char).collect();
+    let mut out = String::with_capacity(trimmed.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if (c == '-' || c == '/') && !out.is_empty() {
+            let prev_alnum = out.chars().last().is_some_and(|p| p.is_ascii_alphanumeric());
+            let next_alnum = chars[i + 1..]
+                .iter()
+                .find(|ch| !ch.is_whitespace())
+                .is_some_and(|n| n.is_ascii_alphanumeric());
+            if prev_alnum && next_alnum {
+                out.push(c);
+            }
+        }
+    }
+    // Reject corrupted 6+ digit pure-numeric concatenated ranges (`"380386"`, `"321345"`).
+    if out.len() > 16 || (out.len() >= 6 && out.bytes().all(|b| b.is_ascii_digit())) {
+        return String::new();
+    }
+    out
+}
 
 /// Read standard OpenAddresses-schema CSV files (`LON,LAT,NUMBER,STREET,UNIT,CITY,DISTRICT,REGION,POSTCODE`)
 /// from a file or directory.
@@ -64,7 +103,7 @@ pub fn read_openaddresses_dir(path: &Path) -> Result<Vec<RawAddress>> {
             }
             let raw_num = rec.get(i_num).unwrap_or("").trim();
             let raw_st = rec.get(i_st).unwrap_or("").trim();
-            let hn = normalize_housenumber(raw_num);
+            let hn = normalize_indexed_housenumber(raw_num);
             // Strip embedded sub-premises (`GALILEE RD STE 100`, `PACIFIC ST APT 116`,
             // `BEECHWOOD ST CND 134`, `#4B`) from raw OA `STREET` strings so rooftops attach to
             // the canonical street entity instead of spawning orphan synthetic streets!

@@ -20,7 +20,7 @@ Language models are great at understanding messy user prompts (*"Find hospitals 
 
 ## What this solves
 
-- **Zero coordinate hallucination:** Ground LLM answers in 450M+ verified rooftops, landmarks, transit stations, and boundaries running locally in milliseconds.
+- **Zero coordinate hallucination:** Ground LLM answers in 529.8M verified rooftops, landmarks, transit stations, and boundaries running locally in milliseconds.
 - **Plain-English proximity queries:** Agents can pass natural questions like `"hospitals within 2km of SFO"` or `"200m north of Market and Castro, SF"` directly to `geocode_nearby`.
 - **Self-checking address quality:** Explicit `match_level`, `unmatched_tokens`, and `conflicting_tokens` let agents detect bad addresses (like a mismatched city and ZIP) and ask the user to confirm.
 - **Automatic tool & API discovery:** Self-hosted servers expose `/llms.txt` and `/openapi.json` out of the box for autonomous agent integration.

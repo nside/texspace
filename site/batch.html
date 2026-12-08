@@ -21,8 +21,8 @@
   <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=30" as="fetch" crossorigin />
-  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=30" />
+  <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=31" as="fetch" crossorigin />
+  <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=31" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="./assets/styles.css?v=13" />
@@ -47,7 +47,7 @@
         "description": "Zero-upload global CSV batch geocoder running in WebAssembly. Converts addresses, postal codes, cities, and airports into rooftop coordinates, standardized labels, IANA timezones, and GeoJSON directly in the browser.",
         "featureList": [
           "Zero server uploads — customer addresses stay strictly in local browser memory (HIPAA and GDPR friendly)",
-          "Global 450M rooftop and 20.9M cadastral parcel coverage across 128 static shards",
+          "Global 529.8M rooftop and 20.9M cadastral parcel coverage across 128 static shards",
           "No API key, no signup, no 2,500/day free-tier cap, and permanent MIT storage rights",
           "Enriches CSV and GeoJSON exports with coordinates, precision grades, Parcel APNs, IANA timezones, and optional GIS grid IDs",
           "Interactive MapLibre GL visualization with real region, city, and boundary overlays"
@@ -278,7 +278,7 @@
       <div class="wrap">
         <div class="privacy-pills mono">
           <span class="pill pill-green">&#10003; Zero Server Uploads (HIPAA / GDPR Private)</span>
-          <span class="pill pill-blue">450M Global Rooftops &middot; 128 Static Shards</span>
+          <span class="pill pill-blue">529.8M Global Rooftops &middot; 128 Static Shards</span>
           <span class="pill">No API Key &middot; No Daily Row Cap</span>
         </div>
         <h1>Free Private CSV Batch Geocoder</h1>
@@ -381,7 +381,7 @@
           </div>
           <div class="seo-card">
             <h3>Rooftop Accuracy, Parcels &amp; Timezones</h3>
-            <p>Resolves 450M global rooftops and 20.9M cadastral parcels with confidence scores, Parcel APNs, serverless IANA timezones + DST offsets, and optional GIS grid IDs.</p>
+            <p>Resolves 529.8M global rooftops and 20.9M cadastral parcels with confidence scores, Parcel APNs, serverless IANA timezones + DST offsets, and optional GIS grid IDs.</p>
           </div>
           <div class="seo-card">
             <h3>Global Addresses &amp; Postcodes</h3>
@@ -410,7 +410,7 @@
                 <td><strong>texspace /batch (Browser WASM)</strong></td>
                 <td class="win">Free &middot; No daily cap</td>
                 <td class="win">Zero upload (in-browser)</td>
-                <td class="win">450M global rooftops (128 shards)</td>
+                <td class="win">529.8M global rooftops (128 shards)</td>
                 <td class="win">CSV + GeoJSON + Timezones &middot; MIT permanent storage</td>
               </tr>
               <tr>
@@ -446,7 +446,7 @@
         <p style="color:var(--fg-muted); margin: 0 0 14px;">Need to geocode 50,000+ rows in Node.js, Cloudflare Workers, or a local CI pipeline? Use the exact same serverless engine via npm or the native Rust CLI:</p>
 <pre class="mono" style="background:var(--code-bg); border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto; font-size:12.5px; line-height:1.55; color:var(--code-fg);">import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 const out = await geo.batch(
   ["10 Downing Street, London, SW1A 2AA", "4865 Mission St, San Francisco 94112", "H3B 2Y5"],
   { includeTimezone: true }
@@ -501,6 +501,6 @@ console.log(out.results[0].hit); // { lat, lon, label, match_level, confidence, 
 
   <script src="./assets/theme.js?v=1"></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="./assets/batch.js?v=30"></script>
+  <script type="module" src="./assets/batch.js?v=31"></script>
 </body>
 </html>

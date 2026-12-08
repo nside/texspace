@@ -2,7 +2,7 @@
 """
 Benchmark relational & coordinate-anchored `nearby` search across:
   1. SQLite (`texspace nearby --db data/global`)
-  2. Serverless TXG v3 (`texspace txg --txg data/txg_planet_v3 --mode nearby`)
+  2. Serverless TXG v4 (`texspace txg --txg data/txg_planet_v4 --mode nearby`)
   3. Private TXGO overlay fusion (`texspace pack-overlay` + `texspace txg --mode nearby --overlays ...`)
 
 Ground truth for planet nearby recall is computed directly from strictly independent
@@ -808,7 +808,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Benchmark relational & coordinate nearby search on SQLite, TXG v2, and competitors")
     ap.add_argument("--bin", type=Path, default=Path("./target/release/texspace"))
     ap.add_argument("--sqlite-db", type=Path, default=Path("data/global"))
-    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v3"))
+    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v4"))
     ap.add_argument("--addr-raw-dir", type=Path, default=Path("eval/cache/third_party_raw"))
     ap.add_argument("--extra-raw-dir", type=Path, default=Path("eval/cache/third_party_non_address_raw"))
     ap.add_argument("--competitors", type=str, default="", help="Comma-separated external engines: arcgis,pelias,photon,mapbox")

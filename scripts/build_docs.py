@@ -36,8 +36,8 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "13"
 CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "5"
-SEARCH_INDEX_VER = "3"
+JS_DOCS_VER = "6"
+SEARCH_INDEX_VER = "4"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -100,7 +100,7 @@ MANIFEST: List[PageSpec] = [
         "Internals",
         "TXG Binary Specification",
         title_override="TXG Binary Format Specification",
-        description_override="Byte-level wire specification for immutable Hilbert-clustered TXG v2 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range.",
+        description_override="Byte-level wire specification for immutable Hilbert-clustered TXG v4 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range.",
         eyebrow_override="Internals · Binary Specification",
     ),
 ]
@@ -339,7 +339,7 @@ def render_sandbox(kind: str) -> str:
     <div class="sb-title">Try It Live: Private Locations + Natural-Language Nearby Search</div>
     <span class="sb-badge">LIVE IN BROWSER &middot; 0 SERVERS</span>
   </div>
-  <p class="sb-desc">Three demo Acme locations (a San Francisco warehouse, a Palo Alto EV superhub, and a London flagship store) are mounted in browser memory alongside 450M global public places.</p>
+  <p class="sb-desc">Three demo Acme locations (a San Francisco warehouse, a Palo Alto EV superhub, and a London flagship store) are mounted in browser memory alongside 529.8M global public rooftops and places.</p>
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-nb="warehouses within 2km of 4865 Mission St, San Francisco, CA 94112">Warehouses near 4865 Mission St</button>
     <button type="button" class="sb-chip" data-sb-nb="chargers within 3km of 2750 Middlefield Rd, Palo Alto, CA">EV chargers near Palo Alto</button>
@@ -1206,17 +1206,17 @@ def write_docs_llms_txt() -> None:
     lines = [
         "# texspace — Serverless Planet-Scale Geocoding (Docs & SDK Directory)",
         "",
-        "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 450M+ global rooftops in 9.2 GB of static files.",
+        "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 17.9 GB of static TXG v4 files.",
         "> Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.",
         "",
         "## Quick Install & Serverless Entrypoints",
         "- `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)",
-        "  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v3')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`",
+        "  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v4')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`",
         "  - `texspace/element`: `<texspace-address-input verify>` drop-in checkout Web Component (auto-fills sibling `<form>` inputs)",
         "  - `texspace/react`: `<TexspaceAddressInput />` & `useTexspace()` (SSR-safe)",
         "  - `texspace/maplibre`: `TexspaceControl` drop-in MapLibre GL JS search & click-to-reverse control",
         "- `cargo install texspace`: CLI (`txg`, `pack-layer`, `pack-overlay`, `pull`, `update`, `batch`, `serve`, `mcp`)",
-        "- Public static planet CDN: `https://shards.texspace.dev/txg/v3` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)",
+        "- Public static planet CDN: `https://shards.texspace.dev/txg/v4` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)",
         "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
         "",
         "## Live Working Prototypes (Zero Servers)",

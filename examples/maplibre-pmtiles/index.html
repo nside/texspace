@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace + MapLibre GL — 100% Serverless Planet-Scale Geocoding</title>
-  <meta name="description" content="Live serverless planet-scale geocoder hosted on GitHub Pages. Queries 450M global rooftops directly from 8.8 GB of static TXG v2 files via HTTP 206 Range requests — zero servers, zero API keys." />
+  <meta name="description" content="Live serverless planet-scale geocoder hosted on GitHub Pages. Queries 529.8M global rooftops directly from 17.9 GB of static TXG v4 files via HTTP 206 Range requests — zero servers, zero API keys." />
   <link rel="preconnect" href="https://shards.texspace.dev" crossorigin />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <style>
@@ -141,7 +141,7 @@
 
   <div class="hud">
     <div>
-      <div id="status">0 backend servers · 0 API keys · 450M rooftops (static TXG v3)</div>
+      <div id="status">0 backend servers · 0 API keys · 529.8M rooftops (static TXG v4)</div>
       <div class="hud-sub" id="sub">Addresses, ZIPs, regions (boundaries), IATA (YUL), lat,lng, DMS, s2:, h3:, z/x/y, WKT · Click anywhere to reverse</div>
     </div>
     <div class="hud-links">
@@ -153,7 +153,7 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module">
-    import { TexspaceControl } from "https://texspace.dev/sdk/maplibre.js?v=0.8.0";
+    import { TexspaceControl } from "https://texspace.dev/sdk/maplibre.js?v=0.9.0";
 
     const map = new maplibregl.Map({
       container: "map",
@@ -237,7 +237,7 @@
       if (open) updateInspector(lastPoint.lat, lastPoint.lon);
     });
 
-    const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v3", {
+    const ctrl = new TexspaceControl("https://shards.texspace.dev/txg/v4", {
       maplibre: maplibregl,
       placeholder: "Address, ZIP, region, YUL, lat,lng, s2:, h3:, z/x/y...",
       flyTo: true,

@@ -149,21 +149,59 @@ pub fn tokenize(input: &str) -> Vec<String> {
         return tokenize_multilingual_cjk(input);
     }
 
-    // Pre-NFKC cleanup for international house-number markers (`n°415`, `nº 12`, `№15`) before
-    // NFKC/deunicode turns `°` into `"deg"` (`"n°415"` -> `"ndeg415"`) or glues `º` (`"no415"`).
+    // Pre-NFKC cleanup for international house-number markers (`n°415`, `nº 12`, `№15`) and
+    // Spanish `"Pº"` / `"P.º"` (`Paseo`) before NFKC/deunicode turns `°` into `"deg"` or glues `º`.
     let pre_nfkc: std::borrow::Cow<'_, str> =
         if input.contains('°') || input.contains('º') || input.contains('№') {
-            let mut s = String::with_capacity(input.len() + 8);
+            let mut s = String::with_capacity(input.len() + 12);
             let mut chars = input.chars().peekable();
+            let mut prev_alnum = false;
             while let Some(c) = chars.next() {
-                if matches!(c, 'n' | 'N') && matches!(chars.peek(), Some('°' | 'º')) {
-                    chars.next();
-                    s.push_str(" no ");
+                if !prev_alnum && matches!(c, 'n' | 'N') && matches!(chars.peek(), Some('°' | 'º' | '.')) {
+                    let mut clone = chars.clone();
+                    let is_dot_ord = matches!(clone.next(), Some('.'))
+                        && matches!(clone.peek(), Some('°' | 'º'));
+                    if is_dot_ord {
+                        chars.next();
+                        chars.next();
+                        s.push_str(" no ");
+                        prev_alnum = false;
+                    } else if matches!(chars.peek(), Some('°' | 'º')) {
+                        chars.next();
+                        s.push_str(" no ");
+                        prev_alnum = false;
+                    } else {
+                        prev_alnum = c.is_alphanumeric();
+                        s.push(c);
+                    }
+                } else if !prev_alnum
+                    && matches!(c, 'p' | 'P')
+                    && matches!(chars.peek(), Some('°' | 'º' | '.'))
+                {
+                    let mut clone = chars.clone();
+                    let is_dot_ord = matches!(clone.next(), Some('.'))
+                        && matches!(clone.peek(), Some('°' | 'º'));
+                    if is_dot_ord {
+                        chars.next();
+                        chars.next();
+                        s.push_str(" paseo ");
+                        prev_alnum = false;
+                    } else if matches!(chars.peek(), Some('°' | 'º')) {
+                        chars.next();
+                        s.push_str(" paseo ");
+                        prev_alnum = false;
+                    } else {
+                        prev_alnum = c.is_alphanumeric();
+                        s.push(c);
+                    }
                 } else if c == '№' {
                     s.push_str(" no ");
+                    prev_alnum = false;
                 } else if matches!(c, '°' | 'º') {
                     s.push(' ');
+                    prev_alnum = false;
                 } else {
+                    prev_alnum = c.is_alphanumeric();
                     s.push(c);
                 }
             }
@@ -212,7 +250,14 @@ pub fn tokenize(input: &str) -> Vec<String> {
                     .iter()
                     .find(|c| !c.is_ascii_whitespace())
                     .is_some_and(|c| c.is_ascii_alphanumeric());
+                // Only convert `#<val>` into an explicit `unit` marker when a preceding house
+                // number (digit token) already appeared — preserving Latin American / Spanish /
+                // Indian primary house numbers like `"Av. Reforma #250"` or `"#42 MG Road"`.
+                let has_prior_digit = tokens
+                    .iter()
+                    .any(|t| t.bytes().any(|b| b.is_ascii_digit()));
                 if next_alnum
+                    && has_prior_digit
                     && !tokens
                         .last()
                         .is_some_and(|t| matches!(t.as_str(), "hwy" | "rt" | "route" | "sr" | "unit"))
@@ -234,13 +279,16 @@ pub fn tokenize(input: &str) -> Vec<String> {
 /// - Strips Spanish/Portuguese `"s/n"` / `"S/N"` ("sin número", no house number) so `/` doesn't
 ///   split it into `["s", "n"]` (false South + North directionals).
 /// - Expands Spanish/Catalan `"c/"` (`"c/Homer 47"` -> `"calle Homer 47"`).
+/// - Rewrites European `"n. 20"` / `"n.20"` house-number markers (`"Via Garibaldi n. 20"`) to
+///   `"no 20"` when preceded by a street name and NOT followed by an ordinal (`20th`) or English
+///   street suffix (`N. 20th St`, `123 N. 20 Ave`), preventing `"n."` from acting as North directional.
 fn preprocess_web_shorthand(ascii: &str) -> String {
-    if !ascii.contains('/') {
+    if !ascii.contains('/') && !ascii.contains('.') && !ascii.contains('-') {
         return ascii.to_string();
     }
     let bytes = ascii.as_bytes();
     let n = bytes.len();
-    let mut out = String::with_capacity(n + 8);
+    let mut out = String::with_capacity(n + 12);
     let mut i = 0usize;
     while i < n {
         let at_word_start = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
@@ -258,6 +306,179 @@ fn preprocess_web_shorthand(ascii: &str) -> String {
             if b0 == b'c' && (b2.is_ascii_alphabetic() || b2 == b' ') {
                 out.push_str("calle ");
                 i += 2;
+                continue;
+            }
+        }
+        // European `"n. 20"` / `"n.20"` after a street word (never `"123 N. 20th St"` or `"N. 5 Ave"`).
+        if at_word_start
+            && i + 2 < n
+            && bytes[i].eq_ignore_ascii_case(&b'n')
+            && bytes[i + 1] == b'.'
+        {
+            // Require a preceding alphabetic word and NOT a preceding digit token (`"123 N."`).
+            let prev_trim = ascii[..i].trim_end();
+            let prev_ok = prev_trim
+                .as_bytes()
+                .last()
+                .is_some_and(|b| b.is_ascii_alphabetic());
+            let mut j = i + 2;
+            while j < n && bytes[j] == b' ' {
+                j += 1;
+            }
+            let d_start = j;
+            while j < n && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let d_len = j - d_start;
+            let not_ordinal = !(j + 1 < n
+                && matches!(
+                    (
+                        bytes[j].to_ascii_lowercase(),
+                        bytes[j + 1].to_ascii_lowercase()
+                    ),
+                    (b's', b't') | (b'n', b'd') | (b'r', b'd') | (b't', b'h')
+                ));
+            let next_word: String = ascii[j..]
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            let followed_by_us_suffix = matches!(
+                next_word.as_str(),
+                "st" | "street" | "ave" | "avenue" | "rd" | "road" | "blvd" | "dr" | "drive"
+                    | "ln" | "lane" | "pl" | "place" | "ct" | "way" | "pkwy"
+            );
+            if prev_ok && (1..=5).contains(&d_len) && not_ordinal && !followed_by_us_suffix {
+                out.push_str("no ");
+                i += 2;
+                continue;
+            }
+        }
+        // European UPU/ISO country-prefixed postcodes (`D-10115`, `CH-8001`, `DE-10115`,
+        // `A-1010`, `AT-1010`, `F-75001`, `FR-75001`, `B-1000`, `BE-1000`, `I-00100`, `IT-00100`,
+        // `E-28001`, `ES-28001`, `L-1234`, `NL-1012`, `SE-111 22`, `NO-0150`, `DK-1000`,
+        // `FI-00100`, `PL-00-001`, `CZ-11000`, `SK-81101`, `HU-1051`, `PT-1100-148`, ...) ->
+        // bare postcode without stray letter token (which would otherwise look like directional
+        // `"se"`/`"s"`/`"n"`, house-number prefix `"no"`, or `"place"` `"pl"`!).
+        if at_word_start {
+            let mut strip_pfx_len = 0usize;
+            if i + 6 <= n
+                && matches!(
+                    bytes[i].to_ascii_lowercase(),
+                    b'd' | b'a' | b'f' | b'b' | b'i' | b'e' | b'l' | b'h' | b's' | b'n' | b'p'
+                )
+                && bytes[i + 1] == b'-'
+            {
+                strip_pfx_len = 2;
+            } else if i + 7 <= n
+                && bytes[i].is_ascii_alphabetic()
+                && bytes[i + 1].is_ascii_alphabetic()
+                && bytes[i + 2] == b'-'
+            {
+                let pfx = [
+                    bytes[i].to_ascii_lowercase(),
+                    bytes[i + 1].to_ascii_lowercase(),
+                ];
+                if matches!(
+                    &pfx,
+                    b"ch" | b"de" | b"at" | b"fr" | b"it" | b"es" | b"be" | b"nl" | b"lu"
+                        | b"dk" | b"se" | b"no" | b"fi" | b"pl" | b"cz" | b"sk" | b"hu" | b"ro"
+                        | b"bg" | b"hr" | b"si" | b"lt" | b"lv" | b"ee" | b"pt" | b"gr" | b"cy"
+                        | b"rs" | b"ua" | b"li"
+                ) {
+                    strip_pfx_len = 3;
+                }
+            }
+            if strip_pfx_len > 0 {
+                let p0 = i + strip_pfx_len;
+                let mut j = p0;
+                while j < n && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                let d1 = j - p0;
+                let mut valid_pc = (4..=6).contains(&d1)
+                    && (j == n || !bytes[j].is_ascii_alphanumeric());
+                // Also allow split postal formats: `PL-00-001` (2+3), `PT-1100-148` (4+3),
+                // `SE-111 22` / `CZ-110 00` / `SK-811 01` (3+2).
+                if !valid_pc
+                    && j + 1 < n
+                    && (bytes[j] == b'-' || bytes[j] == b' ')
+                    && matches!(d1, 2..=4)
+                {
+                    let p1 = j + 1;
+                    let mut k = p1;
+                    while k < n && bytes[k].is_ascii_digit() {
+                        k += 1;
+                    }
+                    let d2 = k - p1;
+                    let at_end2 = k == n || !bytes[k].is_ascii_alphanumeric();
+                    if at_end2 && matches!((d1, d2), (2, 3) | (3, 2) | (4, 3)) {
+                        valid_pc = true;
+                    }
+                }
+                if valid_pc {
+                    i += strip_pfx_len;
+                    continue;
+                }
+            }
+        }
+        // Transliterated Russian/Slavic hyphenated street prefixes (`pr-t`/`pr-kt` -> `prospekt`,
+        // `b-r` -> `bulvar`).
+        if at_word_start && i + 3 <= n {
+            let rest_lo: String = ascii[i..n.min(i + 6)]
+                .chars()
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            if rest_lo.starts_with("pr-kt")
+                && (i + 5 == n || !bytes[i + 5].is_ascii_alphanumeric())
+            {
+                out.push_str("prospekt");
+                i += 5;
+                continue;
+            }
+            if rest_lo.starts_with("pr-t")
+                && (i + 4 == n || !bytes[i + 4].is_ascii_alphanumeric())
+            {
+                out.push_str("prospekt");
+                i += 4;
+                continue;
+            }
+            if rest_lo.starts_with("b-r")
+                && (i + 3 == n || !bytes[i + 3].is_ascii_alphanumeric())
+            {
+                out.push_str("bulvar");
+                i += 3;
+                continue;
+            }
+            // Italian dotted street-prefix shorthands (`p.za`/`p.zza` -> `plz`, `v.le` -> `viale`,
+            // `c.so` -> `corso`, `l.go` -> `largo`) mapped onto existing indexed canonical tokens.
+            let it_rep: Option<(&str, usize)> = if rest_lo.starts_with("p.zza")
+                && (i + 5 == n || !bytes[i + 5].is_ascii_alphanumeric())
+            {
+                Some(("plz", 5))
+            } else if rest_lo.starts_with("p.za")
+                && (i + 4 == n || !bytes[i + 4].is_ascii_alphanumeric())
+            {
+                Some(("plz", 4))
+            } else if rest_lo.starts_with("v.le")
+                && (i + 4 == n || !bytes[i + 4].is_ascii_alphanumeric())
+            {
+                Some(("viale", 4))
+            } else if rest_lo.starts_with("c.so")
+                && (i + 4 == n || !bytes[i + 4].is_ascii_alphanumeric())
+            {
+                Some(("corso", 4))
+            } else if rest_lo.starts_with("l.go")
+                && (i + 4 == n || !bytes[i + 4].is_ascii_alphanumeric())
+            {
+                Some(("largo", 4))
+            } else {
+                None
+            };
+            if let Some((rep, adv)) = it_rep {
+                out.push_str(rep);
+                i += adv;
                 continue;
             }
         }
@@ -290,6 +511,64 @@ fn canonicalize_web_address_tokens(tokens: &mut Vec<String>) {
     while i < tokens.len() {
         let cur = tokens[i].as_str();
         let next = tokens.get(i + 1).map(String::as_str);
+        // Italian period-split street prefixes (`P.zza`/`P.za` -> `plz`, `V.le` -> `viale`,
+        // `C.so` -> `corso`, `L.go` -> `largo`) and unambiguous ES/CA/FR street abbreviations.
+        if matches!(
+            (cur, next),
+            ("p", Some("zza" | "za"))
+                | ("v", Some("le"))
+                | ("c", Some("so"))
+                | ("l", Some("go"))
+        ) {
+            let rep = match cur {
+                "p" => "plz",
+                "v" => "viale",
+                "c" => "corso",
+                _ => "largo",
+            };
+            out.push(rep.to_string());
+            i += 2;
+            continue;
+        }
+        if let Some(exp) = match cur {
+            "ctra" => Some("carretera"),
+            "avgda" => Some("avinguda"),
+            "rbla" => Some("rambla"),
+            "fbg" => Some("faubourg"),
+            "pso" => Some("paseo"),
+            "leof" => Some("leoforos"),
+            "vul" => Some("vulytsya"),
+            "imp" if next.is_some_and(|n| n.bytes().any(|b| b.is_ascii_alphabetic())) => {
+                Some("impasse")
+            }
+            "crs" if next.is_some_and(|n| n.bytes().any(|b| b.is_ascii_alphabetic())) => {
+                Some("cours")
+            }
+            "ch" if matches!(
+                next,
+                Some("de" | "du" | "des" | "d" | "la" | "l" | "saint" | "st")
+            ) =>
+            {
+                Some("chemin")
+            }
+            "all" if matches!(next, Some("de" | "du" | "des" | "d" | "la" | "l")) => {
+                Some("allee")
+            }
+            _ => None,
+        } {
+            out.push(exp.to_string());
+            i += 1;
+            continue;
+        }
+        // Strip Greek postal-code prefix `"tk"` (`Τ.Κ. 115 26` / `ΤΚ 54624`) immediately before digits.
+        if cur == "tk"
+            && next.is_some_and(|n| {
+                (n.len() == 5 || n.len() == 3) && n.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            i += 1;
+            continue;
+        }
         if matches!(
             (cur, next),
             ("estados", Some("unidos"))
@@ -810,7 +1089,8 @@ pub fn decompound_street_variants(norm: &str) -> Vec<String> {
 pub fn is_international_postal_token(tok: &str) -> bool {
     let b = tok.as_bytes();
     let n = b.len();
-    if n == 5 && b.iter().all(|c| c.is_ascii_digit()) {
+    // 5-8 digit numeric postcodes (US/EU/MX/TR 5-digit, IN/RU/CN/SG/RO 6-digit, JP/PT/IL 7-digit, BR 8-digit).
+    if (5..=8).contains(&n) && b.iter().all(|c| c.is_ascii_digit()) {
         return true;
     }
     // UK outward codes: A9, A99, A9A, AA9, AA99, AA9A (e.g. "sw1a", "ec1a", "w1a", "e1", "m1")
@@ -865,7 +1145,7 @@ pub fn canonicalize_token(tok: &str) -> &str {
         "street" | "saint" => "st",
         "strasse" | "strase" => "str",
         "avenue" | "av" | "avenida" | "avda" | "avd" => "ave",
-        "boulevard" | "boul" | "boulv" | "bd" => "blvd",
+        "boulevard" | "boul" | "boulv" | "bd" | "bvd" => "blvd",
         "drive" | "drv" => "dr",
         "road" => "rd",
         "lane" => "ln",
@@ -883,7 +1163,7 @@ pub fn canonicalize_token(tok: &str) -> &str {
         "alley" | "aly" => "aly",
         "cres" => "crescent",
         "imp" => "impasse",
-        "plaza" | "plz" | "piazza" | "pza" => "plz",
+        "plaza" | "plz" | "piazza" | "pza" | "pzza" => "plz",
         "viale" | "vle" => "viale",
         "corso" | "cso" => "corso",
         "calle" | "cl" => "calle",
@@ -982,12 +1262,28 @@ pub fn is_bare_street_affix(tok: &str) -> bool {
             | "rodovia"
             | "ul"
             | "ulitsa"
+            | "vul"
+            | "vulitsia"
+            | "vulytsia"
+            | "vulytsya"
             | "prospekt"
             | "pereulok"
+            | "per"
             | "shosse"
+            | "bul"
             | "bulvar"
+            | "nab"
             | "naberezhnaya"
             | "ploschad"
+            | "ploshchad"
+            | "proezd"
+            | "alleya"
+            | "tupik"
+            | "odos"
+            | "leof"
+            | "leoforos"
+            | "plateia"
+            | "parodos"
             | "ulica"
             | "aleja"
             | "jalan"
@@ -1325,6 +1621,39 @@ pub fn expand_autocomplete_prefix_variants(norm_prefix: &str) -> Vec<String> {
     out.push(norm_prefix.to_string());
 
     let toks: Vec<&str> = norm_prefix.split_whitespace().collect();
+    if toks.len() == 1 && toks[0].len() >= 2 {
+        // Incomplete leading compass directionals (`"we"`/`"wes"` -> `"w "`, `"ea"`/`"eas"` ->
+        // `"e "`, `"no"`/`"nor"` -> `"n "`, `"so"`/`"sou"` -> `"s "`) and Romance/European
+        // street-type prefixes whose canonical form in `ATTR` is shorter/abbreviated!
+        const LEADING_PREFIX_TO_CANON: &[(&str, &str, usize)] = &[
+            ("north", "n ", 2),
+            ("south", "s ", 2),
+            ("east", "e ", 2),
+            ("west", "w ", 2),
+            ("saint", "st ", 3),
+            ("mount", "mt ", 3),
+            ("avenida", "ave ", 3),
+            ("avenue", "ave ", 3),
+            ("boulevard", "blvd ", 3),
+            ("plaza", "plz ", 3),
+            ("piazza", "plz ", 3),
+            ("strasse", "str ", 3),
+            ("viale", "vle ", 3),
+            ("calle", "calle ", 3),
+            ("paseo", "paseo ", 3),
+            ("carrer", "carrer ", 3),
+            ("travessa", "travessa ", 3),
+        ];
+        let t0 = toks[0];
+        for &(full, canon, min_len) in LEADING_PREFIX_TO_CANON {
+            if t0.len() >= min_len && full.starts_with(t0) && !canon.starts_with(t0) {
+                let cand = canon.to_string();
+                if !out.contains(&cand) {
+                    out.push(cand);
+                }
+            }
+        }
+    }
     if toks.len() >= 2 {
         let last = toks[toks.len() - 1];
         if last.len() >= 2 && toks[0].len() >= 2 {
@@ -1454,10 +1783,15 @@ pub fn enumerate_subsequences(tokens: &[String], max_span: usize) -> Vec<Subsequ
             }
             // Trim leading/trailing stopwords from multi-token subsequences to avoid redundant spans
             // like `"near market st"` when `"market st"` already exists, while preserving UK/English
-            // `"The ..."` street/place names (`"the lanes"`, `"the mall"`, `"the close"`, `"the green"`).
-            let leading_sw_blocked =
-                is_stopword(&slice[0]) && !(slice[0] == "the" && slice.len() <= 3);
-            if slice.len() > 1 && (leading_sw_blocked || is_stopword(&slice[slice.len() - 1])) {
+            // `"The ..."` street/place names (`"the lanes"`, `"the mall"`, `"the close"`, `"the green"`),
+            // French/English `"Place ..."` (`"place de la concorde"`, `"st james place"`), and
+            // famous `"... Building"` landmarks (`"empire state building"`, `"san francisco ferry building"`).
+            let leading_sw_blocked = is_stopword(&slice[0])
+                && !(slice[0] == "the" && slice.len() <= 3)
+                && slice[0] != "place";
+            let trailing_sw_blocked = is_stopword(&slice[slice.len() - 1])
+                && !matches!(slice[slice.len() - 1].as_str(), "building" | "place");
+            if slice.len() > 1 && (leading_sw_blocked || trailing_sw_blocked) {
                 continue;
             }
             let text = slice.join(" ");
@@ -1642,6 +1976,9 @@ mod tests {
         // International postal patterns
         assert!(is_international_postal_token("94112"));
         assert!(is_international_postal_token("10115"));
+        assert!(is_international_postal_token("110001"));
+        assert!(is_international_postal_token("1000001"));
+        assert!(is_international_postal_token("01310200"));
         assert!(is_international_postal_token("sw1a"));
         assert!(is_international_postal_token("sw1a1aa"));
         assert!(is_international_postal_token("m5v"));
@@ -1671,6 +2008,29 @@ mod tests {
             tokenize("12–16 Via Neri di Bicci\n00188 Rome Latium Region\nItaly"),
             vec!["12", "16", "via", "neri", "di", "bicci", "00188", "rome", "latium", "region", "italy"]
         );
+        // European UPU/ISO 1- and 2-letter hyphenated postal prefixes must strip cleanly without
+        // colliding with directionals (`se`, `s`, `n`), `"no"`, or `"pl"`, while preserving US highways.
+        assert_eq!(
+            tokenize("Bahnhofstrasse 1, CH-8001 Zürich"),
+            vec!["bahnhofstrasse", "1", "8001", "zurich"]
+        );
+        assert_eq!(
+            tokenize("ul. Marszałkowska 10, PL-00-001 Warszawa"),
+            vec!["ul", "marszalkowska", "10", "00", "001", "warszawa"]
+        );
+        assert_eq!(
+            tokenize("Kungsgatan 5, SE-111 22 Stockholm"),
+            vec!["kungsgatan", "5", "111", "22", "stockholm"]
+        );
+        assert_eq!(
+            tokenize("Karl Johans gate 1, NO-0150 Oslo"),
+            vec!["karl", "johans", "gate", "1", "0150", "oslo"]
+        );
+        assert_eq!(
+            tokenize("Damrak 1, NL-1012 LG Amsterdam"),
+            vec!["damrak", "1", "1012", "lg", "amsterdam"]
+        );
+        assert_eq!(tokenize("CA-101 Highway"), vec!["ca", "101", "hwy"]);
     }
 
     #[test]
@@ -1758,5 +2118,18 @@ mod tests {
             tokenize("Rynek 16 Tarnów 33-100 PL"),
             vec!["rynek", "16", "tarnow", "33", "100", "pl"]
         );
+    }
+
+    #[test]
+    fn international_dotted_ordinals_and_trailing_house_ranges_parse() {
+        assert_eq!(
+            tokenize("P.º de la Castellana, N.º 100, Madrid"),
+            vec!["paseo", "de", "la", "castellana", "no", "100", "madrid"]
+        );
+        let it_toks = tokenize("Via Roma n. 12, Milano");
+        assert!(crate::query_parse::is_house_number_adjacent(&it_toks, 3, 0, 2));
+        let range_toks = tokenize("Calle Mayor 12-14, Madrid");
+        assert!(crate::query_parse::is_house_number_adjacent(&range_toks, 2, 0, 2));
+        assert!(crate::query_parse::is_house_number_adjacent(&range_toks, 3, 0, 2));
     }
 }

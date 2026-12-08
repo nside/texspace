@@ -357,7 +357,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Global reverse geocoding & autocomplete benchmark (SQLite vs TXG v2 vs competitors)")
     ap.add_argument("--bin", type=Path, default=Path("./target/release/texspace"))
     ap.add_argument("--sqlite-db", type=Path, default=Path("data/global"))
-    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v3"))
+    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v4"))
     ap.add_argument("--addr-holdout", type=Path, default=Path("eval/third_party_global_holdout.json"))
     ap.add_argument("--na-holdout", type=Path, default=Path("eval/third_party_non_address_holdout.json"))
     ap.add_argument("--competitors", type=str, default="", help="Comma-separated external engines: google,mapbox,pelias,arcgis,photon")

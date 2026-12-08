@@ -26,7 +26,16 @@ pub(crate) fn run_batch(
     stats: bool,
 ) -> Result<()> {
     if eval::is_txg_path(&db) {
-        return run_batch_txg(db, input, output, query_col, threads, limit, stats);
+        return run_batch_txg(BatchTxgConfig {
+            db,
+            input,
+            output,
+            query_col,
+            threads,
+            limit,
+            dump_features,
+            stats,
+        });
     }
     let t0 = Instant::now();
     let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
@@ -214,17 +223,31 @@ pub(crate) fn run_batch(
     Ok(())
 }
 
-pub(crate) fn run_batch_txg(
+struct BatchTxgConfig {
     db: PathBuf,
     input: Option<PathBuf>,
     output: Option<PathBuf>,
     query_col: Option<String>,
     threads: usize,
     limit: usize,
+    dump_features: bool,
     stats: bool,
-) -> Result<()> {
-    use texspace_txg::{TxgCache, TxgLocalEngine, TxgQueryOptions};
+}
 
+fn run_batch_txg(cfg: BatchTxgConfig) -> Result<()> {
+    let BatchTxgConfig {
+        db,
+        input,
+        output,
+        query_col,
+        threads,
+        limit,
+        dump_features,
+        stats,
+    } = cfg;
+    use texspace_txg::{TxgCache, TxgLocalEngine, TxgQueryOptions, set_dump_rank_features};
+
+    set_dump_rank_features(dump_features);
     let t0 = Instant::now();
     let engine = TxgLocalEngine::open(&db)?;
     let _ = engine.warm_router();

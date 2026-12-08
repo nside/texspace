@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
   "policy": "Monotonic zero-regression benchmark floors for texspace (.txg v3). Floors may only be tightened via `python3 scripts/eval_scorecard.py --ratchet`, never relaxed.",
-  "baseline_commit": "3e20882",
+  "baseline_commit": "d38d1de",
   "metrics": {
     "third_party_global_top1_pct": {
       "label": "Third-Party Global Addresses Top-1",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.4,
+      "floor": 96.8,
       "report": "third_party_global_holdout_report.md"
     },
     "third_party_global_top3_pct": {
       "label": "Third-Party Global Addresses Top-3",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.8,
+      "floor": 97.7,
       "report": "third_party_global_holdout_report.md"
     },
     "third_party_global_median_m": {
@@ -28,14 +28,14 @@
       "label": "Global Blind Holdout Top-1",
       "direction": "higher",
       "unit": "%",
-      "floor": 97.7,
+      "floor": 99.5,
       "report": "global_blind_holdout_report.md"
     },
     "global_blind_top3_pct": {
       "label": "Global Blind Holdout Top-3",
       "direction": "higher",
       "unit": "%",
-      "floor": 98.4,
+      "floor": 99.8,
       "report": "global_blind_holdout_report.md"
     },
     "global_blind_fpr_pct": {
@@ -56,7 +56,7 @@
       "label": "Global Blind Calibration ECE",
       "direction": "lower",
       "unit": "",
-      "floor": 0.014,
+      "floor": 0.008,
       "report": "global_blind_holdout_report.md"
     },
     "messy_t4_crr_pct": {
@@ -70,182 +70,182 @@
       "label": "MESSY STREETS Table 4 GH1",
       "direction": "higher",
       "unit": "%",
-      "floor": 99.6,
+      "floor": 99.8,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t4_gh4_pct": {
       "label": "MESSY STREETS Table 4 GH4",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.4,
+      "floor": 97.3,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t4_gh6_pct": {
       "label": "MESSY STREETS Table 4 GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 78.5,
+      "floor": 82.8,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_gold_low_gh6_pct": {
       "label": "MESSY STREETS Table 5 Gold Low-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 83.6,
+      "floor": 86.9,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_gold_high_gh6_pct": {
       "label": "MESSY STREETS Table 5 Gold High-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 70.7,
+      "floor": 77.4,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_silver_low_gh6_pct": {
       "label": "MESSY STREETS Table 5 Silver Low-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 83.9,
+      "floor": 86.6,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_silver_high_gh6_pct": {
       "label": "MESSY STREETS Table 5 Silver High-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 72.4,
+      "floor": 75.1,
       "report": "txg_messy_streets_report.md"
     },
     "messy_gold_10k_gh4_pct": {
       "label": "MESSY STREETS Full Gold 10k GH4",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.11,
+      "floor": 97.07,
       "report": "txg_messy_streets_report.md"
     },
     "messy_gold_10k_gh6_pct": {
       "label": "MESSY STREETS Full Gold 10k GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 78.1,
+      "floor": 81.88,
       "report": "txg_messy_streets_report.md"
     },
     "non_address_top1_pct": {
       "label": "Third-Party Non-Address Holdout Top-1",
       "direction": "higher",
       "unit": "%",
-      "floor": 78.7,
+      "floor": 88.4,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_top3_pct": {
       "label": "Third-Party Non-Address Holdout Top-3",
       "direction": "higher",
       "unit": "%",
-      "floor": 83.4,
+      "floor": 90.9,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_fpr_pct": {
       "label": "Non-Address Unmatchable Hallucination FPR",
       "direction": "lower",
       "unit": "%",
-      "floor": 2.5,
+      "floor": 0.0,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_ece": {
       "label": "Non-Address Calibration ECE",
       "direction": "lower",
       "unit": "",
-      "floor": 0.085,
+      "floor": 0.052,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_airport_iata_pct": {
       "label": "Non-Address Slice: na_airport_iata",
       "direction": "higher",
       "unit": "%",
-      "floor": 95.0,
+      "floor": 97.5,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_airport_name_pct": {
       "label": "Non-Address Slice: na_airport_name",
       "direction": "higher",
       "unit": "%",
-      "floor": 87.5,
+      "floor": 92.5,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_civic_pois_pct": {
       "label": "Non-Address Slice: na_civic_pois",
       "direction": "higher",
       "unit": "%",
-      "floor": 72.5,
+      "floor": 88.4,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_commercial_venues_pct": {
       "label": "Non-Address Slice: na_commercial_venues",
       "direction": "higher",
       "unit": "%",
-      "floor": 18.4,
+      "floor": 44.7,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_global_postcodes_pct": {
       "label": "Non-Address Slice: na_global_postcodes",
       "direction": "higher",
       "unit": "%",
-      "floor": 86.0,
+      "floor": 92.0,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_intersections_pct": {
       "label": "Non-Address Slice: na_intersections",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.0,
+      "floor": 100.0,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_neighborhood_admin_pct": {
       "label": "Non-Address Slice: na_neighborhood_admin",
       "direction": "higher",
       "unit": "%",
-      "floor": 93.8,
+      "floor": 100.0,
       "report": "third_party_non_address_holdout_report.md"
     },
     "reverse_le_50m_pct": {
       "label": "Global Reverse Geocoding Top-1 <=50m",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.7,
+      "floor": 98.3,
       "report": "global_reverse_autocomplete_report.md"
     },
     "reverse_le_150m_pct": {
       "label": "Global Reverse Geocoding Top-1 <=150m",
       "direction": "higher",
       "unit": "%",
-      "floor": 99.2,
+      "floor": 100.0,
       "report": "global_reverse_autocomplete_report.md"
     },
     "reverse_median_m": {
       "label": "Global Reverse Geocoding Median Error",
       "direction": "lower",
       "unit": "m",
-      "floor": 3.1,
+      "floor": 2.6,
       "report": "global_reverse_autocomplete_report.md"
     },
     "autocomplete_focused_8c_pct": {
       "label": "Focused Autocomplete 8-char Top-5",
       "direction": "higher",
       "unit": "%",
-      "floor": 93.0,
+      "floor": 96.5,
       "report": "global_reverse_autocomplete_report.md"
     },
     "autocomplete_focused_12c_pct": {
       "label": "Focused Autocomplete 12-char Top-5",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.5,
+      "floor": 98.2,
       "report": "global_reverse_autocomplete_report.md"
     },
     "autocomplete_unfocused_12c_pct": {
       "label": "Unfocused Autocomplete 12-char Top-5",
       "direction": "higher",
       "unit": "%",
-      "floor": 59.6,
+      "floor": 70.2,
       "report": "global_reverse_autocomplete_report.md"
     },
     "nearby_anchor_pass_pct": {
@@ -266,14 +266,14 @@
       "label": "Nearby Search Category Precision",
       "direction": "higher",
       "unit": "%",
-      "floor": 96.7,
+      "floor": 98.9,
       "report": "nearby_report.md"
     },
     "nearby_recall_at_15_pct": {
       "label": "Nearby Search Third-Party Recall@15",
       "direction": "higher",
       "unit": "%",
-      "floor": 58.8,
+      "floor": 62.7,
       "report": "nearby_report.md"
     },
     "nearby_directional_cone_pct": {
@@ -294,7 +294,7 @@
       "label": "Viewport-Focused Local Geocoding Top-1",
       "direction": "higher",
       "unit": "%",
-      "floor": 94.0,
+      "floor": 100.0,
       "report": "local_focus_report.md"
     },
     "local_focus_streets_pct": {
@@ -308,14 +308,14 @@
       "label": "Viewport-Focused Homonyms",
       "direction": "higher",
       "unit": "%",
-      "floor": 93.3,
+      "floor": 100.0,
       "report": "local_focus_report.md"
     },
     "local_focus_chains_pct": {
       "label": "Viewport-Focused Chains",
       "direction": "higher",
       "unit": "%",
-      "floor": 87.5,
+      "floor": 100.0,
       "report": "local_focus_report.md"
     },
     "local_focus_relational_pass_pct": {

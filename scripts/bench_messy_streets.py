@@ -393,7 +393,7 @@ def main() -> None:
     # Sort all rows by GH6 descending
     t4_rows = [
         (
-            "**texspace (TXG v3)**",
+            "**texspace (TXG v4)**",
             "Self-hosted / MIT",
             t4_res["crr"][0],
             t4_res["crr"][1],
@@ -454,7 +454,7 @@ def main() -> None:
                 "| Geocoder | Gold Low-Div CRR | Gold Low-Div GH6 | Gold High-Div CRR | Gold High-Div GH6 | Silver Low-Div CRR | Silver Low-Div GH6 | Silver High-Div CRR | Silver High-Div GH6 |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
                 (
-                    f"| **texspace (TXG v3)** "
+                    f"| **texspace (TXG v4)** "
                     f"| **{fmt_pm(t5_results['gold_low_div']['crr'])}** | **{fmt_pm(t5_results['gold_low_div']['gh6'])}** "
                     f"| **{fmt_pm(t5_results['gold_high_div']['crr'])}** | **{fmt_pm(t5_results['gold_high_div']['gh6'])}** "
                     f"| **{fmt_pm(t5_results['silver_low_div']['crr'])}** | **{fmt_pm(t5_results['silver_low_div']['gh6'])}** "
@@ -502,7 +502,7 @@ def main() -> None:
             "## Reproduction",
             "",
             "```bash",
-            "python3 scripts/bench_messy_streets.py --db data/txg_planet_v3 --threads 0",
+            "python3 scripts/bench_messy_streets.py --db data/txg_planet_v4 --threads 0",
             "```",
             "",
             "## Citation & Data Attribution",

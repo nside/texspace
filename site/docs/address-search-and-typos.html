@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -93,7 +93,7 @@
 <h2 id="verifying-deliverability-geoverify">Verifying Deliverability (<code>geo.verify()</code>)<a class="heading-anchor" href="#verifying-deliverability-geoverify" aria-label="Link to Verifying Deliverability (geo.verify())">#</a></h2>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { Texspace } from &quot;texspace&quot;;
 
-const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v3&quot;);
+const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;);
 
 const ver = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Oakland&quot;);
 console.log({
@@ -188,6 +188,6 @@ console.log(res.results[0].field_matches, res.results[0].field_conflicts);</code
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

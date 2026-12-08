@@ -1,4 +1,4 @@
-//! CLI helpers for packing and querying TXG v2 HTTP-Range archives (`router.txg` + `shards/*.txg`).
+//! CLI helpers for packing and querying TXG v4 HTTP-Range archives (`router.txg` + `shards/*.txg`).
 
 use std::path::Path;
 use std::process::Command;
@@ -83,9 +83,8 @@ fn parse_txg_codec(s: &str) -> Result<Compression> {
 
 fn parse_txg_format(s: &str) -> Result<u8> {
     match s.trim().to_ascii_lowercase().as_str() {
-        "v2" | "2" => Ok(2),
-        "v3" | "3" => Ok(3),
-        other => bail!("unsupported TXG format '{other}' (expected v2|v3)"),
+        "v4" | "4" => Ok(4),
+        other => bail!("unsupported TXG format '{other}' (expected v4)"),
     }
 }
 
@@ -110,7 +109,7 @@ pub fn run_pack_txg(
         let t0 = Instant::now();
         let r = repack_router_txg(from, out, filter.as_deref(), jobs)?;
         println!(
-            "Repacked router.txg into {} in {:.2}s ({:.2} MB | root={:.1} KB | attrs={} ({} blks) | admins={} ({} blks))",
+            "Repacked router.txg into {} in {:.2}s ({:.2} MB | root={:.1} KB | attrs={} ({} blks) | admins={} ({} blks) | hot={} blks | trigrams={} blks)",
             out.display(),
             t0.elapsed().as_secs_f64(),
             r.file_bytes as f64 / 1e6,
@@ -119,6 +118,8 @@ pub fn run_pack_txg(
             r.attr_blocks,
             r.total_admins,
             r.admin_blocks,
+            r.hot_place_blocks,
+            r.trigram_blocks,
         );
         if let Some((bytes, sha)) = sync_manifest_router(out)? {
             println!("Updated {}/manifest.json router ({bytes} bytes, sha256={sha})", out.display());
@@ -144,7 +145,7 @@ pub fn run_pack_txg(
     );
     if let Some(ref r) = report.router {
         println!(
-            "  router.txg : {:7.2} MB | root={:.1} KB ({:.1} KB raw) | attrs={} ({} blks) | admins={} ({} blks)",
+            "  router.txg : {:7.2} MB | root={:.1} KB ({:.1} KB raw) | attrs={} ({} blks) | admins={} ({} blks) | hot={} blks | trigrams={} blks",
             r.file_bytes as f64 / 1e6,
             r.root_comp_bytes as f64 / 1024.0,
             r.root_raw_bytes as f64 / 1024.0,
@@ -152,6 +153,8 @@ pub fn run_pack_txg(
             r.attr_blocks,
             r.total_admins,
             r.admin_blocks,
+            r.hot_place_blocks,
+            r.trigram_blocks,
         );
     }
     for s in &report.shards {

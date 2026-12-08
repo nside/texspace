@@ -530,7 +530,7 @@ pub async fn run_server(
 }
 
 // ---------------------------------------------------------------------------
-// Zero-SQLite `mmap` TXG v2/v3 HTTP Server (`texspace serve --db <txg_dir>`)
+// Zero-SQLite `mmap` TXG v4 HTTP Server (`texspace serve --db <txg_dir>`)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
@@ -2797,7 +2797,7 @@ mod tests {
             "sf.txg",
             0,
             texspace_index::TxgPackOptions {
-                format_version: 3,
+                format_version: 4,
                 compression: texspace_txg::Compression::Lz4,
             },
         )
@@ -2818,7 +2818,7 @@ mod tests {
         let Json(health) = txg_health(State(st.clone())).await;
         assert_eq!(health["status"], "ok");
         assert_eq!(health["backend"], "txg_mmap");
-        assert_eq!(health["txg_version"], 3);
+        assert_eq!(health["txg_version"], 4);
         assert!(health["version"].as_str().is_some_and(|v| !v.is_empty()));
 
         // Default /v1/search must return Pelias GeoJSON FeatureCollection

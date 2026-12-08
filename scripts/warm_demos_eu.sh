@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Keep Cloudflare EU edge PoP (HEL) + Upper Tier + local Hetzner API SQLite page cache warm
-# for EVERY serverless TXG v2 demo, prototype (/checkout, /locator, /enrich, /batch, /agents, /offline, /docs),
+# for EVERY serverless TXG v4 demo, prototype (/checkout, /locator, /enrich, /batch, /agents, /offline, /docs),
 # and hosted API workbench route.
 # Runs via systemd timer (`texspace-warm-demos.timer`) every 15 minutes on Hetzner.
 
 set -euo pipefail
 
 BIN="${TEXSPACE_BIN:-/usr/local/bin/texspace}"
-TXG_URL="${TXG_URL:-https://shards.texspace.dev/txg/v3}"
+TXG_URL="${TXG_URL:-https://shards.texspace.dev/txg/v4}"
 API_URL="${API_URL:-http://127.0.0.1:4000}"
 SITE_URL="${SITE_URL:-https://texspace.dev}"
 
 log() { echo "[$(date -u +'%Y-%m-%dT%H:%M:%SZ')] $*"; }
 
-log "Warming TXG v3 demo examples against ${TXG_URL}..."
+log "Warming TXG v4 demo examples against ${TXG_URL}..."
 
 SEARCH_QUERIES=(
   "10 Downing Street, London, SW1A 2AA"
@@ -116,8 +116,8 @@ done
 log "Warming static catalogs & WASM assets..."
 for url in \
   "https://shards.texspace.dev/mobile/latest.json" \
-  "${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=27" \
-  "${SITE_URL}/wasm/texspace_wasm.js?v=27" \
+  "${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=31" \
+  "${SITE_URL}/wasm/texspace_wasm.js?v=31" \
   "${SITE_URL}/wasm/sf_city.txw.zst"; do
   curl -fsS --max-time 15 -H "Accept-Encoding: br, gzip" "$url" >/dev/null || log "WARN: asset warm failed for: $url"
 done
@@ -151,4 +151,4 @@ for p in "${API_PATHS[@]}"; do
   curl -fsS --max-time 15 "${API_URL}${p}" >/dev/null || log "WARN: api warm failed for: $p"
 done
 
-log "Done warming all TXG v3 + API demo examples."
+log "Done warming all TXG v4 + API demo examples."

@@ -1,6 +1,6 @@
 # 100% Serverless Map + Planet Geocoder (`MapLibre GL` + `texspace/maplibre`)
 
-A single static HTML file that gives you a global vector map + **450M-rooftop planet geocoder** (autocomplete, forward search, and click-to-reverse) with **zero API keys and zero backend servers**.
+A single static HTML file that gives you a global vector map + **529.8M-rooftop planet geocoder** (autocomplete, forward search, and click-to-reverse) with **zero API keys and zero backend servers**.
 
 ## 3-Line Integration
 
@@ -20,7 +20,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v3", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v4", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),

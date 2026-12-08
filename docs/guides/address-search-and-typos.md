@@ -27,7 +27,7 @@ Real-world address inputs are messy. Users mistype street names (`4865 Mision St
 ```ts
 import { Texspace } from "texspace";
 
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 
 const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
 console.log({

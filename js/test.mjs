@@ -14,7 +14,7 @@ import {
   resolveGeoipFocus,
 } from "./element.js";
 
-const planetDir = path.resolve("../data/txg_planet_v3");
+const planetDir = path.resolve("../data/txg_planet_v4");
 const sfPack = path.resolve("../site/wasm/sf_city.txw.zst");
 const cliBin = path.resolve("../target/release/texspace");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "texspace_sdk_test_"));
@@ -135,7 +135,7 @@ try {
   assert.equal(typeof ctrl.onAdd, "function");
   assert.equal(typeof ctrl.onRemove, "function");
 
-  // Test across 6 continents against the full 128-shard / 427M-rooftop planet!
+  // Test across 6 continents against the full 128-shard / 529.8M-rooftop planet!
   const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
   assert.equal(ver.verified, true);
   assert.equal(ver.status, "verified_parcel");
@@ -188,7 +188,7 @@ try {
   assert.equal(revSf.results[0].components.locality, "San Francisco");
   console.log("  [OK] SF border  :", revSf.results[0].label, `(${revSf.elapsed_ms} ms, ${revSf.range_stats.rtt_rounds} RTTs)`);
 
-  // TXG v2 precomputed admin + cross-border arterial + focus regression tests
+  // TXG v4 precomputed admin + cross-border arterial + focus regression tests
   const paFocused = await geo.search("2750 middlefield rd", { focus: [37.4419, -122.1430], limit: 2 });
   assert.ok(paFocused.results[0].label.includes("Palo Alto"));
   console.log("  [OK] PA focused :", paFocused.results[0].label, `(${paFocused.elapsed_ms} ms, ${paFocused.range_stats.rtt_rounds} RTTs)`);

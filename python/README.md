@@ -1,9 +1,9 @@
 # texspace
 
-Sub-2ms offline spatial geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookups in Python — backed by a native Rust + S2 + mmap SQLite engine (`libtexspace_ffi`).
+Offline spatial geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookups in Python — backed by a native Rust + S2 + mmap `.txg` v4 engine (`libtexspace_ffi`).
 
-- **427M+ global rooftop & interpolated addresses** across 128 S2 planet shards (`1.1 MB` per city pack to `~75 GB` full planet)
-- **Zero external network calls** once local shards are pulled (`texspace pull us_ca --with-geoip --with-tz`)
+- **529.8M global rooftops & 102.8M entities** across 128 static `.txg` v4 shards (`17.9 GB` full planet Deflate, or a single regional shard)
+- **Zero external network calls** once local shards are present (`data/txg_planet_v4` or mobile packs)
 - **Zero Python runtime dependencies** (uses standard library `ctypes` against the bundled `libtexspace_ffi`)
 
 ## Quickstart
@@ -11,7 +11,7 @@ Sub-2ms offline spatial geocoding, address verification, reverse geocoding, GeoI
 ```python
 from texspace import TexspaceEngine
 
-with TexspaceEngine("/path/to/texspace_shards") as geo:
+with TexspaceEngine("data/txg_planet_v4") as geo:
     res = geo.search("4865 Mission St, San Francisco 94112", limit=3)
     print(res["results"][0])
 

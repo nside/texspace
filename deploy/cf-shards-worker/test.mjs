@@ -25,10 +25,10 @@ function makeMockCache() {
 
 // Mock R2 bucket with both small objects and a virtual 846,275,876-byte `br_se.txg`!
 function makeMockBucket() {
-  const manifestBytes = new TextEncoder().encode('{"prefix":"txg/v3","shards":128}');
+  const manifestBytes = new TextEncoder().encode('{"prefix":"txg/v4","shards":128}');
   const objects = {
-    "txg/v3/manifest.json": { size: manifestBytes.byteLength, contentType: "application/json", data: manifestBytes },
-    "txg/v3/shards/br_se.txg": { size: 846_275_876, contentType: "application/octet-stream", virtual: true },
+    "txg/v4/manifest.json": { size: manifestBytes.byteLength, contentType: "application/json", data: manifestBytes },
+    "txg/v4/shards/br_se.txg": { size: 846_275_876, contentType: "application/octet-stream", virtual: true },
   };
   const calls = [];
   return {
@@ -99,7 +99,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 // 2. OPTIONS CORS preflight (zero R2 calls)
 {
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", { method: "OPTIONS" }),
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", { method: "OPTIONS" }),
     env,
     ctx,
     cache
@@ -113,7 +113,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 // 3. Cold Range request at byte 800,000,000 of an 846 MB shard (br_se.txg!)
 {
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", {
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", {
       headers: { Range: "bytes=800000000-800016383" },
     }),
     env,
@@ -137,7 +137,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 {
   const beforeCalls = bucket.calls.length;
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", {
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", {
       headers: { Range: "bytes=800000000-800016383" },
     }),
     env,
@@ -156,7 +156,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 {
   const beforeCalls = bucket.calls.length;
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg?r=800000000-800016383"),
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg?r=800000000-800016383"),
     env,
     ctx,
     cache
@@ -171,7 +171,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 // 6. EOF-clamped Range request (`clamp_eof` behavior)
 {
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", {
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", {
       headers: { Range: "bytes=846270000-846300000" },
     }),
     env,
@@ -188,7 +188,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 // 7. Out-of-bounds Range -> 416
 {
   const r = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", {
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", {
       headers: { Range: "bytes=900000000-900000100" },
     }),
     env,
@@ -202,7 +202,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
 // 8. HEAD request + manifest.json non-range GET + 404
 {
   const h = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/br_se.txg", { method: "HEAD" }),
+    new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg", { method: "HEAD" }),
     env,
     ctx,
     cache
@@ -212,7 +212,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   assert.equal(h.headers.get("Accept-Ranges"), "bytes");
 
   const m1 = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/manifest.json"),
+    new Request("https://shards.texspace.dev/txg/v4/manifest.json"),
     env,
     ctx,
     cache
@@ -223,7 +223,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   assert.equal((await m1.json()).shards, 128);
 
   const m2 = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/manifest.json"),
+    new Request("https://shards.texspace.dev/txg/v4/manifest.json"),
     env,
     ctx,
     cache
@@ -232,7 +232,7 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   assert.equal(m2.headers.get("X-Txg-Cache"), "HIT");
 
   const nf = await handleRequest(
-    new Request("https://shards.texspace.dev/txg/v3/shards/missing.txg", {
+    new Request("https://shards.texspace.dev/txg/v4/shards/missing.txg", {
       headers: { Range: "bytes=0-1023" },
     }),
     env,

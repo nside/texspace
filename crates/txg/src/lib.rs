@@ -1,4 +1,4 @@
-//! `texspace-txg` — Cloud-native HTTP-Range geocoding archive format (TXG v1).
+//! `texspace-txg` — Cloud-native HTTP-Range geocoding archive format (TXG v4).
 //!
 //! Pure Rust (`wasm32-unknown-unknown` & native, zero C/SQLite dependencies).
 //! See `TXG_SPEC.md` for the full binary specification.
@@ -11,7 +11,7 @@ pub mod mmap;
 pub mod overlay;
 pub mod query;
 pub mod tz;
-pub mod v3;
+pub mod v4;
 pub mod writer;
 
 use std::collections::HashMap;
@@ -22,14 +22,18 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow, bail};
 
 pub use codec::{
-    BlockRef, Compression, HEADER_SIZE, MAGIC_ROUTER, MAGIC_ROUTER_V3, MAGIC_SHARD,
-    MAGIC_SHARD_V3, NO_ADDR_FENCE, NO_ADMIN, hn_sort_key, s2_cell_l30,
+    BlockRef, Compression, HEADER_SIZE, MAGIC_ROUTER, MAGIC_SHARD, NO_ADDR_FENCE, NO_ADMIN,
+    TXG_VERSION, hn_sort_key, s2_cell_l30,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use mmap::{MmapRangeSource, SharedBlockCache, TxgLocalEngine};
-pub use v3::{
-    AdminNameEntry, PoiFence, RgeoAddr, RgeoFence, RgeoStreet, RgeoTile, ShardSet,
-    repack_router_codec, repack_shard_codec,
+pub use v4::{
+    AdminNameEntry, MacroPolyFence, POI_CAT_AIRPORT, POI_CAT_ATTRACTION, POI_CAT_BANK,
+    POI_CAT_CIVIC, POI_CAT_COFFEE, POI_CAT_GROCERY, POI_CAT_HOSPITAL, POI_CAT_HOTEL,
+    POI_CAT_LIBRARY, POI_CAT_MUSEUM, POI_CAT_PARK, POI_CAT_PHARMACY, POI_CAT_RESTAURANT,
+    POI_CAT_SCHOOL, POI_CAT_STADIUM, POI_CAT_TRANSIT, PoiFence, RgeoAddr, RgeoFence, RgeoStreet,
+    RgeoTile, ShardSet, TrigramRow, classify_poi_categories, repack_router_codec,
+    repack_shard_codec,
 };
 pub use format::{
     AttrShardRow, RouterAdminRow, RouterHeader, RouterRoot, ShardCatalogEntry, ShardHeader,
@@ -39,8 +43,9 @@ pub use query::{
     RangeReq, RangeStats, SearchSession, Step, TxgCache, TxgComponents, TxgHit, TxgNearbyHit,
     TxgNearbyRequest, TxgNearbyResponse, TxgPrefetchResponse, TxgQueryOptions, TxgReverseHit,
     TxgReverseResponse, TxgSearchResponse, TxgStructuredHit, TxgStructuredQuery,
-    TxgStructuredResponse, TxgTarget, TxgVerifyResponse, run_sync, search_sync, step_autocomplete,
-    step_nearby, step_prefetch, step_reverse, step_search, step_structured, step_verify,
+    TxgStructuredResponse, TxgTarget, TxgVerifyResponse, run_sync, search_sync,
+    set_dump_rank_features, step_autocomplete, step_nearby, step_prefetch, step_reverse,
+    step_search, step_structured, step_verify,
 };
 pub use overlay::{
     MAGIC_OVERLAY, OverlaySiteInput, OverlayWriteStats, pack_sites_to_overlay_txg,
@@ -57,7 +62,7 @@ pub use layer::{
 };
 pub use writer::{
     RouterWriteStats, ShardInputAddr, ShardInputAttr, ShardInputEntity, ShardWriteStats,
-    write_router_txg, write_router_txg_v3, write_shard_txg, write_shard_txg_v3,
+    write_router_txg, write_shard_txg,
 };
 
 /// Synchronous batch byte-range transport (local disk, in-memory, or native HTTP `Range:`).
@@ -291,7 +296,9 @@ mod tests {
                 lon: sf_lon,
                 postcode: "94112".into(),
                 is_parcel: true,
+                is_range_anchor: false,
                 apn: "6272-015B".into(),
+                to_hn: 4869,
             },
             ShardInputAddr {
                 orig_street_id: 10,
@@ -300,7 +307,9 @@ mod tests {
                 lon: sf_lon + 0.0002,
                 postcode: "94112".into(),
                 is_parcel: false,
+                is_range_anchor: false,
                 apn: String::new(),
+                to_hn: 0,
             },
         ];
 
@@ -386,12 +395,25 @@ mod tests {
         assert_eq!(v.components.unit.as_deref(), Some("Apt 4B"));
         assert!(v.range_stats.rtt_rounds <= 6);
 
-        // 2. Interpolated house number `4870 Mission St, San Francisco 94112` + warm cache!
+        // 1b. Verify TXS4 ranged cadastral parcel (`4865..=4869` odd -> `4867` resolves as parcel!).
+        let rng_hit = run_sync(&mut cache, &source, |c| {
+            step_search(
+                &target,
+                c,
+                "4867 Mission St, San Francisco 94112",
+                &TxgQueryOptions::default(),
+            )
+        })
+        .unwrap();
+        assert_eq!(rng_hit.results[0].match_level, "parcel");
+        assert_eq!(rng_hit.results[0].apn.as_deref(), Some("6272-015B"));
+
+        // 2. Interpolated house number `4873 Mission St, San Francisco 94112` + warm cache!
         let s = run_sync(&mut cache, &source, |c| {
             step_search(
                 &target,
                 c,
-                "4870 Mission St, San Francisco 94112",
+                "4873 Mission St, San Francisco 94112",
                 &TxgQueryOptions::default(),
             )
         })
@@ -676,7 +698,9 @@ mod tests {
                 lon: sf_lon,
                 postcode: "94112".into(),
                 is_parcel: true,
+                is_range_anchor: false,
                 apn: "6272-015B".into(),
+                to_hn: 0,
             },
             ShardInputAddr {
                 orig_street_id: 5,
@@ -685,12 +709,14 @@ mod tests {
                 lon: -122.43765,
                 postcode: "94112".into(),
                 is_parcel: false,
+                is_range_anchor: false,
                 apn: String::new(),
+                to_hn: 0,
             },
         ];
 
         let shard_path = dir.join("shards/us_ca.txg");
-        let shard_stats = write_shard_txg_v3(
+        let shard_stats = write_shard_txg(
             &shard_path,
             "us_ca",
             entities,
@@ -700,6 +726,7 @@ mod tests {
         )
         .unwrap();
         assert!(shard_stats.post_blocks >= 1);
+        assert!(shard_stats.macro_poly_blocks >= 1);
 
         let catalog = vec![ShardCatalogEntry {
             shard_id: "us_ca".into(),
@@ -743,7 +770,7 @@ mod tests {
             lat: 37.788,
             lon: -122.408,
         }];
-        write_router_txg_v3(
+        write_router_txg(
             &dir.join("router.txg"),
             catalog,
             router_attrs,
@@ -868,7 +895,7 @@ mod tests {
                 postings: vec![(ny_c, 1)],
             },
         ];
-        let ny_st = write_shard_txg_v3(&ny_path, "us_ny", ny_ents, ny_attrs, Vec::new(), Compression::Deflate).unwrap();
+        let ny_st = write_shard_txg(&ny_path, "us_ny", ny_ents, ny_attrs, Vec::new(), Compression::Deflate).unwrap();
 
         // Shard 1 = TX (has postal prefix 786xx, "Manor", "TX", and house 12836)
         let tx_path = dir.join("shards/us_tx.txg");
@@ -929,9 +956,11 @@ mod tests {
             lon: -97.5512,
             postcode: "78653".into(),
             is_parcel: false,
+            is_range_anchor: false,
             apn: String::new(),
+            to_hn: 0,
         }];
-        let tx_st = write_shard_txg_v3(&tx_path, "us_tx", tx_ents, tx_attrs, tx_addrs, Compression::Deflate).unwrap();
+        let tx_st = write_shard_txg(&tx_path, "us_tx", tx_ents, tx_attrs, tx_addrs, Compression::Deflate).unwrap();
 
         let catalog = vec![
             ShardCatalogEntry {
@@ -1021,7 +1050,7 @@ mod tests {
                 lon: -99.0,
             },
         ];
-        write_router_txg_v3(
+        write_router_txg(
             &dir.join("router.txg"),
             catalog,
             router_attrs,
@@ -1097,9 +1126,11 @@ mod tests {
             lon: -0.07532,
             postcode: "SE1 2LY".into(),
             is_parcel: false,
+            is_range_anchor: false,
             apn: String::new(),
+            to_hn: 0,
         }];
-        write_shard_txg_v3(&shard_path, "gb_lon", ents, attrs, addrs, Compression::Lz4).unwrap();
+        write_shard_txg(&shard_path, "gb_lon", ents, attrs, addrs, Compression::Lz4).unwrap();
 
         let eng = TxgLocalEngine::open(&shard_path).unwrap();
         // Reverse right on Tower Bridge: must NOT short-circuit to 50 Shad Thames 147 m away!
@@ -1140,6 +1171,240 @@ mod tests {
     }
 
     #[test]
+    fn txg_v4_hot_places_trigram_lga_metro_macro_poly_and_poi_cats() {
+        let dir = std::env::temp_dir().join(format!(
+            "texspace_txg_v4_features_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shards")).unwrap();
+
+        // Shard 0 = UK London with Greater London region, point-only London metro, LGA wrapper
+        // `City of Westminster`, street `Downing Street`, plus a Spanish park + fake `Park Hotel`.
+        let gb_lat = 51.5034;
+        let gb_lon = -0.1276;
+        let lon_fp = cover_point(gb_lat, gb_lon, 15_000.0, 6);
+        let st_fp = cover_point(gb_lat, gb_lon, 300.0, 4);
+        let gb_ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_COUNTRY,
+                source: 1,
+                popularity: 0.99,
+                lat: 54.0,
+                lon: -2.0,
+                name: "United Kingdom".into(),
+                geometry: Some(rect_poly(-8.0, 49.5, 2.0, 59.0)),
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_REGION,
+                source: 1,
+                popularity: 0.92,
+                lat: 51.50,
+                lon: -0.12,
+                name: "Greater London".into(),
+                geometry: Some(rect_poly(-0.52, 51.28, 0.34, 51.70)),
+            },
+            ShardInputEntity {
+                orig_entity_id: 3,
+                layer: query::LAYER_LOCALITY,
+                source: 1,
+                popularity: 0.96,
+                lat: 51.5074,
+                lon: -0.1278,
+                name: "London".into(),
+                geometry: Some(Geometry::Point(Point::new(-0.1278, 51.5074))),
+            },
+            ShardInputEntity {
+                orig_entity_id: 4,
+                layer: query::LAYER_LOCALITY,
+                source: 1,
+                popularity: 0.72,
+                lat: 51.500,
+                lon: -0.130,
+                name: "City of Westminster".into(),
+                geometry: Some(rect_poly(-0.20, 51.48, -0.10, 51.54)),
+            },
+            ShardInputEntity {
+                orig_entity_id: 5,
+                layer: query::LAYER_STREET,
+                source: 2,
+                popularity: 0.68,
+                lat: gb_lat,
+                lon: gb_lon,
+                name: "Downing Street".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 6,
+                layer: query::LAYER_LANDMARK,
+                source: 2,
+                popularity: 0.85,
+                lat: 51.5040,
+                lon: -0.1320,
+                name: "Parque de St James".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 7,
+                layer: query::LAYER_VENUE,
+                source: 5,
+                popularity: 0.70,
+                lat: 51.5036,
+                lon: -0.1280,
+                name: "Park Hotel Westminster".into(),
+                geometry: None,
+            },
+        ];
+        let gb_attrs = vec![
+            ShardInputAttr {
+                norm: "london".into(),
+                idf: 8.0,
+                footprint: lon_fp.clone(),
+                postings: vec![(lon_fp.cells()[0], 3)],
+            },
+            ShardInputAttr {
+                norm: "downing st".into(),
+                idf: 11.0,
+                footprint: st_fp.clone(),
+                postings: vec![(st_fp.cells()[0], 5)],
+            },
+        ];
+        let gb_addrs = vec![ShardInputAddr {
+            orig_street_id: 5,
+            housenumber: "10".into(),
+            lat: gb_lat,
+            lon: gb_lon,
+            postcode: "SW1A 2AA".into(),
+            is_parcel: false,
+            is_range_anchor: false,
+            apn: String::new(),
+            to_hn: 0,
+        }];
+        let gb_st = write_shard_txg(
+            &dir.join("shards/gb_lon.txg"),
+            "gb_lon",
+            gb_ents,
+            gb_attrs,
+            gb_addrs,
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Build a router with 5,000 low-pop `"san a..."` villages BEFORE `"san francisco"` so
+        // full `admin_fences` spans many blocks, proving `HOT_PLACES` resolves `"san "` in 1 RTT!
+        let mut router_admins: Vec<RouterAdminRow> = Vec::with_capacity(5_010);
+        for i in 0..5_000u32 {
+            let nm = format!("san a{:04}", i);
+            router_admins.push(RouterAdminRow {
+                name_norm: nm.clone(),
+                display_name: nm,
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 80,
+                shard_idx: 0,
+                lat: 51.5,
+                lon: -0.1,
+            });
+        }
+        router_admins.push(RouterAdminRow {
+            name_norm: "san francisco".into(),
+            display_name: "San Francisco".into(),
+            layer: query::LAYER_LOCALITY,
+            pop_q8: 235,
+            shard_idx: 0,
+            lat: 37.7749,
+            lon: -122.4194,
+        });
+        router_admins.push(RouterAdminRow {
+            name_norm: "london".into(),
+            display_name: "London".into(),
+            layer: query::LAYER_LOCALITY,
+            pop_q8: 245,
+            shard_idx: 0,
+            lat: 51.5074,
+            lon: -0.1278,
+        });
+
+        let catalog = vec![ShardCatalogEntry {
+            shard_id: "gb_lon".into(),
+            rel_path: "shards/gb_lon.txg".into(),
+            min_lat: 49.5,
+            min_lon: -8.0,
+            max_lat: 59.0,
+            max_lon: 2.0,
+            entity_count: gb_st.entity_count,
+            address_count: gb_st.address_count,
+            shard_root_end: gb_st.root_end_offset,
+        }];
+        let router_attrs = vec![
+            AttrShardRow {
+                attr_norm: "london".into(),
+                shard_mask: 1,
+                shard_set: ShardSet::from_mask(1),
+                top_shards: vec![(0, 245)],
+            },
+            AttrShardRow {
+                attr_norm: "downing st".into(),
+                shard_mask: 1,
+                shard_set: ShardSet::from_mask(1),
+                top_shards: Vec::new(),
+            },
+        ];
+        let r_stats = write_router_txg(
+            &dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            router_admins,
+            Compression::Deflate,
+        )
+        .unwrap();
+        assert!(r_stats.hot_place_blocks >= 1);
+        assert!(r_stats.trigram_blocks >= 1);
+
+        let eng = TxgLocalEngine::open(&dir).unwrap();
+
+        // 1. TXR4 `HOT_PLACES`: unfocused `"San "` finds `"San Francisco"` despite 5,000 `"san a..."` villages!
+        let ac = eng
+            .autocomplete("San ", &TxgQueryOptions { limit: 5, focus_lat: None, focus_lon: None })
+            .unwrap();
+        assert!(
+            ac.results.iter().any(|h| h.name == "San Francisco"),
+            "expected HOT_PLACES to surface San Francisco for 'San ', got {:?}",
+            ac.results.iter().map(|h| &h.name).collect::<Vec<_>>()
+        );
+
+        // 2. TXR4 `ADMIN_TRIGRAM` + `MACRO_POLY`: char-0 typo `"Kondon"` routes globally & resolves `"London"`!
+        let typo = eng.search("Kondon", &TxgQueryOptions::default()).unwrap();
+        assert!(!typo.results.is_empty(), "expected trigram fallback to resolve 'Kondon'");
+        assert_eq!(typo.results[0].name, "London");
+
+        // 3. TXS4 5-slot `parent_admins` LGA/metro promotion: `10 Downing St` resolves `locality = "London"`,
+        //    NOT `"City of Westminster"`!
+        let rev = eng.reverse(gb_lat, gb_lon, 3).unwrap();
+        assert_eq!(rev.results[0].components.locality.as_deref(), Some("London"));
+
+        // 4. TXS4 native `POIS` `category_bits: u16`: `"parks"` finds `"Parque de St James"` and
+        //    excludes `"Park Hotel Westminster"`!
+        let nb = eng
+            .nearby(&TxgNearbyRequest {
+                category: Some("parks".into()),
+                lat: Some(gb_lat),
+                lon: Some(gb_lon),
+                radius_m: 1_000.0,
+                limit: 5,
+                include_planet: true,
+                include_overlays: false,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(nb.results.len(), 1);
+        assert_eq!(nb.results[0].name, "Parque de St James");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn clause_break_guard_blocks_cross_comma_street_affixes() {
         let q = "Астана, ул. Александра Пушкина, 23 Астана";
         let toks = texspace_text::tokenize(q);
@@ -1155,5 +1420,102 @@ mod tests {
         let mask2 = texspace_text::query_parse::compute_clause_break_mask(q2, &toks2);
         assert!(texspace_text::query_parse::is_clause_breaking_street_span(&toks2, 2, 2, mask2));
         assert!(!texspace_text::query_parse::is_clause_breaking_street_span(&toks2, 1, 2, mask2));
+    }
+
+    #[test]
+    fn poi_tok_inverted_index_roundtrip_and_lookup() {
+        let rows = vec![
+            crate::v4::PoiTokRow {
+                token: "guggenheim".into(),
+                hids: vec![5, 42, 1024],
+            },
+            crate::v4::PoiTokRow {
+                token: "museum".into(),
+                hids: vec![1, 5, 99, 1024, 5000],
+            },
+        ];
+        let raw = crate::v4::encode_poi_tok_block(&rows);
+        let dec = crate::v4::decode_poi_tok_block(&raw).unwrap();
+        assert_eq!(dec.len(), 2);
+        assert_eq!(dec[0].token, "guggenheim");
+        assert_eq!(dec[0].hids, vec![5, 42, 1024]);
+        assert_eq!(dec[1].token, "museum");
+        assert_eq!(dec[1].hids, vec![1, 5, 99, 1024, 5000]);
+
+        let toks = crate::v4::extract_poi_index_tokens("Museo Nacional Centro de Arte");
+        assert!(toks.contains(&"museo".to_string()));
+        assert!(toks.contains(&"nacional".to_string()));
+        assert!(toks.contains(&"centro".to_string()));
+        assert!(toks.contains(&"arte".to_string()));
+        assert!(!toks.contains(&"de".to_string()));
+
+        // End-to-end shard write & `POI_TOK` lookup for a POI with NO verbatim `ATTR` entry.
+        let dir = std::env::temp_dir().join(format!(
+            "txg_poi_tok_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lat = 40.4080;
+        let lon = -3.6945;
+        let city_fp = texspace_spatial::cover_point(lat, lon, 12_000.0, 4);
+        let entities = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: 3, // locality
+                source: 1,
+                popularity: 0.96,
+                lat,
+                lon,
+                name: "Madrid".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: 10, // landmark — intentionally absent from `attrs`!
+                source: 2,
+                popularity: 0.72,
+                lat: lat + 0.002,
+                lon: lon + 0.002,
+                name: "Museo Nacional Reina Sofia".into(),
+                geometry: None,
+            },
+        ];
+        let attrs = vec![ShardInputAttr {
+            norm: "madrid".into(),
+            idf: 2.0,
+            footprint: city_fp.clone(),
+            postings: vec![(city_fp.cells()[0], 1)],
+        }];
+        let shard_path = dir.join("test_es.txg");
+        write_shard_txg(
+            &shard_path,
+            "test_es",
+            entities,
+            attrs,
+            Vec::new(),
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        let src = FileRangeSource::new(&dir);
+        let mut cache = TxgCache::default();
+        let target = TxgTarget::SingleShard {
+            shard_path: "test_es.txg".into(),
+        };
+        let resp = search_sync(
+            &mut cache,
+            &src,
+            &target,
+            "Reina Sofia Museum, Madrid",
+            &TxgQueryOptions::default(),
+        )
+        .unwrap();
+        assert!(
+            !resp.results.is_empty(),
+            "expected POI_TOK to recall 'Museo Nacional Reina Sofia'"
+        );
+        assert_eq!(resp.results[0].name, "Museo Nacional Reina Sofia");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

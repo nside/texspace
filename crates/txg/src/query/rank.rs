@@ -1,13 +1,26 @@
 //! Unified, transparent candidate scoring, postcode concordance, house-hit unpacking, and deduplication.
 
-use texspace_spatial::haversine_meters;
-use texspace_text::{normalize_attribute, score_and_calibrate, RankFeatures};
-use texspace_text::query_parse::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::codec::NO_ADMIN;
-use crate::format::*;
+use texspace_spatial::haversine_meters;
+use texspace_text::query_parse::*;
+use texspace_text::{RankFeatures, normalize_attribute, score_and_calibrate};
+
 use super::house::{HouseHit, snap_street_to_anchor};
 use super::types::*;
+use crate::codec::NO_ADMIN;
+use crate::format::*;
+
+static DUMP_RANK_FEATURES: AtomicBool = AtomicBool::new(false);
+
+pub fn set_dump_rank_features(enabled: bool) {
+    DUMP_RANK_FEATURES.store(enabled, Ordering::Relaxed);
+}
+
+#[inline]
+pub(super) fn dump_rank_features_enabled() -> bool {
+    DUMP_RANK_FEATURES.load(Ordering::Relaxed)
+}
 
 /// Unpacked result of resolving a house number on a street segment pool.
 pub(super) struct ResolvedHouse {
@@ -21,6 +34,13 @@ pub(super) struct ResolvedHouse {
     pub precision_boost: f64,
 }
 
+impl ResolvedHouse {
+    #[inline]
+    pub(super) fn is_exact_point(&self) -> bool {
+        matches!(self.match_level, "rooftop" | "parcel")
+    }
+}
+
 /// Unpack a `HouseHit` (or bare street fallback) into uniform coordinates, metadata, and precision boost.
 pub(super) fn unpack_house_hit(
     resolved: Option<HouseHit<'_>>,
@@ -31,7 +51,19 @@ pub(super) fn unpack_house_hit(
     allow_street_snap_as_interp: bool,
 ) -> ResolvedHouse {
     match resolved {
-        Some(HouseHit::Parcel(a)) => ResolvedHouse {
+        Some(HouseHit::Parcel(a, sub_t, inherited_pc)) => ResolvedHouse {
+            lat: a.lat,
+            lon: a.lon,
+            match_level: "parcel",
+            layer: "parcel",
+            apn: (!a.apn.is_empty()).then(|| a.apn.clone()),
+            postcode: (!a.postcode.is_empty())
+                .then(|| a.postcode.clone())
+                .or_else(|| inherited_pc.map(str::to_string)),
+            locality_override: a.locality_override,
+            precision_boost: if sub_t == 0 { 4.3 } else { 4.15 },
+        },
+        Some(HouseHit::RangedParcel(a)) => ResolvedHouse {
             lat: a.lat,
             lon: a.lon,
             match_level: "parcel",
@@ -39,9 +71,9 @@ pub(super) fn unpack_house_hit(
             apn: (!a.apn.is_empty()).then(|| a.apn.clone()),
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
             locality_override: a.locality_override,
-            precision_boost: 4.6,
+            precision_boost: 2.75,
         },
-        Some(HouseHit::Rooftop(a)) => ResolvedHouse {
+        Some(HouseHit::Rooftop(a, sub_t)) => ResolvedHouse {
             lat: a.lat,
             lon: a.lon,
             match_level: "rooftop",
@@ -49,9 +81,9 @@ pub(super) fn unpack_house_hit(
             apn: None,
             postcode: (!a.postcode.is_empty()).then(|| a.postcode.clone()),
             locality_override: a.locality_override,
-            precision_boost: 4.2,
+            precision_boost: if sub_t == 0 { 4.2 } else { 4.05 },
         },
-        Some(HouseHit::Interpolated { lat, lon, postcode }) => ResolvedHouse {
+        Some(HouseHit::Interpolated { lat, lon, postcode, .. }) => ResolvedHouse {
             lat,
             lon,
             match_level: "interpolated",
@@ -82,11 +114,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: 0.2,
         },
         None => {
-            let (lat, lon) = if is_rescued {
-                (segs[0].lat, segs[0].lon)
-            } else {
-                snap_street_to_anchor(segs, anchor_center, fine_unit_center)
-            };
+            let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
             ResolvedHouse {
                 lat,
                 lon,
@@ -137,7 +165,7 @@ pub(super) fn fine_unit_proximity_adjust(
         .unwrap_or(0.0)
 }
 
-fn norm_contains_phrase(hay: &str, needle: &str) -> bool {
+pub(super) fn norm_contains_phrase(hay: &str, needle: &str) -> bool {
     if hay == needle {
         return true;
     }
@@ -153,8 +181,18 @@ fn norm_contains_phrase(hay: &str, needle: &str) -> bool {
 }
 
 pub(super) fn admin_agreement_bonus(matched: &[&TxgEntity], comps: &TxgComponents) -> f64 {
-    let comp_norms: Vec<String> = [
+    admin_agreement_bonus_with_sub(matched, comps, None)
+}
+
+pub(super) fn admin_agreement_bonus_with_sub(
+    matched: &[&TxgEntity],
+    comps: &TxgComponents,
+    sublocality: Option<&str>,
+) -> f64 {
+    let mut comp_norms: Vec<String> = Vec::new();
+    for raw in [
         comps.neighbourhood.as_deref(),
+        sublocality,
         comps.locality.as_deref(),
         comps.county.as_deref(),
         comps.region.as_deref(),
@@ -163,28 +201,47 @@ pub(super) fn admin_agreement_bonus(matched: &[&TxgEntity], comps: &TxgComponent
     ]
     .into_iter()
     .flatten()
-    .map(normalize_attribute)
-    .filter(|s| !s.is_empty())
-    .collect();
+    {
+        let n = normalize_attribute(raw);
+        if !n.is_empty() && !comp_norms.contains(&n) {
+            comp_norms.push(n);
+        }
+        if texspace_text::has_non_latin_script(raw) {
+            for r in texspace_text::romanize_to_latin_variants(raw) {
+                let rn = normalize_attribute(&r);
+                if !rn.is_empty() && !comp_norms.contains(&rn) {
+                    comp_norms.push(rn);
+                }
+            }
+        }
+    }
     if comp_norms.is_empty() {
         return 0.0;
     }
     let mut seen: Vec<String> = Vec::new();
     let mut bonus = 0.0;
     for e in matched {
-        if !matches!(
-            e.layer,
-            LAYER_COUNTRY..=LAYER_MACROHOOD | LAYER_POSTALCODE
-        ) {
+        if !is_container_layer(e.layer) {
             continue;
         }
         let en = normalize_attribute(&e.name);
         if en.is_empty() || seen.iter().any(|x| x == &en) {
             continue;
         }
-        let agrees = comp_norms
+        let mut agrees = comp_norms
             .iter()
             .any(|v| norm_contains_phrase(v, &en) || norm_contains_phrase(&en, v));
+        if !agrees && texspace_text::has_non_latin_script(&e.name) {
+            agrees = texspace_text::romanize_to_latin_variants(&e.name)
+                .into_iter()
+                .map(|r| normalize_attribute(&r))
+                .filter(|rn| !rn.is_empty())
+                .any(|rn| {
+                    comp_norms
+                        .iter()
+                        .any(|v| norm_contains_phrase(v, &rn) || norm_contains_phrase(&rn, v))
+                });
+        }
         if agrees {
             seen.push(en);
             bonus += 1.3;
@@ -243,6 +300,7 @@ pub(super) fn collect_conflicting_tokens(
 pub(super) const SOURCE_OVERTURE: u8 = 5;
 
 /// Transparent feature inputs for address/entity ranking (shared learned GBDT + calibration).
+#[derive(Default)]
 pub(super) struct ScoreInputs {
     pub coverage: f64,
     pub idf_sum: f64,
@@ -269,7 +327,7 @@ pub(super) struct ScoreInputs {
     pub has_unmapped_hn: bool,
 }
 
-pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
+pub(super) fn score_candidate_with_features(s: &ScoreInputs) -> (f64, f64, Option<Vec<f32>>) {
     let raw = s.coverage * 5.2
         + (s.idf_sum / 14.0).min(2.5)
         + s.compactness * 0.55
@@ -292,16 +350,67 @@ pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
     } else {
         0.0
     };
+    let is_addr_level = matches!(
+        s.match_level,
+        "parcel" | "parcel_apn" | "rooftop" | "interpolated"
+    );
+    let is_street_or_ix = is_addr_level
+        || matches!(s.match_level, "street" | "intersection");
+    // In SQLite (`resolve/scoring.rs:142`), `uncovered_tokens == 0` always implies
+    // `coverage_ratio == 1.0`. In TXG, `collect_conflicting_tokens` skips repeated query tokens
+    // (`"Edinburgh Castle, Edinburgh"`), so restore consistent `1.0` calibration coverage when
+    // zero conflicting tokens and zero unmapped house numbers remain.
+    let cal_coverage = if s.conflicting_count == 0 && s.coverage >= 0.50 && !s.has_unmapped_hn {
+        1.0
+    } else {
+        s.coverage
+    };
+    let is_clean_postal_match = s.match_level == "postalcode"
+        && !s.has_unmapped_hn
+        && s.conflicting_count <= 1
+        && cal_coverage >= 0.75
+        && raw >= 10.5;
+    // Match SQLite's `build_rank_features` GBDT training distribution (`resolve/mod.rs:1291`,
+    // `rescue.rs:807`, `resolve/mod.rs:503`): street/address/intersection (and clean postal-code)
+    // candidates pass `popularity.max(0.5)` so real streets/postcodes (`txg pop ~0.33..0.36`) are
+    // not routed down the GBDT's `popularity <= 0.378` low-confidence POI branch.
+    let cal_popularity = if is_street_or_ix || is_clean_postal_match {
+        s.popularity.max(0.5)
+    } else {
+        s.popularity
+    };
+    // Align TXG's coarsened 48-cell S2 footprint compactness (`txg_export.rs:460`) with SQLite's
+    // fine S2 street/place focus compactness in the GBDT training distribution:
+    //   1. Any resolved address (`parcel`/`rooftop`/`interpolated`, `avg_text_score >= 0.88`) has
+    //      a single-building / single-block true spatial focus (~0.01 km², `compactness >= 0.80`),
+    //      not a coarsened multi-km² ATTR cover (`0.52..0.70`, below the GBDT's `0.7492` split).
+    //   2. Clean postal-code matches and standalone exact prominent cities/landmarks/campuses
+    //      (`popularity >= 0.75`) clamp `s.compactness = 0.5` only for cross-shard ranking parity
+    //      (`search.rs:2886,3169`), whereas SQLite passes their true focus compactness to the GBDT.
+    let cal_compactness = if is_addr_level && s.avg_text_score >= 0.88 {
+        s.compactness.max(0.80)
+    } else if is_clean_postal_match
+        || (cal_coverage >= 0.99
+            && s.conflicting_count == 0
+            && s.avg_text_score >= 0.95
+            && (s.match_level == "postalcode"
+                || (matches!(s.match_level, "locality" | "landmark" | "campus")
+                    && s.popularity >= 0.75)))
+    {
+        s.compactness.max(0.78)
+    } else {
+        s.compactness
+    };
     let feats = RankFeatures {
-        coverage_ratio: s.coverage.clamp(0.0, 1.0) as f32,
+        coverage_ratio: cal_coverage.clamp(0.0, 1.0) as f32,
         uncovered_tokens: s.conflicting_count as f32,
         avg_text_score: s.avg_text_score as f32,
         min_text_score: s.min_text_score as f32,
         exact_amr_ratio: s.exact_amr_ratio as f32,
         num_amrs: s.num_amrs as f32,
         specificity: s.specificity as f32,
-        popularity: s.popularity.clamp(0.0, 1.0) as f32,
-        compactness: s.compactness.clamp(0.0, 1.0) as f32,
+        popularity: cal_popularity.clamp(0.0, 1.0) as f32,
+        compactness: cal_compactness.clamp(0.0, 1.0) as f32,
         is_parcel: if matches!(s.match_level, "parcel" | "parcel_apn") {
             1.0
         } else {
@@ -320,7 +429,8 @@ pub(super) fn score_candidate(s: &ScoreInputs) -> (f64, f64) {
         has_unmapped_hn: if s.has_unmapped_hn { 1.0 } else { 0.0 },
     };
     let (_, cal_conf) = score_and_calibrate(raw, &feats);
-    ((raw * 1000.0).round() / 1000.0, cal_conf)
+    let dumped = dump_rank_features_enabled().then(|| feats.to_array().to_vec());
+    ((raw * 1000.0).round() / 1000.0, cal_conf, dumped)
 }
 
 /// Specificity weight matching `texspace_ingest::Layer::specificity_weight()` 1:1 for the shared GBDT.
@@ -344,7 +454,7 @@ pub(super) fn layer_specificity_weight(layer: u8) -> f64 {
     }
 }
 
-fn component_richness(c: &Option<TxgComponents>) -> u8 {
+fn component_richness(c: Option<&TxgComponents>) -> u8 {
     let Some(c) = c else {
         return 0;
     };
@@ -359,7 +469,10 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
     candidates.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
-            .then_with(|| component_richness(&b.components).cmp(&component_richness(&a.components)))
+            .then_with(|| {
+                component_richness(b.components.as_ref())
+                    .cmp(&component_richness(a.components.as_ref()))
+            })
     });
     let mut results: Vec<TxgHit> = Vec::with_capacity(limit);
     for c in candidates {
@@ -370,39 +483,15 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
             // Merge richer admin hierarchy from overlapping border shards (e.g. `us_ny` supplying
             // `region = New York` when `us_nj` tied on score, or `fr_idf` over `fr_north`).
             if let (Some(ec), Some(cc)) = (existing.components.as_mut(), c.components.as_ref()) {
-                let mut changed = false;
-                if (existing.score - c.score).abs() <= 0.05
-                    && component_richness(&c.components) > component_richness(&Some(ec.clone()))
+                let changed = if (existing.score - c.score).abs() <= 0.05
+                    && component_richness(Some(cc)) > component_richness(Some(ec))
                 {
                     *ec = cc.clone();
                     existing.shard_id = c.shard_id.clone();
-                    changed = true;
+                    true
                 } else {
-                    if ec.country.is_none() && cc.country.is_some() {
-                        ec.country = cc.country.clone();
-                        changed = true;
-                    }
-                    if ec.region.is_none() && cc.region.is_some() {
-                        ec.region = cc.region.clone();
-                        changed = true;
-                    }
-                    if ec.county.is_none() && cc.county.is_some() {
-                        ec.county = cc.county.clone();
-                        changed = true;
-                    }
-                    if ec.locality.is_none() && cc.locality.is_some() {
-                        ec.locality = cc.locality.clone();
-                        changed = true;
-                    }
-                    if ec.neighbourhood.is_none() && cc.neighbourhood.is_some() {
-                        ec.neighbourhood = cc.neighbourhood.clone();
-                        changed = true;
-                    }
-                    if ec.postcode.is_none() && cc.postcode.is_some() {
-                        ec.postcode = cc.postcode.clone();
-                        changed = true;
-                    }
-                }
+                    ec.merge_missing_from(cc)
+                };
                 if changed {
                     if existing.postcode.is_none() && ec.postcode.is_some() {
                         existing.postcode = ec.postcode.clone();

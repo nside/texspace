@@ -135,11 +135,15 @@ impl IndexBuilder {
         }
 
         // Link each RawAddress to nearest street entity; collect unmatched addresses to synthesize streets.
-        let mut linked_addresses: Vec<(i64, String, f64, f64, String)> =
+        // Track input sequence `seq` so deterministic dedup always prefers non-empty postcodes first
+        // and earlier authoritative government feeds over secondary OSM/Overture rows.
+        let mut linked_addresses: Vec<(i64, String, f64, f64, String, u32)> =
             Vec::with_capacity(addresses.len());
-        let mut unmatched_by_street_tile: HashMap<(String, u64), Vec<RawAddress>> = HashMap::new();
+        let mut unmatched_by_street_tile: HashMap<(String, u64), Vec<(RawAddress, u32)>> =
+            HashMap::new();
 
-        for addr in addresses {
+        for (idx, addr) in addresses.into_iter().enumerate() {
+            let seq = idx as u32;
             let tile = CellId::from_lat_lng(&LatLng::from_degrees(addr.lat, addr.lon))
                 .parent_at_level(Level::new(10))
                 .0;
@@ -152,12 +156,13 @@ impl IndexBuilder {
                 &street_by_name,
             );
             if let Some(sid) = best_street {
-                linked_addresses.push((sid, addr.housenumber, addr.lat, addr.lon, addr.postcode));
+                linked_addresses
+                    .push((sid, addr.housenumber, addr.lat, addr.lon, addr.postcode, seq));
             } else {
                 unmatched_by_street_tile
                     .entry((addr.street_norm.clone(), tile))
                     .or_default()
-                    .push(addr);
+                    .push((addr, seq));
             }
         }
 
@@ -170,12 +175,12 @@ impl IndexBuilder {
             );
             for ((st_norm, _tile), group) in unmatched_by_street_tile {
                 let eid = (entities.len() + 1) as i64;
-                let display = group[0].street_display.clone();
+                let display = group[0].0.street_display.clone();
                 let mut sum_lat = 0.0;
                 let mut sum_lon = 0.0;
                 let mut pts = Vec::with_capacity(group.len().min(64));
                 let step = (group.len() / 64).max(1);
-                for (i, a) in group.iter().enumerate() {
+                for (i, (a, _)) in group.iter().enumerate() {
                     sum_lat += a.lat;
                     sum_lon += a.lon;
                     if i % step == 0 {
@@ -184,8 +189,8 @@ impl IndexBuilder {
                 }
                 let clat = sum_lat / (group.len() as f64);
                 let clon = sum_lon / (group.len() as f64);
-                for a in group {
-                    linked_addresses.push((eid, a.housenumber, a.lat, a.lon, a.postcode));
+                for (a, seq) in group {
+                    linked_addresses.push((eid, a.housenumber, a.lat, a.lon, a.postcode, seq));
                 }
                 entities.push(RawEntity {
                     source: Source::OpenAddresses,
@@ -399,9 +404,33 @@ impl IndexBuilder {
         cell_rows.par_sort_unstable();
         cell_rows.dedup();
 
-        // Pre-sort addresses in PK order `(street_entity_id, housenumber)`.
-        linked_addresses.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        linked_addresses.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+        // Pre-sort addresses in PK order `(street_entity_id, housenumber, input_seq)` so earlier
+        // authoritative feeds always keep their primary rooftop coordinates. When a primary row
+        // has an empty postcode, backfill it from a co-located duplicate (<= 250 m) rather than
+        // replacing the primary coordinate with a secondary OSM node.
+        linked_addresses.par_sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.5.cmp(&b.5))
+        });
+        let mut deduped_addrs: Vec<(i64, String, f64, f64, String, u32)> =
+            Vec::with_capacity(linked_addresses.len());
+        for row in linked_addresses {
+            if let Some(prev) = deduped_addrs.last_mut() {
+                if prev.0 == row.0 && prev.1 == row.1 {
+                    if prev.4.is_empty()
+                        && !row.4.is_empty()
+                        && texspace_spatial::haversine_meters(prev.2, prev.3, row.2, row.3)
+                            <= 250.0
+                    {
+                        prev.4 = row.4;
+                    }
+                    continue;
+                }
+            }
+            deduped_addrs.push(row);
+        }
+        linked_addresses = deduped_addrs;
 
         // 7. Write everything into a single SQLite database inside one bulk transaction.
         info!(path = %out_path.display(), "writing SQLite index");
@@ -496,7 +525,7 @@ impl IndexBuilder {
                     "INSERT INTO addresses (street_entity_id, housenumber, lat, lon, postcode)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?;
-                for (sid, hn, lat, lon, pc) in &linked_addresses {
+                for (sid, hn, lat, lon, pc, _) in &linked_addresses {
                     stmt.execute(params![sid, hn, lat, lon, pc])?;
                 }
             }
@@ -531,6 +560,19 @@ impl IndexBuilder {
                 // global prominence & multilingual aliases (`"tokyo"` for `"東京都"`) in milliseconds.
                 let mut admin_map: HashMap<&str, (u8, f64)> = HashMap::new();
                 for ent in &entities {
+                    let is_routable_airport = ent.layer == Layer::Campus
+                        && (ent.source == Source::Geonames
+                            || (ent.source == Source::Overture && ent.popularity >= 0.50))
+                        && {
+                            let low = ent.name.to_ascii_lowercase();
+                            low.contains("airport")
+                                || low.contains("aeroport")
+                                || low.contains("aeropuerto")
+                                || low.contains("aeroporto")
+                                || low.contains("flughafen")
+                                || low.contains("air center")
+                                || low.contains("airfield")
+                        };
                     let keep = matches!(
                         ent.layer,
                         Layer::Country
@@ -539,7 +581,8 @@ impl IndexBuilder {
                             | Layer::Locality
                             | Layer::Macrohood
                     ) || (matches!(ent.layer, Layer::Landmark | Layer::Campus)
-                        && ent.popularity >= 0.70);
+                        && ent.popularity >= 0.65)
+                        || is_routable_airport;
                     if !keep {
                         continue;
                     }

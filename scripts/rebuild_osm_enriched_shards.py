@@ -180,8 +180,18 @@ def rebuild_one(shard: dict, out_root: Path, extra_oa: list[Path]) -> tuple[str,
     parcels_db = out_root / "shards" / sid / "parcels.db"
     t0 = time.perf_counter()
 
-    # Preserve any previously merged core.db rooftops & parcel street links before overwriting core.db!
-    preserve_existing_core_addresses(sid, sdir, core_db)
+    # Never rely on stale `extra_existing_core.csv` snapshots when another `extra_*.csv` feed
+    # (official gov registry or fresh OSM extract) is already on disk; only keep it as a lowest-
+    # priority supplement when `addresses.csv` is the ONLY other address CSV in staging (e.g.
+    # shards whose earlier OSM PBF enrichment lives solely in `extra_existing_core.csv`).
+    base_addr = sdir / "addresses.csv"
+    has_other_extra_addrs = any(
+        p.stat().st_size > 64 and p.name.lower() != "extra_existing_core.csv"
+        for p in sdir.glob("extra_*.csv")
+    )
+    has_staging_addrs = (base_addr.exists() and base_addr.stat().st_size > 64) or has_other_extra_addrs
+    if not has_staging_addrs:
+        preserve_existing_core_addresses(sid, sdir, core_db)
     old_parcel_streets = snapshot_parcel_streets(core_db, parcels_db)
 
     cmd = [
@@ -200,26 +210,60 @@ def rebuild_one(shard: dict, out_root: Path, extra_oa: list[Path]) -> tuple[str,
         f"--bbox={min_lat},{min_lon},{max_lat},{max_lon}",
         "--no-audit",
     ]
+    for extra_poi in sorted(sdir.glob("extra_osm_pois*.tsv")):
+        if extra_poi.stat().st_size > 64:
+            cmd += ["--overture-places", str(extra_poi)]
+    gn_tsv = sdir / "geonames.tsv"
+    if gn_tsv.exists() and gn_tsv.stat().st_size > 0:
+        cmd += ["--geonames", str(gn_tsv)]
+    # Note: never pass `--wikidata` directly to `texspace build` — `enrich-planet` below merges
+    # Wikidata Locality/Neighbourhood prominence onto existing Overture admin polygons instead of
+    # inserting duplicate point-only Wikidata admin rows!
     oa_paths: list[Path] = []
-    base_addr = sdir / "addresses.csv"
+    # Overture curated primary rooftops (`addresses.csv`, with postcodes) FIRST (matching HEAD's
+    # 14.0m global P50 baseline), then official government registries (`extra_gnaf`, `extra_nad`,
+    # `extra_ban`, `extra_cnefe`, `extra_statcan`, `extra_uk_ppd`, `extra_swisstopo`), then
+    # `extra_existing_core.csv`, and finally `extra_osm_*.csv` (remember `builder.rs` ALSO puts
+    # non-empty postcodes strictly ahead of empty postcodes across all feeds!).
+    def oa_priority(p: Path) -> tuple[int, str]:
+        nm = p.name.lower()
+        if nm == "addresses.csv":
+            return (0, nm)
+        if nm == "extra_existing_core.csv":
+            return (4, nm)
+        if nm.startswith("extra_osm"):
+            return (3, nm)
+        return (1, nm)
+
+    cand_oas: list[Path] = []
     if base_addr.exists() and base_addr.stat().st_size > 64:
-        oa_paths.append(base_addr)
-    # Auto-discover ALL staged `extra_*.csv` feeds in `staging/<sid>/`
+        cand_oas.append(base_addr)
+    # Countries/shards with complete official national address registries (`G-NAF` in AU and full
+    # `NAD` + Overture + parcels in `us_tx`) have clean unit/street separation and authoritative
+    # centroids; skip raw OSM address dumps (which introduce campus gate outliers and lot-number
+    # mismatches) while still ingesting `extra_osm_pois*.tsv` for POIs.
+    skip_raw_osm_addrs = sid.startswith("au_") or sid == "us_tx"
     for p in sorted(sdir.glob("extra_*.csv")):
-        if p.stat().st_size > 64 and p not in oa_paths:
-            oa_paths.append(p)
+        nm = p.name.lower()
+        if nm == "extra_existing_core.csv" and has_other_extra_addrs:
+            continue
+        if skip_raw_osm_addrs and nm.startswith("extra_osm"):
+            continue
+        if p.stat().st_size > 64 and p not in cand_oas:
+            cand_oas.append(p)
     # Preserve CA/HI authoritative county feeds if present
     if sid == "us_ca":
         sf = ROOT / "data/subset/oa/us_ca_san_francisco.csv"
-        if sf.exists() and sf not in oa_paths:
-            oa_paths.append(sf)
+        if sf.exists() and sf not in cand_oas:
+            cand_oas.append(sf)
     elif sid == "us_hi":
         hi = ROOT / "data/subset/oa/hawaii_county_addresses.csv"
-        if hi.exists() and hi not in oa_paths:
-            oa_paths.append(hi)
+        if hi.exists() and hi not in cand_oas:
+            cand_oas.append(hi)
     for oa in extra_oa:
-        if oa.exists() and oa.stat().st_size > 64 and oa not in oa_paths:
-            oa_paths.append(oa)
+        if oa.exists() and oa.stat().st_size > 64 and oa not in cand_oas:
+            cand_oas.append(oa)
+    oa_paths = sorted(cand_oas, key=oa_priority)
 
     for oa in oa_paths:
         cmd += ["--oa", str(oa)]
@@ -256,6 +300,26 @@ def main() -> None:
         for f in concurrent.futures.as_completed(futs):
             f.result()
     print(f"[rebuild] rebuilt {len(targets)} shards in {time.perf_counter()-t0:.1f}s", flush=True)
+
+    # Always apply Wikidata CC0 city/landmark prominence backfill & Overture multilingual landmarks
+    # onto every rebuilt shard so `entities.popularity` & `admin_attrs` stay 100% enriched!
+    wd_tsv = args.out / "staging" / "_wikidata_landmarks.tsv"
+    ov_ml_tsv = args.out / "staging" / "_global_overture_multilingual_landmarks.tsv"
+    if wd_tsv.exists() or ov_ml_tsv.exists():
+        ecmd = [
+            str(TEXSPACE_BIN),
+            "enrich-planet",
+            "--dir",
+            str(args.out),
+            "--shards",
+            ",".join(s["id"] for s in targets),
+        ]
+        if wd_tsv.exists():
+            ecmd += ["--wikidata-tsv", str(wd_tsv)]
+        if ov_ml_tsv.exists():
+            ecmd += ["--overture-places-tsv", str(ov_ml_tsv)]
+        print(f"[rebuild] enriching {len(targets)} rebuilt shards with Wikidata + multilingual landmarks...", flush=True)
+        subprocess.run(ecmd, check=True)
 
 
 if __name__ == "__main__":

@@ -1330,6 +1330,7 @@ pub fn enrich_shard_with_geonames(
                        layer = CASE WHEN excluded.layer = 3 AND admin_attrs.layer > 3 THEN 3 ELSE admin_attrs.layer END,
                        pop   = CASE WHEN excluded.layer = 3 AND admin_attrs.layer > 3 THEN excluded.pop ELSE MAX(admin_attrs.pop, excluded.pop) END",
                 )?;
+                let mut synced_admin_pop: HashMap<i64, f64> = HashMap::new();
 
                 for ent in &all_candidates {
                     // For Wikidata Locality/Neighbourhood records (or any Wikidata city-state like
@@ -1365,6 +1366,25 @@ pub fn enrich_shard_with_geonames(
                                     }
                                 }
                             }
+                            // If a Wikidata municipality/district (e.g. `Eixample`, `Shibuya`) is
+                            // modeled as a Macrohood/Neighbourhood polygon in Overture divisions,
+                            // merge onto that exact-name polygon within 5 km rather than creating a
+                            // duplicate point-only Locality!
+                            if best.is_none() && want_locality {
+                                if let Some(cands) = existing_admins_by_norm.get(&primary_norm) {
+                                    for &(aeid, alayer, ala, alo, apop) in cands {
+                                        if (4..=6).contains(&alayer) {
+                                            let dist = haversine_meters(ent.lat, ent.lon, ala, alo);
+                                            if dist <= 5_000.0 {
+                                                let key = apop * 10.0 - dist / 5_000.0;
+                                                if best.is_none_or(|b| key > b.2) {
+                                                    best = Some((aeid, apop, key));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         } else if let Some(cands) = existing_admins_by_norm.get(&primary_norm) {
                             for &(aeid, alayer, ala, alo, apop) in cands {
                                 if alayer <= 3 {
@@ -1386,8 +1406,13 @@ pub fn enrich_shard_with_geonames(
                     let (eid, is_existing) = if let Some((existing_eid, existing_pop)) =
                         matched_existing_admin
                     {
-                        if ent.popularity > existing_pop + 0.01 {
-                            upd_ent_pop.execute(params![ent.popularity, existing_eid])?;
+                        let target_pop = synced_admin_pop
+                            .get(&existing_eid)
+                            .copied()
+                            .map_or(ent.popularity, |prev| prev.max(ent.popularity));
+                        synced_admin_pop.insert(existing_eid, target_pop);
+                        if (target_pop - existing_pop).abs() > 0.01 {
+                            upd_ent_pop.execute(params![target_pop, existing_eid])?;
                             stats.cities_updated += 1;
                         }
                         (existing_eid, true)
@@ -1481,8 +1506,23 @@ pub fn enrich_shard_with_geonames(
                                 ins_cell.execute(params![aid_i64, cell_to_sqlite_i64(c), eid])?;
                             }
                         }
+                        let is_routable_airport = ent.layer == Layer::Campus
+                            && (ent.source == Source::Geonames
+                                || (ent.source == Source::Overture && ent.popularity >= 0.50))
+                            && {
+                                let low = ent.name.to_ascii_lowercase();
+                                low.contains("airport")
+                                    || low.contains("aeroport")
+                                    || low.contains("aeropuerto")
+                                    || low.contains("aeroporto")
+                                    || low.contains("flughafen")
+                                    || low.contains("air center")
+                                    || low.contains("airfield")
+                            };
                         if ent.layer != Layer::Venue
-                            && (ent.layer == Layer::Locality || ent.popularity >= 0.65)
+                            && (ent.layer == Layer::Locality
+                                || ent.popularity >= 0.65
+                                || is_routable_airport)
                             && attr_norm.chars().count() >= 2
                         {
                             upsert_admin.execute(params![

@@ -6,9 +6,7 @@ use geo::{Coord, Geometry, LineString, MultiLineString, Point};
 use osmpbf::{Element, ElementReader};
 use s2rst::s2::{CellId, LatLng, Level};
 use texspace_spatial::cover::is_valid_lat_lon;
-use texspace_text::{
-    is_junk_attribute, normalize_attribute, normalize_housenumber, strip_directional_affix,
-};
+use texspace_text::{is_junk_attribute, normalize_attribute, strip_directional_affix};
 use tracing::info;
 
 use crate::{IngestOutput, Layer, RawAddress, RawEntity, Source};
@@ -189,7 +187,7 @@ pub fn read_osm_pbf(path: &Path) -> Result<IngestOutput> {
         let clon = sum_lon / (pts.len() as f64);
 
         if let (Some(hn), Some(st)) = (w.addr_housenumber.as_deref(), w.addr_street.as_deref()) {
-            let hn_norm = normalize_housenumber(hn);
+            let hn_norm = crate::oa::normalize_indexed_housenumber(hn);
             let st_norm = normalize_attribute(st);
             if !hn_norm.is_empty() && !is_junk_attribute(&st_norm) && is_valid_lat_lon(clat, clon) {
                 addresses.push(RawAddress {
@@ -312,8 +310,121 @@ pub fn read_osm_pbf(path: &Path) -> Result<IngestOutput> {
 /// High-throughput 2-pass parallel OSM PBF address-only extractor.
 /// Skips all non-address streets and POIs, cutting memory by ~10× on multi-GB Geofabrik extracts
 /// (Russia, India, China, Ukraine, Turkey, etc.). Extracts both standalone address nodes and
-/// building-way centroids carrying `addr:housenumber` + (`addr:street` | `addr:place` | `addr:suburb`).
+/// Lightweight OSM POI record extracted alongside `addr:*` rooftops in a single PBF pass.
+#[derive(Debug, Clone)]
+pub struct OsmPoiRecord {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_names: String,
+    pub brand: String,
+}
+
+fn collect_osm_alt_names(primary: &str, fields: [Option<&str>; 4]) -> String {
+    let mut alts: Vec<&str> = Vec::new();
+    for s in fields.into_iter().flatten() {
+        for part in s.split(';') {
+            let pt = part.trim();
+            if !pt.is_empty() && pt != primary && !alts.contains(&pt) {
+                alts.push(pt);
+            }
+        }
+    }
+    alts.join("|").replace(['\t', '\n', '\r'], " ")
+}
+
+fn classify_osm_poi_category<'a>(tags: &[(&'a str, &'a str)]) -> Option<&'static str> {
+    for &(k, v) in tags {
+        match k {
+            "amenity" => match v {
+                "school" => return Some("school"),
+                "kindergarten" => return Some("kindergarten"),
+                "college" => return Some("college"),
+                "university" => return Some("university"),
+                "hospital" => return Some("hospital"),
+                "clinic" => return Some("clinic"),
+                "library" => return Some("library"),
+                "community_centre" | "social_centre" => return Some("community_center"),
+                "arts_centre" => return Some("cultural_center"),
+                "theatre" => return Some("theater"),
+                "cinema" => return Some("cinema"),
+                "townhall" => return Some("city_hall"),
+                "courthouse" => return Some("courthouse"),
+                "fire_station" => return Some("fire_station"),
+                "police" => return Some("police"),
+                "post_office" => return Some("post_office"),
+                "embassy" => return Some("embassy"),
+                "marketplace" => return Some("public_market"),
+                "bus_station" => return Some("bus_station"),
+                "ferry_terminal" => return Some("ferry"),
+                "restaurant" => return Some("restaurant"),
+                "cafe" => return Some("cafe"),
+                "bar" => return Some("bar"),
+                "pub" => return Some("pub"),
+                "fast_food" => return Some("fast_food_restaurant"),
+                "ice_cream" => return Some("ice_cream"),
+                _ => {}
+            },
+            "leisure" => match v {
+                "park" | "nature_reserve" => return Some("park"),
+                "sports_centre" | "sports_hall" => return Some("sports_center"),
+                "stadium" => return Some("stadium"),
+                "garden" => return Some("botanical_garden"),
+                "swimming_pool" => return Some("swimming_pool"),
+                "marina" => return Some("marina"),
+                _ => {}
+            },
+            "tourism" => match v {
+                "museum" => return Some("museum"),
+                "attraction" => return Some("attraction"),
+                "gallery" => return Some("art_gallery"),
+                "zoo" => return Some("zoo"),
+                "aquarium" => return Some("aquarium"),
+                "hotel" => return Some("hotel"),
+                _ => {}
+            },
+            "historic" => match v {
+                "monument" => return Some("monument"),
+                "memorial" => return Some("memorial"),
+                "castle" => return Some("castle"),
+                "palace" => return Some("palace"),
+                _ => {}
+            },
+            "shop" => match v {
+                "supermarket" => return Some("supermarket"),
+                "bakery" => return Some("bakery"),
+                "butcher" => return Some("butcher"),
+                "department_store" => return Some("department_store"),
+                "mall" => return Some("mall"),
+                "books" => return Some("bookstore"),
+                "convenience" => return Some("convenience_store"),
+                "hardware" => return Some("hardware_store"),
+                "chemist" => return Some("pharmacy"),
+                _ => {}
+            },
+            "railway" if matches!(v, "station" | "halt") => return Some("train_station"),
+            "aeroway" if v == "aerodrome" => return Some("airport"),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Fast, low-RAM extractor for `addr:*` rooftop points from massive regional/country `.osm.pbf`
+/// files (e.g. Germany, Great Britain, Ireland, Italy, Spain, Poland) without building street
+/// polylines or entity graphs.
 pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
+    Ok(read_osm_addresses_and_pois(path, false)?.0)
+}
+
+/// Single-pass-per-stage extractor returning both `addr:*` rooftops and (optionally) authoritative
+/// OSM civic & commercial POIs in Overture-compatible TSV schema with `osm:` source IDs.
+pub fn read_osm_addresses_and_pois(
+    path: &Path,
+    extract_pois: bool,
+) -> Result<(Vec<RawAddress>, Vec<OsmPoiRecord>)> {
     struct AddrWay {
         node_refs: Vec<i64>,
         housenumber: String,
@@ -321,22 +432,47 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
         postcode: String,
         city: String,
     }
+    struct PoiWay {
+        id: i64,
+        node_refs: Vec<i64>,
+        name: String,
+        category: String,
+        alt_names: String,
+        brand: String,
+    }
+    struct Pass1 {
+        addr_ways: Vec<AddrWay>,
+        poi_ways: Vec<PoiWay>,
+    }
 
-    info!(path = %path.display(), "OSM address-only pass 1: scanning addr:* ways");
+    info!(path = %path.display(), extract_pois, "OSM fast pass 1: scanning addr:* and POI ways");
     let reader1 = ElementReader::from_path(path)
         .with_context(|| format!("opening OSM PBF {}", path.display()))?;
-    let ways: Vec<AddrWay> = reader1.par_map_reduce(
-        |elem| match elem {
-            Element::Way(way) => {
+    let pass1: Pass1 = reader1.par_map_reduce(
+        |elem| {
+            let mut acc = Pass1 {
+                addr_ways: Vec::new(),
+                poi_ways: Vec::new(),
+            };
+            if let Element::Way(way) = elem {
                 let mut hn: Option<&str> = None;
+                let mut consc: Option<&str> = None;
                 let mut st: Option<&str> = None;
                 let mut place: Option<&str> = None;
                 let mut suburb: Option<&str> = None;
                 let mut pc: Option<&str> = None;
                 let mut city: Option<&str> = None;
+                let mut name: Option<&str> = None;
+                let mut name_en: Option<&str> = None;
+                let mut alt_name: Option<&str> = None;
+                let mut official_name: Option<&str> = None;
+                let mut short_name: Option<&str> = None;
+                let mut brand: Option<&str> = None;
+                let mut poi_tags: Vec<(&str, &str)> = Vec::new();
                 for (k, v) in way.tags() {
                     match k {
                         "addr:housenumber" => hn = Some(v),
+                        "addr:conscriptionnumber" => consc = Some(v),
                         "addr:street" => st = Some(v),
                         "addr:place" => place = Some(v),
                         "addr:suburb" | "addr:neighbourhood" | "addr:quarter" => {
@@ -346,52 +482,95 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
                         }
                         "addr:postcode" => pc = Some(v),
                         "addr:city" => city = Some(v),
+                        "name" if extract_pois => name = Some(v),
+                        "name:en" if extract_pois => name_en = Some(v),
+                        "alt_name" if extract_pois => alt_name = Some(v),
+                        "official_name" if extract_pois => official_name = Some(v),
+                        "short_name" if extract_pois => short_name = Some(v),
+                        "brand" if extract_pois => brand = Some(v),
+                        "amenity" | "leisure" | "tourism" | "historic" | "shop" | "railway"
+                        | "aeroway"
+                            if extract_pois =>
+                        {
+                            poi_tags.push((k, v));
+                        }
                         _ => {}
                     }
                 }
-                let Some(hn_raw) = hn else {
-                    return Vec::new();
-                };
-                let Some(st_raw) = st.or(place).or(suburb) else {
-                    return Vec::new();
-                };
-                let node_refs: Vec<i64> = way.refs().collect();
-                if node_refs.is_empty() {
-                    return Vec::new();
+                let mut refs_opt: Option<Vec<i64>> = None;
+                if let (Some(hn_raw), Some(st_raw)) = (hn.or(consc), st.or(place).or(suburb)) {
+                    let node_refs: Vec<i64> = way.refs().collect();
+                    if !node_refs.is_empty() {
+                        refs_opt = Some(node_refs.clone());
+                        acc.addr_ways.push(AddrWay {
+                            node_refs,
+                            housenumber: hn_raw.to_string(),
+                            street: st_raw.to_string(),
+                            postcode: pc.unwrap_or_default().to_string(),
+                            city: city.unwrap_or_default().to_string(),
+                        });
+                    }
                 }
-                vec![AddrWay {
-                    node_refs,
-                    housenumber: hn_raw.to_string(),
-                    street: st_raw.to_string(),
-                    postcode: pc.unwrap_or_default().to_string(),
-                    city: city.unwrap_or_default().to_string(),
-                }]
+                if extract_pois {
+                    if let (Some(nm), Some(cat)) = (name, classify_osm_poi_category(&poi_tags)) {
+                        let nm_trim = nm.trim();
+                        if nm_trim.len() >= 2 && nm_trim.len() <= 90 {
+                            let node_refs = refs_opt.unwrap_or_else(|| way.refs().collect());
+                            if !node_refs.is_empty() {
+                                let alt_names = collect_osm_alt_names(
+                                    nm_trim,
+                                    [name_en, alt_name, official_name, short_name],
+                                );
+                                acc.poi_ways.push(PoiWay {
+                                    id: way.id(),
+                                    node_refs,
+                                    name: nm_trim.replace(['\t', '\n', '\r'], " "),
+                                    category: cat.to_string(),
+                                    alt_names,
+                                    brand: brand
+                                        .unwrap_or_default()
+                                        .trim()
+                                        .replace(['\t', '\n', '\r'], " "),
+                                });
+                            }
+                        }
+                    }
+                }
             }
-            _ => Vec::new(),
+            acc
         },
-        Vec::new,
+        || Pass1 {
+            addr_ways: Vec::new(),
+            poi_ways: Vec::new(),
+        },
         |mut a, mut b| {
-            a.append(&mut b);
+            a.addr_ways.append(&mut b.addr_ways);
+            a.poi_ways.append(&mut b.poi_ways);
             a
         },
     )?;
 
+    let ways = pass1.addr_ways;
+    let poi_ways = pass1.poi_ways;
     let mut needed_nodes: Vec<i64> = ways
         .iter()
         .flat_map(|w| w.node_refs.iter().copied())
+        .chain(poi_ways.iter().flat_map(|w| w.node_refs.iter().copied()))
         .collect();
     needed_nodes.sort_unstable();
     needed_nodes.dedup();
 
     info!(
         addr_ways = ways.len(),
+        poi_ways = poi_ways.len(),
         needed_nodes = needed_nodes.len(),
-        "OSM address-only pass 2: resolving way centroids and extracting addr:* nodes"
+        "OSM fast pass 2: resolving way centroids and extracting addr:* / POI nodes"
     );
 
     struct Pass2 {
         coords: Vec<(i64, f32, f32)>,
         addresses: Vec<RawAddress>,
+        pois: Vec<OsmPoiRecord>,
     }
 
     let push_addr = |out: &mut Vec<RawAddress>,
@@ -405,9 +584,10 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
         if is_junk_attribute(&st_norm) || !is_valid_lat_lon(lat, lon) {
             return;
         }
-        // Handle multi-housenumber tags like `"12;14"` cleanly (cap at 6 per building/node).
+        // Handle multi-housenumber tags like `"12;14"` cleanly (cap at 6 per building/node),
+        // preserving internal `-` / `/` range/unit separators instead of smashing `"7-9"` -> `"79"`.
         for part in hn_raw.split(';').take(6) {
-            let hn_norm = normalize_housenumber(part.trim());
+            let hn_norm = crate::oa::normalize_indexed_housenumber(part.trim());
             if !hn_norm.is_empty() {
                 out.push(RawAddress {
                     street_norm: st_norm.clone(),
@@ -429,91 +609,97 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
             let mut acc = Pass2 {
                 coords: Vec::new(),
                 addresses: Vec::new(),
+                pois: Vec::new(),
             };
-            match elem {
-                Element::DenseNode(n) => {
-                    let id = n.id();
-                    let lat = n.lat();
-                    let lon = n.lon();
-                    if is_valid_lat_lon(lat, lon) {
-                        if needed_nodes.binary_search(&id).is_ok() {
-                            acc.coords.push((id, lat as f32, lon as f32));
-                        }
-                        let mut hn: Option<&str> = None;
-                        let mut st: Option<&str> = None;
-                        let mut place: Option<&str> = None;
-                        let mut suburb: Option<&str> = None;
-                        let mut pc: Option<&str> = None;
-                        let mut city: Option<&str> = None;
-                        for (k, v) in n.tags() {
-                            match k {
-                                "addr:housenumber" => hn = Some(v),
-                                "addr:street" => st = Some(v),
-                                "addr:place" => place = Some(v),
-                                "addr:suburb" | "addr:neighbourhood" | "addr:quarter" => {
-                                    if suburb.is_none() {
-                                        suburb = Some(v);
-                                    }
-                                }
-                                "addr:postcode" => pc = Some(v),
-                                "addr:city" => city = Some(v),
-                                _ => {}
+            let handle_node = |acc: &mut Pass2,
+                               id: i64,
+                               lat: f64,
+                               lon: f64,
+                               tags: Vec<(&str, &str)>| {
+                if !is_valid_lat_lon(lat, lon) {
+                    return;
+                }
+                if needed_nodes.binary_search(&id).is_ok() {
+                    acc.coords.push((id, lat as f32, lon as f32));
+                }
+                let mut hn: Option<&str> = None;
+                let mut consc: Option<&str> = None;
+                let mut st: Option<&str> = None;
+                let mut place: Option<&str> = None;
+                let mut suburb: Option<&str> = None;
+                let mut pc: Option<&str> = None;
+                let mut city: Option<&str> = None;
+                let mut name: Option<&str> = None;
+                let mut name_en: Option<&str> = None;
+                let mut alt_name: Option<&str> = None;
+                let mut official_name: Option<&str> = None;
+                let mut short_name: Option<&str> = None;
+                let mut brand: Option<&str> = None;
+                for &(k, v) in &tags {
+                    match k {
+                        "addr:housenumber" => hn = Some(v),
+                        "addr:conscriptionnumber" => consc = Some(v),
+                        "addr:street" => st = Some(v),
+                        "addr:place" => place = Some(v),
+                        "addr:suburb" | "addr:neighbourhood" | "addr:quarter" => {
+                            if suburb.is_none() {
+                                suburb = Some(v);
                             }
                         }
-                        if let (Some(h), Some(s)) = (hn, st.or(place).or(suburb)) {
-                            push_addr(
-                                &mut acc.addresses,
-                                h,
-                                s,
-                                pc.unwrap_or_default(),
-                                city.unwrap_or_default(),
+                        "addr:postcode" => pc = Some(v),
+                        "addr:city" => city = Some(v),
+                        "name" if extract_pois => name = Some(v),
+                        "name:en" if extract_pois => name_en = Some(v),
+                        "alt_name" if extract_pois => alt_name = Some(v),
+                        "official_name" if extract_pois => official_name = Some(v),
+                        "short_name" if extract_pois => short_name = Some(v),
+                        "brand" if extract_pois => brand = Some(v),
+                        _ => {}
+                    }
+                }
+                if let (Some(h), Some(s)) = (hn.or(consc), st.or(place).or(suburb)) {
+                    push_addr(
+                        &mut acc.addresses,
+                        h,
+                        s,
+                        pc.unwrap_or_default(),
+                        city.unwrap_or_default(),
+                        lat,
+                        lon,
+                    );
+                }
+                if extract_pois {
+                    if let (Some(nm), Some(cat)) = (name, classify_osm_poi_category(&tags)) {
+                        let nm_trim = nm.trim();
+                        if nm_trim.len() >= 2 && nm_trim.len() <= 90 {
+                            let alt_names = collect_osm_alt_names(
+                                nm_trim,
+                                [name_en, alt_name, official_name, short_name],
+                            );
+                            acc.pois.push(OsmPoiRecord {
+                                id: format!("osm:n{id}"),
+                                name: nm_trim.replace(['\t', '\n', '\r'], " "),
+                                category: cat.to_string(),
                                 lat,
                                 lon,
-                            );
+                                alt_names,
+                                brand: brand
+                                    .unwrap_or_default()
+                                    .trim()
+                                    .replace(['\t', '\n', '\r'], " "),
+                            });
                         }
                     }
                 }
+            };
+            match elem {
+                Element::DenseNode(n) => {
+                    let tags: Vec<(&str, &str)> = n.tags().collect();
+                    handle_node(&mut acc, n.id(), n.lat(), n.lon(), tags);
+                }
                 Element::Node(n) => {
-                    let id = n.id();
-                    let lat = n.lat();
-                    let lon = n.lon();
-                    if is_valid_lat_lon(lat, lon) {
-                        if needed_nodes.binary_search(&id).is_ok() {
-                            acc.coords.push((id, lat as f32, lon as f32));
-                        }
-                        let mut hn: Option<&str> = None;
-                        let mut st: Option<&str> = None;
-                        let mut place: Option<&str> = None;
-                        let mut suburb: Option<&str> = None;
-                        let mut pc: Option<&str> = None;
-                        let mut city: Option<&str> = None;
-                        for (k, v) in n.tags() {
-                            match k {
-                                "addr:housenumber" => hn = Some(v),
-                                "addr:street" => st = Some(v),
-                                "addr:place" => place = Some(v),
-                                "addr:suburb" | "addr:neighbourhood" | "addr:quarter" => {
-                                    if suburb.is_none() {
-                                        suburb = Some(v);
-                                    }
-                                }
-                                "addr:postcode" => pc = Some(v),
-                                "addr:city" => city = Some(v),
-                                _ => {}
-                            }
-                        }
-                        if let (Some(h), Some(s)) = (hn, st.or(place).or(suburb)) {
-                            push_addr(
-                                &mut acc.addresses,
-                                h,
-                                s,
-                                pc.unwrap_or_default(),
-                                city.unwrap_or_default(),
-                                lat,
-                                lon,
-                            );
-                        }
-                    }
+                    let tags: Vec<(&str, &str)> = n.tags().collect();
+                    handle_node(&mut acc, n.id(), n.lat(), n.lon(), tags);
                 }
                 _ => {}
             }
@@ -522,10 +708,12 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
         || Pass2 {
             coords: Vec::new(),
             addresses: Vec::new(),
+            pois: Vec::new(),
         },
         |mut a, mut b| {
             a.coords.append(&mut b.coords);
             a.addresses.append(&mut b.addresses);
+            a.pois.append(&mut b.pois);
             a
         },
     )?;
@@ -562,11 +750,43 @@ pub fn read_osm_addresses_only(path: &Path) -> Result<Vec<RawAddress>> {
         );
     }
 
+    let mut pois = pass2.pois;
+    for w in poi_ways {
+        let mut sum_lat = 0.0f64;
+        let mut sum_lon = 0.0f64;
+        let mut cnt = 0usize;
+        for &nid in &w.node_refs {
+            if let Ok(idx) = coord_table.binary_search_by_key(&nid, |&(id, _, _)| id) {
+                let (_, la, lo) = coord_table[idx];
+                sum_lat += la as f64;
+                sum_lon += lo as f64;
+                cnt += 1;
+            }
+        }
+        if cnt == 0 {
+            continue;
+        }
+        let clat = sum_lat / (cnt as f64);
+        let clon = sum_lon / (cnt as f64);
+        if is_valid_lat_lon(clat, clon) {
+            pois.push(OsmPoiRecord {
+                id: format!("osm:w{}", w.id),
+                name: w.name,
+                category: w.category,
+                lat: clat,
+                lon: clon,
+                alt_names: w.alt_names,
+                brand: w.brand,
+            });
+        }
+    }
+
     info!(
         osm_addresses = addresses.len(),
-        "extracted OSM rooftop addresses (address-only fast path)"
+        osm_pois = pois.len(),
+        "extracted OSM rooftop addresses & POIs (fast path)"
     );
-    Ok(addresses)
+    Ok((addresses, pois))
 }
 
 fn classify_way(way: osmpbf::Way<'_>) -> Option<KeptWay> {
@@ -848,7 +1068,7 @@ fn extract_node_features<'a>(
     }
 
     if let (Some(hn), Some(st)) = (addr_hn, addr_st) {
-        let hn_norm = normalize_housenumber(hn);
+        let hn_norm = crate::oa::normalize_indexed_housenumber(hn);
         let st_norm = normalize_attribute(st);
         if !hn_norm.is_empty() && !is_junk_attribute(&st_norm) {
             addresses.push(RawAddress {

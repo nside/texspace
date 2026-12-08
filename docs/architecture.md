@@ -26,14 +26,14 @@ When a user enters a swapped field, an ambiguous city/street collision (`"Washin
 raw query
   ├─ 0-RTT fast path: direct coords, DMS/DDM, S2, H3, Slippy z/x/y, Quadkey, Geohash, Plus Code, WKT, geo:, map URLs
   ├─ normalize text + extract sub-premise/unit/PO Box + mask parentheticals + non-Latin romanization
-  ├─ Stage 1 (router.txg, 384 KiB root cached in 1 RTT):
-  │    exact span bitmasks + global admin prominence + bounded Damerau-Levenshtein typo rescue
+  ├─ Stage 1 (router.txg, 376 KiB root cached in 1 RTT):
+  │    boot-resident postal prefixes + top admins + popularity-tiered HOT_PLACES + lazy global ADMIN_TRIGRAM typo rescue
   ├─ Stage 2-3 (selected shard(s) in parallel):
-  │    load ATTR leaf blocks + ADMIN_MACRO polygon block (and any mounted TXGO private overlays)
+  │    1-RTT boot (ShardRoot + contiguous ADMIN_NAMES) + ATTR leaf blocks + lazy 24 KiB MACRO_POLY (and any mounted TXGO private overlays)
   ├─ Stage 4 (in-RAM S2 CellUnion DFS):
   │    galloping S2 CellUnion intersection across non-overlapping query token spans -> top compact spatial focuses
-  ├─ Stage 5-6 (Hilbert-clustered ENTS + ADDR + local ADMIN):
-  │    resolve 4-tier address precision: parcel -> rooftop -> building-snapped -> parity-aware interpolation
+  ├─ Stage 5-6 (Hilbert-clustered ENTS + ADDR + POI_TOK / ST_TOK + local ADMIN):
+  │    focus-scoped Hilbert & token expansion + 4-tier address precision: parcel -> rooftop -> building-snapped -> parity-aware interpolation
   └─ Stage 7 (GBDT Ranker + Platt Calibration):
        score coverage, compactness, directional/postcode/admin concordance, focus proximity -> calibrated confidence
 ```
@@ -42,13 +42,14 @@ Because `"4865 Mission St"`, `"94112"`, and `"San Francisco"` share an S2 spatia
 
 ---
 
-## 2. Hilbert-Clustered Static Archives (`TXG` v3)
+## 2. Hilbert-Clustered Static Archives (`TXG` v4)
 
-All 77.2M entities and 450M+ rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`), with route codes, transit synonyms, directional/ordinal aliases, and collinear corridors indexed once at **pack time** rather than expanded heuristically at query time:
+All 102.8M entities and 529.8M rooftops across 128 geographic shards are sorted by **S2 Level-30 Hilbert Cell ID** (`s2_cell_l30(lat, lon)`), with route codes, transit synonyms, directional/ordinal aliases, and collinear corridors indexed once at **pack time** rather than expanded heuristically at query time:
 
-- **Single-hop fence directories:** Every `router.txg` and `<shard>.txg` embeds a compressed Root Block (`bytes 0..root_end`) mapping alphabetically sorted fence keys and Hilbert cell ranges directly to fixed byte offsets. Once the root is cached, every lookup resolves straight to a `16–32 KB` leaf block with **zero intermediate B-tree RTTs**.
-- **Precomputed full-resolution admin hierarchy (`ENT_FLAG_SAME_PARENTS`):** At pack time, full-resolution point-in-polygon admin containment (`[country, region, county, locality]`) is precomputed onto every entity and cross-border rooftop (`ADDR_FLAG_CUSTOM_LOCALITY`). Along the Hilbert curve, ~98% of consecutive entities inherit their predecessor's parent vector in 0 bytes — guaranteeing that cross-border arterials like Mission St (San Francisco / Daly City) never suffer polygon-simplification drift.
-- **High-ratio delta-E7 coordinates:** Quantizing WGS84 coordinates to `i32` (`round(deg * 1e7)`, ~1.1 cm resolution) and ZigZag-varint delta encoding along Hilbert order packs rooftops to `~4–6 bytes/address` compressed — fitting the entire planet into **9.17 GB**.
+- **Single-hop fence directories:** Every `router.txg` (`TXGR\x04`) and `<shard>.txg` (`TXGS\x04`) embeds a compressed Root Block (`bytes 0..root_end`) mapping alphabetically sorted fence keys and Hilbert cell ranges directly to fixed byte offsets. Once the root is cached, every lookup resolves straight to a `16–32 KB` leaf block with **zero intermediate B-tree RTTs**.
+- **Precomputed 5-slot full-resolution admin hierarchy (`ENT_FLAG_SAME_PARENTS`):** At pack time, full-resolution point-in-polygon admin containment (`[country, region, county, locality, sublocality]`) is precomputed onto every entity and cross-border rooftop (`ADDR_FLAG_CUSTOM_LOCALITY`), promoting canonical megacities over LGA/borough wrappers. Along the Hilbert curve, ~98% of consecutive entities inherit their predecessor's parent vector in 0 bytes — guaranteeing that cross-border arterials like Mission St (San Francisco / Daly City) never suffer polygon-simplification drift.
+- **Partitioned `MACRO_POLY`, 1-RTT Hilbert `RGEO`, category-tagged `POIS`, & `POI_TOK`/`ST_TOK`:** Macro polygons are split into lazy `24 KiB` bbox-fenced blocks instead of multi-megabyte blobs; dedicated `RGEO` tiles serve global reverse lookups in 1 warm RTT (`2.6 m` median); `POIS` blocks carry pack-time `u16` category bitmasks for serverless nearby search; and inverted `POI_TOK`/`ST_TOK` blocks accelerate focus-scoped POI and partial-street rescue.
+- **High-ratio columnar SoA encoding:** Quantizing WGS84 coordinates to `i32` (`round(deg * 1e7)`, ~1.1 cm resolution) and ZigZag-varint delta encoding along Hilbert order packs the full 529.8M-rooftop planet (with `HOT_PLACES`, `ADMIN_TRIGRAM`, `RGEO`, `POIS`, `POI_TOK`, and `ST_TOK`) into **`17.9 GB`** Deflate.
 
 ---
 
@@ -96,7 +97,7 @@ Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-
 
 | Engine | Mode | Top-1 Pass | Top-3 Pass | Median Error | Misses | Latency (p50) | Cost / 1M |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v3, 14.6 GB)** | **0 servers / HTTP 206 or mmap** | **96.4%** | **96.8%** | **14.0 m** | **0.0%** | **10.7 ms** *(Deflate mmap; LZ4: 7.9 ms / 544 QPS; CDN: 166 KB / 3 RTTs)* | **$0** |
+| **`texspace` (`.txg` v4, 17.9 GB)** | **0 servers / HTTP 206 or mmap** | **96.8%** | **97.7%** | **14.0 m** | **0.0%** | **46.5 ms** *(Deflate mmap; LZ4 sub-10 ms; 0-server HTTP 206 CDN)* | **$0** |
 | ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 269.2 ms | $40–$500 |
 | Google Maps | Paid API | 93.6% | 93.9% | 20.9 m | 0.0% | 170.7 ms | $5,000 |
 | HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 173.3 ms | $830 |

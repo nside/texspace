@@ -8,7 +8,7 @@ order: 0
 
 # Build location features without geocoding APIs or servers.
 
-Ship checkout address autofill, store locators, interactive maps, territory point-in-polygon enrichment, private batch CSV geocoding, AI agent tools, and offline mobile search — backed by **450M+ global rooftops** with zero API keys, zero customer PII uploaded, and permanent data-storage rights under the MIT license.
+Ship checkout address autofill, store locators, interactive maps, territory point-in-polygon enrichment, private batch CSV geocoding, AI agent tools, and offline mobile search — backed by **529.8M global rooftops** with zero API keys, zero customer PII uploaded, and permanent data-storage rights under the MIT license.
 
 ## What Are You Building?
 

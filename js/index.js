@@ -91,7 +91,7 @@ export function httpRangeTransport(baseUrl, options = {}) {
  * Because immutable `.txg` byte ranges never change for a given release URL, returning visitors
  * get 0-RTT router boot and instant sub-50ms repeat or pre-warmed queries.
  */
-export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v3") {
+export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v4") {
   const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
   const isSingleFile = cleanBase.endsWith(".txg");
   const MAX_MEM_ENTRIES = 512;
@@ -210,14 +210,14 @@ function buildTransport(baseUrl, options) {
   if (cacheOpt === false) {
     return raw;
   }
-  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v3";
+  const name = typeof cacheOpt === "string" && cacheOpt !== "auto" ? cacheOpt : "texspace-txg-v4";
   return cachedRangeTransport(baseUrl, raw, name);
 }
 
 /**
  * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
  */
-export function r2BucketTransport(bucket, prefix = "txg/v3") {
+export function r2BucketTransport(bucket, prefix = "txg/v4") {
   const cleanPrefix = String(prefix || "").replace(/^\/+|\/+$/g, "");
   return async (req) => {
     const key = cleanPrefix ? `${cleanPrefix}/${req.path}` : req.path;
@@ -379,7 +379,7 @@ export class Texspace {
   }
 
   /**
-   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v3"`).
+   * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v4"`).
    */
   static async open(baseUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);
@@ -397,7 +397,7 @@ export class Texspace {
   }
 
   /**
-   * Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v3/shards/us_ca.txg"`).
+   * Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v4/shards/us_ca.txg"`).
    */
   static async openShard(shardUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);

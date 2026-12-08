@@ -30,7 +30,7 @@ Package: **`texspace`** (MIT, zero runtime dependencies, ESM + TypeScript `.d.ts
 Opens a routed multi-shard planet archive anchored at `router.txg`.
 
 ```ts
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4", {
   routerPath: "router.txg",     // default
   cache: "auto",                // "auto" | false | custom Cache API namespace
   overlays: [],                 // static TXGO archive paths or absolute https:// URLs
@@ -43,7 +43,7 @@ const geo = await Texspace.open("https://shards.texspace.dev/txg/v3", {
 ```
 
 #### `Texspace.openShard(shardUrl, options?)`
-Opens a standalone single `.txg` regional shard directly (e.g. `"https://shards.texspace.dev/txg/v3/shards/us_ca.txg"`), bypassing `router.txg`. Accepts the same `OpenOptions`.
+Opens a standalone single `.txg` regional shard directly (e.g. `"https://shards.texspace.dev/txg/v4/shards/us_ca.txg"`), bypassing `router.txg`. Accepts the same `OpenOptions`.
 
 ---
 

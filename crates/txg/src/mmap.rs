@@ -24,7 +24,7 @@ use crate::query::{
     step_verify,
 };
 use crate::tz::{TxgTimezoneResponse, step_timezone};
-use crate::v3::RgeoTile;
+use crate::v4::{PoiTokRow, RgeoTile, TrigramRow};
 
 /// Process-wide `mmap` `RangeSource`: opens & maps each `.txg` file ONCE across all threads
 /// (`<= 129` FDs total globally, zero per-query `File::open`/`fstat`/`seek` syscalls!).
@@ -139,14 +139,15 @@ pub(crate) struct SharedBlockKey {
 pub(crate) enum SharedDecodedBlock {
     RouterAttr(Arc<Vec<AttrShardRow>>),
     RouterAdmin(Arc<Vec<RouterAdminRow>>),
+    RouterTrigram(Arc<Vec<TrigramRow>>),
     ShardAttr(Arc<Vec<AttrRow>>),
-    ShardPost(Arc<Vec<(u64, u32)>>),
     ShardPostPage(Arc<Vec<Vec<(u64, u32)>>>),
     ShardEnt(Arc<Vec<TxgEntity>>),
     ShardAddr(Arc<Vec<TxgAddr>>),
     ShardAdmin(Arc<Vec<TxgAdmin>>),
     ShardAdminNames(Arc<Vec<TxgAdmin>>),
     ShardRgeo(Arc<RgeoTile>),
+    ShardPoiTok(Arc<Vec<PoiTokRow>>),
 }
 
 #[derive(Default)]

@@ -1,17 +1,60 @@
 //! Sans-I/O reverse geocoding (`step_reverse`) over TXG shards.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use anyhow::Result;
-use s2rst::s2::CellId;
 use texspace_spatial::{cover_point, haversine_meters};
 
+use super::admin::*;
+use super::cache::TxgCache;
+use super::helpers::{collect_s2_fences_for_cells, push_unique_fence};
+use super::router::pick_shards_for_point;
+use super::types::*;
 use crate::codec::{NO_ADMIN, s2_cell_l30};
 use crate::format::*;
 use crate::overlay::collect_overlay_reverse_hits;
-use crate::v3::PoiFence;
-use super::admin::*;
-use super::cache::TxgCache;
-use super::router::pick_shards_for_point;
-use super::types::*;
+use crate::v4::{PoiFence, RgeoAddr, RgeoFence, RgeoStreet};
+
+type RankedRevHit = (u8, f64, TxgReverseHit);
+
+struct ReverseShardCtx {
+    nearby_ents: Vec<TxgEntity>,
+    macros: Arc<Vec<TxgAdmin>>,
+    locals: Vec<TxgAdmin>,
+}
+
+struct RgeoOutcome {
+    used_rgeo: bool,
+    best_dist_m: f64,
+    missing_postcode: bool,
+    missing_locality: bool,
+    cand_range: Option<(usize, usize)>,
+    early_exit: bool,
+}
+
+struct AddrHitSpec<'a> {
+    dist_m: f64,
+    lat: f64,
+    lon: f64,
+    housenumber: &'a str,
+    street_name: &'a str,
+    postcode: &'a str,
+    apn: &'a str,
+    is_parcel: bool,
+    parent_admins: [u32; 5],
+    locality_override: u32,
+}
+
+#[derive(Clone, Copy)]
+struct ReverseProbe<'a> {
+    shard_path: &'a str,
+    root: &'a ShardRoot,
+    lat: f64,
+    lon: f64,
+    p_cell: u64,
+    limit: usize,
+}
 
 pub fn step_reverse(
     target: &TxgTarget,
@@ -25,8 +68,6 @@ pub fn step_reverse(
     let overlay_rev = collect_overlay_reverse_hits(cache, lat, lon, 150.0, &mut missing)?;
 
     // Stage 1: Pick covering shard(s) from router catalog (0 extra RTTs once router root cached!).
-    // When multiple shard bounding boxes overlap near a state/country border, try the smallest
-    // enclosing shard first and only cascade to the next covering shard if no local feature matched.
     let shard_cands: Vec<(String, Option<u32>)> = match target {
         TxgTarget::SingleShard { shard_path } => vec![(shard_path.clone(), None)],
         TxgTarget::Routed { router_path } => {
@@ -50,535 +91,138 @@ pub fn step_reverse(
         }
     };
 
-    let mut fallback_admin_hit: Option<(u8, f64, TxgReverseHit)> = None;
-    let mut candidates: Vec<(u8, f64, TxgReverseHit)> = overlay_rev;
+    let multi_shard_overlap = shard_cands.len() > 1;
+    let p_cell = s2_cell_l30(lat, lon);
+    let mut fallback_admin_hit: Option<RankedRevHit> = None;
+    let mut candidates: Vec<RankedRevHit> = overlay_rev;
 
     for (shard_path, root_hint) in shard_cands {
-        // Stage 2: Load shard root (on TXS3, `0..shard_root_end` ALSO decodes `ADMIN_NAMES`!).
+        // Stage 2: Load shard root (on TXS4, `0..shard_root_end` ALSO decodes `ADMIN_NAMES`!).
         let Some(root) = cache.ensure_shard(&shard_path, root_hint, &mut missing)? else {
             return Ok(Step::NeedRanges(missing));
         };
+        let shard_cand_start = candidates.len();
 
-        // TXS3 1-RTT Hilbert `RGEO` Spatial Reverse Fast Path!
-        // Probe the exact `s2_cell_l30(lat, lon)` tile FIRST so dense urban S2 coverings never
-        // fill the tile budget in Hilbert order before reaching `(lat, lon)` itself!
-        let p_cell = s2_cell_l30(lat, lon);
-        let mut shard_used_rgeo = false;
-        let mut best_rgeo_d = f64::INFINITY;
-        let mut rgeo_missing_postcode = false;
-        if root.version >= 3 && !root.rgeo_fences.is_empty() {
-            let mut rgeo_fences: Vec<crate::v3::RgeoFence> = Vec::new();
-            let push_rgeo = |fences: &mut Vec<crate::v3::RgeoFence>,
-                             rf: crate::v3::RgeoFence,
-                             cap_n: usize| {
-                if fences.len() < cap_n
-                    && !fences.iter().any(|x| x.block.offset == rf.block.offset)
-                {
-                    fences.push(rf);
-                }
-            };
-            for rf in root.find_rgeo_tiles_for_s2_range(p_cell, p_cell, 1) {
-                push_rgeo(&mut rgeo_fences, rf, 8);
-            }
-            for &(rad_m, max_cells) in &[(120.0_f64, 6usize), (250.0, 8)] {
-                let rgeo_cap = cover_point(lat, lon, rad_m, max_cells);
-                for &c in rgeo_cap.cells() {
-                    let cid = CellId(c);
-                    for rf in
-                        root.find_rgeo_tiles_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
-                    {
-                        push_rgeo(&mut rgeo_fences, rf, 8);
-                    }
-                }
-            }
-            let mut rgeo_tiles = Vec::new();
-            for rf in &rgeo_fences {
-                if let Some(tile) =
-                    cache.get_shard_rgeo_tile(&shard_path, root.compression, rf.block, &mut missing)?
-                {
-                    rgeo_tiles.push(tile);
-                }
-            }
-            let admin_names = if !root.admin_names_block.is_empty() {
-                cache.get_shard_admin_names(
-                    &shard_path,
-                    root.compression,
-                    root.admin_names_block,
-                    &mut missing,
-                )?
-            } else {
-                None
-            };
-            if !missing.is_empty() {
-                return Ok(Step::NeedRanges(missing));
-            }
-            // Check whether the fast 250 m ring found any rooftop; if not, expand lazily to 350 m
-            // (matching SQLite's 350 m reverse radius) BEFORE borrowing `rgeo_tiles` into `rgeo_hits`.
-            let mut max_rgeo_d = 250.0;
-            let has_within_250 = rgeo_tiles.iter().any(|tile| {
-                tile.addrs
-                    .iter()
-                    .any(|a| haversine_meters(lat, lon, a.lat, a.lon) <= 250.0)
-            });
-            if !has_within_250 {
-                max_rgeo_d = 350.0;
-                let before_fences = rgeo_fences.len();
-                let wide_cap = cover_point(lat, lon, 350.0, 12);
-                for &c in wide_cap.cells() {
-                    let cid = CellId(c);
-                    for rf in
-                        root.find_rgeo_tiles_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
-                    {
-                        push_rgeo(&mut rgeo_fences, rf, 12);
-                    }
-                }
-                if rgeo_fences.len() > before_fences {
-                    for rf in &rgeo_fences[before_fences..] {
-                        if let Some(tile) = cache.get_shard_rgeo_tile(
-                            &shard_path,
-                            root.compression,
-                            rf.block,
-                            &mut missing,
-                        )? {
-                            rgeo_tiles.push(tile);
-                        }
-                    }
-                    if !missing.is_empty() {
-                        return Ok(Step::NeedRanges(missing));
-                    }
-                }
-            }
-            let mut rgeo_hits: Vec<(f64, &crate::v3::RgeoStreet, &crate::v3::RgeoAddr)> = Vec::new();
-            for tile in &rgeo_tiles {
-                for a in &tile.addrs {
-                    let d = haversine_meters(lat, lon, a.lat, a.lon);
-                    if d <= max_rgeo_d {
-                        if let Some(st) = tile.streets.get(a.street_idx as usize) {
-                            rgeo_hits.push((d, st, a));
-                        }
-                    }
-                }
-            }
-            if !rgeo_hits.is_empty() {
-                shard_used_rgeo = true;
-                rgeo_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-                best_rgeo_d = rgeo_hits[0].0;
-                let synth_macros = admin_names.unwrap_or_default();
-                let before_len = candidates.len();
-                for (d, st, a) in rgeo_hits.into_iter().take(limit * 2) {
-                    let mut c = resolve_txg_admin_for_entity(
-                        &synth_macros,
-                        &[],
-                        a.lat,
-                        a.lon,
-                        st.parent_admins,
-                        a.locality_override,
-                    );
-                    if !a.postcode.is_empty() {
-                        c.postcode = Some(a.postcode.clone());
-                    } else {
-                        rgeo_missing_postcode = true;
-                    }
-                    c.housenumber = Some(a.housenumber.clone());
-                    c.street = Some(st.name.clone());
-                    let name = format!("{} {}", a.housenumber, st.name);
-                    let label = format_address_label(&name, &c);
-                    let tier = if d <= 60.0 {
-                        1
-                    } else if d <= 140.0 {
-                        3
-                    } else {
-                        4
-                    };
-                    let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
-                    let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
-                    candidates.push((
-                        tier,
-                        sort_d,
-                        TxgReverseHit {
-                            label,
-                            name,
-                            lat: a.lat,
-                            lon: a.lon,
-                            layer: if a.is_parcel { "parcel" } else { "address" }.to_string(),
-                            match_level: if a.is_parcel { "parcel" } else { "rooftop" }.to_string(),
-                            distance_m: (d * 10.0).round() / 10.0,
-                            confidence: (conf * 1000.0).round() / 1000.0,
-                            shard_id: root.shard_id.clone(),
-                            housenumber: Some(a.housenumber.clone()),
-                            apn: if a.apn.is_empty() { None } else { Some(a.apn.clone()) },
-                            components: c,
-                            properties: None,
-                        },
-                    ));
-                }
-                // Provably lossless 1-RTT fast path: POI tier-1 uses `sort_d = d_poi + 3.0 >= 3.0`,
-                // so a rooftop within 3.0 m cannot be outranked by any POI in Stage 3 `ENTS`.
-                // Beyond 3.0 m, retain `rgeo_hits`, fall through to Stage 3 for nearby POIs/landmarks,
-                // and still skip Stage 4 `ADDR` fetches via `shard_used_rgeo`.
-                if candidates.len() > before_len && best_rgeo_d <= 3.0 {
-                    break;
-                }
-            }
-        }
-
-        // Stage 3: Compute S2 cap covering around `(lat, lon)` -> fetch ENTS/POIS/ADMIN in 1 RTT.
-        // Lossless urban fast-path: when `RGEO` already found a rooftop within <= 50 m and TXS3
-        // `POIS` blocks are present, skip the 12 heavy `ENTS` blocks and scan only 1-2 `POIS`
-        // blocks (so any Tier-1 POI within 25 m is still found losslessly!), and use cached
-        // `ADMIN_NAMES` instead of monolithic `MACRO_ADMIN`!
-        let poi_only_fast_path =
-            shard_used_rgeo && best_rgeo_d <= 50.0 && !root.poi_fences.is_empty();
-        let mut ent_fences: Vec<EntFence> = Vec::new();
-        if !poi_only_fast_path {
-            let mut push_ent = |ef: EntFence| {
-                if ent_fences.len() < 12
-                    && !ent_fences.iter().any(|x| x.block.offset == ef.block.offset)
-                {
-                    ent_fences.push(ef);
-                }
-            };
-            for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
-                push_ent(ef);
-            }
-            for &(rad_m, max_cells) in &[(200.0_f64, 6usize), (600.0, 8)] {
-                let ent_cap = cover_point(lat, lon, rad_m, max_cells);
-                for &c in ent_cap.cells() {
-                    let cid = CellId(c);
-                    for ef in
-                        root.find_ent_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
-                    {
-                        push_ent(ef);
-                    }
-                }
-            }
-        }
-        let mut poi_fences: Vec<PoiFence> = Vec::new();
-        if !root.poi_fences.is_empty() {
-            let poi_cap_limit = if poi_only_fast_path { 2 } else { 4 };
-            let poi_radius = if poi_only_fast_path { 80.0 } else { 250.0 };
-            let mut push_poi = |pf: PoiFence| {
-                if poi_fences.len() < poi_cap_limit
-                    && !poi_fences.iter().any(|x| x.block.offset == pf.block.offset)
-                {
-                    poi_fences.push(pf);
-                }
-            };
-            for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
-                push_poi(pf);
-            }
-            let poi_cap = cover_point(lat, lon, poi_radius, 6);
-            for &c in poi_cap.cells() {
-                let cid = CellId(c);
-                for pf in root.find_poi_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
-                {
-                    push_poi(pf);
-                }
-            }
-        }
-        let mut admin_fences: Vec<AdminFence> = Vec::new();
-        if !poi_only_fast_path || rgeo_missing_postcode {
-            let admin_cap = cover_point(lat, lon, if poi_only_fast_path { 1_500.0 } else { 6_000.0 }, if poi_only_fast_path { 2 } else { 8 });
-            let max_af = if poi_only_fast_path { 1 } else { 4 };
-            for &c in admin_cap.cells() {
-                let cid = CellId(c);
-                for af in
-                    root.find_admin_blocks_for_s2_range(cid.range_min().0, cid.range_max().0, 2)
-                {
-                    if admin_fences.len() < max_af
-                        && !admin_fences.iter().any(|x| x.block.offset == af.block.offset)
-                    {
-                        admin_fences.push(af);
-                    }
-                }
-            }
-        }
-
-        let mut nearby_ents: Vec<TxgEntity> = Vec::new();
-        let mut seen_ent_hids: std::collections::HashSet<u32> = std::collections::HashSet::new();
-        for ef in ent_fences {
-            if let Some(rows) = cache.get_shard_ent_block(&shard_path, root.compression, ef, &mut missing)?
-            {
-                for e in rows.iter() {
-                    if seen_ent_hids.insert(e.hilbert_id) {
-                        nearby_ents.push(e.clone());
-                    }
-                }
-            }
-        }
-        for pf in poi_fences {
-            if let Some(rows) = cache.get_shard_poi_block(&shard_path, root.compression, pf, &mut missing)?
-            {
-                for e in rows.iter() {
-                    if seen_ent_hids.insert(e.hilbert_id) {
-                        nearby_ents.push(e.clone());
-                    }
-                }
-            }
-        }
-        let macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
-            cache
-                .get_shard_admin_names(&shard_path, root.compression, root.admin_names_block, &mut missing)?
-                .unwrap_or_default()
-        } else {
-            cache
-                .get_shard_admin_block(&shard_path, root.compression, root.macro_admin_block, &mut missing)?
-                .unwrap_or_default()
+        let probe = ReverseProbe {
+            shard_path: &shard_path,
+            root: &root,
+            lat,
+            lon,
+            p_cell,
+            limit,
         };
-        let mut locals: Vec<TxgAdmin> = Vec::new();
-        for af in admin_fences {
-            if let Some(rows) = cache.get_shard_admin_block(&shard_path, root.compression, af.block, &mut missing)?
-            {
-                locals.extend(rows.iter().cloned());
-            }
+
+        // TXS4 1-RTT Hilbert `RGEO` spatial reverse fast path.
+        let rgeo = probe_shard_rgeo(
+            &probe,
+            multi_shard_overlap,
+            cache,
+            &mut candidates,
+            &mut missing,
+        )?;
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
         }
+        if rgeo.early_exit {
+            break;
+        }
+
+        // Stage 3: Fetch ENTS / POIS / local ADMIN blocks around `(lat, lon)` in 1 parallel RTT.
+        let poi_only_fast_path =
+            rgeo.used_rgeo && rgeo.best_dist_m <= 30.0 && !root.poi_fences.is_empty();
+        let shard_ctx = load_shard_reverse_context(
+            &probe,
+            poi_only_fast_path,
+            rgeo.missing_postcode || rgeo.missing_locality,
+            cache,
+            &mut missing,
+        )?;
         if !missing.is_empty() {
             return Ok(Step::NeedRanges(missing));
         }
 
-        // Rank closest streets & POIs.
-        let mut streets: Vec<(&TxgEntity, f64)> = nearby_ents
-            .iter()
-            .filter(|e| e.layer == LAYER_STREET)
-            .map(|e| (e, entity_dist_m(lat, lon, e)))
-            .filter(|&(_, d)| d <= 1_500.0)
-            .collect();
-        streets.sort_by(|a, b| a.1.total_cmp(&b.1));
-        streets.truncate(12);
-
-        // Stage 4: Fetch ADDR blocks for the top 10 closest streets with addresses in parallel!
-        // Skip Stage 4 when TXS3 `RGEO` already scanned every rooftop within 250 m of `(lat, lon)`.
-        let mut addr_hits: Vec<(f64, &TxgEntity, TxgAddr)> = Vec::new();
-        if !shard_used_rgeo {
-            for &(st, _) in streets.iter().take(10) {
-                if st.flags & ENT_FLAG_HAS_ADDRS == 0 {
-                    continue;
-                }
-                let fences = root.find_addr_blocks(st.hilbert_id, None, 8);
-                for af in fences {
-                    if let Some(rows) =
-                        cache.get_shard_addr_block(&shard_path, root.compression, af.block, &mut missing)?
-                    {
-                        for a in rows.iter() {
-                            if a.street_hilbert_id == st.hilbert_id {
-                                let d = haversine_meters(lat, lon, a.lat, a.lon);
-                                if d <= 250.0 {
-                                    addr_hits.push((d, st, a.clone()));
-                                }
-                            }
-                        }
-                    }
+        // Backfill missing locality / postcode on Stage 2 RGEO hits using local ADMIN / MACRO_POLY.
+        if let Some((r_start, r_end)) = rgeo.cand_range {
+            if r_end > r_start && (rgeo.missing_locality || rgeo.missing_postcode) {
+                backfill_rgeo_components(
+                    &probe,
+                    &shard_ctx.locals,
+                    &mut candidates[r_start..r_end],
+                    cache,
+                    &mut missing,
+                )?;
+                if !missing.is_empty() {
+                    return Ok(Step::NeedRanges(missing));
                 }
             }
+        }
+
+        // Rank closest streets (projecting onto street polylines for exact road coords).
+        let mut streets: Vec<(&TxgEntity, f64, f64, f64)> = shard_ctx
+            .nearby_ents
+            .iter()
+            .filter(|e| e.layer == LAYER_STREET)
+            .map(|e| {
+                let (pla, plo, d) = entity_closest_point_and_dist_m(lat, lon, e);
+                (e, d, pla, plo)
+            })
+            .filter(|&(_, d, _, _)| d <= 1_500.0)
+            .collect();
+        streets.sort_by(|a, b| a.1.total_cmp(&b.1));
+        streets.truncate(20);
+
+        // Stage 4: Fetch ADDR blocks for the closest streets when RGEO had no rooftop `<= 30 m`.
+        if !rgeo.used_rgeo || rgeo.best_dist_m > 30.0 {
+            load_and_emit_street_addrs(
+                &probe,
+                &shard_ctx,
+                &streets,
+                cache,
+                &mut candidates,
+                &mut missing,
+            )?;
             if !missing.is_empty() {
                 return Ok(Step::NeedRanges(missing));
             }
         }
 
-        let before_len = candidates.len();
+        // Emit nearby POIs (`<= 250 m`) and closest street fallbacks.
+        emit_nearby_pois_and_streets(&probe, &shard_ctx, &streets, &mut candidates);
 
-        addr_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (d, st, a) in addr_hits.into_iter().take(limit * 2) {
-            let mut c = resolve_txg_admin_for_entity(
-                &macros,
-                &locals,
-                a.lat,
-                a.lon,
-                st.parent_admins,
-                a.locality_override,
-            );
-            if !a.postcode.is_empty() {
-                c.postcode = Some(a.postcode.clone());
-            }
-            c.housenumber = Some(a.housenumber.clone());
-            c.street = Some(st.name.clone());
-            let name = format!("{} {}", a.housenumber, st.name);
-            let label = format_address_label(&name, &c);
-            let tier = if d <= 60.0 {
-                1
-            } else if d <= 140.0 {
-                3
-            } else {
-                4
-            };
-            let sort_d = if a.is_parcel && d <= 25.0 { d * 0.85 } else { d };
-            let conf = (0.98 - d / 400.0).clamp(0.55, 0.99);
-            candidates.push((
-                tier,
-                sort_d,
-                TxgReverseHit {
-                    label,
-                    name,
-                    lat: a.lat,
-                    lon: a.lon,
-                    layer: if a.is_parcel { "parcel" } else { "address" }.to_string(),
-                    match_level: if a.is_parcel { "parcel" } else { "rooftop" }.to_string(),
-                    distance_m: (d * 10.0).round() / 10.0,
-                    confidence: (conf * 1000.0).round() / 1000.0,
-                    shard_id: root.shard_id.clone(),
-                    housenumber: Some(a.housenumber),
-                    apn: if a.apn.is_empty() { None } else { Some(a.apn) },
-                    components: c,
-                    properties: None,
-                },
-            ));
-        }
-
-        // Nearby POIs (`<= 250 m`, matching SQLite reverse POI radius).
-        for poi in nearby_ents
+        let shard_best = candidates[shard_cand_start..]
             .iter()
-            .filter(|e| matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE))
-        {
-            let d = haversine_meters(lat, lon, poi.lat, poi.lon);
-            if d <= 250.0 {
-                let poi_comps = resolve_txg_admin_for_entity(
-                    &macros,
-                    &locals,
-                    poi.lat,
-                    poi.lon,
-                    poi.parent_admins,
-                    NO_ADMIN,
-                );
-                let label = format_address_label(&poi.name, &poi_comps);
-                let tier = if d <= 25.0 {
-                    1
-                } else if d <= 120.0 {
-                    2
-                } else if d <= 140.0 {
-                    3
-                } else {
-                    4
-                };
-                let sort_d = if tier == 1 { d + 3.0 } else { d };
-                let conf = (0.90 - d / 350.0).clamp(0.45, 0.90);
-                candidates.push((
-                    tier,
-                    sort_d,
-                    TxgReverseHit {
-                        label,
-                        name: poi.name.clone(),
-                        lat: poi.lat,
-                        lon: poi.lon,
-                        layer: layer_name(poi.layer).to_string(),
-                        match_level: "poi".to_string(),
-                        distance_m: (d * 10.0).round() / 10.0,
-                        confidence: (conf * 1000.0).round() / 1000.0,
-                        shard_id: root.shard_id.clone(),
-                        housenumber: None,
-                        apn: None,
-                        components: poi_comps,
-                        properties: None,
-                    },
-                ));
-            }
-        }
-
-        // Closest street fallback.
-        for &(st, d) in streets.iter().take(2) {
-            let mut c = resolve_txg_admin_for_entity(
-                &macros,
-                &locals,
-                st.lat,
-                st.lon,
-                st.parent_admins,
-                NO_ADMIN,
-            );
-            c.street = Some(st.name.clone());
-            let label = format_address_label(&st.name, &c);
-            candidates.push((
-                4,
-                d,
-                TxgReverseHit {
-                    label,
-                    name: st.name.clone(),
-                    lat: st.lat,
-                    lon: st.lon,
-                    layer: "street".to_string(),
-                    match_level: "street".to_string(),
-                    distance_m: (d * 10.0).round() / 10.0,
-                    confidence: (0.82 - d / 1500.0).clamp(0.35, 0.82),
-                    shard_id: root.shard_id.clone(),
-                    housenumber: None,
-                    apn: None,
-                    components: c,
-                    properties: None,
-                },
-            ));
-        }
-
+            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        let shard_has_region = shard_best.is_some_and(|c| c.2.components.region.is_some());
         let best_cand_d = candidates
             .iter()
             .map(|c| c.2.distance_m)
             .fold(f64::INFINITY, f64::min);
-        if candidates.len() > before_len && best_cand_d <= 80.0 {
+        if candidates.len() > shard_cand_start
+            && best_cand_d <= 35.0
+            && (!multi_shard_overlap || shard_has_region)
+        {
             break;
         }
         if fallback_admin_hit.is_none() && candidates.is_empty() {
-            // Lazy wilderness/ocean admin polygon PIP fallback: only fetch monolithic
-            // `macro_admin_block` when zero streets, rooftops, or POIs exist near `(lat, lon)`.
-            let poly_macros = if root.version >= 3 && !root.admin_names_block.is_empty() {
-                let pm = cache
-                    .get_shard_admin_block(&shard_path, root.compression, root.macro_admin_block, &mut missing)?
-                    .unwrap_or_default();
-                if !missing.is_empty() {
-                    return Ok(Step::NeedRanges(missing));
-                }
-                pm
-            } else {
-                std::sync::Arc::clone(&macros)
-            };
-            let base_comps = resolve_txg_admin_for_point(&poly_macros, &locals, lat, lon);
-            if let Some(loc) = base_comps
-                .locality
-                .clone()
-                .or_else(|| base_comps.region.clone())
-                .or_else(|| base_comps.country.clone())
-            {
-                let label = format_address_label(&loc, &base_comps);
-                fallback_admin_hit = Some((
-                    5,
-                    0.0,
-                    TxgReverseHit {
-                        label,
-                        name: loc,
-                        lat,
-                        lon,
-                        layer: "locality".to_string(),
-                        match_level: "locality".to_string(),
-                        distance_m: 0.0,
-                        confidence: 0.55,
-                        shard_id: root.shard_id.clone(),
-                        housenumber: None,
-                        apn: None,
-                        components: base_comps,
-                        properties: None,
-                    },
-                ));
+            fallback_admin_hit = probe_wilderness_admin_fallback(
+                &probe,
+                &shard_ctx.locals,
+                cache,
+                &mut missing,
+            )?;
+            if !missing.is_empty() {
+                return Ok(Step::NeedRanges(missing));
             }
         }
     }
 
-    // Admin fallback if no local feature matched in any covering shard.
     if candidates.is_empty() {
         if let Some(fb) = fallback_admin_hit {
             candidates.push(fb);
         }
     }
 
-    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-    let mut results = Vec::with_capacity(limit);
-    for (_, _, hit) in candidates {
-        let dup = results.iter().any(|e: &TxgReverseHit| {
-            e.name.eq_ignore_ascii_case(&hit.name) && haversine_meters(e.lat, e.lon, hit.lat, hit.lon) < 40.0
-        });
-        if !dup {
-            results.push(hit);
-            if results.len() >= limit {
-                break;
-            }
-        }
-    }
-
+    let results = dedup_reverse_hits(candidates, limit);
     Ok(Step::Done(TxgReverseResponse {
         lat,
         lon,
@@ -588,3 +232,673 @@ pub fn step_reverse(
     }))
 }
 
+fn build_addr_reverse_hit(
+    shard_id: &str,
+    macros: &[TxgAdmin],
+    locals: &[TxgAdmin],
+    spec: &AddrHitSpec<'_>,
+) -> RankedRevHit {
+    let mut c = resolve_txg_admin_for_entity(
+        macros,
+        locals,
+        spec.lat,
+        spec.lon,
+        spec.parent_admins,
+        spec.locality_override,
+    );
+    if !spec.postcode.is_empty() {
+        c.postcode = Some(spec.postcode.to_string());
+    }
+    let is_unattached_parcel = spec.is_parcel && spec.street_name.is_empty();
+    let name = if is_unattached_parcel {
+        if !spec.housenumber.is_empty() {
+            c.housenumber = Some(spec.housenumber.to_string());
+        }
+        format!("Parcel {}", spec.apn)
+    } else {
+        c.housenumber = Some(spec.housenumber.to_string());
+        c.street = Some(spec.street_name.to_string());
+        format!("{} {}", spec.housenumber, spec.street_name)
+    };
+    let label = format_address_label(&name, &c);
+    let tier = if is_unattached_parcel {
+        if spec.dist_m <= 60.0 {
+            2
+        } else if spec.dist_m <= 140.0 {
+            3
+        } else {
+            4
+        }
+    } else if spec.dist_m <= 60.0 {
+        1
+    } else if spec.dist_m <= 140.0 {
+        3
+    } else {
+        4
+    };
+    let sort_d = if spec.is_parcel && !is_unattached_parcel && spec.dist_m <= 25.0 {
+        spec.dist_m * 0.85
+    } else {
+        spec.dist_m
+    };
+    let conf = (0.98 - spec.dist_m / 400.0).clamp(0.55, 0.99);
+    (
+        tier,
+        sort_d,
+        TxgReverseHit {
+            label,
+            name,
+            lat: spec.lat,
+            lon: spec.lon,
+            layer: if spec.is_parcel { "parcel" } else { "address" }.to_string(),
+            match_level: if spec.is_parcel { "parcel" } else { "rooftop" }.to_string(),
+            distance_m: (spec.dist_m * 10.0).round() / 10.0,
+            confidence: (conf * 1000.0).round() / 1000.0,
+            shard_id: shard_id.to_string(),
+            housenumber: (!spec.housenumber.is_empty()).then(|| spec.housenumber.to_string()),
+            apn: (!spec.apn.is_empty()).then(|| spec.apn.to_string()),
+            components: c,
+            properties: None,
+        },
+    )
+}
+
+fn probe_shard_rgeo(
+    probe: &ReverseProbe<'_>,
+    multi_shard_overlap: bool,
+    cache: &mut TxgCache,
+    candidates: &mut Vec<RankedRevHit>,
+    missing: &mut Vec<RangeReq>,
+) -> Result<RgeoOutcome> {
+    let ReverseProbe {
+        shard_path,
+        root,
+        lat,
+        lon,
+        p_cell,
+        limit,
+    } = *probe;
+    let mut out = RgeoOutcome {
+        used_rgeo: false,
+        best_dist_m: f64::INFINITY,
+        missing_postcode: false,
+        missing_locality: false,
+        cand_range: None,
+        early_exit: false,
+    };
+    if root.rgeo_fences.is_empty() {
+        return Ok(out);
+    }
+
+    let mut rgeo_fences: Vec<RgeoFence> = Vec::new();
+    let p_idx = root.rgeo_fences.partition_point(|f| f.last_s2_cell < p_cell);
+    for offset in [0isize, -1, 1, -2, 2] {
+        let ni = p_idx as isize + offset;
+        if ni >= 0 && (ni as usize) < root.rgeo_fences.len() {
+            push_unique_fence(
+                &mut rgeo_fences,
+                root.rgeo_fences[ni as usize],
+                48,
+                |f| f.block.offset,
+            );
+        }
+    }
+    for &(rad_m, max_cells, per_cell) in
+        &[(25.0_f64, 8usize, 10usize), (60.0, 6, 8), (150.0, 6, 6), (250.0, 8, 4)]
+    {
+        let cap = cover_point(lat, lon, rad_m, max_cells);
+        collect_s2_fences_for_cells(
+            &mut rgeo_fences,
+            cap.cells(),
+            per_cell,
+            48,
+            |lo, hi, lim| root.find_rgeo_tiles_for_s2_range(lo, hi, lim),
+            |f| f.block.offset,
+        );
+    }
+
+    let mut rgeo_tiles = Vec::new();
+    for rf in &rgeo_fences {
+        if let Some(tile) =
+            cache.get_shard_rgeo_tile(shard_path, root.compression, rf.block, missing)?
+        {
+            rgeo_tiles.push(tile);
+        }
+    }
+    let admin_names = if !root.admin_names_block.is_empty() {
+        cache.get_shard_admin_names(
+            shard_path,
+            root.compression,
+            root.admin_names_block,
+            missing,
+        )?
+    } else {
+        None
+    };
+    if !missing.is_empty() {
+        return Ok(out);
+    }
+
+    // Lazily expand to 350 m (matching SQLite's reverse radius) when no rooftop sits within 250 m.
+    let mut max_rgeo_d = 250.0;
+    let has_within_250 = rgeo_tiles.iter().any(|tile| {
+        tile.addrs
+            .iter()
+            .any(|a| haversine_meters(lat, lon, a.lat, a.lon) <= 250.0)
+    });
+    if !has_within_250 {
+        max_rgeo_d = 350.0;
+        let before_fences = rgeo_fences.len();
+        let wide_cap_limit = (before_fences + 16).min(64);
+        let wide_cap = cover_point(lat, lon, 350.0, 12);
+        collect_s2_fences_for_cells(
+            &mut rgeo_fences,
+            wide_cap.cells(),
+            2,
+            wide_cap_limit,
+            |lo, hi, lim| root.find_rgeo_tiles_for_s2_range(lo, hi, lim),
+            |f| f.block.offset,
+        );
+        for rf in &rgeo_fences[before_fences..] {
+            if let Some(tile) =
+                cache.get_shard_rgeo_tile(shard_path, root.compression, rf.block, missing)?
+            {
+                rgeo_tiles.push(tile);
+            }
+        }
+        if !missing.is_empty() {
+            return Ok(out);
+        }
+    }
+
+    let mut rgeo_hits: Vec<(f64, &RgeoStreet, &RgeoAddr)> = Vec::new();
+    for tile in &rgeo_tiles {
+        for a in &tile.addrs {
+            let d = haversine_meters(lat, lon, a.lat, a.lon);
+            if d <= max_rgeo_d {
+                if let Some(st) = tile.streets.get(a.street_idx as usize) {
+                    rgeo_hits.push((d, st, a));
+                }
+            }
+        }
+    }
+    if rgeo_hits.is_empty() {
+        return Ok(out);
+    }
+
+    out.used_rgeo = true;
+    rgeo_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.best_dist_m = rgeo_hits[0].0;
+    let synth_macros = admin_names.unwrap_or_default();
+    let before_len = candidates.len();
+    for (d, st, a) in rgeo_hits.into_iter().take(limit * 2) {
+        let ranked = build_addr_reverse_hit(
+            &root.shard_id,
+            &synth_macros,
+            &[],
+            &AddrHitSpec {
+                dist_m: d,
+                lat: a.lat,
+                lon: a.lon,
+                housenumber: &a.housenumber,
+                street_name: &st.name,
+                postcode: &a.postcode,
+                apn: &a.apn,
+                is_parcel: a.is_parcel,
+                parent_admins: st.parent_admins,
+                locality_override: a.locality_override,
+            },
+        );
+        if a.postcode.is_empty() {
+            out.missing_postcode = true;
+        }
+        if ranked.2.components.locality.is_none() {
+            out.missing_locality = true;
+        }
+        candidates.push(ranked);
+    }
+    out.cand_range = Some((before_len, candidates.len()));
+    // Provably lossless 1-RTT fast path: POI tier-1 uses `sort_d = d_poi + 3.0 >= 3.0`,
+    // so a rooftop within 3.0 m cannot be outranked by any POI in Stage 3 `ENTS`.
+    let best_has_region = candidates[before_len..]
+        .first()
+        .is_some_and(|c| c.2.components.region.is_some());
+    out.early_exit = candidates.len() > before_len
+        && out.best_dist_m <= 3.0
+        && !out.missing_locality
+        && !out.missing_postcode
+        && (!multi_shard_overlap || best_has_region);
+    Ok(out)
+}
+
+fn load_shard_reverse_context(
+    probe: &ReverseProbe<'_>,
+    poi_only_fast_path: bool,
+    need_admin_backfill: bool,
+    cache: &mut TxgCache,
+    missing: &mut Vec<RangeReq>,
+) -> Result<ReverseShardCtx> {
+    let ReverseProbe {
+        shard_path,
+        root,
+        lat,
+        lon,
+        p_cell,
+        ..
+    } = *probe;
+    let mut ent_fences: Vec<EntFence> = Vec::new();
+    if !poi_only_fast_path {
+        for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 1) {
+            push_unique_fence(&mut ent_fences, ef, 40, |f| f.block.offset);
+        }
+        for &(rad_m, max_cells, per_cell) in &[(200.0_f64, 8usize, 6usize), (600.0, 8, 3)] {
+            let cap = cover_point(lat, lon, rad_m, max_cells);
+            collect_s2_fences_for_cells(
+                &mut ent_fences,
+                cap.cells(),
+                per_cell,
+                40,
+                |lo, hi, lim| root.find_ent_blocks_for_s2_range(lo, hi, lim),
+                |f| f.block.offset,
+            );
+        }
+    }
+
+    let mut poi_fences: Vec<PoiFence> = Vec::new();
+    if !root.poi_fences.is_empty() {
+        let poi_cap_limit = if poi_only_fast_path { 8 } else { 12 };
+        for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 1) {
+            push_unique_fence(&mut poi_fences, pf, poi_cap_limit, |f| f.block.offset);
+        }
+        let rings: &[(f64, usize)] = if poi_only_fast_path {
+            &[(50.0, 6), (80.0, 6)]
+        } else {
+            &[(60.0, 6), (250.0, 6)]
+        };
+        for &(rad, mc) in rings {
+            let cap = cover_point(lat, lon, rad, mc);
+            collect_s2_fences_for_cells(
+                &mut poi_fences,
+                cap.cells(),
+                4,
+                poi_cap_limit,
+                |lo, hi, lim| root.find_poi_blocks_for_s2_range(lo, hi, lim),
+                |f| f.block.offset,
+            );
+        }
+    }
+
+    let mut admin_fences: Vec<AdminFence> = Vec::new();
+    if !poi_only_fast_path || need_admin_backfill {
+        let admin_cap = cover_point(
+            lat,
+            lon,
+            if poi_only_fast_path { 2_500.0 } else { 6_000.0 },
+            if poi_only_fast_path { 4 } else { 8 },
+        );
+        let max_af = if poi_only_fast_path { 2 } else { 4 };
+        collect_s2_fences_for_cells(
+            &mut admin_fences,
+            admin_cap.cells(),
+            2,
+            max_af,
+            |lo, hi, lim| root.find_admin_blocks_for_s2_range(lo, hi, lim),
+            |f| f.block.offset,
+        );
+    }
+
+    let mut nearby_ents: Vec<TxgEntity> = Vec::new();
+    let mut seen_ent_hids: HashSet<u32> = HashSet::new();
+    for ef in ent_fences {
+        if let Some(rows) = cache.get_shard_ent_block(shard_path, root.compression, ef, missing)? {
+            for e in rows.iter() {
+                if seen_ent_hids.insert(e.hilbert_id) {
+                    nearby_ents.push(e.clone());
+                }
+            }
+        }
+    }
+    for pf in poi_fences {
+        if let Some(rows) = cache.get_shard_poi_block(shard_path, root.compression, pf, missing)? {
+            for e in rows.iter() {
+                if seen_ent_hids.insert(e.hilbert_id) {
+                    nearby_ents.push(e.clone());
+                }
+            }
+        }
+    }
+    let macros = cache
+        .get_shard_admin_names(
+            shard_path,
+            root.compression,
+            root.admin_names_block,
+            missing,
+        )?
+        .unwrap_or_default();
+    let mut locals: Vec<TxgAdmin> = Vec::new();
+    for af in admin_fences {
+        if let Some(rows) =
+            cache.get_shard_admin_block(shard_path, root.compression, af.block, missing)?
+        {
+            locals.extend(rows.iter().cloned());
+        }
+    }
+    Ok(ReverseShardCtx {
+        nearby_ents,
+        macros,
+        locals,
+    })
+}
+
+fn load_macro_polys_for_point(
+    probe: &ReverseProbe<'_>,
+    max_polys: usize,
+    cache: &mut TxgCache,
+    missing: &mut Vec<RangeReq>,
+) -> Result<Vec<TxgAdmin>> {
+    let mut poly_macros: Vec<TxgAdmin> = Vec::new();
+    for mp in probe.root.find_macro_polys_for_point(probe.lat, probe.lon, max_polys) {
+        if let Some(rows) = cache.get_shard_admin_block(
+            probe.shard_path,
+            probe.root.compression,
+            mp.block,
+            missing,
+        )? {
+            poly_macros.extend(rows.iter().cloned());
+        }
+    }
+    Ok(poly_macros)
+}
+
+fn backfill_rgeo_components(
+    probe: &ReverseProbe<'_>,
+    locals: &[TxgAdmin],
+    rgeo_cands: &mut [RankedRevHit],
+    cache: &mut TxgCache,
+    missing: &mut Vec<RangeReq>,
+) -> Result<()> {
+    let mut need_macro_poly = false;
+    for (_, _, hit) in rgeo_cands.iter_mut() {
+        let loc_comps = resolve_txg_admin_for_point(&[], locals, hit.lat, hit.lon);
+        if hit.components.merge_missing_from(&loc_comps) {
+            hit.label = format_address_label(&hit.name, &hit.components);
+        }
+        if hit.components.locality.is_none() {
+            need_macro_poly = true;
+        }
+    }
+    if !need_macro_poly {
+        return Ok(());
+    }
+    let poly_macros = load_macro_polys_for_point(probe, 16, cache, missing)?;
+    if !missing.is_empty() || poly_macros.is_empty() {
+        return Ok(());
+    }
+    for (_, _, hit) in rgeo_cands.iter_mut() {
+        if hit.components.locality.is_none() {
+            let mp_comps = resolve_txg_admin_for_point(&poly_macros, locals, hit.lat, hit.lon);
+            if mp_comps.locality.is_some() && hit.components.merge_missing_from(&mp_comps) {
+                hit.label = format_address_label(&hit.name, &hit.components);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn load_and_emit_street_addrs(
+    probe: &ReverseProbe<'_>,
+    ctx: &ReverseShardCtx,
+    streets: &[(&TxgEntity, f64, f64, f64)],
+    cache: &mut TxgCache,
+    candidates: &mut Vec<RankedRevHit>,
+    missing: &mut Vec<RangeReq>,
+) -> Result<()> {
+    let ReverseProbe {
+        shard_path,
+        root,
+        lat,
+        lon,
+        limit,
+        ..
+    } = *probe;
+    let macros = ctx.macros.as_slice();
+    let locals = ctx.locals.as_slice();
+    let mut addr_hits: Vec<(f64, &TxgEntity, TxgAddr)> = Vec::new();
+    for &(st, _, _, _) in streets.iter().take(16) {
+        if st.flags & ENT_FLAG_HAS_ADDRS == 0 {
+            continue;
+        }
+        for af in root.find_addr_blocks(st.hilbert_id, None, 16) {
+            if let Some(rows) =
+                cache.get_shard_addr_block(shard_path, root.compression, af.block, missing)?
+            {
+                for a in rows.iter() {
+                    if a.street_hilbert_id == st.hilbert_id && !a.is_range_anchor {
+                        let d = haversine_meters(lat, lon, a.lat, a.lon);
+                        if d <= 250.0 {
+                            addr_hits.push((d, st, a.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Ok(());
+    }
+    addr_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (d, st, a) in addr_hits.into_iter().take(limit * 2) {
+        candidates.push(build_addr_reverse_hit(
+            &root.shard_id,
+            macros,
+            locals,
+            &AddrHitSpec {
+                dist_m: d,
+                lat: a.lat,
+                lon: a.lon,
+                housenumber: &a.housenumber,
+                street_name: &st.name,
+                postcode: &a.postcode,
+                apn: &a.apn,
+                is_parcel: a.is_parcel,
+                parent_admins: st.parent_admins,
+                locality_override: a.locality_override,
+            },
+        ));
+    }
+    Ok(())
+}
+
+fn emit_nearby_pois_and_streets(
+    probe: &ReverseProbe<'_>,
+    ctx: &ReverseShardCtx,
+    streets: &[(&TxgEntity, f64, f64, f64)],
+    candidates: &mut Vec<RankedRevHit>,
+) {
+    let shard_id = probe.root.shard_id.as_str();
+    let (lat, lon) = (probe.lat, probe.lon);
+    let nearby_ents = ctx.nearby_ents.as_slice();
+    let macros = ctx.macros.as_slice();
+    let locals = ctx.locals.as_slice();
+    for poi in nearby_ents.iter().filter(|e| is_poi_layer(e.layer)) {
+        let d = haversine_meters(lat, lon, poi.lat, poi.lon);
+        if d > 120.0 {
+            continue;
+        }
+        let poi_comps = resolve_txg_admin_for_entity(
+            macros,
+            locals,
+            poi.lat,
+            poi.lon,
+            poi.parent_admins,
+            NO_ADMIN,
+        );
+        let label = format_address_label(&poi.name, &poi_comps);
+        let tier = if d <= 25.0 {
+            1
+        } else if d <= 50.0 {
+            2
+        } else {
+            3
+        };
+        let sort_d = if tier == 1 { d + 3.0 } else { d };
+        let conf = (0.90 - d / 300.0).clamp(0.50, 0.90);
+        candidates.push((
+            tier,
+            sort_d,
+            TxgReverseHit {
+                label,
+                name: poi.name.clone(),
+                lat: poi.lat,
+                lon: poi.lon,
+                layer: layer_name(poi.layer).to_string(),
+                match_level: "poi".to_string(),
+                distance_m: (d * 10.0).round() / 10.0,
+                confidence: (conf * 1000.0).round() / 1000.0,
+                shard_id: shard_id.to_string(),
+                housenumber: None,
+                apn: None,
+                components: poi_comps,
+                properties: None,
+            },
+        ));
+    }
+
+    for &(st, d, pla, plo) in streets.iter().take(2) {
+        let mut c = resolve_txg_admin_for_entity(macros, locals, pla, plo, st.parent_admins, NO_ADMIN);
+        c.street = Some(st.name.clone());
+        let label = format_address_label(&st.name, &c);
+        let st_tier = if d <= 45.0 { 3 } else { 4 };
+        candidates.push((
+            st_tier,
+            d,
+            TxgReverseHit {
+                label,
+                name: st.name.clone(),
+                lat: pla,
+                lon: plo,
+                layer: "street".to_string(),
+                match_level: "street".to_string(),
+                distance_m: (d * 10.0).round() / 10.0,
+                confidence: (0.82 - d / 1500.0).clamp(0.35, 0.82),
+                shard_id: shard_id.to_string(),
+                housenumber: None,
+                apn: None,
+                components: c,
+                properties: None,
+            },
+        ));
+    }
+}
+
+fn pick_wilderness_admin(comps: &TxgComponents) -> Option<(String, &'static str)> {
+    if let Some(ref loc) = comps.locality {
+        Some((loc.clone(), "locality"))
+    } else if let Some(ref reg) = comps.region {
+        Some((reg.clone(), "region"))
+    } else {
+        comps.country.as_ref().map(|c| (c.clone(), "country"))
+    }
+}
+
+fn probe_wilderness_admin_fallback(
+    probe: &ReverseProbe<'_>,
+    locals: &[TxgAdmin],
+    cache: &mut TxgCache,
+    missing: &mut Vec<RangeReq>,
+) -> Result<Option<RankedRevHit>> {
+    let poly_macros = load_macro_polys_for_point(probe, 24, cache, missing)?;
+    if !missing.is_empty() {
+        return Ok(None);
+    }
+    let base_comps = resolve_txg_admin_for_point(&poly_macros, locals, probe.lat, probe.lon);
+    let Some((name, layer)) = pick_wilderness_admin(&base_comps) else {
+        return Ok(None);
+    };
+    let label = format_address_label(&name, &base_comps);
+    Ok(Some((
+        5,
+        0.0,
+        TxgReverseHit {
+            label,
+            name,
+            lat: probe.lat,
+            lon: probe.lon,
+            layer: layer.to_string(),
+            match_level: layer.to_string(),
+            distance_m: 0.0,
+            confidence: 0.55,
+            shard_id: probe.root.shard_id.clone(),
+            housenumber: None,
+            apn: None,
+            components: base_comps,
+            properties: None,
+        },
+    )))
+}
+
+fn dedup_reverse_hits(mut candidates: Vec<RankedRevHit>, limit: usize) -> Vec<TxgReverseHit> {
+    candidates.sort_by(|a, b| {
+        a.0.cmp(&b.0).then_with(|| {
+            // When overlapping border shards both return close candidates in the same tier,
+            // prefer the shard whose region polygon owns the coordinate.
+            let a_reg = a.2.components.region.is_some();
+            let b_reg = b.2.components.region.is_some();
+            if a_reg != b_reg && (a.1 - b.1).abs() <= 15.0 {
+                b_reg.cmp(&a_reg)
+            } else {
+                a.1.total_cmp(&b.1)
+            }
+        })
+    });
+    let mut results = Vec::with_capacity(limit);
+    for (_, _, hit) in candidates {
+        let dup = results.iter().any(|e: &TxgReverseHit| {
+            e.name.eq_ignore_ascii_case(&hit.name)
+                && haversine_meters(e.lat, e.lon, hit.lat, hit.lon) < 40.0
+        });
+        if !dup {
+            results.push(hit);
+            if results.len() >= limit {
+                break;
+            }
+        }
+    }
+    results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wilderness_admin_fallback_preserves_exact_admin_layer() {
+        let loc_c = TxgComponents {
+            locality: Some("Yosemite Village".into()),
+            region: Some("California".into()),
+            country: Some("United States".into()),
+            ..TxgComponents::default()
+        };
+        assert_eq!(
+            pick_wilderness_admin(&loc_c),
+            Some(("Yosemite Village".into(), "locality"))
+        );
+
+        let reg_c = TxgComponents {
+            region: Some("Alaska".into()),
+            country: Some("United States".into()),
+            ..TxgComponents::default()
+        };
+        assert_eq!(pick_wilderness_admin(&reg_c), Some(("Alaska".into(), "region")));
+
+        let ctry_c = TxgComponents {
+            country: Some("Antarctica".into()),
+            ..TxgComponents::default()
+        };
+        assert_eq!(
+            pick_wilderness_admin(&ctry_c),
+            Some(("Antarctica".into(), "country"))
+        );
+        assert_eq!(pick_wilderness_admin(&TxgComponents::default()), None);
+    }
+}

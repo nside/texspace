@@ -481,10 +481,10 @@ export function r2BucketTransport(
  * over HTTP `206 Partial Content` Range requests (pure-Rust WebAssembly, zero backend servers).
  */
 export class Texspace {
-  /** Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v3"`). */
+  /** Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v4"`). */
   static open(baseUrl: string, options?: OpenOptions): Promise<Texspace>;
 
-  /** Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v3/shards/us_ca.txg"`). */
+  /** Open a standalone single `.txg` shard (e.g. `"https://shards.texspace.dev/txg/v4/shards/us_ca.txg"`). */
   static openShard(shardUrl: string, options?: OpenOptions): Promise<Texspace>;
 
   /** Forward address, street, postcode, POI, coordinate, or Plus Code search. */

@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=2" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/interactive-maps" data-search-index="/assets/docs-search-index.json?v=3">
+<body data-docs-url="/docs/interactive-maps" data-search-index="/assets/docs-search-index.json?v=4">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -81,7 +81,7 @@
         <h1>Interactive Maps &amp; Location Search</h1>
 <div class="docs-hero-bar"><a class="docs-proto-btn" href="https://nside.github.io/texspace/" target="_blank" rel="noopener"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Serverless MapLibre Prototype</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>Mapbox Search JS, Google Maps Places Search Box</span></div></div>
 <p>Putting a reliable search bar onto an interactive web map usually ties you to a metered platform: you pay per map load, pay again per autocomplete session, and pay again every time a user clicks the map to inspect an address.</p>
-<p>With <code>texspace/maplibre</code>, you add a drop-in search control directly to any <strong>MapLibre GL JS</strong> map in three lines of code. Pair it with free vector tiles (like OpenFreeMap or your own static map tiles) and you can deploy a complete worldwide interactive map with 450M+ searchable addresses on GitHub Pages, Vercel, Netlify, or Cloudflare Pages for <strong>$0/mo</strong>.</p>
+<p>With <code>texspace/maplibre</code>, you add a drop-in search control directly to any <strong>MapLibre GL JS</strong> map in three lines of code. Pair it with free vector tiles (like OpenFreeMap or your own static map tiles) and you can deploy a complete worldwide interactive map with 529.8M searchable addresses on GitHub Pages, Vercel, Netlify, or Cloudflare Pages for <strong>$0/mo</strong>.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
 <ul>
 <li><strong>3-line MapLibre integration:</strong> Zero external CSS files to bundle, automatic light/dark theming, and keyboard navigation built in.</li>
@@ -101,7 +101,7 @@ const map = new maplibregl.Map({
   zoom: 12,
 });
 
-const geocoder = new TexspaceControl(&quot;https://shards.texspace.dev/txg/v3&quot;, {
+const geocoder = new TexspaceControl(&quot;https://shards.texspace.dev/txg/v4&quot;, {
   maplibre: maplibregl,
   placeholder: &quot;Search any address, landmark, or coordinate...&quot;,
   proximity: true,
@@ -131,7 +131,7 @@ map.addControl(geocoder, &quot;top-left&quot;);</code></pre></div></div><div cla
   });
 
   map.addControl(
-    new TexspaceControl(&quot;https://shards.texspace.dev/txg/v3&quot;, { reverseOnClick: true }),
+    new TexspaceControl(&quot;https://shards.texspace.dev/txg/v4&quot;, { reverseOnClick: true }),
     &quot;top-left&quot;
   );
 &lt;/script&gt;</code></pre></div></div></div>
@@ -200,6 +200,6 @@ client.warm([&quot;10 Downing Street, London, SW1A 2AA&quot;, &quot;4865 Mission
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=5"></script>
+  <script type="module" src="/assets/docs.js?v=6"></script>
 </body>
 </html>

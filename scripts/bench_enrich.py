@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Benchmark offline sidecars & serverless `enrich` across SQLite and TXG v2:
-  1. IANA Timezone (`data/global/tz.db` vs `data/txg_planet_v3/tz.txg`) + Python `zoneinfo` DST/offset checks
+  1. IANA Timezone (`data/global/tz.db` vs `data/txg_planet_v4/tz.txg`) + Python `zoneinfo` DST/offset checks
      on 120+ global points including border/DST/microzone/open-ocean edge cases.
   2. Static TXGL spatial joins (`us_states.txg` & `world_countries.txg`) + combined TXG `enrich`
      (parallel reverse + timezone + polygon layers + S2/H3/Geohash/Plus Code) on 120+ global & border points.
@@ -278,7 +278,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Benchmark IANA timezone, TXGL spatial joins, enrich, and GeoIP")
     ap.add_argument("--bin", type=Path, default=Path("./target/release/texspace"))
     ap.add_argument("--sqlite-db", type=Path, default=Path("data/global"))
-    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v3"))
+    ap.add_argument("--txg-db", type=Path, default=Path("data/txg_planet_v4"))
     ap.add_argument("--holdout", type=Path, default=Path("eval/third_party_global_holdout.json"))
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--report", type=Path, default=Path("eval/enrich_sidecars_report.md"))

@@ -1,16 +1,16 @@
 # texspace — Serverless Planet-Scale Geocoding (Docs & SDK Directory)
 
-> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 450M+ global rooftops in 9.2 GB of static files.
+> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 17.9 GB of static TXG v4 files.
 > Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.
 
 ## Quick Install & Serverless Entrypoints
 - `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)
-  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v3')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`
+  - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v4')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`
   - `texspace/element`: `<texspace-address-input verify>` drop-in checkout Web Component (auto-fills sibling `<form>` inputs)
   - `texspace/react`: `<TexspaceAddressInput />` & `useTexspace()` (SSR-safe)
   - `texspace/maplibre`: `TexspaceControl` drop-in MapLibre GL JS search & click-to-reverse control
 - `cargo install texspace`: CLI (`txg`, `pack-layer`, `pack-overlay`, `pull`, `update`, `batch`, `serve`, `mcp`)
-- Public static planet CDN: `https://shards.texspace.dev/txg/v3` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)
+- Public static planet CDN: `https://shards.texspace.dev/txg/v4` (CORS `*`, HTTP 206 Range; `tz.txg`, `layers/us_states.txg`, `layers/world_countries.txg`)
 - Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`
 
 ## Live Working Prototypes (Zero Servers)
@@ -41,4 +41,4 @@
 - [HTTP REST API Reference](https://texspace.dev/docs/reference/http-api): Pelias-compatible GeoJSON and compact JSON REST endpoints exposed by texspace serve — search, verify, autocomplete, reverse, nearby, batch, GeoIP, timezone, OpenAPI 3.1, and /llms.txt.
 - [Embedded SDKs Reference](https://texspace.dev/docs/reference/embedded): Embed texspace natively in Rust, Python, DuckDB SQL, C/C++/Go/Swift/Kotlin via C ABI, and offline iOS & Android mobile apps.
 - [Architecture & Spatial-First Geocoding](https://texspace.dev/docs/architecture): How texspace achieves higher geocoding accuracy than parse-first geocoders while running purely from static Hilbert-clustered byte-range files in WebAssembly.
-- [TXG Binary Format Specification](https://texspace.dev/docs/txg-format): Byte-level wire specification for immutable Hilbert-clustered TXG v2 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range.
+- [TXG Binary Format Specification](https://texspace.dev/docs/txg-format): Byte-level wire specification for immutable Hilbert-clustered TXG v4 archives (TXGR, TXGS, TXGZ, TXGL, TXGO) queried over HTTP 206 Range.

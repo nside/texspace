@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload packed TXG v3 archives (`router.txg` + `shards/*.txg`) to Cloudflare R2 in parallel."""
+"""Upload packed TXG v4 archives (`router.txg` + `shards/*.txg`) to Cloudflare R2 in parallel."""
 
 from __future__ import annotations
 
@@ -65,9 +65,9 @@ def upload_one(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Upload TXG v3 archives to Cloudflare R2")
+    ap = argparse.ArgumentParser(description="Upload TXG v4 archives to Cloudflare R2")
     ap.add_argument("--src", type=Path, required=True, help="Directory containing router.txg and shards/*.txg")
-    ap.add_argument("--prefix", default="txg/v3", help="R2 key prefix (default: txg/v3)")
+    ap.add_argument("--prefix", default="txg/v4", help="R2 key prefix (default: txg/v4)")
     ap.add_argument("--jobs", type=int, default=12, help="Parallel upload workers")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -142,8 +142,8 @@ def main() -> None:
                 )
 
     # Write & upload lightweight manifest.json
-    magic = router.read_bytes()[:4]
-    fmt = "txg-v3" if magic == b"TXR3" else "txg-v2"
+    magic = router.read_bytes()[:5]
+    fmt = "txg-v4" if magic == b"TXGR\x04" else "txg-v3"
     manifest = {
         "format": fmt,
         "prefix": prefix,

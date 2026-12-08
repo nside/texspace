@@ -16,16 +16,18 @@ Choosing a geocoder isn't only a technical decision — engineering leads, secur
 
 Accuracy numbers below come from our strictly independent **440-query, 9-country, 5-continent Third-Party Global Civic Holdout** and unified 8-suite benchmark ([scorecard & scripts](../../eval/COMPETITOR_SCORECARD.md), zero records sampled from Overture, OSM, or OpenAddresses).
 
-| Dimension | `texspace` (Static `.txg` v3) | `texspace` (Local `mmap`) | Google Maps / Places | HERE v7 | Mapbox v6 | Pelias / Geocode Earth | Nominatim |
+| Dimension | `texspace` (Static `.txg` v4) | `texspace` (Local `mmap`) | Google Maps / Places | HERE v7 | Mapbox v6 | Pelias / Geocode Earth | Nominatim |
 |---|---|---|---|---|---|---|---|
-| **Holdout Top-1 Accuracy** | **96.4%** (`14.0 m` p50) | **96.4%** (`14.0 m` p50) | 93.6% (`20.9 m`) | 90.9% (`14.6 m`) | 87.5% (`19.6 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
-| **Reverse Geocoding (120 pts)** | **99.2%** (`3.1 m` med) | **99.2%** (`3.1 m` med) | 100.0% (`10.0 m`) | 100.0% (`4.6 m`) | 99.2% (`10.3 m`) | 99.2% (`2.6 m`) | — |
-| **Focused Autocomplete (12ch)** | **96.5%** Top-5 | **96.5%** Top-5 | — | 96.5% Top-5 | 68.4% Top-5 | 93.0% Top-5 | — |
-| **Nearby Search (Recall@15)** | **58.3%** (`100%` rad) | **58.3%** (`100%` rad) | — | 27.9% (`100%` rad) | 2.9% (`95.8%` rad) | 33.3% (`84.3%` rad) | — |
-| **MESSY STREETS (1,000 web, GH6)** | **78.4%** *(96.2% GH4)* | **78.4%** *(96.2% GH4)* | 88.3% | 85.1% | 81.0% | 67.8% | 55.6% |
-| **Cost per 1M Lookups** | **~$0.22** *(R2 storage)* | **$0** *(single $30/mo VPS)* | $5,000 *(Places: $2.83–$17/1k)* | $830 | $750–$5,000 | $500–$1,000 *(or 128 GB cluster)* | Free *(64–128 GB RAM box)* |
+| **Holdout Top-1 Accuracy** | **96.8%** (`14.0 m` p50) | **96.8%** (`14.0 m` p50) | 93.6% (`20.9 m`) | 90.9% (`14.6 m`) | 87.5% (`19.6 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
+| **Non-Address Holdout (319)** | **88.4%** (`0.0%` FPR) | **88.4%** (`0.0%` FPR) | 85.3% (`0.0%` FPR) | 66.8% (`27.5%`) | 33.2% (`22.5%`) | 60.2% (`47.5%`) | — |
+| **Viewport Local Focus (84)** | **100.0%** Top-1 | **100.0%** Top-1 | 65.5% Top-1 | 86.9% Top-1 | 60.7% Top-1 | 39.3% Top-1 | — |
+| **Reverse Geocoding (120 pts)** | **100.0%** (`2.6 m` med) | **100.0%** (`2.6 m` med) | 100.0% (`10.0 m`) | 100.0% (`4.6 m`) | 99.2% (`10.3 m`) | 99.2% (`2.6 m`) | — |
+| **Focused Autocomplete (12ch)** | **98.2%** Top-5 | **98.2%** Top-5 | — | 96.5% Top-5 | 68.4% Top-5 | 93.0% Top-5 | — |
+| **Nearby Search (Recall@15)** | **62.7%** (`100%` rad) | **62.7%** (`100%` rad) | — | 27.9% (`100%` rad) | 2.9% (`95.8%` rad) | 33.3% (`84.3%` rad) | — |
+| **MESSY STREETS (1,000 web, GH6)** | **82.8%** *(97.3% GH4)* | **82.8%** *(97.3% GH4)* | 88.3% | 85.1% | 81.0% | 67.8% | 55.6% |
+| **Cost per 1M Lookups** | **~$0.27** *(R2 storage)* | **$0** *(single $30/mo VPS)* | $5,000 *(Places: $2.83–$17/1k)* | $830 | $750–$5,000 | $500–$1,000 *(or 128 GB cluster)* | Free *(64–128 GB RAM box)* |
 | **Server RAM Required** | **0 MB** *(runs in browser/edge)* | **128 MB–4 GB** *(mmap)* | Managed API | Managed API | Managed API | 64–128 GB | 64–128 GB |
-| **Planet Storage** | **14.6 GB** *(`.txg` v3 on S3/R2)* | **14.6 GB** *(Deflate)* / **~18.5 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
+| **Planet Storage** | **17.9 GB** *(`.txg` v4 on S3/R2)* | **17.9 GB** *(Deflate)* / **~22 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
 | **Setup Time** | **0 sec** *(point to URL)* | **~5 min** *(sync `.txg` shards)* | API key + billing | API key + billing | API key + billing | 18–48 hrs indexing | 24–72 hrs indexing |
 | **Permanent Coordinate Storage** | **Yes** *(MIT + OSMF Guideline)* | **Yes** *(MIT + OSMF Guideline)* | Restricted (§3.2.3(a)) | Restricted (enterprise) | Paid Permanent tier only | Yes | Yes |
 | **Customer PII Sent to 3rd Party** | **None** *(anonymous Range reads)* | **None** *(inside your VPC)* | Every request logged | Every request logged | Every request logged | None *(self-hosted)* | None *(self-hosted)* |
@@ -66,7 +68,7 @@ import maplibregl from "maplibre-gl";
 import { TexspaceControl } from "texspace/maplibre";
 
 map.addControl(
-  new TexspaceControl("https://shards.texspace.dev/txg/v3", {
+  new TexspaceControl("https://shards.texspace.dev/txg/v4", {
     maplibre: maplibregl,
     reverseOnClick: true,
   }),
@@ -101,7 +103,7 @@ texspace pack-layer -i territories.geojson --name territories --id-prop zone_id 
 
 ```ts
 import { Texspace } from "texspace";
-const geo = await Texspace.open("https://shards.texspace.dev/txg/v3");
+const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 const res = await geo.enrich(37.43296, -122.1291, {
   reverse: true,
   timezone: true,
@@ -133,12 +135,12 @@ Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overtu
 
 ### Should we depend on `shards.texspace.dev` in production, or host the files ourselves?
 
-- **Prototypes, dev environments & low/medium traffic:** `https://shards.texspace.dev/txg/v3` is free, CORS-enabled, and cached on Cloudflare's global edge network.
-- **High-volume or SLA-critical production (recommended):** Mirror the immutable **9.2 GB** static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. `us_ca.txg` is ~350 MB). On Cloudflare R2, hosting the entire planet costs **~$0.14/month** with **$0 egress fees**, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See [Hosting, Caching & Self-Hosting](deployment-and-self-hosting.md) for exact CORS headers and Cloudflare Worker R2 bindings.
+- **Prototypes, dev environments & low/medium traffic:** `https://shards.texspace.dev/txg/v4` is free, CORS-enabled, and cached on Cloudflare's global edge network.
+- **High-volume or SLA-critical production (recommended):** Mirror the immutable **17.9 GB** static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. `us_ca.txg` is ~360 MB). On Cloudflare R2, hosting the entire planet costs **~$0.27/month** with **$0 egress fees**, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See [Hosting, Caching & Self-Hosting](deployment-and-self-hosting.md) for exact CORS headers and Cloudflare Worker R2 bindings.
 
 ### How fresh is the geographic data?
 
-- **Monthly planet releases:** Updated `.txg` v3 shards are published monthly with SHA-256 manifests (`texspace update --db <dir>` performs incremental atomic upgrades).
+- **Monthly planet releases:** Updated `.txg` v4 shards are published monthly with SHA-256 manifests (`texspace update --db <dir>` performs incremental atomic upgrades).
 - **Minutely live OpenStreetMap sync (self-hosted):** Run `texspace serve --db <dir> --osm-sync minute` to stream official OpenStreetMap `.osc.gz` diffs with zero-downtime hot reload.
 - **Instant private additions:** Add newly built subdivisions, private depots, or temporary venues immediately via `geo.mountGeoJSON()` or `texspace pack-overlay`.
 

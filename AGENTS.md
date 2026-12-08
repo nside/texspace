@@ -37,4 +37,4 @@ description: Mandatory engineering rules for texspace, including zero-regression
 
 - **Never inspect holdout or MESSY STREETS Gold query strings** to tune rules or add query-specific patches. Diagnose failures structurally from general engine mechanics and public datasets.
 - **No hardcoded country/language query hacks** — keep normalization, routing, and ranking general, data-driven, and Unicode-safe.
-- **Stay 100% serverless & pure TEXSPACE:** Static `.txg` v3 shards + HTTP 206 Range WASM/SDK operation with zero backend servers or databases.
+- **Stay 100% serverless & pure TEXSPACE:** Static `.txg` v4 shards + HTTP 206 Range WASM/SDK operation with zero backend servers or databases.

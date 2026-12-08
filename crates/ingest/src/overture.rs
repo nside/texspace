@@ -194,17 +194,44 @@ pub fn read_overture_places_tsv(path: &Path) -> Result<Vec<RawEntity>> {
         attrs.sort();
         attrs.dedup();
 
-        let cat_boost = match layer {
-            Layer::Campus => 0.25,
-            Layer::Landmark => 0.15,
-            _ => 0.0,
+        let is_osm = id.starts_with("osm:");
+        // Raw OSM `aeroway=aerodrome` extracts contain thousands of tiny rural/private grass
+        // airstrips (`Santa Rosa`, `Aripuanã`) without passenger prominence; OurAirports +
+        // Wikidata already cover authoritative global commercial airports.
+        if is_osm && category.to_ascii_lowercase().contains("airport") {
+            continue;
+        }
+        let popularity = if is_osm {
+            // Calibrate raw OSM POI popularity strictly below Wikidata global landmarks (`0.70–0.95`)
+            // and cities/boroughs (`0.60–0.95`), and `<= 0.58` so ungrounded fictional OSM attractions
+            // never trip false-positive hallucinations while exact civic/commercial POI queries still win!
+            match layer {
+                Layer::Campus => 0.52,
+                Layer::Landmark => 0.50,
+                _ => 0.45,
+            }
+        } else {
+            let cat_boost = match layer {
+                Layer::Campus => 0.25,
+                Layer::Landmark => 0.15,
+                _ => 0.0,
+            };
+            (conf * 0.55 + cat_boost).clamp(0.15, 0.85)
         };
-        let popularity = (conf * 0.55 + cat_boost).clamp(0.15, 0.85);
 
+        let source = if is_osm {
+            Source::Osm
+        } else {
+            Source::Overture
+        };
         out.push(RawEntity {
-            source: Source::Overture,
+            source,
             layer,
-            source_id: format!("ov:{id}"),
+            source_id: if is_osm {
+                id.to_string()
+            } else {
+                format!("ov:{id}")
+            },
             name: name.to_string(),
             shortcode: String::new(),
             attributes: attrs,
@@ -726,27 +753,35 @@ fn keep_and_classify_overture_category(
         || c.contains("storage")
         || c.contains("salon")
         || c.contains("beauty")
+        || c.contains("barber")
+        || c.contains("nail")
+        || c.contains("lawyer")
+        || c.contains("attorney")
+        || c.contains("accountant")
+        || c.contains("insurance")
+        || c.contains("real_estate")
+        || c.contains("plumber")
+        || c.contains("contractor")
     {
         return None;
     }
     if c.contains("university") || c.contains("college") {
         return Some(Layer::Campus);
     }
-    // Gate Overture airports behind high confidence (`>= 0.95`) — OSM + Wikidata already have
-    // authoritative global airport coverage, while low-conf Overture rows include social check-in
-    // typos (`"London Hetrhow Terminal 5"` misplaced in central London).
+    // Keep Overture airports down to `conf >= 0.45` (matching Nov/Dec baseline coverage for
+    // regional airports worldwide); query-time `canon_airport_adj` (-5.5) and `has_shard_canon_airport`
+    // (-5.6) ensure canonical Wikidata airports always beat outlying Overture check-in/ticket pins.
     if c.contains("airport") {
-        return (conf >= 0.95).then_some(Layer::Campus);
+        return (conf >= 0.45).then_some(Layer::Campus);
     }
-    // Gate Overture transit/rail stations behind `conf >= 0.95` to filter out social check-in spam
-    // (`"St Pancreas Internationl Station"`, `"York Train Station"` on King's Cross platform).
+    // Gate Overture transit/rail stations behind `conf >= 0.80` to filter out low-conf check-in spam.
     if c.contains("train_station")
         || c.contains("railway_station")
         || c.contains("metro_station")
         || c.contains("transit_station")
         || c.contains("subway")
     {
-        return (conf >= 0.95).then_some(Layer::Landmark);
+        return (conf >= 0.80).then_some(Layer::Landmark);
     }
     if c.contains("school")
         || c.contains("academy")
@@ -797,6 +832,18 @@ fn keep_and_classify_overture_category(
         || c.contains("town_square")
         || c.contains("public_market")
         || c.contains("recreation_center")
+        || c.contains("sports_complex")
+        || c.contains("sports_center")
+        || c.contains("sports_centre")
+        || c.contains("sports_and_recreation")
+        || c.contains("athletic_field")
+        || c.contains("swimming_pool")
+        || c.contains("kindergarten")
+        || c.contains("preschool")
+        || c.contains("botanical_garden")
+        || c.contains("zoo")
+        || c.contains("aquarium")
+        || c.contains("gymnasium")
         || c.contains("bridge")
         || c.contains("lighthouse")
         || c.contains("pier")
@@ -860,6 +907,18 @@ fn keep_and_classify_overture_category(
                 "statue",
                 "wall",
                 "monastery",
+                "building",
+                "parliament",
+                "capitol",
+                "hall",
+                "amphitheat",
+                "acropolis",
+                "colosseum",
+                "forum",
+                "theater",
+                "theatre",
+                "rotunda",
+                "baths",
                 "mosque",
                 "synagogue",
                 "chateau",
@@ -888,8 +947,6 @@ fn keep_and_classify_overture_category(
     }
     if conf >= 0.55
         && (c.contains("clinic")
-            || c.contains("health_care")
-            || c.contains("healthcare")
             || c.contains("urgent_care")
             || c.contains("adult_care")
             || c.contains("home_health")
@@ -897,6 +954,25 @@ fn keep_and_classify_overture_category(
             || c.contains("community_center"))
     {
         return Some(Layer::Venue);
+    }
+    if conf >= 0.55 && (c.contains("health_care") || c.contains("healthcare")) {
+        // Keep institutional clinics/centers/practices while filtering solo 2-word doctor names
+        // (`"Rachel Goldstein"`, `"Sarah Johnson"`) that cause person-name false positives.
+        let lower = name.to_lowercase();
+        let wc = lower.split_whitespace().count();
+        let is_institutional = wc >= 3
+            || [
+                "clinic", "center", "centre", "health", "medical", "hospital", "care", "dental",
+                "pharmacy", "group", "associates", "institute", "therapy", "wellness", "lab",
+                "diagnostic", "surgery", "family", "pediatric", "orthoped", "cardio", "imaging",
+                "optometr", "rehab", "hospice", "chiropract", "urgent", "practice", "services",
+                "clinica", "centro", "salud", "sante", "klinik", "praxis",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw));
+        if is_institutional {
+            return Some(Layer::Venue);
+        }
     }
     if conf >= 0.85
         && (c.contains("hotel")
@@ -949,6 +1025,50 @@ fn keep_and_classify_overture_category(
             || c.contains("bakery")
             || c.contains("pizza_restaurant")
             || c.contains("bank"))
+    {
+        return Some(Layer::Venue);
+    }
+    // Verified high-confidence eating/drinking & local food/market venues (restaurants, bars,
+    // bakeries, pizzerias, delis, butchers, food trucks) — zero solo-practitioner noise!
+    let dining_conf = if has_brand { 0.78 } else { 0.85 };
+    if conf >= dining_conf
+        && (c.contains("restaurant")
+            || c.contains("_bar")
+            || c == "bar"
+            || c.contains("pub")
+            || c.contains("bistro")
+            || c.contains("diner")
+            || c.contains("bakery")
+            || c.contains("pizza")
+            || c.contains("deli")
+            || c.contains("food_truck")
+            || c.contains("food_stand")
+            || c.contains("ice_cream")
+            || c.contains("dessert")
+            || c.contains("butcher")
+            || c.contains("meat_shop")
+            || c.contains("fish_market")
+            || c.contains("farmers_market")
+            || c.contains("brewery")
+            || c.contains("winery")
+            || c.contains("tea_house")
+            || c.contains("juice_bar")
+            || c.contains("donut")
+            || c.contains("bagel")
+            || c.contains("ramen")
+            || c.contains("sushi")
+            || c.contains("taco")
+            || c.contains("bbq")
+            || c.contains("steakhouse")
+            || c.contains("seafood")
+            || c.contains("tapas")
+            || c.contains("noodle")
+            || c.contains("cater")
+            || c.contains("grill")
+            || c.contains("eatery")
+            || c.contains("tavern")
+            || c.contains("patisserie")
+            || c.contains("gelato"))
     {
         return Some(Layer::Venue);
     }

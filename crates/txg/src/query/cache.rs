@@ -25,10 +25,11 @@ use crate::tz::{
     TZ_HEADER_SIZE, TZ_INITIAL_PROBE_BYTES, TzRoot, decode_tz_header, decode_tz_polygon,
     decode_tz_root,
 };
-use crate::v3::{
-    AdminNameEntry, PoiFence, RgeoTile, decode_addr_block_v3, decode_admin_names_block,
-    decode_attr_block_v3, decode_attr_shard_block_v3, decode_ent_block_v3, decode_poi_block_v3,
-    decode_post_page_v3, decode_rgeo_tile, decode_router_admin_block_v3,
+use crate::v4::{
+    AdminNameEntry, PoiFence, PoiTokRow, RgeoTile, TrigramRow, decode_addr_block,
+    decode_admin_names_block, decode_attr_block, decode_attr_shard_block, decode_ent_block,
+    decode_poi_block, decode_poi_tok_block, decode_post_page, decode_rgeo_tile,
+    decode_router_admin_block, decode_trigram_block,
 };
 use super::types::*;
 
@@ -48,8 +49,17 @@ struct BlockKey {
     len: u32,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl BlockKey {
+    #[inline]
+    fn new(path: &str, bref: BlockRef) -> Self {
+        Self {
+            path: path.to_string(),
+            offset: bref.offset,
+            len: bref.comp_len,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn to_shared(&self) -> SharedBlockKey {
         SharedBlockKey {
             path: self.path.clone(),
@@ -57,6 +67,125 @@ impl BlockKey {
             len: self.len,
         }
     }
+}
+
+macro_rules! fetch_lru_shared {
+    ($self:expr, $map:ident, $variant:ident, $path:expr, $bref:expr, $missing:expr, |$bytes:ident| $decode:expr) => {{
+        let key = BlockKey::new($path, $bref);
+        if $self.$map.contains_key(&key) {
+            let t = $self.next_tick();
+            $self.record_cache_hit();
+            let entry = $self.$map.get_mut(&key).unwrap();
+            entry.0 = t;
+            return Ok(Some(Arc::clone(&entry.1)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = $self.shared {
+            if let Some(SharedDecodedBlock::$variant(v)) = sh.get_block(&key.to_shared()) {
+                $self.record_cache_hit();
+                let t = $self.next_tick();
+                $self.$map.insert(key, (t, Arc::clone(&v)));
+                $self.maybe_evict();
+                return Ok(Some(v));
+            }
+        }
+        let Some($bytes) = $self.fetch_raw($path, $bref.offset, $bref.comp_len, false, $missing)
+        else {
+            return Ok(None);
+        };
+        let val = Arc::new($decode?);
+        $self.raw_ranges.remove(&key);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = $self.shared {
+            sh.put_block(key.to_shared(), SharedDecodedBlock::$variant(Arc::clone(&val)));
+        }
+        let t = $self.next_tick();
+        $self.$map.insert(key, (t, Arc::clone(&val)));
+        $self.maybe_evict();
+        Ok(Some(val))
+    }};
+}
+
+macro_rules! fetch_pinned_shared {
+    ($self:expr, $map:ident, $variant:ident, $path:expr, $bref:expr, $missing:expr, |$bytes:ident| $decode:expr) => {{
+        let key = BlockKey::new($path, $bref);
+        if let Some(v) = $self.$map.get(&key).map(Arc::clone) {
+            $self.record_cache_hit();
+            return Ok(Some(v));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = $self.shared {
+            if let Some(SharedDecodedBlock::$variant(v)) = sh.get_block(&key.to_shared()) {
+                $self.record_cache_hit();
+                $self.$map.insert(key, Arc::clone(&v));
+                return Ok(Some(v));
+            }
+        }
+        let Some($bytes) = $self.fetch_raw($path, $bref.offset, $bref.comp_len, false, $missing)
+        else {
+            return Ok(None);
+        };
+        let val = Arc::new($decode?);
+        $self.raw_ranges.remove(&key);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = $self.shared {
+            sh.put_block(key.to_shared(), SharedDecodedBlock::$variant(Arc::clone(&val)));
+        }
+        $self.$map.insert(key, Arc::clone(&val));
+        Ok(Some(val))
+    }};
+}
+
+macro_rules! fetch_lru_local {
+    ($self:expr, $map:ident, $path:expr, $bref:expr, $missing:expr, |$bytes:ident| $decode:expr) => {{
+        let key = BlockKey::new($path, $bref);
+        if $self.$map.contains_key(&key) {
+            let t = $self.next_tick();
+            $self.record_cache_hit();
+            let entry = $self.$map.get_mut(&key).unwrap();
+            entry.0 = t;
+            return Ok(Some(Arc::clone(&entry.1)));
+        }
+        let Some($bytes) = $self.fetch_raw($path, $bref.offset, $bref.comp_len, false, $missing)
+        else {
+            return Ok(None);
+        };
+        let val = Arc::new($decode?);
+        $self.raw_ranges.remove(&key);
+        let t = $self.next_tick();
+        $self.$map.insert(key, (t, Arc::clone(&val)));
+        $self.maybe_evict();
+        Ok(Some(val))
+    }};
+}
+
+macro_rules! fetch_probed_root {
+    ($self:expr, $map:ident, $path:expr, $probe_bytes:expr, $missing:expr,
+     |$probe:ident| $parse_hdr:expr, |$bytes:ident, $hdr:ident| $decode:expr) => {{
+        if let Some(root) = $self.$map.get($path).map(Arc::clone) {
+            $self.record_cache_hit();
+            return Ok(Some(root));
+        }
+        let Some(probe_ref) = $self.fetch_raw($path, 0, $probe_bytes, true, $missing) else {
+            return Ok(None);
+        };
+        let $probe = probe_ref.to_vec();
+        let (root_off, root_comp_len, $hdr) = $parse_hdr?;
+        let root_end = (root_off as usize) + (root_comp_len as usize);
+        let root = if root_end <= $probe.len() {
+            let $bytes = &$probe[root_off as usize..root_end];
+            $decode?
+        } else {
+            let Some($bytes) = $self.fetch_raw($path, root_off, root_comp_len, false, $missing)
+            else {
+                return Ok(None);
+            };
+            $decode?
+        };
+        let root = Arc::new(root);
+        $self.$map.insert($path.to_string(), Arc::clone(&root));
+        Ok(Some(root))
+    }};
 }
 
 type PostPairs = Vec<(u64, u32)>;
@@ -93,8 +222,8 @@ pub struct TxgCache {
     shards: HashMap<String, (ShardHeader, Arc<ShardRoot>)>,
     router_attr_blocks: HashMap<BlockKey, (u64, Arc<Vec<AttrShardRow>>)>,
     router_admin_blocks: HashMap<BlockKey, (u64, Arc<Vec<RouterAdminRow>>)>,
+    router_trigram_blocks: HashMap<BlockKey, (u64, Arc<Vec<TrigramRow>>)>,
     shard_attr_blocks: HashMap<BlockKey, (u64, Arc<Vec<AttrRow>>)>,
-    shard_post_blocks: HashMap<BlockKey, (u64, Arc<PostPairs>)>,
     shard_post_pages: HashMap<BlockKey, (u64, Arc<PostPageLists>)>,
     shard_ent_blocks: HashMap<BlockKey, (u64, Arc<Vec<TxgEntity>>)>,
     shard_addr_blocks: HashMap<BlockKey, (u64, Arc<Vec<TxgAddr>>)>,
@@ -102,6 +231,7 @@ pub struct TxgCache {
     shard_admin_names: HashMap<BlockKey, Arc<Vec<TxgAdmin>>>,
     shard_macro_indices: HashMap<usize, Arc<MacroAdminIndex>>,
     shard_rgeo_tiles: HashMap<BlockKey, (u64, Arc<RgeoTile>)>,
+    shard_poi_tok_blocks: HashMap<BlockKey, (u64, Arc<Vec<PoiTokRow>>)>,
     tz_roots: HashMap<String, Arc<TzRoot>>,
     tz_polys: HashMap<BlockKey, (u64, Arc<geo::Polygon<f64>>)>,
     tz_tzifs: HashMap<BlockKey, Arc<Vec<u8>>>,
@@ -147,8 +277,8 @@ impl TxgCache {
             shards: HashMap::new(),
             router_attr_blocks: HashMap::new(),
             router_admin_blocks: HashMap::new(),
+            router_trigram_blocks: HashMap::new(),
             shard_attr_blocks: HashMap::new(),
-            shard_post_blocks: HashMap::new(),
             shard_post_pages: HashMap::new(),
             shard_ent_blocks: HashMap::new(),
             shard_addr_blocks: HashMap::new(),
@@ -156,6 +286,7 @@ impl TxgCache {
             shard_admin_names: HashMap::new(),
             shard_macro_indices: HashMap::new(),
             shard_rgeo_tiles: HashMap::new(),
+            shard_poi_tok_blocks: HashMap::new(),
             tz_roots: HashMap::new(),
             tz_polys: HashMap::new(),
             tz_tzifs: HashMap::new(),
@@ -185,12 +316,13 @@ impl TxgCache {
     fn leaf_block_count(&self) -> usize {
         self.router_attr_blocks.len()
             + self.router_admin_blocks.len()
+            + self.router_trigram_blocks.len()
             + self.shard_attr_blocks.len()
-            + self.shard_post_blocks.len()
             + self.shard_post_pages.len()
             + self.shard_ent_blocks.len()
             + self.shard_addr_blocks.len()
             + self.shard_rgeo_tiles.len()
+            + self.shard_poi_tok_blocks.len()
             + self.tz_polys.len()
             + self.layer_features.len()
             + self.overlay_site_blocks.len()
@@ -205,12 +337,13 @@ impl TxgCache {
         let mut ticks: Vec<u64> = Vec::with_capacity(total);
         ticks.extend(self.router_attr_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.router_admin_blocks.values().map(|(t, _)| *t));
+        ticks.extend(self.router_trigram_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.shard_attr_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_post_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.shard_post_pages.values().map(|(t, _)| *t));
         ticks.extend(self.shard_ent_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.shard_addr_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.shard_rgeo_tiles.values().map(|(t, _)| *t));
+        ticks.extend(self.shard_poi_tok_blocks.values().map(|(t, _)| *t));
         ticks.extend(self.tz_polys.values().map(|(t, _)| *t));
         ticks.extend(self.layer_features.values().map(|(t, _)| *t));
         ticks.extend(self.overlay_site_blocks.values().map(|(t, _)| *t));
@@ -223,16 +356,23 @@ impl TxgCache {
         let cutoff = ticks[mid];
         self.router_attr_blocks.retain(|_, (t, _)| *t > cutoff);
         self.router_admin_blocks.retain(|_, (t, _)| *t > cutoff);
+        self.router_trigram_blocks.retain(|_, (t, _)| *t > cutoff);
         self.shard_attr_blocks.retain(|_, (t, _)| *t > cutoff);
-        self.shard_post_blocks.retain(|_, (t, _)| *t > cutoff);
         self.shard_post_pages.retain(|_, (t, _)| *t > cutoff);
         self.shard_ent_blocks.retain(|_, (t, _)| *t > cutoff);
         self.shard_addr_blocks.retain(|_, (t, _)| *t > cutoff);
         self.shard_rgeo_tiles.retain(|_, (t, _)| *t > cutoff);
+        self.shard_poi_tok_blocks.retain(|_, (t, _)| *t > cutoff);
         self.tz_polys.retain(|_, (t, _)| *t > cutoff);
         self.layer_features.retain(|_, (t, _)| *t > cutoff);
         self.overlay_site_blocks.retain(|_, (t, _)| *t > cutoff);
         self.overlay_term_blocks.retain(|_, (t, _)| *t > cutoff);
+    }
+
+    #[inline]
+    fn record_cache_hit(&mut self) {
+        self.cur_stats.cache_hits += 1;
+        self.total_cache_hits += 1;
     }
 
     pub fn begin_query(&mut self) {
@@ -330,18 +470,7 @@ impl TxgCache {
             self.cur_stats.rtt_rounds += 1;
         }
         for (req, bytes) in responses {
-            self.cur_stats.range_requests += 1;
-            self.cur_stats.bytes_fetched += bytes.len() as u64;
-            self.total_range_requests += 1;
-            self.total_bytes_fetched += bytes.len() as u64;
-            self.raw_ranges.insert(
-                BlockKey {
-                    path: req.path,
-                    offset: req.offset,
-                    len: req.len,
-                },
-                bytes,
-            );
+            self.insert_single_range(req, bytes);
         }
     }
 
@@ -427,6 +556,10 @@ impl TxgCache {
         self.ensure_shard(path, root_hint_bytes, missing)
     }
 
+    pub(super) fn any_cached_router(&self) -> Option<Arc<RouterRoot>> {
+        self.routers.values().next().map(|(_, r)| Arc::clone(r))
+    }
+
     pub(super) fn ensure_router(
         &mut self,
         path: &str,
@@ -465,9 +598,8 @@ impl TxgCache {
             full.to_vec()
         };
         let raw = decompress_block(&root_comp, hdr.compression, hdr.root_raw_len as usize)?;
-        let root = Arc::new(RouterRoot::decode_versioned(
+        let root = Arc::new(RouterRoot::decode(
             &raw,
-            hdr.version,
             hdr.compression,
             hdr.root_offset + hdr.root_comp_len,
         )?);
@@ -522,15 +654,14 @@ impl TxgCache {
             full.to_vec()
         };
         let raw = decompress_block(&root_comp, hdr.compression, hdr.root_raw_len as usize)?;
-        let root = Arc::new(ShardRoot::decode_versioned(
+        let root = Arc::new(ShardRoot::decode(
             &raw,
-            hdr.version,
             hdr.compression,
             hdr.root_offset + hdr.root_comp_len,
         )?);
-        // TXS3 Boot Piggyback: if `admin_names_block` sits inside the same `0..probe_len`
+        // TXS4 Boot Piggyback: if `admin_names_block` sits inside the same `0..probe_len`
         // buffer we just fetched, decode and cache it RIGHT NOW for 0 extra RTTs!
-        if root.version >= 3 && !root.admin_names_block.is_empty() {
+        if !root.admin_names_block.is_empty() {
             let an = root.admin_names_block;
             let an_end = (an.offset + an.comp_len as u64) as usize;
             if an_end <= head_owned.len() {
@@ -568,48 +699,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<AttrShardRow>>>> {
-        let ver = self.routers.get(path).map(|(h, _)| h.version).unwrap_or(2);
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.router_attr_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.router_attr_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::RouterAttr(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.router_attr_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(if ver >= 3 {
-            decode_attr_shard_block_v3(&raw)?
-        } else {
-            decode_attr_shard_block(&raw)?
-        });
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::RouterAttr(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.router_attr_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        fetch_lru_shared!(
+            self, router_attr_blocks, RouterAttr, path, bref, missing,
+            |bytes| decode_attr_shard_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(super) fn get_router_admin_block(
@@ -619,48 +712,24 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<RouterAdminRow>>>> {
-        let ver = self.routers.get(path).map(|(h, _)| h.version).unwrap_or(2);
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.router_admin_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.router_admin_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::RouterAdmin(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.router_admin_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(if ver >= 3 {
-            decode_router_admin_block_v3(&raw)?
-        } else {
-            decode_router_admin_block(&raw)?
-        });
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::RouterAdmin(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.router_admin_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        fetch_lru_shared!(
+            self, router_admin_blocks, RouterAdmin, path, bref, missing,
+            |bytes| decode_router_admin_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
+    }
+
+    /// TXR4 lazy global `ADMIN_TRIGRAM` block fetcher (fetched ONLY on char-0/1 typo misses!).
+    pub(super) fn get_router_trigram_block(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Arc<Vec<TrigramRow>>>> {
+        fetch_lru_shared!(
+            self, router_trigram_blocks, RouterTrigram, path, bref, missing,
+            |bytes| decode_trigram_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(super) fn get_shard_attr_block(
@@ -670,101 +739,18 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<AttrRow>>>> {
-        let (ver, data_base) = self
+        let data_base = self
             .shards
             .get(path)
-            .map(|(h, _)| (h.version, h.root_offset + h.root_comp_len))
-            .unwrap_or((2, 0));
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.shard_attr_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_attr_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardAttr(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_attr_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(if ver >= 3 {
-            decode_attr_block_v3(&raw, data_base)?
-        } else {
-            decode_attr_block(&raw)?
-        });
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardAttr(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.shard_attr_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+            .map(|(h, _)| h.root_offset + h.root_comp_len)
+            .unwrap_or(0);
+        fetch_lru_shared!(
+            self, shard_attr_blocks, ShardAttr, path, bref, missing,
+            |bytes| decode_attr_block(&decompress_block(bytes, comp, bref.raw_len as usize)?, data_base)
+        )
     }
 
-    pub(super) fn get_shard_post_block(
-        &mut self,
-        path: &str,
-        comp: Compression,
-        bref: BlockRef,
-        missing: &mut Vec<RangeReq>,
-    ) -> Result<Option<Arc<PostPairs>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.shard_post_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_post_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardPost(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_post_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(decode_post_block(&raw)?);
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardPost(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.shard_post_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
-    }
-
-    /// TXS3 bucketed `POST` page fetcher (packs ~40–60 spilled attrs per page; zero `POST_dir` in `ShardRoot`).
+    /// TXS4 bucketed `POST` page fetcher (zero `POST_dir` in `ShardRoot`).
     pub(super) fn get_shard_post_page(
         &mut self,
         path: &str,
@@ -772,43 +758,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<PostPageLists>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.shard_post_pages.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_post_pages.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardPostPage(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_post_pages.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let pages = Arc::new(decode_post_page_v3(&raw)?);
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardPostPage(Arc::clone(&pages)));
-        }
-        let t = self.next_tick();
-        self.shard_post_pages.insert(key, (t, Arc::clone(&pages)));
-        self.maybe_evict();
-        Ok(Some(pages))
+        fetch_lru_shared!(
+            self, shard_post_pages, ShardPostPage, path, bref, missing,
+            |bytes| decode_post_page(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(super) fn get_shard_ent_block(
@@ -818,52 +771,28 @@ impl TxgCache {
         ef: EntFence,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<TxgEntity>>>> {
-        let ver = self.shards.get(path).map(|(h, _)| h.version).unwrap_or(2);
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: ef.block.offset,
-            len: ef.block.comp_len,
-        };
-        if self.shard_ent_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_ent_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardEnt(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_ent_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, ef.block.offset, ef.block.comp_len, false, missing)
-        else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, ef.block.raw_len as usize)?;
-        let rows = Arc::new(if ver >= 3 {
-            decode_ent_block_v3(&raw, ef.first_hilbert_id)?
-        } else {
-            decode_ent_block(&raw, ef.first_hilbert_id)?
-        });
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardEnt(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.shard_ent_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        let bref = ef.block;
+        fetch_lru_shared!(
+            self, shard_ent_blocks, ShardEnt, path, bref, missing,
+            |bytes| decode_ent_block(&decompress_block(bytes, comp, bref.raw_len as usize)?, ef.first_hilbert_id)
+        )
     }
 
-    /// TXS3 compact Hilbert `POIS` block fetcher (shares `shard_ent_blocks` cache by disjoint byte offset).
+    /// TXS4 per-shard `POI_TOK` inverted distinctive-token block fetcher.
+    pub(super) fn get_shard_poi_tok_block(
+        &mut self,
+        path: &str,
+        comp: Compression,
+        bref: BlockRef,
+        missing: &mut Vec<RangeReq>,
+    ) -> Result<Option<Arc<Vec<PoiTokRow>>>> {
+        fetch_lru_shared!(
+            self, shard_poi_tok_blocks, ShardPoiTok, path, bref, missing,
+            |bytes| decode_poi_tok_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
+    }
+
+    /// TXS4 category-tagged Hilbert `POIS` block fetcher (shares `shard_ent_blocks` cache by disjoint byte offset).
     pub(super) fn get_shard_poi_block(
         &mut self,
         path: &str,
@@ -871,44 +800,11 @@ impl TxgCache {
         pf: PoiFence,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<TxgEntity>>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: pf.block.offset,
-            len: pf.block.comp_len,
-        };
-        if self.shard_ent_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_ent_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardEnt(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_ent_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, pf.block.offset, pf.block.comp_len, false, missing)
-        else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, pf.block.raw_len as usize)?;
-        let rows = Arc::new(decode_poi_block_v3(&raw)?);
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardEnt(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.shard_ent_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        let bref = pf.block;
+        fetch_lru_shared!(
+            self, shard_ent_blocks, ShardEnt, path, bref, missing,
+            |bytes| decode_poi_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(super) fn get_shard_addr_block(
@@ -918,48 +814,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<TxgAddr>>>> {
-        let ver = self.shards.get(path).map(|(h, _)| h.version).unwrap_or(2);
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.shard_addr_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_addr_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardAddr(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_addr_blocks.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(if ver >= 3 {
-            decode_addr_block_v3(&raw)?
-        } else {
-            decode_addr_block(&raw)?
-        });
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardAddr(Arc::clone(&rows)));
-        }
-        let t = self.next_tick();
-        self.shard_addr_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        fetch_lru_shared!(
+            self, shard_addr_blocks, ShardAddr, path, bref, missing,
+            |bytes| decode_addr_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(super) fn get_shard_admin_block(
@@ -972,40 +830,13 @@ impl TxgCache {
         if bref.is_empty() {
             return Ok(Some(Arc::new(Vec::new())));
         }
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if let Some(v) = self.shard_admin_blocks.get(&key) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(v)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardAdmin(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                self.shard_admin_blocks.insert(key, Arc::clone(&v));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(decode_admin_block(&raw)?);
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardAdmin(Arc::clone(&rows)));
-        }
-        self.shard_admin_blocks.insert(key, Arc::clone(&rows));
-        Ok(Some(rows))
+        fetch_pinned_shared!(
+            self, shard_admin_blocks, ShardAdmin, path, bref, missing,
+            |bytes| decode_admin_block(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
-    /// TXS3 compact `ADMIN_NAMES` block cached directly as `Arc<Vec<TxgAdmin>>` (zero per-query
+    /// TXS4 compact `ADMIN_NAMES` block cached directly as `Arc<Vec<TxgAdmin>>` (zero per-query
     /// string cloning across search, reverse, autocomplete, and nearby!).
     pub(super) fn get_shard_admin_names(
         &mut self,
@@ -1017,40 +848,12 @@ impl TxgCache {
         if bref.is_empty() {
             return Ok(Some(Arc::new(Vec::new())));
         }
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if let Some(v) = self.shard_admin_names.get(&key) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(v)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardAdminNames(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                self.shard_admin_names.insert(key, Arc::clone(&v));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let rows = Arc::new(admin_names_to_macros(decode_admin_names_block(&raw)?));
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(
-                key.to_shared(),
-                SharedDecodedBlock::ShardAdminNames(Arc::clone(&rows)),
-            );
-        }
-        self.shard_admin_names.insert(key, Arc::clone(&rows));
-        Ok(Some(rows))
+        fetch_pinned_shared!(
+            self, shard_admin_names, ShardAdminNames, path, bref, missing,
+            |bytes| Ok::<_, anyhow::Error>(admin_names_to_macros(decode_admin_names_block(
+                &decompress_block(bytes, comp, bref.raw_len as usize)?,
+            )?))
+        )
     }
 
     /// Lazily build and cache an O(1) normalized-name index for a decoded `Arc<Vec<TxgAdmin>>`.
@@ -1079,7 +882,7 @@ impl TxgCache {
         idx
     }
 
-    /// TXS3 Hilbert `RGEO` spatial reverse tile fetcher.
+    /// TXS4 Hilbert `RGEO` spatial reverse tile fetcher.
     pub(super) fn get_shard_rgeo_tile(
         &mut self,
         path: &str,
@@ -1087,43 +890,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<RgeoTile>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.shard_rgeo_tiles.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.shard_rgeo_tiles.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            if let Some(SharedDecodedBlock::ShardRgeo(v)) = sh.get_block(&key.to_shared()) {
-                self.cur_stats.cache_hits += 1;
-                self.total_cache_hits += 1;
-                let t = self.next_tick();
-                self.shard_rgeo_tiles.insert(key, (t, Arc::clone(&v)));
-                return Ok(Some(v));
-            }
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let tile = Arc::new(decode_rgeo_tile(&raw)?);
-        self.raw_ranges.remove(&key);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref sh) = self.shared {
-            sh.put_block(key.to_shared(), SharedDecodedBlock::ShardRgeo(Arc::clone(&tile)));
-        }
-        let t = self.next_tick();
-        self.shard_rgeo_tiles.insert(key, (t, Arc::clone(&tile)));
-        self.maybe_evict();
-        Ok(Some(tile))
+        fetch_lru_shared!(
+            self, shard_rgeo_tiles, ShardRgeo, path, bref, missing,
+            |bytes| decode_rgeo_tile(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(crate) fn ensure_tz_root(
@@ -1131,30 +901,12 @@ impl TxgCache {
         path: &str,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<TzRoot>>> {
-        if let Some(root) = self.tz_roots.get(path) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(root)));
-        }
-        let Some(probe) = self.fetch_raw(path, 0, TZ_INITIAL_PROBE_BYTES, true, missing) else {
-            return Ok(None);
-        };
-        let probe_owned = probe.to_vec();
-        let (comp, root_blk) = decode_tz_header(&probe_owned)?;
-        let root_end = (root_blk.offset as usize) + (root_blk.comp_len as usize);
-        let root = if root_end <= probe_owned.len() {
-            decode_tz_root(comp, &probe_owned[root_blk.offset as usize..root_end], root_blk.raw_len)?
-        } else {
-            let Some(bytes) = self.fetch_raw(path, root_blk.offset, root_blk.comp_len, false, missing)
-            else {
-                return Ok(None);
-            };
-            decode_tz_root(comp, bytes, root_blk.raw_len)?
-        };
         let _ = TZ_HEADER_SIZE;
-        let root = Arc::new(root);
-        self.tz_roots.insert(path.to_string(), Arc::clone(&root));
-        Ok(Some(root))
+        fetch_probed_root!(
+            self, tz_roots, path, TZ_INITIAL_PROBE_BYTES, missing,
+            |probe| decode_tz_header(&probe).map(|(c, blk)| (blk.offset, blk.comp_len, (c, blk.raw_len))),
+            |bytes, hdr| decode_tz_root(hdr.0, bytes, hdr.1)
+        )
     }
 
     pub(crate) fn get_tz_poly(
@@ -1164,29 +916,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<geo::Polygon<f64>>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.tz_polys.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.tz_polys.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let raw = decompress_block(bytes, comp, bref.raw_len as usize)?;
-        let poly = Arc::new(decode_tz_polygon(&raw)?);
-        self.raw_ranges.remove(&key);
-        let t = self.next_tick();
-        self.tz_polys.insert(key, (t, Arc::clone(&poly)));
-        self.maybe_evict();
-        Ok(Some(poly))
+        fetch_lru_local!(
+            self, tz_polys, path, bref, missing,
+            |bytes| decode_tz_polygon(&decompress_block(bytes, comp, bref.raw_len as usize)?)
+        )
     }
 
     pub(crate) fn get_tz_tzif(
@@ -1199,15 +932,10 @@ impl TxgCache {
         if bref.is_empty() {
             return Ok(Some(Arc::new(Vec::new())));
         }
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if let Some(v) = self.tz_tzifs.get(&key) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(v)));
+        let key = BlockKey::new(path, bref);
+        if let Some(v) = self.tz_tzifs.get(&key).map(Arc::clone) {
+            self.record_cache_hit();
+            return Ok(Some(v));
         }
         let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
             return Ok(None);
@@ -1223,29 +951,12 @@ impl TxgCache {
         path: &str,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<LayerRoot>>> {
-        if let Some(root) = self.layer_roots.get(path) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(root)));
-        }
-        let Some(probe) = self.fetch_raw(path, 0, LAYER_INITIAL_PROBE_BYTES, true, missing) else {
-            return Ok(None);
-        };
-        let probe_owned = probe.to_vec();
-        let (comp, _n_feats, root_comp_len, root_raw_len) = decode_layer_header(&probe_owned)?;
-        let root_off = crate::layer::LAYER_HEADER_SIZE as u64;
-        let root_end = (root_off as usize) + (root_comp_len as usize);
-        let root = if root_end <= probe_owned.len() {
-            decode_layer_root(&probe_owned[root_off as usize..root_end], comp, root_raw_len as usize)?
-        } else {
-            let Some(bytes) = self.fetch_raw(path, root_off, root_comp_len, false, missing) else {
-                return Ok(None);
-            };
-            decode_layer_root(bytes, comp, root_raw_len as usize)?
-        };
-        let root = Arc::new(root);
-        self.layer_roots.insert(path.to_string(), Arc::clone(&root));
-        Ok(Some(root))
+        fetch_probed_root!(
+            self, layer_roots, path, LAYER_INITIAL_PROBE_BYTES, missing,
+            |probe| decode_layer_header(&probe)
+                .map(|(c, _, cl, rl)| (crate::layer::LAYER_HEADER_SIZE as u64, cl, (c, rl))),
+            |bytes, hdr| decode_layer_root(bytes, hdr.0, hdr.1 as usize)
+        )
     }
 
     pub(crate) fn get_layer_feature(
@@ -1255,28 +966,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<DecodedLayerFeature>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.layer_features.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.layer_features.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let feat = Arc::new(decode_feature_block(bytes, comp, bref.raw_len as usize)?);
-        self.raw_ranges.remove(&key);
-        let t = self.next_tick();
-        self.layer_features.insert(key, (t, Arc::clone(&feat)));
-        self.maybe_evict();
-        Ok(Some(feat))
+        fetch_lru_local!(
+            self, layer_features, path, bref, missing,
+            |bytes| decode_feature_block(bytes, comp, bref.raw_len as usize)
+        )
     }
 
     pub(crate) fn ensure_overlay(
@@ -1284,29 +977,12 @@ impl TxgCache {
         path: &str,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<OverlayRoot>>> {
-        if let Some(root) = self.overlay_roots.get(path) {
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            return Ok(Some(Arc::clone(root)));
-        }
-        let Some(probe) = self.fetch_raw(path, 0, OVERLAY_INITIAL_PROBE_BYTES, true, missing) else {
-            return Ok(None);
-        };
-        let probe_owned = probe.to_vec();
-        let (comp, _site_count, root_comp_len, root_raw_len) = decode_overlay_header(&probe_owned)?;
-        let root_off = OVERLAY_HEADER_SIZE as u64;
-        let root_end = (root_off as usize) + (root_comp_len as usize);
-        let root = if root_end <= probe_owned.len() {
-            decode_overlay_root(&probe_owned[root_off as usize..root_end], comp, root_raw_len as usize)?
-        } else {
-            let Some(bytes) = self.fetch_raw(path, root_off, root_comp_len, false, missing) else {
-                return Ok(None);
-            };
-            decode_overlay_root(bytes, comp, root_raw_len as usize)?
-        };
-        let root = Arc::new(root);
-        self.overlay_roots.insert(path.to_string(), Arc::clone(&root));
-        Ok(Some(root))
+        fetch_probed_root!(
+            self, overlay_roots, path, OVERLAY_INITIAL_PROBE_BYTES, missing,
+            |probe| decode_overlay_header(&probe)
+                .map(|(c, _, cl, rl)| (OVERLAY_HEADER_SIZE as u64, cl, (c, rl))),
+            |bytes, hdr| decode_overlay_root(bytes, hdr.0, hdr.1 as usize)
+        )
     }
 
     pub(crate) fn get_overlay_site_block(
@@ -1316,28 +992,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<OverlaySite>>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.overlay_site_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.overlay_site_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let rows = Arc::new(decode_overlay_site_block(bytes, comp, bref.raw_len as usize)?);
-        self.raw_ranges.remove(&key);
-        let t = self.next_tick();
-        self.overlay_site_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        fetch_lru_local!(
+            self, overlay_site_blocks, path, bref, missing,
+            |bytes| decode_overlay_site_block(bytes, comp, bref.raw_len as usize)
+        )
     }
 
     pub(crate) fn get_overlay_term_block(
@@ -1347,28 +1005,10 @@ impl TxgCache {
         bref: BlockRef,
         missing: &mut Vec<RangeReq>,
     ) -> Result<Option<Arc<Vec<OverlayTermRow>>>> {
-        let key = BlockKey {
-            path: path.to_string(),
-            offset: bref.offset,
-            len: bref.comp_len,
-        };
-        if self.overlay_term_blocks.contains_key(&key) {
-            let t = self.next_tick();
-            self.cur_stats.cache_hits += 1;
-            self.total_cache_hits += 1;
-            let entry = self.overlay_term_blocks.get_mut(&key).unwrap();
-            entry.0 = t;
-            return Ok(Some(Arc::clone(&entry.1)));
-        }
-        let Some(bytes) = self.fetch_raw(path, bref.offset, bref.comp_len, false, missing) else {
-            return Ok(None);
-        };
-        let rows = Arc::new(decode_overlay_term_block(bytes, comp, bref.raw_len as usize)?);
-        self.raw_ranges.remove(&key);
-        let t = self.next_tick();
-        self.overlay_term_blocks.insert(key, (t, Arc::clone(&rows)));
-        self.maybe_evict();
-        Ok(Some(rows))
+        fetch_lru_local!(
+            self, overlay_term_blocks, path, bref, missing,
+            |bytes| decode_overlay_term_block(bytes, comp, bref.raw_len as usize)
+        )
     }
 }
 

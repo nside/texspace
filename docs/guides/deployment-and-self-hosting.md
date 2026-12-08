@@ -10,7 +10,7 @@ demo_label: Open Zero-Server Static Prototype
 
 # Hosting, Caching & Self-Hosting
 
-You can start shipping immediately against the free public CDN (`https://shards.texspace.dev/txg/v3`) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:
+You can start shipping immediately against the free public CDN (`https://shards.texspace.dev/txg/v4`) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:
 
 | Deployment Model | Infrastructure Needed | Typical Latency | Monthly Cost | Best For |
 |---|---|---|---:|---|
@@ -59,7 +59,7 @@ Upload all `.txg` files with `Content-Type: application/octet-stream` and `Cache
 By default (`cache: "auto"`), `Texspace.open()` caches downloaded byte ranges automatically using three layers:
 1. **In-flight deduplication:** Concurrent queries requesting the same byte range share a single network fetch.
 2. **In-memory LRU (24 MB):** Works everywhere, including Safari Private Mode and Node.js.
-3. **Browser / Worker Cache API (`caches.open("texspace-txg-v3")`):** Survives page reloads so returning visitors skip cold boot entirely.
+3. **Browser / Worker Cache API (`caches.open("texspace-txg-v4")`):** Survives page reloads so returning visitors skip cold boot entirely.
 
 Call `geo.prefetch(lat, lon)` on page load (or `geo.warm(...)` during idle time) so the first user keystroke responds immediately:
 
@@ -86,9 +86,9 @@ let cachedGeo: Promise<Texspace> | null = null;
 
 function getGeo(env: Env) {
   if (!cachedGeo) {
-    cachedGeo = Texspace.open("https://shards.texspace.dev/txg/v3", {
+    cachedGeo = Texspace.open("https://shards.texspace.dev/txg/v4", {
       wasm: wasmModule,
-      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v3"),
+      transport: r2BucketTransport(env.TXG_BUCKET, "txg/v4"),
       cache: false,
     });
   }
