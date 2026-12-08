@@ -1,4 +1,4 @@
-import { Texspace } from "/sdk/index.js?v=31";
+import { Texspace } from "/sdk/index.js?v=32";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v4";
 
@@ -369,7 +369,7 @@ async function initSandboxes() {
     const outEl = document.getElementById("sb-checkout-out");
     const inputEl = document.getElementById("sb-checkout-input");
     try {
-      await import("/sdk/element.js?v=31");
+      await import("/sdk/element.js?v=32");
       const syncTheme = () => {
         const t = document.documentElement.getAttribute("data-theme") || "dark";
         if (inputEl) inputEl.setAttribute("theme", t);

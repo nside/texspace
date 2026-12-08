@@ -37,7 +37,7 @@ Sourced strictly from independent municipal and national open-data portals (`eva
 
 | Engine | Cost / 1M | Top-1 | Top-3 | Median err | ≤10 m | ECE (↓) | p50 latency |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v4)** | **$0** | **96.8%** | **97.7%** | **14.0 m** | **45.5%** | **0.024** | **`46.5 ms`** *(Deflate mmap)* |
+| **`texspace` (`.txg` v4)** | **$0** | **96.8%** | **97.7%** | **14.0 m** | **45.5%** | **0.024** | **`35.6 ms`** *(Deflate mmap)* |
 | ArcGIS World | $40–$500 | 95.0% | 96.8% | 12.0 m | 47.7% | 0.040 | `269.2 ms` |
 | Google Maps | $5,000 | 93.6% | 93.9% | 20.9 m | 30.0% | 0.078 | `170.7 ms` |
 | HERE v7 | $830 | 90.9% | 91.1% | 14.6 m | 43.0% | 0.050 | `173.3 ms` |

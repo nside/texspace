@@ -22,7 +22,7 @@
 | Komoot Photon API | Open-source / ES | 88.1% ±1.0 | 88.0% ±1.1 | 84.9% ±1.1 | 62.8% ±2.5 |
 | Nominatim API | Open-source / PG | 68.2% ±4.3 | 68.2% ±4.3 | 66.6% ±4.7 | 55.6% ±3.6 |
 
-*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **26.3 m**, P75 110.1 m, P90 678.2 m, P95 2.37 km; wall 14.4 s (69.5 QPS parallel across all cores).*
+*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **26.3 m**, P75 110.1 m, P90 678.2 m, P95 2.37 km; wall 15.4 s (64.8 QPS parallel across all cores).*
 
 *Note: For additional open-source context, `open-geocode` (`og`, opengeocode.com) separately self-reports Gold-tier MESSY STREETS scores of `100.0%` CRR / `99.1%` GH1 / `93.9%` GH4 / `78.0%` GH6.*
 
@@ -47,7 +47,7 @@
 | Geohash 6 (±0.6 km) | **81.88%** |
 | Within ≤50 m / ≤250 m / ≤1 km / ≤2.5 km | 60.2% / 83.0% / 91.8% / 95.0% |
 | Median / P75 / P90 / P95 error | 28.5 m / 126.3 m / 675.6 m / 2.49 km |
-| Parallel wall time & throughput | 127.4 s (78.5 QPS across all cores) |
+| Parallel wall time & throughput | 126.2 s (79.3 QPS across all cores) |
 
 ## Reproduction
 

@@ -116,8 +116,8 @@ done
 log "Warming static catalogs & WASM assets..."
 for url in \
   "https://shards.texspace.dev/mobile/latest.json" \
-  "${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=31" \
-  "${SITE_URL}/wasm/texspace_wasm.js?v=31" \
+  "${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=32" \
+  "${SITE_URL}/wasm/texspace_wasm.js?v=32" \
   "${SITE_URL}/wasm/sf_city.txw.zst"; do
   curl -fsS --max-time 15 -H "Accept-Encoding: br, gzip" "$url" >/dev/null || log "WARN: asset warm failed for: $url"
 done

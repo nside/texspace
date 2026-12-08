@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-08 20:01 UTC
+- **Updated:** 2026-12-08 20:55 UTC
 - **Engines tracked:** `texspace` (`.txg` v4 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -43,13 +43,13 @@
 - **Curated edge-case TZID accuracy (`tz.txg` TXG v2):** 100.0% (34/34)
 - **SQLite vs TXG v2 exact TZID parity (all 114 pts):** 100.0% (114/114)
 - **Python `zoneinfo` UTC/DST offset exact match (winter + summer):** 100.0% (228/228)
-- **SQLite `tz.db` internal latency p50 / p95:** 0.051 ms / 0.082 ms
-- **TXG `tz.txg` cold CLI latency p50 / p95:** 6.4 ms / 9.7 ms
+- **SQLite `tz.db` internal latency p50 / p95:** 0.051 ms / 0.081 ms
+- **TXG `tz.txg` cold CLI latency p50 / p95:** 6.1 ms / 9.3 ms
 - **`world_countries.txg` exact country match:** 100.0% (109/109)
 - **`us_states.txg` exact US state/DC match:** 100.0% (27/27)
 - **Open-ocean zero false polygon match:** 100.0% (5/5)
 - **Spatial grid encodings (S2 + H3 + Geohash + Plus Code):** 100.0% (114/114)
-- **Combined `enrich` cold CLI latency p50 / p95:** 18.1 ms / 32.1 ms
+- **Combined `enrich` cold CLI latency p50 / p95:** 17.1 ms / 30.6 ms
 
 ## Re-run Scorecard & Regression Gate
 

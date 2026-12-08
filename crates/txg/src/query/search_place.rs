@@ -1017,6 +1017,16 @@ fn compute_intra_group_adjustments(
     {
         intra_adj -= 4.5;
     }
+    if ictx.non_broad_amrs <= 1
+        && ictx.unmapped_hns.is_empty()
+        && !sctx.is_intersection_query
+        && sctx.focus_pt.is_some()
+        && sctx.cross_shard_major_macro_norms.contains(gctx.amr_norm)
+        && ((e.layer == LAYER_VENUE && (en != gctx.amr_norm || e.popularity() < 0.65))
+            || (e.layer == LAYER_LANDMARK && en != gctx.amr_norm && e.popularity() < 0.65))
+    {
+        intra_adj -= 5.5;
+    }
     if gctx.demote_bare_street
         && e.layer == LAYER_STREET
         && (!near_focus || gctx.has_local_admin_or_place || gctx.has_major_macro_admin)

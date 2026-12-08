@@ -76,6 +76,7 @@ pub(super) struct ShardScoreCtx<'a> {
     pub macro_poly_by_idx: &'a HashMap<(usize, u32), TxgAdmin>,
     pub cross_shard_admin_norms: &'a HashSet<&'a str>,
     pub cross_shard_macro_admin_norms: &'a HashSet<&'a str>,
+    pub cross_shard_major_macro_norms: &'a HashSet<&'a str>,
     pub shard_major_city_norms: &'a HashSet<String>,
     pub shard_canonical_airports: &'a [(String, f64, f64)],
     pub shard_city_anchors: &'a [(f64, f64)],
@@ -611,6 +612,7 @@ fn score_and_finalize_search(
     // landmark in Shard B from beating a prominent city/region/country in Shard A.
     let mut cross_shard_admin_norms: HashSet<&str> = HashSet::new();
     let mut cross_shard_macro_admin_norms: HashSet<&str> = HashSet::new();
+    let mut cross_shard_major_macro_norms: HashSet<&str> = HashSet::new();
     // Data-driven country & broad-country detection (zero hardcoded country names):
     // Maps every exact `LAYER_COUNTRY` AMR norm present in a routed shard to its canonical country
     // name(s) and whether it is a non-city-state country. Non-city-state countries are excluded
@@ -719,6 +721,14 @@ fn score_and_finalize_search(
                     }
                     if is_macro_admin_layer(e.layer) && pop >= 0.55 {
                         cross_shard_macro_admin_norms.insert(amr.row.norm.as_str());
+                    }
+                    if is_macro_admin_layer(e.layer)
+                        && normalize_attribute(&e.name) == amr.row.norm
+                        && (e.layer == LAYER_COUNTRY
+                            || (e.layer == LAYER_REGION && pop >= 0.72)
+                            || (e.layer == LAYER_LOCALITY && pop >= 0.78))
+                    {
+                        cross_shard_major_macro_norms.insert(amr.row.norm.as_str());
                     }
                 }
             }
@@ -849,6 +859,7 @@ fn score_and_finalize_search(
             macro_poly_by_idx,
             cross_shard_admin_norms: &cross_shard_admin_norms,
             cross_shard_macro_admin_norms: &cross_shard_macro_admin_norms,
+            cross_shard_major_macro_norms: &cross_shard_major_macro_norms,
             shard_major_city_norms: &shard_major_city_norms,
             shard_canonical_airports: &shard_canonical_airports,
             shard_city_anchors: &shard_city_anchors,

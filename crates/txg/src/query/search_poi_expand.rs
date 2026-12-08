@@ -982,31 +982,34 @@ pub(super) fn try_txg_viewport_local_place_match(
     }
 
     let mut best: Option<(f64, LocalMatch<'_>)> = None;
-    for e in sctx.focus_pois {
-        let d_m = haversine_meters(fla, flo, e.lat, e.lon);
-        if d_m > 8_000.0 {
-            continue;
-        }
-        let en = normalize_attribute(&e.name);
-        if en.is_empty() {
-            continue;
-        }
-        let ewords: Vec<&str> = en.split_whitespace().collect();
-        if !q_toks.iter().all(|qt| ewords.contains(qt)) {
-            continue;
-        }
-        let prox = 2.6 / (1.0 + (d_m / 1000.0) / 1.5);
-        let auth = if !is_commercial_or_overture_poi(e) { 0.45 } else { 0.0 }
-            + if matches!(e.layer, LAYER_LANDMARK | LAYER_CAMPUS) { 0.35 } else { 0.0 };
-        let conciseness = (q_toks.len() as f64 / ewords.len().max(1) as f64) * 0.8;
-        let rank = prox
-            + e.popularity() * 1.4
-            + auth
-            + conciseness
-            + if norm_contains_phrase(&en, &q_norm) || en == q_norm { 0.7 } else { 0.0 }
-            + if en.starts_with(&q_norm) { 0.35 } else { 0.0 };
-        if best.as_ref().is_none_or(|(br, _)| rank > *br) {
-            best = Some((rank, LocalMatch::Poi(e)));
+    let skip_viewport_pois = sctx.cross_shard_major_macro_norms.contains(q_norm.as_str());
+    if !skip_viewport_pois {
+        for e in sctx.focus_pois {
+            let d_m = haversine_meters(fla, flo, e.lat, e.lon);
+            if d_m > 8_000.0 {
+                continue;
+            }
+            let en = normalize_attribute(&e.name);
+            if en.is_empty() {
+                continue;
+            }
+            let ewords: Vec<&str> = en.split_whitespace().collect();
+            if !q_toks.iter().all(|qt| ewords.contains(qt)) {
+                continue;
+            }
+            let prox = 2.6 / (1.0 + (d_m / 1000.0) / 1.5);
+            let auth = if !is_commercial_or_overture_poi(e) { 0.45 } else { 0.0 }
+                + if matches!(e.layer, LAYER_LANDMARK | LAYER_CAMPUS) { 0.35 } else { 0.0 };
+            let conciseness = (q_toks.len() as f64 / ewords.len().max(1) as f64) * 0.8;
+            let rank = prox
+                + e.popularity() * 1.4
+                + auth
+                + conciseness
+                + if norm_contains_phrase(&en, &q_norm) || en == q_norm { 0.7 } else { 0.0 }
+                + if en.starts_with(&q_norm) { 0.35 } else { 0.0 };
+            if best.as_ref().is_none_or(|(br, _)| rank > *br) {
+                best = Some((rank, LocalMatch::Poi(e)));
+            }
         }
     }
     for a in sctx.locals {

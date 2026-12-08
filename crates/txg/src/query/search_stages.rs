@@ -885,8 +885,38 @@ pub(super) fn stage_plan_interps(
         let all_interps = run_texspace_dfs(amrs, 24);
         let mut interps = all_interps.clone();
         let best_cov = interps.first().map(|i| i.mask.count_ones()).unwrap_or(0);
+        let has_query_digit = qctx
+            .tokens
+            .iter()
+            .any(|t| t.bytes().any(|b| b.is_ascii_digit()));
+        let top_is_exact_major_macro = !has_query_digit
+            && qctx.tokens.len() <= 3
+            && best_cov == qctx.tokens.len() as u32
+            && interps.first().is_some_and(|top| {
+                top.amr_indices.len() == 1
+                    && amrs[top.amr_indices[0]].exact
+                    && macros_arc.as_ref().zip(macro_idx.as_ref()).is_some_and(
+                        |(mvec, midx)| {
+                            midx.exact
+                                .get(amrs[top.amr_indices[0]].row.norm.as_str())
+                                .is_some_and(|idxs| {
+                                    idxs.iter().any(|&mi| {
+                                        mvec.get(mi).is_some_and(|adm| {
+                                            is_macro_admin_layer(adm.layer) && adm.pop_q8 >= 225
+                                        })
+                                    })
+                                })
+                        },
+                    )
+            });
         if best_cov > 0 {
-            let min_cov = if best_cov >= 3 { best_cov.saturating_sub(1) } else { 1 };
+            let min_cov = if top_is_exact_major_macro {
+                best_cov
+            } else if best_cov >= 3 {
+                best_cov.saturating_sub(1)
+            } else {
+                1
+            };
             let best_zip_cov = if global_query_zip_mask != 0 {
                 interps
                     .iter()
@@ -1339,7 +1369,7 @@ fn probe_poi_tok_index(
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
     needed_ent_fences: &mut Vec<EntFence>,
-) -> Result<(HashSet<u32>, HashMap<String, usize>)> {
+) -> Result<(HashSet<u32>, HashMap<String, usize>, bool)> {
     let TokProbeState {
         eff_focus_center,
         exact_anchor_center,
@@ -1406,7 +1436,7 @@ fn probe_poi_tok_index(
             || leading_named_clause
             || uncovered_after_top >= 2);
     if !run_poi_tok {
-        return Ok((HashSet::new(), poi_tok_df));
+        return Ok((HashSet::new(), poi_tok_df, false));
     }
 
     let first_clause_is_addr = first_comma_tok >= 1
@@ -1441,10 +1471,10 @@ fn probe_poi_tok_index(
     }
 
     let mut cand_toks: Vec<(bool, usize, String)> = Vec::new();
-    let mut push_cand = |is_pre: bool, tok: String| {
+    let push_cand = |out: &mut Vec<(bool, usize, String)>, is_pre: bool, tok: String| {
         let cl = tok.chars().count();
-        if !cand_toks.iter().any(|(_, _, x)| x == &tok) {
-            cand_toks.push((is_pre, cl, tok));
+        if !out.iter().any(|(_, _, x)| x == &tok) {
+            out.push((is_pre, cl, tok));
         }
     };
     for (idx, t) in tokens.iter().enumerate() {
@@ -1453,16 +1483,31 @@ fn probe_poi_tok_index(
         }
         let is_pre = first_comma_tok >= 1 && idx < first_comma_tok;
         if let Some(exp) = expand_poi_abbrev(t) {
-            push_cand(is_pre, exp.to_string());
+            push_cand(&mut cand_toks, is_pre, exp.to_string());
         }
         for poi_t in crate::v4::extract_poi_index_tokens(t) {
-            push_cand(is_pre, poi_t);
+            push_cand(&mut cand_toks, is_pre, poi_t);
+        }
+    }
+    if cand_toks.is_empty()
+        && !plan.focus_expansion_is_address
+        && qctx.focus_pt.is_some()
+        && tokens.len() <= 3
+    {
+        for (idx, t) in tokens.iter().enumerate() {
+            let is_pre = first_comma_tok >= 1 && idx < first_comma_tok;
+            if let Some(exp) = expand_poi_abbrev(t) {
+                push_cand(&mut cand_toks, is_pre, exp.to_string());
+            }
+            for poi_t in crate::v4::extract_poi_index_tokens(t) {
+                push_cand(&mut cand_toks, is_pre, poi_t);
+            }
         }
     }
     cand_toks.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     cand_toks.truncate(10);
     if cand_toks.is_empty() {
-        return Ok((HashSet::new(), poi_tok_df));
+        return Ok((HashSet::new(), poi_tok_df, false));
     }
 
     let mut loaded_blocks: Vec<(String, Arc<Vec<PoiTokRow>>)> = Vec::with_capacity(cand_toks.len());
@@ -1498,8 +1543,11 @@ fn probe_poi_tok_index(
             }
         }
     }
-    if any_tok_missing || any_plan_ent_missing || loaded_blocks.is_empty() {
-        return Ok((HashSet::new(), poi_tok_df));
+    if any_tok_missing || any_plan_ent_missing {
+        return Ok((HashSet::new(), poi_tok_df, true));
+    }
+    if loaded_blocks.is_empty() {
+        return Ok((HashSet::new(), poi_tok_df, false));
     }
 
     let poi_rad_m = if plan.focus_expansion_is_address {
@@ -1537,7 +1585,10 @@ fn probe_poi_tok_index(
         Some(&mut poi_tok_df),
         needed_ent_fences,
     );
-    Ok((hits, poi_tok_df))
+    let resolved = qctx.focus_pt.is_some()
+        && !plan.focus_expansion_is_address
+        && (!poi_tok_df.is_empty() || !hits.is_empty());
+    Ok((hits, poi_tok_df, resolved))
 }
 
 fn probe_st_tok_index(
@@ -1899,12 +1950,58 @@ pub(super) fn stage_load_entities(
             (None, e) => e,
         };
 
+        let sctx = ShardStageCtx {
+            sp,
+            root,
+            plan,
+            amrs: &shard_attr_hits[si],
+        };
+        let probe_state = TokProbeState {
+            eff_focus_center,
+            exact_anchor_center,
+            any_plan_ent_missing,
+        };
+        let (poi_tok_hit_hids, poi_tok_df, poi_tok_resolved) = probe_poi_tok_index(
+            qctx,
+            &sctx,
+            probe_state,
+            cache,
+            missing,
+            &mut needed_ent_fences,
+        )?;
+        let st_tok_hit_hids = probe_st_tok_index(
+            qctx,
+            &sctx,
+            probe_state,
+            cache,
+            missing,
+            &mut needed_ent_fences,
+        )?;
+
+        let top_cov_mask = plan
+            .interp_entities
+            .first()
+            .map(|(it, _)| it.mask)
+            .unwrap_or(0)
+            | qctx.unit_mask
+            | global_query_zip_mask;
+        let has_uncovered_meaningful = qctx.tokens.iter().enumerate().any(|(i, t)| {
+            (i >= 64 || (top_cov_mask & (1u64 << i)) == 0)
+                && !texspace_text::is_stopword(t)
+                && t.chars().any(|c| c.is_alphabetic())
+        });
+        let top_single_covered = plan
+            .interp_entities
+            .first()
+            .is_some_and(|(it, _)| it.amr_indices.len() == 1)
+            && !has_uncovered_meaningful;
         let use_dedicated_pois = !plan.focus_expansion_is_address
-            && (!plan.focus_expansion_cells.is_empty() || eff_focus_center.is_some())
+            && (!plan.focus_expansion_cells.is_empty()
+                || (eff_focus_center.is_some() && !top_single_covered))
             && !root.poi_fences.is_empty();
         let mut focus_fences: Vec<EntFence> = Vec::new();
         let mut focus_poi_fences: Vec<PoiFence> = Vec::new();
-        if use_dedicated_pois {
+        if use_dedicated_pois && !poi_tok_resolved {
             if let Some((cla, clo)) = eff_focus_center {
                 let p_cell = s2_cell_l30(cla, clo);
                 for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 4) {
@@ -1931,7 +2028,7 @@ pub(super) fn stage_load_entities(
                 |lo, hi, lim| root.find_poi_blocks_for_s2_range(lo, hi, lim),
                 |f| f.block.offset,
             );
-        } else if !plan.focus_expansion_cells.is_empty() {
+        } else if !use_dedicated_pois && !plan.focus_expansion_cells.is_empty() {
             if let Some((cla, clo)) = eff_focus_center {
                 let p_cell = s2_cell_l30(cla, clo);
                 for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 4) {
@@ -1965,34 +2062,6 @@ pub(super) fn stage_load_entities(
                 needed_ent_fences.push(*ef);
             }
         }
-
-        let sctx = ShardStageCtx {
-            sp,
-            root,
-            plan,
-            amrs: &shard_attr_hits[si],
-        };
-        let probe_state = TokProbeState {
-            eff_focus_center,
-            exact_anchor_center,
-            any_plan_ent_missing,
-        };
-        let (poi_tok_hit_hids, poi_tok_df) = probe_poi_tok_index(
-            qctx,
-            &sctx,
-            probe_state,
-            cache,
-            missing,
-            &mut needed_ent_fences,
-        )?;
-        let st_tok_hit_hids = probe_st_tok_index(
-            qctx,
-            &sctx,
-            probe_state,
-            cache,
-            missing,
-            &mut needed_ent_fences,
-        )?;
 
         let mut focus_streets: Vec<TxgEntity> = Vec::new();
         let mut focus_pois: Vec<TxgEntity> = Vec::new();
