@@ -38,7 +38,7 @@ use super::types::*;
 // ---------------------------------------------------------------------------
 
 #[cfg(target_arch = "wasm32")]
-const DEFAULT_MAX_DECODED_BLOCKS: usize = 512;
+const DEFAULT_MAX_DECODED_BLOCKS: usize = 1024;
 #[cfg(not(target_arch = "wasm32"))]
 const DEFAULT_MAX_DECODED_BLOCKS: usize = 4096;
 
@@ -243,6 +243,7 @@ pub struct TxgCache {
     overlay_site_blocks: HashMap<BlockKey, (u64, Arc<Vec<OverlaySite>>)>,
     overlay_term_blocks: HashMap<BlockKey, (u64, Arc<Vec<OverlayTermRow>>)>,
     tick: u64,
+    query_start_tick: u64,
     max_decoded_blocks: usize,
     cur_stats: RangeStats,
     pub total_bytes_fetched: u64,
@@ -298,6 +299,7 @@ impl TxgCache {
             overlay_site_blocks: HashMap::new(),
             overlay_term_blocks: HashMap::new(),
             tick: 0,
+            query_start_tick: 0,
             max_decoded_blocks: max_decoded_blocks.max(64),
             cur_stats: RangeStats::default(),
             total_bytes_fetched: 0,
@@ -330,28 +332,45 @@ impl TxgCache {
     }
 
     fn maybe_evict(&mut self) {
+        self.evict_excess(true);
+    }
+
+    fn evict_excess(&mut self, protect_active_query: bool) {
         let total = self.leaf_block_count();
         if total <= self.max_decoded_blocks {
             return;
         }
+        let guard = if protect_active_query {
+            self.query_start_tick
+        } else {
+            u64::MAX
+        };
         let mut ticks: Vec<u64> = Vec::with_capacity(total);
-        ticks.extend(self.router_attr_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.router_admin_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.router_trigram_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_attr_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_post_pages.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_ent_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_addr_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_rgeo_tiles.values().map(|(t, _)| *t));
-        ticks.extend(self.shard_poi_tok_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.tz_polys.values().map(|(t, _)| *t));
-        ticks.extend(self.layer_features.values().map(|(t, _)| *t));
-        ticks.extend(self.overlay_site_blocks.values().map(|(t, _)| *t));
-        ticks.extend(self.overlay_term_blocks.values().map(|(t, _)| *t));
-        let mid = ticks.len() / 2;
-        if mid == 0 {
+        macro_rules! push_evictable {
+            ($map:expr) => {
+                ticks.extend($map.values().map(|(t, _)| *t).filter(|&t| t <= guard));
+            };
+        }
+        push_evictable!(self.router_attr_blocks);
+        push_evictable!(self.router_admin_blocks);
+        push_evictable!(self.router_trigram_blocks);
+        push_evictable!(self.shard_attr_blocks);
+        push_evictable!(self.shard_post_pages);
+        push_evictable!(self.shard_ent_blocks);
+        push_evictable!(self.shard_addr_blocks);
+        push_evictable!(self.shard_rgeo_tiles);
+        push_evictable!(self.shard_poi_tok_blocks);
+        push_evictable!(self.tz_polys);
+        push_evictable!(self.layer_features);
+        push_evictable!(self.overlay_site_blocks);
+        push_evictable!(self.overlay_term_blocks);
+        if ticks.is_empty() {
+            // Never evict blocks touched by the active Sans-I/O query; doing so
+            // causes re-stepped queries whose working set exceeds `max_decoded_blocks`
+            // (e.g. unfocused planet-wide autocomplete in WASM) to livelock.
             return;
         }
+        let mid = ticks.len() / 2;
         ticks.select_nth_unstable(mid);
         let cutoff = ticks[mid];
         self.router_attr_blocks.retain(|_, (t, _)| *t > cutoff);
@@ -376,6 +395,8 @@ impl TxgCache {
     }
 
     pub fn begin_query(&mut self) {
+        self.evict_excess(false);
+        self.query_start_tick = self.tick;
         self.cur_stats = RangeStats::default();
     }
 
@@ -1035,4 +1056,55 @@ where
         }
     }
     bail!("TXG query exceeded max Sans-I/O round-trips (16)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_query_blocks_are_never_evicted_mid_query() {
+        let mut cache = TxgCache::with_capacity(64);
+        // Populate 40 blocks in query 1.
+        cache.begin_query();
+        for i in 0..40u64 {
+            let t = cache.next_tick();
+            cache.shard_ent_blocks.insert(
+                BlockKey {
+                    path: "q1.txg".to_string(),
+                    offset: i * 100,
+                    len: 64,
+                },
+                (t, Arc::new(Vec::new())),
+            );
+            cache.maybe_evict();
+        }
+        assert_eq!(cache.leaf_block_count(), 40);
+
+        // Query 2 touches 90 blocks (> capacity 64): prior-query blocks may be evicted,
+        // but none of Query 2's own 90 blocks may ever be evicted mid-query.
+        cache.begin_query();
+        for i in 0..90u64 {
+            let t = cache.next_tick();
+            cache.shard_ent_blocks.insert(
+                BlockKey {
+                    path: "q2.txg".to_string(),
+                    offset: i * 100,
+                    len: 64,
+                },
+                (t, Arc::new(Vec::new())),
+            );
+            cache.maybe_evict();
+        }
+        let q2_present = cache
+            .shard_ent_blocks
+            .keys()
+            .filter(|k| k.path == "q2.txg")
+            .count();
+        assert_eq!(q2_present, 90);
+
+        // Starting query 3 reclaims the overshoot from query 2 cleanly.
+        cache.begin_query();
+        assert!(cache.leaf_block_count() <= 64);
+    }
 }
