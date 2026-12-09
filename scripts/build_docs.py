@@ -1074,6 +1074,7 @@ def render_page_html(
 
       <nav class="nav" aria-label="Primary">
         <a href="/docs" class="nav-active">Docs</a>
+        <a href="/pricing">Pricing</a>
         <a href="/checkout">Checkout UI</a>
         <a href="/batch">Batch CSV</a>
         <a href="/demo">Map Demo</a>
@@ -1122,6 +1123,7 @@ def render_page_html(
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/pricing">/pricing</a>
         <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>
         <a href="/batch">/batch</a>
@@ -1172,6 +1174,7 @@ def write_sitemap() -> None:
         entries.append((f"{SITE_ORIGIN}{spec.url}", "weekly", prio))
 
     entries.extend([
+        (f"{SITE_ORIGIN}/pricing", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/checkout", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/locator", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/enrich", "weekly", "0.95"),
@@ -1220,6 +1223,7 @@ def write_docs_llms_txt() -> None:
         "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
         "",
         "## Live Working Prototypes (Zero Servers)",
+        "- Anti-Pricing & 2026 Cost Calculator: https://texspace.dev/pricing",
         "- Checkout Autocomplete & Verification: https://texspace.dev/checkout",
         "- Store Locators & Nearby Search (mountGeoJSON): https://texspace.dev/locator",
         "- Interactive MapLibre GL + Vector Tiles: https://nside.github.io/texspace/ (and https://texspace.dev/demo)",
@@ -1410,6 +1414,7 @@ def run_checks() -> List[str]:
         *DOCS_DIR.rglob("*.md"),
         *(SITE_DIR / "docs").rglob("*.html"),
         SITE_DIR / "index.html",
+        SITE_DIR / "pricing.html",
         SITE_DIR / "docs.html",
         SITE_DIR / "docs" / "llms.txt",
         SITE_DIR / "checkout.html",
@@ -1451,8 +1456,8 @@ def run_checks() -> List[str]:
             if not proto_html.exists():
                 errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
 
-    # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all 6 static prototype pages
-    for proto_name in ["checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
+    # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all static landing/prototype pages
+    for proto_name in ["pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
         p_path = SITE_DIR / proto_name
         if not p_path.exists():
             errors.append(f"[Prototype SEO] Missing site/{proto_name}")

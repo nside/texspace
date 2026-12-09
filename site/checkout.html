@@ -453,14 +453,18 @@ export function CheckoutForm() {
                 </div>
                 <div class="calc-item">
                   <div class="calc-vendor mono">Google Places</div>
-                  <div class="calc-price mono" id="p-google">$1,700 / mo</div>
-                  <div class="calc-note">$17 / 1k sessions &middot; ToS bans storing lat/lon</div>
+                  <div class="calc-price mono" id="p-google">$1,615 / mo</div>
+                  <div class="calc-note">$17/1k Pro sessions (+$2.83/call abandoned) &middot; ToS restricts storage</div>
                 </div>
                 <div class="calc-item">
                   <div class="calc-vendor mono">Mapbox Autofill</div>
-                  <div class="calc-price mono" id="p-mapbox">$500 / mo</div>
-                  <div class="calc-note">$5 / 1k permanent &middot; API key exposed client-side</div>
+                  <div class="calc-price mono" id="p-mapbox">$1,238 / mo</div>
+                  <div class="calc-note">$12.50/1k sessions (17&times; raw geocode) &middot; API key client-side</div>
                 </div>
+              </div>
+              <div style="margin-top:10px;font-size:12px;color:var(--fg-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <span>Includes 2026 published volume tiers (excludes abandoned-session &amp; validation surcharges).</span>
+                <a href="/pricing" style="color:var(--accent);font-weight:600;">Full Anti-Pricing Calculator (HERE, ArcGIS, Loqate) &rarr;</a>
               </div>
             </div>
           </div>
@@ -486,8 +490,8 @@ export function CheckoutForm() {
               <tr>
                 <td>Monthly price (100k checkouts)</td>
                 <td class="win">$0 / month (MIT, self-hostable on S3/R2)</td>
-                <td>~$1,700 / month ($17 / 1k sessions)</td>
-                <td>~$500 / month (permanent)</td>
+                <td>~$1,615&ndash;$2,400 / month ($17/1k Pro + abandoned keystrokes)</td>
+                <td>~$1,238 / month ($12.50 / 1k Autofill sessions)</td>
               </tr>
               <tr>
                 <td>Store coordinates in your DB</td>
@@ -559,6 +563,7 @@ export function CheckoutForm() {
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/pricing">/pricing</a>
         <a href="/docs/checkout-autocomplete">guide</a>
         <a href="/docs/migrating-and-trust">comparisons &amp; trust</a>
         <a href="/locator">/locator</a>
@@ -572,6 +577,6 @@ export function CheckoutForm() {
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/checkout.js?v=8"></script>
+  <script type="module" src="./assets/checkout.js?v=9"></script>
 </body>
 </html>

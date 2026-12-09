@@ -198,8 +198,34 @@ document.querySelectorAll(".snip-copy").forEach((btn) => {
   });
 });
 
-// Interactive monthly checkout cost calculator
+// Interactive monthly checkout cost calculator (2026 published public pay-as-you-go tiers)
 const VOLUMES = [5_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000];
+const GOOGLE_PRO_TIERS = [
+  { upTo: 5_000, rate: 0 },
+  { upTo: 100_000, rate: 17.0 },
+  { upTo: 500_000, rate: 13.6 },
+  { upTo: 1_000_000, rate: 10.2 },
+  { upTo: Infinity, rate: 5.1 },
+];
+const MAPBOX_AUTOFILL_TIERS = [
+  { upTo: 1_000, rate: 0 },
+  { upTo: 100_000, rate: 12.5 },
+  { upTo: 500_000, rate: 10.0 },
+  { upTo: 1_000_000, rate: 8.75 },
+  { upTo: Infinity, rate: 7.5 },
+];
+function tieredCost(units, tiers) {
+  let rem = units, prev = 0, total = 0;
+  for (const { upTo, rate } of tiers) {
+    if (rem <= 0) break;
+    const cap = upTo === Infinity ? rem : Math.max(0, upTo - prev);
+    const slice = Math.min(rem, cap);
+    total += (slice / 1000) * rate;
+    rem -= slice;
+    prev = upTo;
+  }
+  return Math.round(total);
+}
 const slider = document.getElementById("calc-slider");
 const volEl = document.getElementById("calc-vol");
 const googleEl = document.getElementById("p-google");
@@ -208,8 +234,8 @@ const mapboxEl = document.getElementById("p-mapbox");
 function updateCalc() {
   const v = VOLUMES[Number(slider.value)] || 100_000;
   volEl.textContent = `${v.toLocaleString()} checkouts / mo`;
-  const gCost = Math.round((v / 1000) * 17);
-  const mCost = Math.round((v / 1000) * 5);
+  const gCost = tieredCost(v, GOOGLE_PRO_TIERS);
+  const mCost = tieredCost(v, MAPBOX_AUTOFILL_TIERS);
   googleEl.textContent = `$${gCost.toLocaleString()} / mo`;
   mapboxEl.textContent = `$${mCost.toLocaleString()} / mo`;
 }

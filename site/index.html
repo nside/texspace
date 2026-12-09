@@ -41,7 +41,7 @@
 
       <nav class="nav" aria-label="Primary">
         <a href="#benchmarks">Benchmarks</a>
-        <a href="#cost-terms">Cost &amp; Terms</a>
+        <a href="/pricing">Pricing ($0)</a>
         <a href="#use-cases">Prototypes</a>
         <a href="#architecture">How It Works</a>
         <a href="/docs">Docs</a>
@@ -425,15 +425,15 @@
 
         <div class="table-wrap">
           <div class="table-bar mono">
-            <span>UNIT ECONOMICS &amp; DATA RIGHTS AT 1M AND 10M LOOKUPS / MONTH</span>
+            <span>UNIT ECONOMICS &amp; DATA RIGHTS AT 1M GEOCODES vs. 1M AUTOCOMPLETE SESSIONS / MONTH</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Stack</th>
-                  <th class="num">1M req/mo</th>
-                  <th class="num">10M req/mo</th>
+                  <th class="num">1M Geocodes/mo</th>
+                  <th class="num">1M Autocomplete/mo</th>
                   <th>Permanent DB storage?</th>
                   <th>Addresses sent to 3rd party?</th>
                   <th>Infrastructure</th>
@@ -443,7 +443,7 @@
                 <tr class="row-hi">
                   <td><strong>texspace (.txg v4 static)</strong></td>
                   <td class="num hi-text"><strong>~$0.27/mo</strong></td>
-                  <td class="num hi-text"><strong>~$0.27&ndash;$14/mo</strong></td>
+                  <td class="num hi-text"><strong>~$0.27&ndash;$15/mo</strong></td>
                   <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
                   <td><strong>No</strong> <span class="muted">(anonymous byte ranges)</span></td>
                   <td>18 GB on R2/S3, 0 servers</td>
@@ -451,32 +451,32 @@
                 <tr class="row-hi">
                   <td><strong>texspace (self-hosted)</strong></td>
                   <td class="num hi-text"><strong>~$15&ndash;$30/mo</strong></td>
-                  <td class="num hi-text"><strong>~$30/mo</strong></td>
+                  <td class="num hi-text"><strong>~$15&ndash;$30/mo</strong></td>
                   <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
                   <td><strong>No</strong> <span class="muted">(inside your VPC)</span></td>
                   <td>1 Rust binary, 4&ndash;16 GB RAM</td>
                 </tr>
                 <tr>
-                  <td>Google Maps Geocoding</td>
-                  <td class="num">$5,000/mo</td>
-                  <td class="num">$50,000/mo</td>
+                  <td>Google Maps Platform</td>
+                  <td class="num">$3,550/mo <span class="muted">($5&rarr;$3/1k)</span></td>
+                  <td class="num">$12.2k&ndash;$25k/mo <span class="muted">(Pro/Val)</span></td>
                   <td>Restricted <span class="muted">(&sect;3.2.3(a))</span></td>
                   <td>Yes</td>
                   <td>Managed API</td>
                 </tr>
                 <tr>
-                  <td>HERE v7</td>
-                  <td class="num">$830/mo</td>
-                  <td class="num">$8,300/mo</td>
-                  <td>Enterprise tier only</td>
+                  <td>Mapbox (v6 + Autofill)</td>
+                  <td class="num">$600&ndash;$5k/mo</td>
+                  <td class="num">$9.6k/mo <span class="muted">($12.50&rarr;$8.75)</span></td>
+                  <td>Permanent tier ($5k/1M)</td>
                   <td>Yes</td>
                   <td>Managed API</td>
                 </tr>
                 <tr>
-                  <td>Mapbox v6</td>
-                  <td class="num">$750&ndash;$5k/mo</td>
-                  <td class="num">$7.5k&ndash;$50k/mo</td>
-                  <td>Permanent tier ($5k/1M)</td>
+                  <td>HERE (v7 + Autosuggest)</td>
+                  <td class="num">$805/mo</td>
+                  <td class="num">$8k&ndash;$16k/mo <span class="muted">(4&ndash;8 calls)</span></td>
+                  <td>Enterprise tier only</td>
                   <td>Yes</td>
                   <td>Managed API</td>
                 </tr>
@@ -492,7 +492,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.27/mo</code> for 18 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
+            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.27/mo</code> for 18 GB storage with $0 egress plus <code>$0&ndash;$15/mo</code> in Class B Range reads at 1M focused autocomplete sessions/mo with CDN caching. Commercial totals reflect published 2026 tiered list rates (autocomplete bills jump 3&times;&ndash;17&times; over raw geocoding due to session SKUs, abandoned keystrokes, and validation tiers). Source code is <strong>MIT</strong>; OSMF Geocoding Guidelines permit storing geocoded outputs linked to your records. <a class="inline-link" href="/pricing">Open interactive Anti-Pricing Calculator &rarr;</a> &middot; <a class="inline-link" href="/docs/migrating-and-trust">Migration &amp; legal FAQ &rarr;</a>
           </div>
         </div>
       </div>
@@ -1025,6 +1025,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
         Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), Wikidata (CC0), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
+        <a href="/pricing">/pricing</a>
         <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>
         <a href="/locator">/locator</a>
