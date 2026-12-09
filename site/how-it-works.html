@@ -56,9 +56,81 @@
     .hw-sec-head h2 { font-size: clamp(1.35rem, 2.3vw, 1.75rem); letter-spacing: -0.025em; margin: 0 0 6px; }
     .hw-sec-head p { color: var(--fg-muted); max-width: 760px; font-size: 0.95rem; margin: 0; }
 
-    /* Interactive 2-up Visualization Grid */
-    .viz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-    @media (max-width: 980px) { .viz-grid { grid-template-columns: 1fr; } }
+    /* Interactive S2 CellUnion Playground (full-width centerpiece) */
+    .s2-stage-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .s2-top-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .s2-scenario-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .s2-split {
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 20px; align-items: start;
+    }
+    @media (max-width: 960px) { .s2-split { grid-template-columns: 1fr; } }
+    .s2-canvases { display: flex; flex-direction: column; gap: 10px; }
+    .s2-canvases .canvas-box canvas { cursor: crosshair; }
+    .s2-hover-bar {
+      padding: 7px 10px; border-radius: 7px; font-size: 11px; color: var(--text-2);
+      background: var(--surface); border: 1px solid var(--border); min-height: 30px;
+      display: flex; align-items: center;
+    }
+    .s2-side { display: flex; flex-direction: column; gap: 12px; }
+    .s2-side-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-muted); font-weight: 600; }
+    .s2-tok-list { display: flex; flex-direction: column; gap: 8px; }
+    .s2-tok-btn {
+      width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+      padding: 10px 12px; border-radius: 9px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      opacity: 0.62; transition: opacity 0.15s, border-color 0.15s, background 0.15s;
+    }
+    .s2-tok-btn:hover { opacity: 0.9; border-color: var(--line-hi); }
+    .s2-tok-btn.on { opacity: 1; background: var(--bg-elev); }
+    .s2-tok-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .s2-tok-btn.color-blue .s2-tok-dot { background: var(--accent-blue); }
+    .s2-tok-btn.color-amber .s2-tok-dot { background: var(--accent-amber); }
+    .s2-tok-btn.color-rose .s2-tok-dot { background: var(--accent-rose); }
+    .s2-tok-btn.color-violet .s2-tok-dot { background: var(--tok-b); }
+    .s2-tok-btn.on.color-blue { border-color: color-mix(in srgb, var(--accent-blue) 55%, var(--border)); }
+    .s2-tok-btn.on.color-amber { border-color: color-mix(in srgb, var(--accent-amber) 55%, var(--border)); }
+    .s2-tok-btn.on.color-rose { border-color: color-mix(in srgb, var(--accent-rose) 55%, var(--border)); }
+    .s2-tok-btn.on.color-violet { border-color: color-mix(in srgb, var(--tok-b) 55%, var(--border)); }
+    .s2-tok-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+    .s2-tok-lbl { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .s2-tok-sub { font-size: 11px; color: var(--fg-muted); }
+    .s2-tok-state {
+      font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted);
+    }
+    .s2-tok-btn.on .s2-tok-state {
+      border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green);
+    }
+
+    .s2-out-box {
+      padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .s2-out-box.is-ok { border-color: var(--accent-line); background: var(--accent-dim); }
+    .s2-out-box.is-warn {
+      border-color: color-mix(in srgb, var(--accent-amber) 48%, transparent);
+      background: color-mix(in srgb, var(--accent-amber) 9%, var(--surface));
+    }
+    .s2-out-box.is-bad {
+      border-color: color-mix(in srgb, var(--accent-rose) 48%, transparent);
+      background: color-mix(in srgb, var(--accent-rose) 9%, var(--surface));
+    }
+    .s2-out-title { font-size: 11.5px; font-weight: 700; margin-bottom: 5px; color: var(--text); }
+    .s2-out-box.is-ok .s2-out-title { color: var(--accent-green); }
+    .s2-out-box.is-warn .s2-out-title { color: var(--accent-amber); }
+    .s2-out-box.is-bad .s2-out-title { color: var(--accent-rose); }
+    .s2-out-box p { font-size: 12.5px; color: var(--text-2); margin: 0; line-height: 1.5; }
+    .s2-conflict-line {
+      margin-top: 8px; padding: 6px 8px; border-radius: 6px; font-size: 11.5px;
+      background: var(--code-bg); border: 1px solid var(--border); color: var(--accent-rose);
+    }
+
+    /* Single-card Rooftop Cadastre Blueprint */
+    .viz-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
 
     .viz-card {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
@@ -308,49 +380,67 @@
       </div>
     </section>
 
-    <!-- INTERACTIVE CARTOGRAPHY VISUALIZATIONS -->
-    <section class="hw-sec">
+    <!-- INTERACTIVE S2 CELLUNION INTERSECTION + ROOFTOP SNAPPING -->
+    <section id="s2-intersection" class="hw-sec">
       <div class="wrap">
         <div class="hw-sec-head">
-          <h2>Two core spatial primitives</h2>
-          <p>Click the resolution orders and snapping modes below to see why spatial-first intersection rescues bad cities and lands pins on real roofs instead of road centerlines.</p>
+          <h2>Interactive S2 CellUnion intersection</h2>
+          <p>Toggle query tokens ON and OFF, switch Hilbert resolutions (<code>L8</code> / <code>L14</code> / <code>L18</code>), and scrub across either the 2D S2 quad grid or the 1D sorted <code>u64</code> Hilbert interval bar below.</p>
         </div>
 
-        <div class="viz-grid">
-          <!-- VISUALIZATION A: S2 HILBERT-CURVE SPATIAL JOIN -->
-          <div class="viz-card">
-            <div class="viz-head">
-              <h3>1. S2 Hilbert-Curve Spatial Join</h3>
-              <p>
-                Every token maps to an S2 cell covering ordered along a 64-bit Hilbert curve. Intersecting <code>street="mission"</code> &cap; <code>postal="94112"</code> collapses Earth to one San Francisco block &mdash; and immediately exposes <code>"oakland"</code> as a zero-overlap conflict.
-              </p>
+        <!-- FULL-WIDTH INTERACTIVE S2 CELLUNION PLAYGROUND -->
+        <div class="s2-stage-card">
+          <div class="s2-top-bar">
+            <div class="s2-scenario-pills" role="group" aria-label="Choose query scenario">
+              <button type="button" class="trace-pill active" data-s2-scenario="sf_conflict">4865 Mission St 94112 Oakland</button>
+              <button type="button" class="trace-pill" data-s2-scenario="lincoln_swap">Washington St, Lincoln</button>
+              <button type="button" class="trace-pill" data-s2-scenario="baker_london">221B Baker St NW1 London</button>
             </div>
-
-            <div class="viz-bar">
-              <div class="seg-control" role="group" aria-label="S2 Hilbert order">
-                <button type="button" class="seg-btn" data-hilbert="2">L8 Shard</button>
-                <button type="button" class="seg-btn active" data-hilbert="3">L14 Join</button>
-                <button type="button" class="seg-btn" data-hilbert="4">L18 Cadastre</button>
-              </div>
-              <span id="hilbert-meta" class="viz-metric is-blue mono">S2 Level 14 &middot; Street &times; Postal Spatial Join (~560 m / cell)</span>
-            </div>
-
-            <div class="canvas-box">
-              <canvas id="hilbert-canvas" width="560" height="340" aria-label="Interactive S2 Hilbert Curve Spatial Join Diagram"></canvas>
-            </div>
-
-            <div class="viz-foot mono">
-              <span>Query: 4865 Mission St 94112 Oakland</span>
-              <span>Result: San Francisco &middot; conflicting_tokens: [&quot;oakland&quot;]</span>
+            <div class="seg-control" role="group" aria-label="S2 Hilbert order">
+              <button type="button" class="seg-btn" data-hilbert="2">L8 · 4&times;4</button>
+              <button type="button" class="seg-btn active" data-hilbert="3">L14 · 8&times;8</button>
+              <button type="button" class="seg-btn" data-hilbert="4">L18 · 16&times;16</button>
             </div>
           </div>
 
+          <div class="viz-bar">
+            <span id="hilbert-meta" class="viz-metric is-blue mono">S2 Level 14 &middot; Street Spatial Join (8&times;8 = 64 cells) &middot; ~560 m</span>
+            <span id="s2-region-note" class="mono" style="font-size:11.5px;color:var(--fg-muted);">SF Peninsula (left) &middot; Bay &middot; East Bay / Oakland (right)</span>
+          </div>
+
+          <div class="s2-split">
+            <div class="s2-canvases">
+              <div class="canvas-box">
+                <canvas id="hilbert-canvas" width="540" height="360" aria-label="Interactive 2D S2 Hilbert CellUnion Intersection Grid"></canvas>
+              </div>
+              <div class="canvas-box">
+                <canvas id="hilbert-bars" width="540" height="138" aria-label="Linked 1D Sorted u64 Hilbert Interval Tracks"></canvas>
+              </div>
+              <div id="s2-hover-info" class="s2-hover-bar mono">
+                Hover or tap any 2D cell or 1D Hilbert bar slice to inspect its S2 ID &amp; token coverage
+              </div>
+            </div>
+
+            <div class="s2-side">
+              <div class="s2-side-lbl mono">Click tokens to toggle S2 CellUnions</div>
+              <div id="s2-token-toggles" class="s2-tok-list"></div>
+              <div class="s2-side-lbl mono" style="margin-top:4px;">Live TEXSPACE Maximal Clique Result</div>
+              <div id="s2-readout"></div>
+              <div class="viz-foot mono" style="margin-top:2px;">
+                <span>Emerald cells = maximal co-located S2 clique</span>
+                <span>Scrub 1D bar to trace 2D Hilbert curve</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="viz-grid">
           <!-- VISUALIZATION B: CADASTRAL & ROOFTOP SNAPPING BLUEPRINT -->
           <div class="viz-card">
             <div class="viz-head">
               <h3>2. 4-Tier Cadastral &amp; Rooftop Resolution</h3>
               <p>
-                Classic geocoders linearly interpolate along road centerlines, dropping delivery pins in asphalt. <code>texspace</code> resolves cadastral parcel APNs and <strong>529.8M exact rooftops</strong> first, falling back to ranged anchors and curved polyline interpolation only when needed.
+                Once S2 CellUnion intersection isolates the street block, classic geocoders linearly interpolate along road centerlines, dropping delivery pins in asphalt. <code>texspace</code> resolves cadastral parcel APNs and <strong>529.8M exact rooftops</strong> first, falling back to ranged anchors and curved polyline interpolation only when needed.
               </p>
             </div>
 
@@ -750,6 +840,6 @@ function dfs(mask, running_cells, clique):
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/how-it-works.js?v=2"></script>
+  <script type="module" src="./assets/how-it-works.js?v=3"></script>
 </body>
 </html>
