@@ -276,3 +276,96 @@ function initSnapDemo() {
 
 initHilbertViz();
 initSnapDemo();
+
+// ---------------------------------------------------------------------------
+// 3. Parse-First vs. TEXSPACE Spatial-First Execution Trace Switcher
+// ---------------------------------------------------------------------------
+const TRACES = {
+  conflict: {
+    query: "4865 Mission St Apt 4B 94112 Oakland",
+    parseBadge: "Misrouted",
+    parseSteps: [
+      "<strong>1. Blind CRF tagging:</strong> Locks labels before checking Earth &rarr; <code>house=4865</code>, <code>road=Mission St</code>, <code>postcode=94112</code>, <code>city=Oakland</code>.",
+      "<strong>2. Filtered DB query:</strong> Restricts search to <code>city='Oakland'</code> (where <code>94112</code> and <code>4865 Mission St</code> do not exist).",
+      "<strong>3. Cascading fallback:</strong> Drops postcode or house number and falls back to an Oakland centroid or unrelated street.",
+    ],
+    parseVerdict: "<strong>Result:</strong> Wrong city (~15 km error) or empty miss — never flags why the address broke.",
+    texBadge: "Rescued · 2.1 m",
+    texSteps: [
+      "<strong>1. Span S2 lookup (no tagger):</strong> Extracts <code>#4865</code> + <code>Apt 4B</code>; fetches S2 CellUnions for <code>mission st</code>, <code>94112</code>, and <code>oakland</code>.",
+      "<strong>2. Galloping S2 DFS:</strong> <code>S2(mission st) &cap; S2(94112)</code> hits 1 San Francisco block; <code>S2(94112) &cap; S2(oakland) = &empty;</code> (pruned instantly).",
+      "<strong>3. Parcel resolution:</strong> Maximal co-located clique snaps to SF cadastral parcel <code>6272-015B</code> and tags the disjoint token.",
+    ],
+    texVerdict: "<strong>Result:</strong> <code>4865 Mission St Apt 4B, San Francisco, CA 94112</code> &middot; <code>conflicting_tokens: [&quot;oakland&quot;]</code>",
+  },
+  swap: {
+    query: "Washington St, Lincoln",
+    parseBadge: "50/50 Guess",
+    parseSteps: [
+      "<strong>1. Ambiguous token roles:</strong> <code>Washington</code> is a state, capital city, county, and street; <code>Lincoln</code> is a city, county, and street.",
+      "<strong>2. Fragile order assumption:</strong> Statistical parsers lean on comma position and US-centric training priors; swapped order (<code>Lincoln Washington St</code>) flips the tags.",
+      "<strong>3. Single hypothesis committed:</strong> If the tagger guesses wrong, downstream Elasticsearch/PostGIS queries the wrong field.",
+    ],
+    parseVerdict: "<strong>Result:</strong> Sensitive to word order, missing commas, and international street-after-city conventions.",
+    texBadge: "All Overlaps Tested",
+    texSteps: [
+      "<strong>1. Order-independent spans:</strong> Looks up S2 CellUnions for both <code>washington st</code> (streets) and <code>lincoln</code> (cities/admins) without committing roles first.",
+      "<strong>2. Simultaneous S2 intersection:</strong> Evaluates every physically co-located pair — <code>Washington St</code> inside <code>Lincoln, NE</code>, <code>Lincoln, MA</code>, <code>Lincoln, UK</code> — pruning non-overlapping candidates in nanoseconds.",
+      "<strong>3. GBDT + focus ranking:</strong> Scores exact span coverage, street/admin concordance, prominence, and optional viewport focus.",
+    ],
+    texVerdict: "<strong>Result:</strong> Identical spatial candidates whether typed <code>Washington St, Lincoln</code> or <code>Lincoln Washington St</code>.",
+  },
+  fake: {
+    query: "99999 Zzyzx Phantom Blvd, Atlantis",
+    parseBadge: "Hallucination Risk",
+    parseSteps: [
+      "<strong>1. Plausible-looking tags:</strong> Parser happily labels <code>house=99999</code>, <code>road=Zzyzx Phantom Blvd</code>, <code>city=Atlantis</code>.",
+      "<strong>2. Fuzzy partial fallback:</strong> Full-text engines match a stray token (<code>Blvd</code> or <code>Atlantis</code> resort/town) and silently return a high-looking score.",
+      "<strong>3. False confidence:</strong> Commercial benchmarks show up to <strong>30% hallucination FPR</strong> on gibberish &amp; fake streets.",
+    ],
+    parseVerdict: "<strong>Result:</strong> Downstream shipping label prints a real lat/lon for a street that does not exist.",
+    texBadge: "0.0% FPR · Honest Abstain",
+    texSteps: [
+      "<strong>1. Exact + bounded fuzzy lookup:</strong> <code>zzyzx phantom blvd</code> yields zero exact or bounded Damerau-Levenshtein street matches.",
+      "<strong>2. S2 intersection collapses:</strong> No surviving street+house spatial clique overlaps <code>atlantis</code>; street-level evidence is zero.",
+      "<strong>3. Calibrated abstention:</strong> Depth-3 GBDT + Platt calibration (<strong>0.008 ECE</strong>) refuses to emit a fake rooftop.",
+    ],
+    texVerdict: "<strong>Result:</strong> Clean abstention / non-deliverable flag (<strong>0.0% hallucination FPR</strong> across 30/30 unmatchable blind queries).",
+  },
+};
+
+function initTraceCompare() {
+  const container = document.getElementById("trace-compare");
+  const pills = Array.from(document.querySelectorAll("[data-trace]"));
+  if (!container || !pills.length) return;
+
+  function renderTrace(key) {
+    const t = TRACES[key] || TRACES.conflict;
+    pills.forEach((b) => b.classList.toggle("active", b.dataset.trace === key));
+    container.innerHTML = `
+      <div class="trace-col">
+        <div class="trace-col-head">
+          <h3>Parse-First (libpostal / Pelias / Nominatim)</h3>
+          <span class="trace-badge bad mono">${t.parseBadge}</span>
+        </div>
+        <div class="trace-query-bar mono">input: &quot;${t.query}&quot;</div>
+        <ul class="trace-steps">${t.parseSteps.map((s) => `<li>${s}</li>`).join("")}</ul>
+        <div class="trace-verdict bad">${t.parseVerdict}</div>
+      </div>
+      <div class="trace-col is-tex">
+        <div class="trace-col-head">
+          <h3>TEXSPACE Spatial-First (texspace)</h3>
+          <span class="trace-badge ok mono">${t.texBadge}</span>
+        </div>
+        <div class="trace-query-bar mono">input: &quot;${t.query}&quot;</div>
+        <ul class="trace-steps">${t.texSteps.map((s) => `<li>${s}</li>`).join("")}</ul>
+        <div class="trace-verdict ok">${t.texVerdict}</div>
+      </div>
+    `;
+  }
+
+  pills.forEach((b) => b.addEventListener("click", () => renderTrace(b.dataset.trace)));
+  renderTrace("conflict");
+}
+
+initTraceCompare();

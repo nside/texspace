@@ -188,6 +188,89 @@
     .hw-cta-row {
       display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px;
     }
+
+    /* TEXSPACE Spatial-First Deep Dive */
+    .trace-pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+    .trace-pill-lbl { font-size: 11.5px; color: var(--fg-muted); margin-right: 2px; }
+    .trace-pill {
+      font-family: var(--font-mono); font-size: 12px; padding: 6px 11px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+      cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+    .trace-pill:hover { border-color: var(--line-hi); color: var(--text); }
+    .trace-pill.active {
+      border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green); font-weight: 600;
+    }
+
+    .cmp-trace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 22px; }
+    @media (max-width: 900px) { .cmp-trace-grid { grid-template-columns: 1fr; } }
+    .trace-col {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .trace-col.is-tex {
+      border-color: var(--accent-line);
+      background: color-mix(in srgb, var(--accent) 4%, var(--bg-elev));
+    }
+    .trace-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .trace-col-head h3 { font-size: 15px; margin: 0; color: var(--text); }
+    .trace-badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted);
+    }
+    .trace-badge.bad {
+      border-color: color-mix(in srgb, var(--accent-rose) 40%, transparent);
+      background: color-mix(in srgb, var(--accent-rose) 10%, transparent);
+      color: var(--accent-rose);
+    }
+    .trace-badge.ok {
+      border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green);
+    }
+    .trace-query-bar {
+      padding: 8px 11px; border-radius: 8px; font-size: 12px;
+      background: var(--code-bg); border: 1px solid var(--border); color: var(--text);
+    }
+    .trace-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+    .trace-steps li {
+      font-size: 12.8px; color: var(--text-2); line-height: 1.5;
+      padding: 9px 11px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+    }
+    .trace-steps li strong { color: var(--text); }
+    .trace-verdict {
+      margin-top: auto; padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.45;
+    }
+    .trace-verdict.bad {
+      background: color-mix(in srgb, var(--accent-rose) 9%, var(--surface));
+      border: 1px solid color-mix(in srgb, var(--accent-rose) 35%, transparent);
+      color: var(--text);
+    }
+    .trace-verdict.ok {
+      background: var(--accent-dim); border: 1px solid var(--accent-line); color: var(--text);
+    }
+
+    /* S2 CellUnion DFS Algorithm Box */
+    .algo-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 18px; margin-bottom: 22px; }
+    @media (max-width: 920px) { .algo-grid { grid-template-columns: 1fr; } }
+    .algo-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+    }
+    .algo-card h3 { font-size: 15px; margin: 0 0 8px; color: var(--text); }
+    .algo-card p { font-size: 13px; color: var(--text-2); margin: 0 0 12px; line-height: 1.55; }
+    .algo-code {
+      margin: 0; padding: 12px 14px; border-radius: 8px; font-size: 11.8px; line-height: 1.55;
+      background: var(--code-bg); border: 1px solid var(--border); color: var(--code-fg);
+      overflow-x: auto;
+    }
+
+    /* 4 Pack-Time & TXG Internals Grid */
+    .deep-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 860px) { .deep-grid { grid-template-columns: 1fr; } }
+    .deep-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+    }
+    .deep-kicker { font-size: 11px; font-weight: 600; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+    .deep-card h3 { font-size: 15px; margin: 0 0 7px; color: var(--text); }
+    .deep-card p { font-size: 13px; color: var(--text-2); margin: 0; line-height: 1.55; }
   </style>
 </head>
 <body>
@@ -378,6 +461,91 @@
               <span id="snap-mode-note">4-tier cascade: cadastral parcel APN &rarr; exact rooftop (529.8M) &rarr; ranged anchor &rarr; polyline</span>
               <span>96.8% Top-1 blind holdout</span>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DEEP DIVE: THE TEXSPACE SPATIAL-FIRST APPROACH -->
+    <section id="texspace-approach" class="hw-sec">
+      <div class="wrap">
+        <div class="hw-sec-head">
+          <h2>Deep dive: why TEXSPACE beats parse-first geocoders</h2>
+          <p>
+            Based on <a class="inline-link" href="https://dl.acm.org/doi/10.1145/1341012.1341055" target="_blank" rel="noopener"><em>TEXSPACE: Robust Location Search from Text Queries</em> (Sengar et al., ACMGIS &rsquo;07)</a>: stop guessing which word is a street or city before checking whether those places physically overlap on Earth.
+          </p>
+        </div>
+
+        <div class="trace-pills" role="group" aria-label="Compare parse-first vs TEXSPACE on real edge cases">
+          <span class="trace-pill-lbl mono">Inspect query:</span>
+          <button type="button" class="trace-pill active" data-trace="conflict">Wrong City (4865 Mission St 94112 Oakland)</button>
+          <button type="button" class="trace-pill" data-trace="swap">Ambiguous Swap (Washington St, Lincoln)</button>
+          <button type="button" class="trace-pill" data-trace="fake">Fake Street (99999 Zzyzx Phantom Blvd)</button>
+        </div>
+
+        <div class="cmp-trace-grid" id="trace-compare"></div>
+
+        <!-- S2 CELLUNION DFS + INTERVAL MERGE -->
+        <div class="algo-grid">
+          <div class="algo-card">
+            <h3>How S2 CellUnion DFS runs in microseconds</h3>
+            <p>
+              Every S2 cell ID is a 64-bit integer along the Hilbert curve, so any cell represents a contiguous range <code>[min_id, max_id]</code>. Checking whether two regions overlap on Earth requires <strong>zero polygon geometry math</strong> &mdash; it is a linear galloping merge over sorted <code>u64</code> arrays.
+            </p>
+            <p style="margin-bottom:0;">
+              DFS walks non-overlapping contiguous query spans (<code>1..=5</code> tokens) while intersecting their S2 CellUnions. The instant an intersection hits empty (<code>&empty;</code>), the entire branch prunes &mdash; collapsing ambiguous names like <code>&quot;Springfield&quot;</code> or <code>&quot;Mission&quot;</code> to a single city block in RAM before any rooftop lookup fires.
+            </p>
+          </div>
+
+          <div class="algo-card">
+            <h3>Galloping S2 DFS pseudocode</h3>
+            <pre class="algo-code mono">spans = contiguous_ngrams(tokens, 1..=5)      // no CRF tagger
+for span in spans:
+  span.cells = lookup_s2_union(span.text)     // sorted u64 Hilbert IDs
+
+function dfs(mask, running_cells, clique):
+  for next_span not overlapping mask:
+    hit = gallop_intersect(running_cells, next_span.cells)
+    if hit.is_empty(): continue               // instant spatial prune
+    record_clique(clique + next_span, hit)
+    dfs(mask | next_span.mask, hit, clique + next_span)
+
+// Maximal co-located clique wins; unjoined tokens -> conflicting_tokens</pre>
+          </div>
+        </div>
+
+        <!-- 4 PACK-TIME & TXG V4 ENGINEERING PILLARS -->
+        <div class="deep-grid">
+          <div class="deep-card">
+            <div class="deep-kicker mono">01 &middot; Pure Pack-Time Indexing</div>
+            <h3>Zero query-time language hacks</h3>
+            <p>
+              Route codes (<code>US-101</code>, <code>I-280</code>, <code>A40</code>), collinear street/highway corridors, transit synonyms, directional/ordinal aliases, and multilingual exonyms are indexed <strong>once at pack time</strong> into the same S2-covered token tables. At query time, English, Japanese, Arabic, German, and Cyrillic run the exact same S2 intersection loop.
+            </p>
+          </div>
+
+          <div class="deep-card">
+            <div class="deep-kicker mono">02 &middot; 0-Byte Admin Inheritance</div>
+            <h3>Precomputed full-resolution boundaries</h3>
+            <p>
+              Full-resolution point-in-polygon admin containment (<code>[country, region, county, locality, sublocality]</code>) is baked onto every entity and cross-border rooftop at pack time. Along S2 Hilbert order, <strong>~98% of adjacent records inherit their predecessor&rsquo;s 5-slot parent vector in 0 bytes</strong> &mdash; eliminating simplified-polygon border drift on streets like Mission St (SF / Daly City).
+            </p>
+          </div>
+
+          <div class="deep-card">
+            <div class="deep-kicker mono">03 &middot; Zero-Server Fuzzy Typo Rescue</div>
+            <h3>Sorted leaf-block Damerau-Levenshtein</h3>
+            <p>
+              Trigram clusters blow up wire transfer over HTTP Range. Instead, an <code>exact_covered_mask</code> skips fuzzy probes completely on clean queries; misses scan already-loaded alphabetical blocks + 2 neighbor fences in RAM (<code>d&le;1</code> for 5&ndash;7 chars, <code>d&le;2</code> for 8+) plus <code>(0,1)</code>/<code>(1,2)</code> transposition probes (<code>&quot;lnodon&quot; &rarr; &quot;london&quot;</code>, <code>&quot;dwoning st&quot; &rarr; &quot;downing st&quot;</code>).
+            </p>
+          </div>
+
+          <div class="deep-card">
+            <div class="deep-kicker mono">04 &middot; Single-Hop Columnar Packing</div>
+            <h3>529.8M rooftops in 18 GB, 0 B-tree RTTs</h3>
+            <p>
+              Every shard embeds a root fence directory mapping sorted keys and Hilbert ranges directly to <code>16&ndash;32 KiB</code> compressed leaf blocks (zero intermediate tree hops). Quantizing WGS84 to <code>i32</code> (<code>deg &times; 1e7</code>, ~1.1 cm) and ZigZag-varint delta-encoding along S2 Level-30 Hilbert order shrinks the planet to <strong>18 GB</strong> Deflate (or ~22 GB sub-10 ms LZ4).
+            </p>
           </div>
         </div>
       </div>
@@ -582,6 +750,6 @@
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/how-it-works.js?v=1"></script>
+  <script type="module" src="./assets/how-it-works.js?v=2"></script>
 </body>
 </html>
