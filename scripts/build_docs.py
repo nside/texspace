@@ -33,8 +33,8 @@ GITHUB_BLOB_BASE = "https://github.com/nside/texspace/blob/main"
 GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
-CSS_STYLES_VER = "14"
-CSS_DOCS_VER = "3"
+CSS_STYLES_VER = "15"
+CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "7"
 SEARCH_INDEX_VER = "4"
@@ -1073,10 +1073,10 @@ def render_page_html(
       </div>
 
       <nav class="nav" aria-label="Primary">
-        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/benchmarks">Benchmarks</a>
         <a href="/how-it-works">How It Works</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#use-cases">Prototypes</a>
+        <a href="/checkout">Prototypes</a>
         <a href="/docs" class="nav-active">Docs</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -1120,14 +1120,17 @@ def render_page_html(
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/benchmarks">/benchmarks</a>
         <a href="/how-it-works">/how-it-works</a>
         <a href="/pricing">/pricing</a>
-        <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>
+        <a href="/locator">/locator</a>
+        <a href="/enrich">/enrich</a>
         <a href="/batch">/batch</a>
-        <a href="/demo">/demo</a>
-        <a href="/docs/llms.txt">docs/llms.txt</a>
-        <a href="/docs/txg-format">txg-spec</a>
+        <a href="/agents">/agents</a>
+        <a href="/offline">/offline</a>
+        <a href="/docs">/docs</a>
+        <a href="/docs/llms.txt">llms.txt</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
     </div>
@@ -1172,6 +1175,7 @@ def write_sitemap() -> None:
         entries.append((f"{SITE_ORIGIN}{spec.url}", "weekly", prio))
 
     entries.extend([
+        (f"{SITE_ORIGIN}/benchmarks", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/how-it-works", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/pricing", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/checkout", "weekly", "0.95"),
@@ -1222,6 +1226,7 @@ def write_docs_llms_txt() -> None:
         "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
         "",
         "## Live Working Prototypes (Zero Servers)",
+        "- Benchmarks & 8-Suite Competitor Scorecard: https://texspace.dev/benchmarks",
         "- How It Works (Interactive S2 Hilbert Curve & TXG v4 Walkthrough): https://texspace.dev/how-it-works",
         "- Anti-Pricing & 2026 Geocoding/Autocomplete Cost Breakdown: https://texspace.dev/pricing",
         "- Checkout Autocomplete & Verification: https://texspace.dev/checkout",
@@ -1414,6 +1419,7 @@ def run_checks() -> List[str]:
         *DOCS_DIR.rglob("*.md"),
         *(SITE_DIR / "docs").rglob("*.html"),
         SITE_DIR / "index.html",
+        SITE_DIR / "benchmarks.html",
         SITE_DIR / "how-it-works.html",
         SITE_DIR / "pricing.html",
         SITE_DIR / "docs.html",
@@ -1458,7 +1464,7 @@ def run_checks() -> List[str]:
                 errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
 
     # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all static landing/prototype pages
-    for proto_name in ["how-it-works.html", "pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
+    for proto_name in ["benchmarks.html", "how-it-works.html", "pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
         p_path = SITE_DIR / proto_name
         if not p_path.exists():
             errors.append(f"[Prototype SEO] Missing site/{proto_name}")
@@ -1477,17 +1483,33 @@ def run_checks() -> List[str]:
             for m_hx in re.finditer(r"#[0-9a-fA-F]{3,8}\b", css_clean):
                 errors.append(f"[Prototype Theme] site/{proto_name} has hardcoded CSS hex color {m_hx.group(0)}")
 
-    # 8. Primary Top-Nav Consistency Gate across every top-level site page
+    # 8. Primary Top-Nav, Brand, CTA & Footer Consistency Gate across every top-level site page
     expected_nav = [
-        ("/#benchmarks", "Benchmarks"),
+        ("/benchmarks", "Benchmarks"),
         ("/how-it-works", "How It Works"),
         ("/pricing", "Pricing"),
-        ("/#use-cases", "Prototypes"),
+        ("/checkout", "Prototypes"),
         ("/docs", "Docs"),
         ("https://github.com/nside/texspace", "GitHub"),
     ]
+    expected_footer = [
+        ("/", "home"),
+        ("/benchmarks", "/benchmarks"),
+        ("/how-it-works", "/how-it-works"),
+        ("/pricing", "/pricing"),
+        ("/checkout", "/checkout"),
+        ("/locator", "/locator"),
+        ("/enrich", "/enrich"),
+        ("/batch", "/batch"),
+        ("/agents", "/agents"),
+        ("/offline", "/offline"),
+        ("/docs", "/docs"),
+        ("/docs/llms.txt", "llms.txt"),
+        ("https://github.com/nside/texspace", "github"),
+    ]
     nav_pages = [
         "index.html",
+        "benchmarks.html",
         "how-it-works.html",
         "pricing.html",
         "docs.html",
@@ -1518,6 +1540,13 @@ def run_checks() -> List[str]:
             errors.append(f"[Top Nav] site/{page_name} brand-ver drift: {m_brand.group(1).strip() if m_brand else None}")
         if 'href="/demo" class="btn btn-primary btn-sm"' not in raw_html:
             errors.append(f"[Top Nav] site/{page_name} missing unified Map Demo CTA in header-actions")
+        m_ftr = re.search(r'<div class="footer-links[^"]*"[^>]*>(.*?)</div>', raw_html, flags=re.S)
+        found_footer = [
+            (href.strip(), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lbl))).strip())
+            for href, lbl in re.findall(r'<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', m_ftr.group(1), flags=re.S)
+        ] if m_ftr else []
+        if found_footer != expected_footer:
+            errors.append(f"[Footer] site/{page_name} footer drift: {found_footer} != {expected_footer}")
 
     return errors
 

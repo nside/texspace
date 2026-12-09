@@ -26,7 +26,7 @@
   <link rel="preload" href="/wasm/texspace_wasm_bg.wasm?v=32" as="fetch" crossorigin />
   <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=32" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/styles.css?v=14" />
+  <link rel="stylesheet" href="./assets/styles.css?v=15" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -256,10 +256,10 @@
         <span class="brand-ver mono">v0.9.1</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/benchmarks">Benchmarks</a>
         <a href="/how-it-works">How It Works</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#use-cases" class="nav-active">Prototypes</a>
+        <a href="/checkout" class="nav-active">Prototypes</a>
         <a href="/docs">Docs</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -576,15 +576,18 @@ export function CheckoutForm() {
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/benchmarks">/benchmarks</a>
+        <a href="/how-it-works">/how-it-works</a>
         <a href="/pricing">/pricing</a>
-        <a href="/docs/checkout-autocomplete">guide</a>
-        <a href="/docs/migrating-and-trust">comparisons &amp; trust</a>
+        <a href="/checkout">/checkout</a>
         <a href="/locator">/locator</a>
         <a href="/enrich">/enrich</a>
         <a href="/batch">/batch</a>
         <a href="/agents">/agents</a>
         <a href="/offline">/offline</a>
-        <a href="/demo">/demo</a>
+        <a href="/docs">/docs</a>
+        <a href="/docs/llms.txt">llms.txt</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">github</a>
       </div>
     </div>
   </footer>

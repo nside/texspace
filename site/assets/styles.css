@@ -1439,6 +1439,33 @@ pre code, .cmd-bar code {
   }
 }
 
+@media (max-width: 820px) {
+  .header-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: 10px;
+    padding-bottom: 0;
+    gap: 8px 12px;
+  }
+  .brand-ver {
+    display: none;
+  }
+  .nav {
+    order: 3;
+    flex-basis: 100%;
+    gap: 16px;
+    padding: 8px 0 10px;
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+    font-size: 13px;
+  }
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .fact-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1457,10 +1484,6 @@ pre code, .cmd-bar code {
   }
   .home-uc-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .nav,
-  .brand-ver {
-    display: none;
   }
   .wrap {
     padding: 0 14px;
