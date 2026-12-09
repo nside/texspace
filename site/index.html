@@ -63,10 +63,10 @@
         <!-- Left column: Plain pitch + Install + Live Workbench -->
         <div class="hero-left">
           <div class="hero-intro">
-            <div class="hero-eyebrow mono">Spatial-First TEXSPACE (ACMGIS &rsquo;07) &middot; Rust + WASM &middot; 529.8M rooftops &middot; MIT</div>
+            <div class="hero-eyebrow mono">Open-source Rust + WASM &middot; 529.8M rooftops &middot; Zero API keys &middot; MIT</div>
             <h1>Serverless global geocoding from 18&nbsp;GB of static files.</h1>
             <p class="lead">
-              Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) guess field labels before checking geography. <code>texspace</code> intersects S2 spatial footprints first &mdash; resolving wrong cities (<code>4865 Mission St 94112 Oakland</code> &rarr; <code>conflicting_tokens: ["oakland"]</code>), swapped fields, and messy web addresses directly from S3/R2 over HTTP Range or local <code>mmap</code>, with zero database servers and $0 per request.
+              Drop-in global address search, autocomplete, verification, and reverse geocoding across 529.8M rooftops &mdash; beating Google Maps on independent blind benchmarks (96.8% vs. 93.6%) with zero servers, zero API keys, and $0 per request. Runs in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB.
             </p>
 
             <div class="cmd-bar mono">
@@ -77,7 +77,7 @@
 
             <div class="hero-subline mono">
               <span>or <code>cargo install texspace</code></span>
-              <span>518 KiB brotli WASM</span>
+              <span>523 KiB brotli WASM</span>
               <a href="#benchmarks">Read the evals &darr;</a>
             </div>
           </div>
