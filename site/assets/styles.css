@@ -219,6 +219,62 @@ pre code, .cmd-bar code {
 .nav a:hover {
   color: var(--text);
 }
+.nav a.nav-active {
+  color: var(--accent);
+}
+
+/* Slim secondary switcher bar on prototype pages (keeps primary header identical everywhere) */
+.proto-subnav {
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--border);
+}
+.proto-subnav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.proto-subnav-inner::-webkit-scrollbar {
+  display: none;
+}
+.proto-subnav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.proto-subnav-links a {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-muted);
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.proto-subnav-links a:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+.proto-subnav-links a.active {
+  color: var(--accent-green);
+  background: var(--accent-dim);
+  border-color: var(--accent-line);
+  font-weight: 600;
+}
+.proto-subnav-guide {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-blue);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.proto-subnav-guide:hover {
+  text-decoration: underline;
+}
 
 .header-actions {
   display: inline-flex;

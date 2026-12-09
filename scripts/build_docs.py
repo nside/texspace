@@ -33,7 +33,7 @@ GITHUB_BLOB_BASE = "https://github.com/nside/texspace/blob/main"
 GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
-CSS_STYLES_VER = "13"
+CSS_STYLES_VER = "14"
 CSS_DOCS_VER = "2"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "7"
@@ -1073,11 +1073,11 @@ def render_page_html(
       </div>
 
       <nav class="nav" aria-label="Primary">
-        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/#benchmarks">Benchmarks</a>
         <a href="/how-it-works">How It Works</a>
         <a href="/pricing">Pricing</a>
-        <a href="/checkout">Checkout UI</a>
-        <a href="/demo">Map Demo</a>
+        <a href="/#use-cases">Prototypes</a>
+        <a href="/docs" class="nav-active">Docs</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
 
@@ -1480,6 +1480,43 @@ def run_checks() -> List[str]:
             for m_hx in re.finditer(r"#[0-9a-fA-F]{3,8}\b", css_clean):
                 errors.append(f"[Prototype Theme] site/{proto_name} has hardcoded CSS hex color {m_hx.group(0)}")
 
+    # 8. Primary Top-Nav Consistency Gate across every top-level site page
+    expected_nav = [
+        ("/#benchmarks", "Benchmarks"),
+        ("/how-it-works", "How It Works"),
+        ("/pricing", "Pricing"),
+        ("/#use-cases", "Prototypes"),
+        ("/docs", "Docs"),
+        ("https://github.com/nside/texspace", "GitHub"),
+    ]
+    nav_pages = [
+        "index.html",
+        "how-it-works.html",
+        "pricing.html",
+        "docs.html",
+        "checkout.html",
+        "locator.html",
+        "enrich.html",
+        "batch.html",
+        "agents.html",
+        "offline.html",
+    ]
+    for page_name in nav_pages:
+        p_path = SITE_DIR / page_name
+        if not p_path.exists():
+            continue
+        raw_html = p_path.read_text(encoding="utf-8")
+        m_nav = re.search(r'<nav class="nav"[^>]*>(.*?)</nav>', raw_html, flags=re.S)
+        if not m_nav:
+            errors.append(f"[Top Nav] site/{page_name} missing <nav class=\"nav\">")
+            continue
+        found_items = [
+            (href.strip(), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lbl))).strip())
+            for href, lbl in re.findall(r'<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', m_nav.group(1), flags=re.S)
+        ]
+        if found_items != expected_nav:
+            errors.append(f"[Top Nav] site/{page_name} nav drift: {found_items} != {expected_nav}")
+
     return errors
 
 
@@ -1559,7 +1596,7 @@ def main() -> int:
             for e in errors:
                 print(f"  - {e}", file=sys.stderr)
             return 1
-        print("All 7 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage, Prototype JSON-LD/CSS).")
+        print("All 8 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage, Prototype JSON-LD/CSS, Top-Nav consistency).")
     return 0
 
 

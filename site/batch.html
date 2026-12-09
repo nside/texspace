@@ -25,7 +25,7 @@
   <link rel="modulepreload" href="/wasm/texspace_wasm.js?v=32" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="./assets/styles.css?v=13" />
+  <link rel="stylesheet" href="./assets/styles.css?v=14" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 
   <script type="application/ld+json">
@@ -258,20 +258,33 @@
         <span class="brand-ver mono">serverless batch</span>
       </a>
       <nav class="nav" aria-label="Primary">
+        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/how-it-works">How It Works</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#use-cases" class="nav-active">Prototypes</a>
         <a href="/docs">Docs</a>
-        <a href="/checkout">Checkout</a>
-        <a href="/locator">Store Locator</a>
-        <a href="/enrich">Territory Enrich</a>
-        <a href="/batch" style="color:var(--accent);">Batch CSV</a>
-        <a href="/agents">AI Agents</a>
-        <a href="/offline">Offline</a>
+        <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="header-actions">
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
-        <a href="/docs/batch-and-analytics" class="btn btn-primary btn-sm">Read Guide &rarr;</a>
+        <a href="/demo" class="btn btn-primary btn-sm">Map Demo &rarr;</a>
       </div>
     </div>
   </header>
+
+  <div class="proto-subnav" aria-label="Prototypes">
+    <div class="wrap proto-subnav-inner">
+      <div class="proto-subnav-links">
+        <a href="/checkout">Checkout</a>
+        <a href="/locator">Store Locator</a>
+        <a href="/enrich">Territory Enrich</a>
+        <a href="/batch" class="active">Batch CSV</a>
+        <a href="/agents">AI Agents</a>
+        <a href="/offline">Offline</a>
+      </div>
+      <a href="/docs/batch-and-analytics" class="proto-subnav-guide">Read Guide &rarr;</a>
+    </div>
+  </div>
 
   <main>
     <section class="batch-hero">
