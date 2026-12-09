@@ -13,7 +13,7 @@
 }
 
 .docs-header-inner {
-  max-width: 1420px;
+  max-width: var(--max-w);
 }
 
 .docs-mobile-menu-btn {

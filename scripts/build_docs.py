@@ -34,7 +34,7 @@ GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
 CSS_STYLES_VER = "14"
-CSS_DOCS_VER = "2"
+CSS_DOCS_VER = "3"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "7"
 SEARCH_INDEX_VER = "4"
@@ -1068,7 +1068,7 @@ def render_page_html(
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">docs</span>
+          <span class="brand-ver mono">v0.9.1</span>
         </a>
       </div>
 
@@ -1082,11 +1082,8 @@ def render_page_html(
       </nav>
 
       <div class="header-actions">
-        <button type="button" class="docs-search-btn" data-open-docs-search aria-label="Search documentation">
-          <span class="docs-search-btn-label">Search docs</span>
-          <kbd class="docs-kbd">&#8984;K</kbd>
-        </button>
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle light or dark mode">Light</button>
+        <a href="/demo" class="btn btn-primary btn-sm">Map Demo &rarr;</a>
       </div>
     </div>
   </header>
@@ -1516,6 +1513,11 @@ def run_checks() -> List[str]:
         ]
         if found_items != expected_nav:
             errors.append(f"[Top Nav] site/{page_name} nav drift: {found_items} != {expected_nav}")
+        m_brand = re.search(r'<span[^>]*class="brand-ver mono"[^>]*>(.*?)</span>', raw_html, flags=re.S)
+        if not m_brand or m_brand.group(1).strip() != "v0.9.1":
+            errors.append(f"[Top Nav] site/{page_name} brand-ver drift: {m_brand.group(1).strip() if m_brand else None}")
+        if 'href="/demo" class="btn btn-primary btn-sm"' not in raw_html:
+            errors.append(f"[Top Nav] site/{page_name} missing unified Map Demo CTA in header-actions")
 
     return errors
 
