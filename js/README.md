@@ -1,6 +1,6 @@
 # `texspace` — JavaScript / TypeScript SDK
 
-Open-source global geocoding from **17.9 GB** of static TXG v4 files (`518 KiB` brotli WASM): fuzzy typo-tolerant search across **529.8M rooftops** and **102.8M entities**, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
+Open-source global geocoding from **18 GB** of static TXG v4 files (`518 KiB` brotli WASM): fuzzy typo-tolerant search across **529.8M rooftops** and **102.8M entities**, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
 
 Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg` + `tz.txg` + custom `TXGL`/`TXGO` files) via HTTP `206 Partial Content` Range requests.
 

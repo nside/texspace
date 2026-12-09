@@ -27,7 +27,7 @@ Accuracy numbers below come from our strictly independent **440-query, 9-country
 | **MESSY STREETS (1,000 web, GH6)** | **82.8%** *(97.3% GH4)* | **82.8%** *(97.3% GH4)* | 88.3% | 85.1% | 81.0% | 67.8% | 55.6% |
 | **Cost per 1M Lookups** | **~$0.27** *(R2 storage)* | **$0** *(single $30/mo VPS)* | $5,000 *(Places: $2.83–$17/1k)* | $830 | $750–$5,000 | $500–$1,000 *(or 128 GB cluster)* | Free *(64–128 GB RAM box)* |
 | **Server RAM Required** | **0 MB** *(runs in browser/edge)* | **128 MB–4 GB** *(mmap)* | Managed API | Managed API | Managed API | 64–128 GB | 64–128 GB |
-| **Planet Storage** | **17.9 GB** *(`.txg` v4 on S3/R2)* | **17.9 GB** *(Deflate)* / **~22 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
+| **Planet Storage** | **18 GB** *(`.txg` v4 on S3/R2)* | **18 GB** *(Deflate)* / **~22 GB** *(LZ4)* | Managed API | Managed API | Managed API | 300+ GB | 900 GB–1 TB |
 | **Setup Time** | **0 sec** *(point to URL)* | **~5 min** *(sync `.txg` shards)* | API key + billing | API key + billing | API key + billing | 18–48 hrs indexing | 24–72 hrs indexing |
 | **Permanent Coordinate Storage** | **Yes** *(MIT + OSMF Guideline)* | **Yes** *(MIT + OSMF Guideline)* | Restricted (§3.2.3(a)) | Restricted (enterprise) | Paid Permanent tier only | Yes | Yes |
 | **Customer PII Sent to 3rd Party** | **None** *(anonymous Range reads)* | **None** *(inside your VPC)* | Every request logged | Every request logged | Every request logged | None *(self-hosted)* | None *(self-hosted)* |
@@ -136,7 +136,7 @@ Geocoding powered by texspace. Data © OpenStreetMap contributors (ODbL), Overtu
 ### Should we depend on `shards.texspace.dev` in production, or host the files ourselves?
 
 - **Prototypes, dev environments & low/medium traffic:** `https://shards.texspace.dev/txg/v4` is free, CORS-enabled, and cached on Cloudflare's global edge network.
-- **High-volume or SLA-critical production (recommended):** Mirror the immutable **17.9 GB** static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. `us_ca.txg` is ~360 MB). On Cloudflare R2, hosting the entire planet costs **~$0.27/month** with **$0 egress fees**, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See [Hosting, Caching & Self-Hosting](deployment-and-self-hosting.md) for exact CORS headers and Cloudflare Worker R2 bindings.
+- **High-volume or SLA-critical production (recommended):** Mirror the immutable **18 GB** static files into your own AWS S3, Cloudflare R2, or GCS bucket (or pull just the single state/country shard you need — e.g. `us_ca.txg` is ~360 MB). On Cloudflare R2, hosting the entire planet costs **~$0.27/month** with **$0 egress fees**, completely under your own AWS/Cloudflare account, IAM policies, and uptime SLA. See [Hosting, Caching & Self-Hosting](deployment-and-self-hosting.md) for exact CORS headers and Cloudflare Worker R2 bindings.
 
 ### How fresh is the geographic data?
 

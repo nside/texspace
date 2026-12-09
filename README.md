@@ -21,7 +21,7 @@ Traditional open-source geocoders (`libpostal` / Pelias / Nominatim) run an NLP 
 | **Accuracy (440-query 9-country civic holdout)** | **96.8%** Top-1 / **97.7%** Top-3 (`14.0 m` med, ECE `0.024`) vs. ArcGIS `95.0%`, Google `93.6%` (`p = 0.0013**`), HERE `90.9%`, Mapbox `87.5%`, Pelias `76.6%` |
 | **Non-Address Holdout (319 civic/POI/airport/postcode)** | **88.4%** Top-1 / **90.9%** Top-3 / **0.0%** FPR — **solo #1**, **+3.1 pp** ahead of Google (`85.3%`), ArcGIS (`77.4%`), HERE (`66.8%`), Pelias (`60.2%`), Mapbox (`33.2%`) |
 | **Messy Web Addresses (MESSY STREETS Gold)** | **82.8%** GH6 / **97.3%** GH4 (`26.3 m` med, `100.0%` CRR) — **#1 open-source** and **ahead of Mapbox (`81.0%`)**, `open-geocode` (`78.0%`), OpenCage (`68.2%`), Pelias (`67.8%`), Photon (`62.8%`), Nominatim (`55.6%`) |
-| **Footprint & Speed** | 128 static `.txg` v4 shards (`17.9 GB` Deflate with `HOT_PLACES`, `ADMIN_TRIGRAM`, partitioned `MACRO_POLY`, 1-RTT Hilbert `RGEO` reverse, `POIS`, `POI_TOK` & `ST_TOK`, `~$0.27/mo` on R2); `523 KiB` brotli WASM |
+| **Footprint & Speed** | 128 static `.txg` v4 shards (`18 GB` Deflate with `HOT_PLACES`, `ADMIN_TRIGRAM`, partitioned `MACRO_POLY`, 1-RTT Hilbert `RGEO` reverse, `POIS`, `POI_TOK` & `ST_TOK`, `~$0.27/mo` on R2); `523 KiB` brotli WASM |
 | **Data Rights & Privacy** | **MIT** code + **OSMF Geocoding Guideline** (permanent coordinate storage allowed); in browser `.txg` mode, queries stay in local WASM RAM (only anonymous HTTP 206 byte ranges leave the client) |
 | **Honest Limits** | Long-tail commercial storefronts (`na_commercial_venues`: `44.7%` vs. Google `57.9%`) and heavily corrupted web crawls (`MESSY STREETS`: `82.8%` vs. Google `88.3%`, ArcGIS `85.3%`, HERE `85.1%`) still favor proprietary commercial Places/web corpora |
 
@@ -235,8 +235,8 @@ Measured across all 128 planet shards (**`529.8M` rooftops**, **`102.8M` entitie
 
 | Deployment | Storage | Server RAM | Latency / Notes |
 |---|---:|---:|---|
-| **Browser / Edge WASM + CDN `.txg` v4** | `17.9 GB` on R2/S3 (`523 KiB` br WASM) | `0 MB` | HTTP 206 Range · `376 KiB` router boot · `1` warm RTT Hilbert `RGEO` reverse (`2.6 m` med) |
-| **Local `mmap` `.txg` v4 (Deflate)** | `17.9 GB` | `~128 MB–4 GB` | `30–38 ms` p50 search across global holdouts · `2.6 m` reverse median · zero DB servers |
+| **Browser / Edge WASM + CDN `.txg` v4** | `18 GB` on R2/S3 (`523 KiB` br WASM) | `0 MB` | HTTP 206 Range · `376 KiB` router boot · `1` warm RTT Hilbert `RGEO` reverse (`2.6 m` med) |
+| **Local `mmap` `.txg` v4 (Deflate)** | `18 GB` | `~128 MB–4 GB` | `30–38 ms` p50 search across global holdouts · `2.6 m` reverse median · zero DB servers |
 | **Local `mmap` `.txg` v4 (LZ4 repack)** | `~22 GB` | `~128 MB–4 GB` | Sub-10 ms p50 search · multi-hundred QPS batch · instant warm reverse |
 | **Single Region `.txg` v4 (e.g. `us_ca`)** | `~360 MB` | `~64 MB` | Single-file standalone geocoder on a laptop or small VPS |
 | **Offline Mobile (`world_base` + metro)** | `16–236 MB` (`4–58 MB` zstd) | `~25 MB` RSS | 51 pre-built metro packs (iOS Swift / Android Kotlin) |

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>texspace — Serverless Global Geocoding From 17.9 GB of Static Files</title>
+  <title>texspace — Serverless Global Geocoding From 18 GB of Static Files</title>
   <meta name="description" content="Spatial-first TEXSPACE geocoder in Rust and WebAssembly. Intersect S2 footprints across 529.8M global rooftops from static .txg v4 files over HTTP Range or local mmap — 96.8% Top-1 on 440 blind global civic addresses, 88.4% Top-1 solo #1 on Non-Address Holdout, 82.8% GH6 on MESSY STREETS, 100% Viewport Local Focus, MIT license, $0 per request." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
@@ -12,8 +12,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/" />
-  <meta property="og:title" content="texspace — Serverless Global Geocoding From 17.9 GB of Static Files" />
-  <meta property="og:description" content="Query 529.8M global addresses and 102.8M entities from 17.9 GB of static TXG v4 files in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. MIT license, $0 per request." />
+  <meta property="og:title" content="texspace — Serverless Global Geocoding From 18 GB of Static Files" />
+  <meta property="og:description" content="Query 529.8M global addresses and 102.8M entities from 18 GB of static TXG v4 files in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB. MIT license, $0 per request." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -64,7 +64,7 @@
         <div class="hero-left">
           <div class="hero-intro">
             <div class="hero-eyebrow mono">Spatial-First TEXSPACE (ACMGIS &rsquo;07) &middot; Rust + WASM &middot; 529.8M rooftops &middot; MIT</div>
-            <h1>Serverless global geocoding from 17.9&nbsp;GB of static files.</h1>
+            <h1>Serverless global geocoding from 18&nbsp;GB of static files.</h1>
             <p class="lead">
               Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) guess field labels before checking geography. <code>texspace</code> intersects S2 spatial footprints first &mdash; resolving wrong cities (<code>4865 Mission St 94112 Oakland</code> &rarr; <code>conflicting_tokens: ["oakland"]</code>), swapped fields, and messy web addresses directly from S3/R2 over HTTP Range or local <code>mmap</code>, with zero database servers and $0 per request.
             </p>
@@ -144,7 +144,7 @@
             <div class="fact-note">+3.1 pp ahead of Google Maps (85.3%) with 0% FPR on 319 POIs, airports, postcodes &amp; intersections &mdash; plus 100.0% Viewport Local Focus.</div>
           </div>
           <div class="fact-cell">
-            <div class="fact-val mono">17.9 GB <span class="fact-unit">static</span></div>
+            <div class="fact-val mono">18 GB <span class="fact-unit">static</span></div>
             <div class="fact-label">Whole world on S3 or R2 ($0/req)</div>
             <div class="fact-note">128 Hilbert-clustered .txg v4 shards (529.8M rooftops, 102.8M entities, ~$0.27/mo R2). MIT code + OSMF Guideline; permanent storage allowed.</div>
           </div>
@@ -446,7 +446,7 @@
                   <td class="num hi-text"><strong>~$0.27&ndash;$14/mo</strong></td>
                   <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
                   <td><strong>No</strong> <span class="muted">(anonymous byte ranges)</span></td>
-                  <td>17.9 GB on R2/S3, 0 servers</td>
+                  <td>18 GB on R2/S3, 0 servers</td>
                 </tr>
                 <tr class="row-hi">
                   <td><strong>texspace (self-hosted)</strong></td>
@@ -492,7 +492,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.27/mo</code> for 17.9 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
+            <strong>Cost &amp; legal details:</strong> Static R2 hosting is <code>~$0.27/mo</code> for 18 GB storage with $0 egress plus <code>$0&ndash;$14/mo</code> in Class B Range reads at 10M lookups/mo depending on CDN cache hit rate. Source code is <strong>MIT</strong>. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your proprietary data (standard map/credits attribution applies). In browser <code>.txg</code> mode, queries are parsed in local WASM RAM &mdash; no street string ever appears in a URL, header, or request body. <a class="inline-link" href="/docs/migrating-and-trust">Migration recipes &amp; legal FAQ &rarr;</a>
           </div>
         </div>
       </div>
@@ -687,14 +687,14 @@
                 <tr class="row-hi">
                   <td><strong>texspace (.txg v4 over CDN)</strong></td>
                   <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>17.9 GB</strong> <span class="muted">(v4 Deflate on R2/S3)</span></td>
+                  <td><strong>18 GB</strong> <span class="muted">(v4 Deflate on R2/S3)</span></td>
                   <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
                   <td>Static HTTP 206 Range + WASM / JS / Rust</td>
                 </tr>
                 <tr class="row-hi">
                   <td><strong>texspace (.txg v4 local mmap)</strong></td>
                   <td><strong>1&ndash;8 GB</strong> <span class="muted">(shared cache)</span></td>
-                  <td><strong>17.9&ndash;22 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
+                  <td><strong>18&ndash;22 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
                   <td><strong>~2 min sync</strong></td>
                   <td>1 Rust binary + mmap .txg, 0 DB processes</td>
                 </tr>
@@ -985,7 +985,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
                 <span>&middot;</span>
                 <span id="atlas-stat-entities">102.8M entities</span>
                 <span>&middot;</span>
-                <span id="atlas-stat-size">17.9 GB .txg</span>
+                <span id="atlas-stat-size">18 GB .txg</span>
               </div>
             </div>
             <button class="copy-btn" data-copy="#atlas-cmd-text">Copy</button>

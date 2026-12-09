@@ -1206,7 +1206,7 @@ def write_docs_llms_txt() -> None:
     lines = [
         "# texspace — Serverless Planet-Scale Geocoding (Docs & SDK Directory)",
         "",
-        "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 17.9 GB of static TXG v4 files.",
+        "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 18 GB of static TXG v4 files.",
         "> Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.",
         "",
         "## Quick Install & Serverless Entrypoints",

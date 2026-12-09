@@ -20,7 +20,7 @@ All notable changes to `texspace` are documented in this file.
 - **TXG v4 Archive Format (`TXGR\x04` / `TXGS\x04`, `crates/txg`, `TXG_SPEC.md`):**
   - Clean breaking format removing legacy v2/v3 reader baggage (`crates/txg/src/v3.rs` deleted) while keeping sidecar formats (`TXGZ\x01`, `TXGL\x01`, `TXGO\x01`) compatible.
   - Added popularity-tiered `HOT_PLACES` and lazy 3-char `ADMIN_TRIGRAM` global typo recovery to `router.txg` (`TXGR\x04`), plus partitioned `24 KiB` bbox-fenced `MACRO_POLY` blocks, 5-slot `[country, region, county, locality, sublocality]` parent hierarchy with megacity promotion over LGA wrappers, category-tagged (`u16` bitmask) Hilbert `POIS` blocks, inverted `POI_TOK` and `ST_TOK` distinctive-token blocks, and ranged address/parcel flags (`ADDR_FLAG_HAS_RANGE`, `ADDR_FLAG_RANGE_ANCHOR`) to shard archives (`TXGS\x04`).
-  - Expanded full 128-shard planet coverage to **`529.8M` rooftops** and **`102.8M` entities** in **`17.9 GB`** Deflate (`router.txg` `504 MB`, `376 KiB` boot root), targeting `https://shards.texspace.dev/txg/v4` and browser Cache API bucket `texspace-txg-v4`.
+  - Expanded full 128-shard planet coverage to **`529.8M` rooftops** and **`102.8M` entities** in **`18 GB`** Deflate (`router.txg` `504 MB`, `376 KiB` boot root), targeting `https://shards.texspace.dev/txg/v4` and browser Cache API bucket `texspace-txg-v4`.
 
 ### Added & Improved
 - **Major accuracy leaps across all 8 benchmark suites (monotonically gated by 53 floors in `eval/benchmark_floors.json`, 0 regressions):**

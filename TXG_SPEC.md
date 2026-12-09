@@ -172,7 +172,7 @@ Sorted by `(street_hilbert_id, hn_sort_key)`. Begins with a mini postcode dictio
 - **`RGEO` Hilbert Reverse Tiles (`rgeo_fences`):** `~16 KiB` raw spatial tiles indexing rooftops & parcels directly by `s2_cell_l30` with street names and 5-slot parents for 1-RTT global reverse geocoding (`2.6 m` median error across 120 global points).
 - **`POIS` Category-Tagged Hilbert Spatial Blocks (`poi_fences`):** `~24 KiB` raw SoA blocks containing `LAYER_CAMPUS | LAYER_LANDMARK | LAYER_VENUE` entities with 5-slot parents and a pack-time `category_bits: u16` bitmask (16 categories: `TRANSIT`, `HOSPITAL`, `PARK`, `MUSEUM`, `LIBRARY`, `SCHOOL`, `HOTEL`, `AIRPORT`, `COFFEE`, `RESTAURANT`, `GROCERY`, `PHARMACY`, `BANK`, `STADIUM`, `CIVIC`, `ATTRACTION`) for high-precision multilingual serverless `nearby` search.
 - **`POI_TOK` & `ST_TOK` Inverted Token Blocks (`poi_tok_fences`, `st_tok_fences`):** Front-coded distinctive token -> delta-encoded `hilbert_id` postings for fast sub-name POI matching and partial/surname street rescue inside a focus shard.
-- **Lossless Codec Repacking:** `texspace repack-txg` transcodes every block losslessly between `deflate` (CDN/WASM default, `17.9 GB` full planet), `lz4` (local NVMe `mmap` fast decode), and `none`.
+- **Lossless Codec Repacking:** `texspace repack-txg` transcodes every block losslessly between `deflate` (CDN/WASM default, `18 GB` full planet), `lz4` (local NVMe `mmap` fast decode), and `none`.
 
 ---
 
