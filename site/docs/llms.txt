@@ -14,7 +14,7 @@
 - Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`
 
 ## Live Working Prototypes (Zero Servers)
-- Anti-Pricing & 2026 Cost Calculator: https://texspace.dev/pricing
+- Anti-Pricing & 2026 Geocoding/Autocomplete Cost Breakdown: https://texspace.dev/pricing
 - Checkout Autocomplete & Verification: https://texspace.dev/checkout
 - Store Locators & Nearby Search (mountGeoJSON): https://texspace.dev/locator
 - Interactive MapLibre GL + Vector Tiles: https://nside.github.io/texspace/ (and https://texspace.dev/demo)

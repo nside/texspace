@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anti-Pricing &amp; Geocoding / Autocomplete Cost Calculator — texspace ($0 / req)</title>
-  <meta name="description" content="texspace is MIT-licensed and $0 per request. Compare real 2026 monthly bills for Google Places Autocomplete, Mapbox Address Autofill, HERE Autosuggest, ArcGIS, Smarty, and Loqate — including the 12-request Essentials trap and abandoned-session costs." />
-  <meta name="keywords" content="google places autocomplete pricing calculator, mapbox address autofill pricing, google maps geocoding cost, here autosuggest pricing, free geocoding api, address autocomplete cost comparison, serverless geocoder pricing" />
+  <title>Anti-Pricing — $0 Geocoding &amp; Autocomplete vs. Commercial APIs — texspace</title>
+  <meta name="description" content="texspace is MIT-licensed and $0 per request. Compare 2026 geocoding and address autocomplete costs across Google Maps Platform, Mapbox, HERE, ArcGIS, Smarty, and Loqate." />
+  <meta name="keywords" content="google places autocomplete pricing, mapbox address autofill pricing, google maps geocoding cost, here autosuggest pricing, free geocoding api, address autocomplete cost comparison, serverless geocoder pricing" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/pricing" />
@@ -13,8 +13,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/pricing" />
-  <meta property="og:title" content="The Anti-Pricing Page — $0 Geocoding &amp; Autocomplete vs. Commercial APIs" />
-  <meta property="og:description" content="No tiers, no API keys, no Contact Sales button. Interactive 2026 cost calculator comparing Google Places Autocomplete, Mapbox Autofill, HERE, ArcGIS, and Loqate against $0/req texspace." />
+  <meta property="og:title" content="The Anti-Pricing Page — $0 Geocoding &amp; Autocomplete" />
+  <meta property="og:description" content="No tiers, no API keys, no Contact Sales button. See what geocoding and checkout autocomplete actually cost elsewhere vs. $0/req MIT texspace." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -29,9 +29,9 @@
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "texspace Anti-Pricing & Geocoding / Autocomplete Cost Calculator",
+    "name": "texspace Anti-Pricing — $0 Geocoding & Autocomplete",
     "url": "https://texspace.dev/pricing",
-    "description": "Interactive 2026 geocoding and address autocomplete cost calculator comparing Google Maps Platform, Mapbox Address Autofill, HERE Autosuggest, ArcGIS, and Loqate against MIT-licensed texspace ($0 per request)."
+    "description": "Compare 2026 geocoding and address autocomplete costs for Google Maps Platform, Mapbox Address Autofill, HERE Autosuggest, ArcGIS, Smarty, and Loqate against MIT-licensed texspace ($0 per request)."
   }
   </script>
   <script type="application/ld+json">
@@ -44,7 +44,7 @@
         "name": "Why is address autocomplete so much more expensive than raw geocoding?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Raw geocoding APIs advertise $0.50 to $5.00 per 1,000 lookups, but interactive checkout and search autocomplete shifts billing into session SKUs ($11.50 to $12.50 per 1,000 on Mapbox, $17 to $25 per 1,000 on Google Places Pro or Address Validation Enterprise) or per-keystroke charges ($2.00 to $4.00 per 1,000 on HERE and Smarty) — plus abandoned searches that bill per keystroke without converting."
+          "text": "Raw geocoding advertises $0.50-$5 per 1,000 lookups, while interactive autocomplete jumps to $11.50-$12.50/1k sessions on Mapbox, $17-$25/1k on Google Places Pro or Address Validation Enterprise, and $2-$4/1k per keystroke on HERE and Smarty — plus abandoned searches billed per keystroke."
         }
       },
       {
@@ -52,15 +52,7 @@
         "name": "Does debouncing eliminate Google Places and Mapbox autocomplete bills?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. Debouncing saves $0 on session-priced APIs like Mapbox Address Autofill ($12.50/1k), Mapbox Search Box ($11.50/1k), Google Places Pro sessions ($17/1k), and Loqate captures ($43+/1k). On per-request pricing, a realistic 250-350 ms debounce still fires 3 to 5 calls per checkout session, leaving Google Essentials ($5 + 4x$2.83 = $16.32/1k) and HERE Autosuggest ($8-$10/1k) expensive."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "What is Google Places API's 12-request Essentials trap?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Under Google Places API (New) session billing, terminating an Autocomplete session with Place Details Essentials ($5/1k) still bills your first 12 Autocomplete keystrokes individually at $2.83/1k each. An 8-keystroke checkout costs $27.64/1k — more expensive than intentionally requesting a Pro field ($17/1k) to waive preceding keystrokes."
+          "text": "No. Debouncing saves $0 on session-priced APIs (Mapbox Autofill $12.50/1k, Google Places Pro $17/1k, Loqate $43+/1k). On per-keystroke billing, a 250-350 ms debounce still fires 3-5 calls per address."
         }
       },
       {
@@ -68,7 +60,7 @@
         "name": "What does texspace actually cost to host in production?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "texspace itself is MIT-licensed and $0 per request. Hosting the 18 GB static global archive on Cloudflare R2 costs about $0.27/month for storage with $0 egress (focused checkout autocomplete stays under or near the 10M free monthly Class B read allowance with CDN caching). For high-volume unfocused global autocomplete or 19-36 ms p50 latency, self-hosting texspace serve on a single $15-$30/month NVMe VPS handles tens of millions of monthly sessions with $0 marginal cost."
+          "text": "texspace is MIT-licensed and $0 per request. Hosting the 18 GB static global archive on Cloudflare R2 costs about $0.27/month with $0 egress. For high-volume unfocused autocomplete or 19-36 ms p50 latency, self-hosting texspace serve on a $15-$30/month NVMe VPS handles tens of millions of monthly sessions with $0 marginal cost."
         }
       }
     ]
@@ -76,7 +68,7 @@
   </script>
 
   <style>
-    .pr-hero { padding: 42px 0 30px; border-bottom: 1px solid var(--border); }
+    .pr-hero { padding: 44px 0 34px; border-bottom: 1px solid var(--border); }
     .pr-eyebrow {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 4px 11px; border-radius: 999px; font-size: 12px;
@@ -84,14 +76,13 @@
       margin-bottom: 14px;
     }
     .pr-hero h1 {
-      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
-      line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 12px; max-width: 820px;
+      font-size: clamp(1.9rem, 3.6vw, 2.7rem);
+      line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 12px; max-width: 780px;
     }
     .pr-lead {
-      color: var(--fg-muted); max-width: 780px; font-size: 1.03rem; line-height: 1.58; margin: 0 0 26px;
+      color: var(--fg-muted); max-width: 720px; font-size: 1.02rem; line-height: 1.58; margin: 0 0 28px;
     }
 
-    /* Anti-Pricing 3-tier SaaS parody cards (100% real technical specs) */
     .tier-grid {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
     }
@@ -104,7 +95,7 @@
       border-color: var(--accent-line);
       background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
     }
-    .tier-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .tier-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
     .tier-name { font-size: 14px; font-weight: 600; color: var(--text); }
     .tier-pill {
       font-size: 11px; padding: 2px 8px; border-radius: 999px;
@@ -113,10 +104,10 @@
     .tier-card.featured .tier-pill {
       border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green);
     }
-    .tier-price { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin: 4px 0 6px; color: var(--text); }
+    .tier-price { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin: 4px 0 8px; color: var(--text); }
     .tier-price span { font-size: 0.9rem; font-weight: 500; color: var(--fg-muted); margin-left: 4px; }
     .tier-card.featured .tier-price { color: var(--accent-green); }
-    .tier-sub { font-size: 12.5px; color: var(--fg-muted); margin-bottom: 14px; line-height: 1.45; }
+    .tier-sub { font-size: 13px; color: var(--fg-muted); margin-bottom: 14px; line-height: 1.48; }
     .tier-list { list-style: none; display: flex; flex-direction: column; gap: 7px; margin: 0 0 18px; padding: 0; font-size: 12.5px; color: var(--text-2); }
     .tier-list li { display: flex; gap: 8px; align-items: flex-start; }
     .tier-check { color: var(--accent-green); font-weight: 700; flex-shrink: 0; }
@@ -132,132 +123,39 @@
     }
     .tier-card.featured .tier-cta:hover { background: var(--accent-hover); }
 
-    /* Interactive Calculator */
-    .pr-sec { padding: 44px 0; border-bottom: 1px solid var(--border); }
-    .pr-sec-head { margin-bottom: 20px; }
-    .pr-sec-head h2 { font-size: clamp(1.35rem, 2.4vw, 1.8rem); letter-spacing: -0.025em; margin: 0 0 6px; }
-    .pr-sec-head p { color: var(--fg-muted); max-width: 760px; font-size: 0.95rem; margin: 0; }
+    .pr-sec { padding: 40px 0; border-bottom: 1px solid var(--border); }
+    .pr-sec-head { margin-bottom: 18px; }
+    .pr-sec-head h2 { font-size: clamp(1.3rem, 2.2vw, 1.7rem); letter-spacing: -0.025em; margin: 0 0 6px; }
+    .pr-sec-head p { color: var(--fg-muted); max-width: 720px; font-size: 0.95rem; margin: 0; }
 
-    .preset-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
-    .preset-lbl { font-size: 11.5px; color: var(--fg-muted); margin-right: 4px; }
-    .preset-btn {
-      font-family: var(--font-mono); font-size: 12px; padding: 6px 11px; border-radius: 7px;
-      border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
-      cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s;
-    }
-    .preset-btn:hover { border-color: var(--line-hi); color: var(--text); }
-    .preset-btn.active {
-      border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent-green); font-weight: 600;
-    }
-
-    .calc-layout { display: grid; grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr); gap: 20px; align-items: start; }
-    @media (max-width: 960px) { .calc-layout { grid-template-columns: 1fr; } }
-
-    .calc-panel {
-      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
-    }
-    .ctrl-group { margin-bottom: 18px; }
-    .ctrl-group:last-child { margin-bottom: 0; }
-    .ctrl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-    .ctrl-top label { font-size: 13px; font-weight: 600; color: var(--text); }
-    .ctrl-val { font-size: 13px; font-weight: 600; color: var(--accent-green); }
-    .ctrl-hint { font-size: 11.5px; color: var(--fg-muted); margin-top: 4px; line-height: 1.45; }
-    .pr-range {
-      width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px;
-    }
-
-    .toggle-stack { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); margin-top: 16px; }
-    .toggle-row {
-      display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
-      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
-    }
-    .toggle-row input[type="checkbox"] { margin-top: 3px; accent-color: var(--accent); width: 15px; height: 15px; flex-shrink: 0; }
-    .toggle-title { font-size: 12.5px; font-weight: 600; color: var(--text); display: block; }
-    .toggle-desc { font-size: 11.5px; color: var(--fg-muted); display: block; margin-top: 2px; line-height: 1.4; }
-
-    .select-box {
-      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
-    }
-    .select-box label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
-    .select-box select {
-      width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line-hi);
-      background: var(--input-bg); color: var(--text); font-family: var(--font-sans); font-size: 12.5px;
-    }
-
-    .savings-banner {
-      background: color-mix(in srgb, var(--accent) 9%, var(--bg-elev));
-      border: 1px solid var(--accent-line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;
-      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px;
-    }
-    .savings-eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-green); font-weight: 600; }
-    .savings-big { font-size: clamp(1.45rem, 2.5vw, 1.95rem); font-weight: 700; color: var(--accent-green); letter-spacing: -0.02em; }
-    .savings-sub { width: 100%; font-size: 12px; color: var(--text-2); margin-top: 2px; }
-    .summary-meta { font-size: 11.5px; color: var(--fg-muted); margin-bottom: 12px; }
-
-    .pr-results { display: flex; flex-direction: column; gap: 10px; }
-    .pr-row {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
-    }
-    .pr-row.is-tex {
-      border-color: var(--accent-line);
-      background: color-mix(in srgb, var(--accent) 6%, var(--bg-elev));
-    }
-    .pr-row-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
-    .pr-vendor-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-    .pr-vendor { font-size: 13.5px; color: var(--text); }
-    .pr-tag {
-      font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
-      background: var(--bg-elev); border: 1px solid var(--border); color: var(--fg-muted);
-    }
-    .pr-row.is-tex .pr-tag { border-color: var(--accent-line); color: var(--accent-green); background: var(--accent-dim); }
-    .pr-formula { font-size: 11.5px; color: var(--fg-muted); margin-top: 3px; line-height: 1.4; }
-    .pr-price-block { text-align: right; flex-shrink: 0; }
-    .pr-monthly { font-size: 1.15rem; font-weight: 700; color: var(--text); line-height: 1.15; }
-    .pr-monthly span { font-size: 11px; font-weight: 500; color: var(--fg-muted); margin-left: 2px; }
-    .pr-row.is-tex .pr-monthly { color: var(--accent-green); }
-    .pr-annual { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
-
-    .pr-bar-track { height: 6px; border-radius: 999px; background: var(--bar-track); overflow: hidden; margin-bottom: 8px; }
-    .pr-bar-fill { height: 100%; border-radius: 999px; background: var(--accent-rose); transition: width 0.2s ease; }
-    .pr-bar-fill.tex { background: var(--accent-green); }
-
-    .pr-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--fg-muted); }
-    .pr-badge { font-weight: 600; }
-    .pr-badge.ok { color: var(--accent-green); }
-    .pr-badge.warn { color: var(--accent-amber); }
-    .pr-badge.bad { color: var(--accent-rose); }
-
-    /* 5 Hidden Traps Grid */
     .trap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 820px) { .trap-grid { grid-template-columns: 1fr; } }
     .trap-card {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
     }
     .trap-num { font-size: 11px; font-weight: 600; color: var(--accent-amber); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 6px; }
-    .trap-card h3 { font-size: 15px; margin: 0 0 8px; color: var(--text); }
+    .trap-card h3 { font-size: 15px; margin: 0 0 6px; color: var(--text); }
     .trap-card p { font-size: 13px; color: var(--text-2); margin: 0; line-height: 1.55; }
     .trap-math {
       margin-top: 10px; padding: 8px 10px; border-radius: 7px; font-size: 12px;
       background: var(--surface); border: 1px solid var(--border); color: var(--text);
     }
 
-    /* Honest Engineering Economics Box */
     .honest-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 900px) { .honest-grid { grid-template-columns: 1fr; } }
     .honest-card {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
     }
     .honest-card.warn-card { border-color: color-mix(in srgb, var(--accent-amber) 45%, var(--border)); }
-    .honest-card h3 { font-size: 14.5px; margin: 0 0 8px; color: var(--text); }
+    .honest-card h3 { font-size: 14.5px; margin: 0 0 6px; color: var(--text); }
     .honest-card p { font-size: 13px; color: var(--text-2); margin: 0; line-height: 1.55; }
 
-    /* FAQ */
     .faq-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 820px) { .faq-grid { grid-template-columns: 1fr; } }
     .faq-item {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
     }
-    .faq-item h3 { font-size: 14.5px; margin: 0 0 8px; color: var(--text); }
+    .faq-item h3 { font-size: 14.5px; margin: 0 0 6px; color: var(--text); }
     .faq-item p { font-size: 13px; color: var(--text-2); margin: 0; line-height: 1.55; }
   </style>
 </head>
@@ -285,13 +183,13 @@
   </header>
 
   <main>
-    <!-- HERO + ANTI-PRICING CARDS -->
+    <!-- HERO + 3 ANTI-PRICING CARDS -->
     <section class="pr-hero">
       <div class="wrap">
-        <div class="pr-eyebrow mono">The Anti-Pricing Page &middot; MIT License &middot; $0 per 1,000 requests</div>
+        <div class="pr-eyebrow mono">The Anti-Pricing Page &middot; MIT License &middot; $0 / request</div>
         <h1>$0 per request. Here&rsquo;s what everyone else charges instead.</h1>
         <p class="pr-lead">
-          Raw geocoding APIs advertise $0.50&ndash;$5 per 1,000 lookups, then <strong>autocomplete, checkout autofill, abandoned keystrokes, address validation, and permanent database storage</strong> multiply your bill 3&times;&ndash;20&times;. <code>texspace</code> is MIT-licensed open source &mdash; you only pay for static object storage or your own VPS.
+          Commercial APIs advertise $0.50&ndash;$5 per 1,000 geocodes, then <strong>autocomplete, abandoned keystrokes, address validation, and permanent storage</strong> multiply bills 3&times;&ndash;20&times;. <code>texspace</code> is MIT-licensed open source &mdash; pay only for static storage or your own VPS.
         </p>
 
         <div class="tier-grid">
@@ -302,12 +200,11 @@
                 <span class="tier-pill mono">Zero Servers</span>
               </div>
               <div class="tier-price mono">~$0.27<span>/ mo</span></div>
-              <p class="tier-sub">Host the 18 GB global planet archive on Cloudflare R2 (or pull a single state/country shard) and query directly from browsers or Workers.</p>
+              <p class="tier-sub">Host the 18 GB global archive on Cloudflare R2 ($0 egress) and query directly from browsers or edge workers.</p>
               <ul class="tier-list">
-                <li><span class="tier-check">&#10003;</span><span><strong>$0 per keystroke, session, or geocode</strong></span></li>
-                <li><span class="tier-check">&#10003;</span><span><strong>$0 egress on R2</strong>; focused checkout stays inside 10M free Class B reads until ~1M sessions/mo (w/ CDN)</span></li>
-                <li><span class="tier-check">&#10003;</span><span><strong>0 customer PII sent</strong> &mdash; queries run in browser WASM RAM</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Store coordinates, components &amp; parcel APNs forever</span></li>
+                <li><span class="tier-check">&#10003;</span><span><strong>$0</strong> per keystroke, session, or geocode</span></li>
+                <li><span class="tier-check">&#10003;</span><span><strong>0 customer PII uploaded</strong> (runs in browser WASM)</span></li>
+                <li><span class="tier-check">&#10003;</span><span>Store coordinates &amp; parcel APNs permanently</span></li>
               </ul>
             </div>
             <a href="/checkout" class="tier-cta">Try Live Checkout Prototype &rarr;</a>
@@ -316,16 +213,15 @@
           <div class="tier-card">
             <div>
               <div class="tier-head">
-                <span class="tier-name">Self-Hosted API (texspace serve)</span>
+                <span class="tier-name">Self-Hosted (texspace serve)</span>
                 <span class="tier-pill mono">Fastest p50</span>
               </div>
               <div class="tier-price mono">$15&ndash;$30<span>/ mo</span></div>
-              <p class="tier-sub">Run one pure-Rust binary with memory-mapped NVMe shards inside your own VPC. Best for high-volume unfocused autocomplete and low latency.</p>
+              <p class="tier-sub">Run one pure-Rust binary on a single NVMe VPS inside your VPC. Best for unfocused autocomplete &amp; high volume.</p>
               <ul class="tier-list">
                 <li><span class="tier-check">&#10003;</span><span><strong>19&ndash;36 ms p50</strong> forward, reverse &amp; autocomplete</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Handles <strong>10M&ndash;50M+ requests/mo</strong> on one 4&ndash;16 GB RAM box</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Pelias-compatible JSON API, batch endpoint, MCP server &amp; DuckDB</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Zero Postgres, zero Elasticsearch, zero <code>libpostal</code></span></li>
+                <li><span class="tier-check">&#10003;</span><span>Handles <strong>10M&ndash;50M+ requests/mo</strong> on 4&ndash;16 GB RAM</span></li>
+                <li><span class="tier-check">&#10003;</span><span>Zero Postgres, Elasticsearch, or <code>libpostal</code></span></li>
               </ul>
             </div>
             <a href="/docs/hosting-and-deployment" class="tier-cta">Self-Hosting Guide &rarr;</a>
@@ -338,12 +234,11 @@
                 <span class="tier-pill mono">No Sales Call</span>
               </div>
               <div class="tier-price mono">Still $0<span>MIT</span></div>
-              <p class="tier-sub">No per-seat fees, no annual commitment minimums, no rate-limit surprise invoices, and no Terms of Service blocking you from caching your own data.</p>
+              <p class="tier-sub">No &ldquo;Contact Sales&rdquo; gate, no seat fees, no rate limits, and no ToS forbidding you from caching your own data.</p>
               <ul class="tier-list">
-                <li><span class="tier-check">&#10003;</span><span>Mirror immutable <code>.txg</code> shards to your own S3, R2, GCS, or air-gapped enclave</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Bundle offline <code>.txw.zst</code> metro packs in iOS/Android apps (<strong>0 network</strong>)</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Pack private stores, territories &amp; parcels into local overlay archives</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Permissive MIT code + OSMF Collective Database geocoding rights</span></li>
+                <li><span class="tier-check">&#10003;</span><span>Mirror static shards to your own S3, R2, GCS, or air-gapped VPC</span></li>
+                <li><span class="tier-check">&#10003;</span><span>Offline <code>.txw.zst</code> city packs for iOS/Android (0 network)</span></li>
+                <li><span class="tier-check">&#10003;</span><span>MIT code + OSMF Collective Database geocoding rights</span></li>
               </ul>
             </div>
             <a href="/docs/migrating-and-trust" class="tier-cta">Legal &amp; Migration FAQ &rarr;</a>
@@ -352,265 +247,83 @@
       </div>
     </section>
 
-    <!-- INTERACTIVE MULTI-WORKLOAD COST CALCULATOR -->
-    <section id="calculator" class="pr-sec">
+    <!-- THE REAL BILL COMPARISON TABLE -->
+    <section id="comparison" class="pr-sec">
       <div class="wrap">
         <div class="pr-sec-head">
-          <h2>Interactive Geocoding &amp; Autocomplete Bill Calculator</h2>
-          <p>
-            Models published 2026 public pay-as-you-go volume tiers (excluding custom enterprise contracts). Watch what happens when you turn on <strong>abandoned sessions</strong>, <strong>permanent DB storage</strong>, <strong>address validation</strong>, or Google&rsquo;s <strong>Essentials 12-request trap</strong>.
-          </p>
-        </div>
-
-        <div class="preset-row" aria-label="Workload presets">
-          <span class="preset-lbl mono">Presets:</span>
-          <button type="button" class="preset-btn active" data-preset="checkout">Checkout App (100k/mo)</button>
-          <button type="button" class="preset-btn" data-preset="scaleup">Scale-Up + Validation (1M/mo)</button>
-          <button type="button" class="preset-btn" data-preset="consumer">High-Traffic App (10M/mo)</button>
-          <button type="button" class="preset-btn" data-preset="batch">Batch CRM Enrichment (5M rows)</button>
-          <button type="button" class="preset-btn" data-preset="trap">Google Essentials 12-Req Trap</button>
-        </div>
-
-        <div class="calc-layout">
-          <!-- LEFT: CONTROLS -->
-          <div class="calc-panel">
-            <div class="ctrl-group">
-              <div class="ctrl-top">
-                <label for="in-sessions">Autocomplete / Checkout Sessions</label>
-                <span class="ctrl-val mono" id="lbl-sessions">100,000 / mo</span>
-              </div>
-              <input id="in-sessions" class="pr-range" type="range" min="0" max="11" step="1" value="5" />
-              <div class="ctrl-hint">Total interactive address searches or checkout forms started per month.</div>
-            </div>
-
-            <div class="ctrl-group">
-              <div class="ctrl-top">
-                <label for="in-abandon">Abandoned / Unselected Sessions</label>
-                <span class="ctrl-val mono" id="lbl-abandon">35%</span>
-              </div>
-              <input id="in-abandon" class="pr-range" type="range" min="0" max="70" step="5" value="35" />
-              <div class="ctrl-hint">Users who type an address and bounce or type manually without clicking a dropdown item. Google bills every keystroke individually; Mapbox still bills the full session.</div>
-            </div>
-
-            <div class="ctrl-group">
-              <div class="ctrl-top">
-                <label for="in-calls">Debounced Calls per Session</label>
-                <span class="ctrl-val mono" id="lbl-calls">4 calls</span>
-              </div>
-              <input id="in-calls" class="pr-range" type="range" min="2" max="12" step="1" value="4" />
-              <div class="ctrl-hint">Even with a 250&ndash;350 ms debounce, mobile &amp; desktop users pause 3&ndash;5 times per address. Un-debounced inputs fire 8&ndash;12 calls.</div>
-            </div>
-
-            <div class="ctrl-group">
-              <div class="ctrl-top">
-                <label for="in-geocodes">Standalone Forward / Reverse Geocodes</label>
-                <span class="ctrl-val mono" id="lbl-geocodes">50,000 / mo</span>
-              </div>
-              <input id="in-geocodes" class="pr-range" type="range" min="0" max="9" step="1" value="2" />
-              <div class="ctrl-hint">Backend geocoding, reverse lookups, or batch address enrichment outside interactive autocomplete.</div>
-            </div>
-
-            <div class="toggle-stack">
-              <label class="toggle-row">
-                <input id="in-permanent" type="checkbox" checked />
-                <span>
-                  <span class="toggle-title">Store coordinates &amp; addresses permanently in your DB</span>
-                  <span class="toggle-desc">Required for order tables, CRMs, analytics, and routing. Triggers Mapbox Permanent ($5/1k) and ArcGIS <code>forStorage=true</code> ($4/1k); restricted under Google &sect;3.2.3(a).</span>
-                </span>
-              </label>
-
-              <label class="toggle-row">
-                <input id="in-validation" type="checkbox" />
-                <span>
-                  <span class="toggle-title">Include Address Deliverability Validation</span>
-                  <span class="toggle-desc">Built into <code>texspace</code> ($0). On Google Maps, linking Address Validation to an Autocomplete session triggers the Enterprise SKU ($25/1k tier-1).</span>
-                </span>
-              </label>
-
-              <div class="select-box">
-                <label for="in-google-mode">Google Place Details Session Strategy</label>
-                <select id="in-google-mode">
-                  <option value="pro">Place Details Pro ($17/1k tier-1 — waives keystrokes, optimal)</option>
-                  <option value="essentials">Place Details Essentials ($5/1k — bills first 12 keystrokes @ $2.83/1k!)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <!-- RIGHT: LIVE RESULTS -->
-          <div class="calc-panel">
-            <div class="savings-banner">
-              <div>
-                <div class="savings-eyebrow mono">Estimated Annual Savings</div>
-                <div class="savings-big mono" id="calc-savings-big">$0 / yr</div>
-              </div>
-              <div class="savings-sub mono" id="calc-savings-sub"></div>
-            </div>
-            <div class="summary-meta mono" id="calc-summary-meta"></div>
-            <div class="pr-results" id="calc-results"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4 HIDDEN AUTOCOMPLETE BILLING TRAPS -->
-    <section id="traps" class="pr-sec">
-      <div class="wrap">
-        <div class="pr-sec-head">
-          <h2>The 4 hidden autocomplete billing traps</h2>
-          <p>Why teams budget for $5/1k geocoding and open a $15,000 invoice three months later.</p>
-        </div>
-
-        <div class="trap-grid">
-          <div class="trap-card">
-            <div class="trap-num mono">Trap 01 &middot; Google Places API (New)</div>
-            <h3>The &ldquo;Place Details Essentials&rdquo; 12-request trap</h3>
-            <p>
-              Developers try to save money by requesting only Essentials fields (<code>addressComponents</code>, <code>formattedAddress</code>, <code>location</code> at $5/1k) instead of Pro ($17/1k). Under Google&rsquo;s Places API (New) rules, terminating with Essentials <strong>still charges your first 12 Autocomplete keystrokes individually at $2.83/1k each</strong>.
-            </p>
-            <div class="trap-math mono">8 keystrokes + Essentials ($5) = 8 &times; $2.83 + $5 = <strong>$27.64 / 1k</strong> (more than Pro $17/1k!)</div>
-          </div>
-
-          <div class="trap-card">
-            <div class="trap-num mono">Trap 02 &middot; Funnel Reality</div>
-            <h3>Abandoned searches still bill every keystroke</h3>
-            <p>
-              In e-commerce checkout and map search boxes, 30&ndash;60% of users type an address, glance at results, and either bounce or finish typing manually without clicking a suggestion. Without a terminating Place Details call, Google reverts the entire session to uncapped per-keystroke billing ($2.83/1k). Mapbox bills the full $12.50/1k session the moment typing starts.
-            </p>
-            <div class="trap-math mono">Abandoned 40% &times; 6 keystrokes = $17/1k paid for users who never converted</div>
-          </div>
-
-          <div class="trap-card">
-            <div class="trap-num mono">Trap 03 &middot; Debouncing Myth</div>
-            <h3>Debouncing saves $0 on session-priced APIs</h3>
-            <p>
-              Adding a 300 ms debounce helps per-keystroke APIs (cutting 12 keystrokes down to ~4 pauses on mobile thumb typing), but saves <strong>$0.00</strong> on Mapbox Address Autofill ($12.50/1k), Mapbox Search Box ($11.50/1k), Google Pro sessions ($17/1k), and Loqate ($43&ndash;$108/1k).
-            </p>
-            <div class="trap-math mono">Mapbox Autofill: 1 call or 30 calls = <strong>$12.50 / 1k sessions</strong> (17&times; raw geocode)</div>
-          </div>
-
-          <div class="trap-card">
-            <div class="trap-num mono">Trap 04 &middot; Validation &amp; Storage Multipliers</div>
-            <h3>Saving coordinates or verifying delivery jumps tiers</h3>
-            <p>
-              Calling Google Geocoding ($5/1k) on a <code>place_id</code> does <em>not</em> close an Autocomplete session. Closing with Address Validation jumps to the <strong>$25/1k Enterprise SKU</strong>. And if you store coordinates permanently in your database, Mapbox jumps <strong>6.7&times;</strong> ($0.75 &rarr; $5/1k), ArcGIS jumps <strong>8&times;</strong> ($0.50 &rarr; $4/1k), and Google &sect;3.2.3(a) forbids storing coordinates long-term at all.
-            </p>
-            <div class="trap-math mono">texspace: MIT + OSMF Collective Database &rarr; <strong>permanent storage + verification = $0</strong></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- HONEST TEXSPACE UNIT ECONOMICS -->
-    <section id="honest-math" class="pr-sec">
-      <div class="wrap">
-        <div class="pr-sec-head">
-          <h2>Honest <code>texspace</code> unit economics (where static shines vs. VPS)</h2>
-          <p>Nothing is magic &mdash; static HTTP-Range transfers bytes from object storage. Here is the exact engineering breakdown so you pick the cheapest architecture for your traffic.</p>
-        </div>
-
-        <div class="honest-grid">
-          <div class="honest-card">
-            <h3>1. Focused Checkout on R2 + CDN (~$0.27&ndash;$15/mo)</h3>
-            <p>
-              <code>&lt;texspace-address-input&gt;</code> enables coarse GeoIP proximity focus by default so queries stay inside 1&ndash;2 local shards. Once the street prefix loads, subsequent keystrokes hit browser RAM in <code>11&ndash;18 ms</code> with <strong>0 network requests</strong>. With Cloudflare R2&rsquo;s <strong>$0 egress</strong> and CDN caching on immutable <code>.txg</code> blocks, even 1M focused checkout sessions/mo stay near the 10M free Class B ops tier.
-            </p>
-          </div>
-
-          <div class="honest-card warn-card">
-            <h3>2. Watch Out: Uncached AWS S3 &amp; Unfocused Browser Autocomplete</h3>
-            <p>
-              Don&rsquo;t serve browser autocomplete directly from uncached AWS S3 ($0.09/GB egress adds up fast), and avoid running <em>unfocused</em> global browser autocomplete (no <code>focus</code> point) on short prefixes like <code>"2750 Mi"</code>, which fans out across dozens of shards. Always pair browser <code>.txg</code> with a zero-egress bucket/CDN and a GeoIP or viewport <code>focus</code> point.
-            </p>
-          </div>
-
-          <div class="honest-card">
-            <h3>3. High-Volume Unfocused or Low-Latency: <code>texspace serve</code> ($15&ndash;$30/mo)</h3>
-            <p>
-              If you run global unfocused autocomplete, heavy backend enrichment, or want <strong>19&ndash;36 ms p50</strong> regardless of edge cache warmth, drop the 18 GB shards on a single $15&ndash;$30/mo NVMe VPS. Each autocomplete response is ~1 KB of JSON with <strong>$0 per keystroke, $0 per session, and $0 range amplification</strong> up to tens of millions of sessions/mo.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- COMPLETE COMPARISON TABLE -->
-    <section id="matrix" class="pr-sec">
-      <div class="wrap">
-        <div class="pr-sec-head">
-          <h2>Geocoding vs. Autocomplete accuracy &amp; list rates (2026)</h2>
-          <p>You aren&rsquo;t trading accuracy for $0. Every accuracy metric below comes from reproducible blind holdout suites in <code>eval/</code>.</p>
+          <h2>What 1M lookups actually cost in 2026</h2>
+          <p>Published self-serve public tiers (with volume step-downs, before custom enterprise contracts) alongside reproducible blind holdout accuracy.</p>
         </div>
 
         <div class="table-wrap">
           <div class="table-bar mono">
-            <span>PUBLISHED TIER-1 LIST RATES &amp; VERIFIED BLIND BENCHMARKS</span>
+            <span>1M GEOCODES / MO vs. 1M AUTOCOMPLETE / CHECKOUT SESSIONS / MO</span>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Provider</th>
-                  <th class="num">Raw Geocode / 1k</th>
-                  <th class="num">Autocomplete / 1k</th>
-                  <th class="num">Civic Holdout Top-1</th>
-                  <th class="num">Focused AC (8c/12c)</th>
+                  <th class="num">1M Geocodes / mo</th>
+                  <th class="num">1M Autocomplete / mo</th>
+                  <th class="num">Civic Top-1</th>
+                  <th class="num">Focused AC (12c)</th>
                   <th>Permanent DB Storage?</th>
                 </tr>
               </thead>
               <tbody>
                 <tr class="row-hi">
-                  <td><strong>texspace (v0.9.1)</strong></td>
-                  <td class="num hi-text"><strong>$0</strong></td>
-                  <td class="num hi-text"><strong>$0</strong></td>
+                  <td><strong>texspace (Static R2)</strong></td>
+                  <td class="num hi-text"><strong>~$0.27</strong></td>
+                  <td class="num hi-text"><strong>~$0.27&ndash;$15</strong></td>
                   <td class="num hi-text"><strong>96.8%</strong></td>
-                  <td class="num hi-text"><strong>96.5% / 98.2%</strong></td>
+                  <td class="num hi-text"><strong>98.2%</strong></td>
+                  <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
+                </tr>
+                <tr class="row-hi">
+                  <td><strong>texspace (Self-Hosted VPS)</strong></td>
+                  <td class="num hi-text"><strong>$15&ndash;$30</strong></td>
+                  <td class="num hi-text"><strong>$15&ndash;$30</strong></td>
+                  <td class="num hi-text"><strong>96.8%</strong></td>
+                  <td class="num hi-text"><strong>98.2%</strong></td>
                   <td><strong>Yes</strong> <span class="muted">(MIT + OSMF)</span></td>
                 </tr>
                 <tr>
                   <td>Google Maps Platform</td>
-                  <td class="num">$5.00</td>
-                  <td class="num">$17&ndash;$25/session <span class="muted">($2.83/call)</span></td>
+                  <td class="num">$3,550 <span class="muted">($5&rarr;$3/1k)</span></td>
+                  <td class="num">$12,200&ndash;$25,000+ <span class="muted">(Pro / Val)</span></td>
                   <td class="num">93.6%</td>
                   <td class="num muted">&mdash;</td>
                   <td>Restricted <span class="muted">(&sect;3.2.3(a))</span></td>
                 </tr>
                 <tr>
-                  <td>Mapbox</td>
-                  <td class="num">$0.75 <span class="muted">($5 perm)</span></td>
-                  <td class="num">$11.50&ndash;$12.50/session</td>
+                  <td>Mapbox (v6 + Autofill)</td>
+                  <td class="num">$600 <span class="muted">($5,000 perm)</span></td>
+                  <td class="num">$9,600 <span class="muted">($12.50&rarr;$8.75/1k)</span></td>
                   <td class="num">91.8%</td>
-                  <td class="num">91.2% / 96.5%</td>
+                  <td class="num">96.5%</td>
                   <td>Permanent tier ($5/1k)</td>
                 </tr>
                 <tr>
-                  <td>HERE</td>
-                  <td class="num">$0.83</td>
-                  <td class="num">$2.00&ndash;$2.50/call</td>
+                  <td>HERE (v7 + Autosuggest)</td>
+                  <td class="num">$805</td>
+                  <td class="num">$8,000&ndash;$16,000 <span class="muted">(4&ndash;8 calls)</span></td>
                   <td class="num">90.2%</td>
-                  <td class="num">91.2% / 93.0%</td>
+                  <td class="num">93.0%</td>
                   <td>Enterprise only</td>
                 </tr>
                 <tr>
                   <td>ArcGIS Location</td>
-                  <td class="num">$0.50 <span class="muted">($4 stored)</span></td>
-                  <td class="num">$0 suggest + $0.50/$4</td>
+                  <td class="num">$490 <span class="muted">($4,000 stored)</span></td>
+                  <td class="num">$490&ndash;$4,000 <span class="muted">(stored = 8&times;)</span></td>
                   <td class="num">91.6%</td>
-                  <td class="num">73.7% / 68.4%</td>
+                  <td class="num">68.4%</td>
                   <td>Only at $4/1k</td>
                 </tr>
                 <tr>
-                  <td>Pelias (Geocode Earth)</td>
-                  <td class="num">$0.50&ndash;$1.00</td>
-                  <td class="num">$0.50&ndash;$1.00/call</td>
-                  <td class="num">72.0%</td>
-                  <td class="num">21.1% / 57.9%</td>
-                  <td>Yes</td>
-                </tr>
-                <tr>
                   <td>Loqate / Smarty</td>
-                  <td class="num">&mdash;</td>
-                  <td class="num">$4/call &ndash; $43&ndash;$108/capture</td>
+                  <td class="num muted">&mdash;</td>
+                  <td class="num">$16,000&ndash;$43,000+</td>
                   <td class="num muted">&mdash;</td>
                   <td class="num muted">&mdash;</td>
                   <td>Yes</td>
@@ -619,41 +332,110 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Sources &amp; methodology:</strong> Competitor rates reflect published 2026 self-serve list pricing (Google Maps Platform Essentials/Pro/Enterprise tiers, Mapbox Search Box &amp; Address Autofill, HERE Base Plan, ArcGIS Location Platform, Smarty US Autocomplete Pro, Loqate pay-as-you-go). Custom enterprise volume contracts may vary. Accuracy benchmarks are reproducible from <a class="inline-link" href="/#benchmarks">texspace.dev/#benchmarks</a>.
+            <strong>Notes:</strong> Google 1M Autocomplete shows <code>$12.2k/mo</code> for 100% completed Place Details Pro sessions; adding realistic 35% abandoned keystrokes or Address Validation Enterprise pushes 1M sessions to <code>$16k&ndash;$25k+/mo</code>. Mapbox Address Autofill bills <code>$12.50&rarr;$7.50/1k</code> sessions (abandoned sessions included). Accuracy figures come from reproducible blind holdout suites at <a class="inline-link" href="/#benchmarks">texspace.dev/#benchmarks</a>.
           </div>
         </div>
       </div>
     </section>
 
-    <!-- FAQ -->
+    <!-- 4 AUTOCOMPLETE BILLING TRAPS -->
+    <section id="traps" class="pr-sec">
+      <div class="wrap">
+        <div class="pr-sec-head">
+          <h2>Why autocomplete bills explode</h2>
+          <p>Four published pricing rules that turn a $500 geocoding estimate into a five-figure monthly invoice.</p>
+        </div>
+
+        <div class="trap-grid">
+          <div class="trap-card">
+            <div class="trap-num mono">Trap 01 &middot; Google Places API (New)</div>
+            <h3>The &ldquo;Essentials&rdquo; 12-request trap</h3>
+            <p>
+              Closing an Autocomplete session with Place Details Essentials ($5/1k) <strong>still bills your first 12 keystrokes individually at $2.83/1k each</strong>.
+            </p>
+            <div class="trap-math mono">8 keystrokes + $5 Essentials = <strong>$27.64 / 1k</strong> (more than Pro $17/1k)</div>
+          </div>
+
+          <div class="trap-card">
+            <div class="trap-num mono">Trap 02 &middot; Funnel Reality</div>
+            <h3>Abandoned searches still bill</h3>
+            <p>
+              When 30&ndash;50% of users type and leave without clicking a suggestion, Google reverts to uncapped per-keystroke billing ($2.83/1k) and Mapbox still charges the full $12.50/1k session.
+            </p>
+            <div class="trap-math mono">6 abandoned keystrokes on Google = <strong>$16.98 / 1k</strong> with zero conversion</div>
+          </div>
+
+          <div class="trap-card">
+            <div class="trap-num mono">Trap 03 &middot; Debouncing Myth</div>
+            <h3>Debouncing saves $0 on session APIs</h3>
+            <p>
+              A 300 ms debounce cuts raw keystrokes to ~4 pauses on mobile, but saves <strong>$0</strong> on Mapbox Autofill ($12.50/1k), Google Pro sessions ($17/1k), and Loqate ($43&ndash;$108/1k).
+            </p>
+            <div class="trap-math mono">Mapbox Autofill: 1 call or 30 calls = <strong>$12.50 / 1k</strong> (17&times; raw geocode)</div>
+          </div>
+
+          <div class="trap-card">
+            <div class="trap-num mono">Trap 04 &middot; Storage &amp; Validation</div>
+            <h3>Saving addresses or verifying jumps tiers</h3>
+            <p>
+              Pairing Google Autocomplete with Address Validation bumps to the <strong>$25/1k Enterprise SKU</strong>; storing coordinates triggers Mapbox Permanent ($5/1k, 6.7&times;) or ArcGIS <code>forStorage=true</code> ($4/1k, 8&times;), and is restricted under Google &sect;3.2.3(a).
+            </p>
+            <div class="trap-math mono">texspace: MIT + OSMF &rarr; <strong>permanent storage + verification = $0</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HONEST TEXSPACE HOSTING GUIDE -->
+    <section id="honest-math" class="pr-sec">
+      <div class="wrap">
+        <div class="pr-sec-head">
+          <h2>Honest <code>texspace</code> hosting economics</h2>
+          <p>Static HTTP-Range isn&rsquo;t magic &mdash; pick the right deployment mode for your workload.</p>
+        </div>
+
+        <div class="honest-grid">
+          <div class="honest-card">
+            <h3>Focused checkout on R2 + CDN (~$0.27&ndash;$15/mo)</h3>
+            <p>
+              <code>&lt;texspace-address-input&gt;</code> auto-focuses via GeoIP so lookups stay in 1&ndash;2 local shards. Once the street prefix loads, later keystrokes hit browser RAM in <code>11&ndash;18 ms</code> with <strong>0 network requests</strong>.
+            </p>
+          </div>
+
+          <div class="honest-card warn-card">
+            <h3>Avoid uncached AWS S3 &amp; unfocused browser fan-out</h3>
+            <p>
+              Don&rsquo;t serve browser autocomplete directly from uncached AWS S3 ($0.09/GB egress adds up), and always pass a <code>focus</code> point in browser autocomplete so short prefixes don&rsquo;t scan dozens of global shards.
+            </p>
+          </div>
+
+          <div class="honest-card">
+            <h3>Heavy unfocused or lowest latency: <code>texspace serve</code></h3>
+            <p>
+              Drop the 18 GB shards on one $15&ndash;$30/mo NVMe VPS for <strong>19&ndash;36 ms p50</strong> across global unfocused search, batch enrichment, and tens of millions of monthly sessions at $0 marginal cost.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHORT FAQ -->
     <section class="pr-sec" style="border-bottom:none;">
       <div class="wrap">
         <div class="pr-sec-head">
-          <h2>Pricing &amp; licensing FAQ</h2>
+          <h2>Quick FAQ</h2>
         </div>
         <div class="faq-grid">
           <div class="faq-item">
-            <h3>Is there a catch? Why is texspace free?</h3>
+            <h3>Why is texspace free?</h3>
             <p>
-              <code>texspace</code> is an MIT-licensed open-source Rust + WebAssembly engine compiled over open civic address registries (USDOT NAD, StatCan ODA, UK Land Registry, Geoscape G-NAF, French Cadastre, Brazil IBGE), OpenStreetMap, Overture Maps, and Wikidata. Because queries run on your client or your own static bucket/VPS, there is no vendor API server to meter.
+              It&rsquo;s an MIT-licensed Rust + WebAssembly engine compiled over open civic address registries, OpenStreetMap, Overture Maps, and Wikidata. Because queries run in your browser or on your own bucket/VPS, there is no vendor API to meter.
             </p>
           </div>
           <div class="faq-item">
-            <h3>Can we use the public <code>shards.texspace.dev</code> CDN in production?</h3>
+            <h3>Does OSM ODbL force us to open-source our database?</h3>
             <p>
-              The public CDN is great for prototyping, demos, and low-traffic sites. For SLA-critical or high-volume production, mirror the immutable 18 GB <code>txg/v4</code> folder (or just the regional shards you need) into your own Cloudflare R2, S3, or GCS bucket, or self-host <code>texspace serve</code> inside your VPC.
-            </p>
-          </div>
-          <div class="faq-item">
-            <h3>Does OSM ODbL force us to open-source our customer database?</h3>
-            <p>
-              No. Under the official <strong>OpenStreetMap Foundation Geocoding Guideline</strong>, geocoded outputs linked to your own proprietary records form a Collective Database / Produced Work and do not trigger ODbL share-alike on your customer or order tables. Standard attribution applies. See <a class="inline-link" href="/docs/migrating-and-trust">Legal &amp; Trust FAQ &rarr;</a>
-            </p>
-          </div>
-          <div class="faq-item">
-            <h3>Can I test checkout autocomplete right now without signing up?</h3>
-            <p>
-              Yes &mdash; try the live <a class="inline-link" href="/checkout">/checkout prototype</a> (zero API keys, zero servers, open DevTools Network tab) or run <code>npm install texspace</code> and mount <code>&lt;texspace-address-input verify&gt;</code> in 3 lines of HTML or React.
+              No. Under the official <strong>OSMF Geocoding Guideline</strong>, geocoded results linked to your own customer/order records form a Collective Database and do not trigger share-alike on your proprietary tables. <a class="inline-link" href="/docs/migrating-and-trust">Legal FAQ &rarr;</a>
             </p>
           </div>
         </div>
@@ -664,7 +446,7 @@
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <strong>texspace</strong> &middot; MIT License &middot; Anti-pricing page &amp; 2026 geocoding/autocomplete cost calculator.
+        <strong>texspace</strong> &middot; MIT License &middot; The anti-pricing page.
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
@@ -681,6 +463,5 @@
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/pricing.js?v=1"></script>
 </body>
 </html>
