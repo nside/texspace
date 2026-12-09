@@ -1074,9 +1074,9 @@ def render_page_html(
 
       <nav class="nav" aria-label="Primary">
         <a href="/docs" class="nav-active">Docs</a>
+        <a href="/how-it-works">How It Works</a>
         <a href="/pricing">Pricing</a>
         <a href="/checkout">Checkout UI</a>
-        <a href="/batch">Batch CSV</a>
         <a href="/demo">Map Demo</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -1123,6 +1123,7 @@ def render_page_html(
       </div>
       <div class="footer-links mono">
         <a href="/">home</a>
+        <a href="/how-it-works">/how-it-works</a>
         <a href="/pricing">/pricing</a>
         <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>
@@ -1174,6 +1175,7 @@ def write_sitemap() -> None:
         entries.append((f"{SITE_ORIGIN}{spec.url}", "weekly", prio))
 
     entries.extend([
+        (f"{SITE_ORIGIN}/how-it-works", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/pricing", "weekly", "0.97"),
         (f"{SITE_ORIGIN}/checkout", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/locator", "weekly", "0.95"),
@@ -1223,6 +1225,7 @@ def write_docs_llms_txt() -> None:
         "- Self-hosted REST API & OpenAPI: `https://texspace.dev/llms.txt` · `https://texspace.dev/openapi.json`",
         "",
         "## Live Working Prototypes (Zero Servers)",
+        "- How It Works (Interactive S2 Hilbert Curve & TXG v4 Walkthrough): https://texspace.dev/how-it-works",
         "- Anti-Pricing & 2026 Geocoding/Autocomplete Cost Breakdown: https://texspace.dev/pricing",
         "- Checkout Autocomplete & Verification: https://texspace.dev/checkout",
         "- Store Locators & Nearby Search (mountGeoJSON): https://texspace.dev/locator",
@@ -1414,6 +1417,7 @@ def run_checks() -> List[str]:
         *DOCS_DIR.rglob("*.md"),
         *(SITE_DIR / "docs").rglob("*.html"),
         SITE_DIR / "index.html",
+        SITE_DIR / "how-it-works.html",
         SITE_DIR / "pricing.html",
         SITE_DIR / "docs.html",
         SITE_DIR / "docs" / "llms.txt",
@@ -1457,7 +1461,7 @@ def run_checks() -> List[str]:
                 errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
 
     # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all static landing/prototype pages
-    for proto_name in ["pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
+    for proto_name in ["how-it-works.html", "pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
         p_path = SITE_DIR / proto_name
         if not p_path.exists():
             errors.append(f"[Prototype SEO] Missing site/{proto_name}")

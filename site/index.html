@@ -41,9 +41,9 @@
 
       <nav class="nav" aria-label="Primary">
         <a href="#benchmarks">Benchmarks</a>
+        <a href="/how-it-works">How It Works</a>
         <a href="/pricing">Pricing ($0)</a>
         <a href="#use-cases">Prototypes</a>
-        <a href="#architecture">How It Works</a>
         <a href="/docs">Docs</a>
         <a href="https://github.com/nside/texspace" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -599,7 +599,7 @@
       </div>
     </section>
 
-    <!-- 04 HOW IT WORKS -->
+    <!-- 04 HOW IT WORKS (COMPACT TEASER -> /how-it-works) -->
     <section id="architecture" class="section">
       <div class="wrap">
         <div class="sec-head">
@@ -607,124 +607,31 @@
           <div>
             <h2>How it works</h2>
             <p>
-              Parse-first geocoders (<code>libpostal</code>, Pelias, Nominatim) tag tokens into <code>{street, city, postcode}</code> before checking geography, so a wrong city or swapped field misroutes the lookup. <code>texspace</code> implements <a class="inline-link" href="https://dl.acm.org/doi/10.1145/1341012.1341055" target="_blank" rel="noopener">TEXSPACE (ACMGIS &rsquo;07)</a>: intersect S2 spatial footprints first, resolve house numbers against physical co-location, then rank.
+              Instead of guessing <code>{street, city, postcode}</code> tags before checking geography, <code>texspace</code> packs <strong>529.8M rooftops</strong> into <strong>128 Hilbert-clustered <code>.txg</code> v4 shards (18 GB)</strong>, intersects S2 spatial footprints in RAM first, and resolves exact rooftops over HTTP <code>206 Range</code> or local NVMe <code>mmap</code>.
             </p>
           </div>
         </div>
-
-        <pre class="pipeline-box mono" aria-label="Query execution pipeline">query
-  &rarr; normalize text (fullwidth Unicode folding, sub-premise / PO box, fast-path coords &amp; S2/H3/Plus Codes)
-  &rarr; router (router.txg TXGR\x04): boot postal+admin tables + HOT_PLACES + lazy ADMIN_TRIGRAM &rarr; 1&ndash;2 shards
-  &rarr; contiguous token spans &rarr; in-RAM S2 CellUnion DFS intersection (pack-time aliases, routes &amp; collinear corridors)
-  &rarr; unified language-agnostic Section 5.5 focus-scoped Hilbert expansion + POI_TOK / ST_TOK token blocks
-  &rarr; 4-tier address lookup: cadastral parcel &rarr; exact rooftop &rarr; ranged anchor &rarr; curved polyline interpolation
-  &rarr; depth-3 GBDT ranker + Platt confidence calibration + explicit conflicting_tokens</pre>
 
         <div class="arch-modes">
           <div class="arch-mode">
-            <div class="arch-mode-tag mono">Serverless &middot; HTTP 206 Range (Browser / Edge / CDN)</div>
-            <h3>Query 128 static .txg v4 shards directly from R2 or S3</h3>
+            <div class="arch-mode-tag mono">01 &middot; S2 Hilbert Spatial Join</div>
+            <h3>Physical co-location before scoring</h3>
             <p>
-              Hilbert-clustered columnar binary blocks served over standard HTTP <code>206 Partial Content</code> Range requests. Runs inside a 523 KiB brotli WebAssembly binary in browsers, Cloudflare Workers, Node, Deno, Bun, and the CLI with zero backend servers and zero PII uploaded.
+              Tokens map to 64-bit S2 Hilbert cell coverings. Intersecting street &cap; postcode collapses Earth to one block and immediately exposes wrong cities like <code>4865 Mission St 94112 Oakland</code> (<code>conflicting_tokens: [&quot;oakland&quot;]</code>).
             </p>
           </div>
           <div class="arch-mode">
-            <div class="arch-mode-tag mono">Self-Hosted &middot; Local mmap .txg v4 (Server / Batch / SQL / MCP)</div>
-            <h3>Zero-syscall NVMe memory-mapping with one binary</h3>
+            <div class="arch-mode-tag mono">02 &middot; Zero-Server HTTP 206 Range or Local mmap</div>
+            <h3>18 GB static files vs. 128 GB database clusters</h3>
             <p>
-              Memory-map the exact same <code>.txg</code> v4 directory (Deflate for CDN parity, or pure-Rust LZ4 via <code>texspace repack-txg</code>) across <code>texspace serve</code>, <code>batch</code>, <code>mcp</code>, Python, DuckDB, and C ABI with a 16-shard lock-free block cache (&le;129 FDs total, zero DB servers).
+              Query directly from Cloudflare R2 / S3 inside a <strong>523 KiB brotli WASM</strong> client (0 servers, 0 PII uploaded) or memory-map the same shards locally with one Rust binary (<code>19&ndash;36 ms</code> p50, <code>0</code> Postgres/Elasticsearch).
             </p>
           </div>
         </div>
 
-        <div class="spec-grid">
-          <div class="spec-cell">
-            <div class="spec-num mono">04.1</div>
-            <h3>Pure pack-time TEXSPACE joins</h3>
-            <p>
-              Route codes, transit synonyms, collinear corridors, and suffix stems are indexed once at pack time alongside S2 coverings. At query time, S2 CellUnion DFS verifies physical containment before scoring &mdash; catching wrong cities like <code>4865 Mission St 94112 Oakland</code> with zero language word lists.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">04.2</div>
-            <h3>TXG v4 columnar blocks, HOT_PLACES &amp; 1-RTT reverse</h3>
-            <p>
-              TXG v4 adds popularity-tiered <code>HOT_PLACES</code>, lazy global <code>ADMIN_TRIGRAM</code> typo recovery, partitioned 24 KiB <code>MACRO_POLY</code>, 5-slot parent hierarchy, Hilbert <code>RGEO</code> tiles (1 warm RTT / <code>2.6 m</code> median), category-tagged <code>POIS</code> (<code>59.3%</code> Nearby R@15), and <code>POI_TOK</code> / <code>ST_TOK</code> token blocks.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">04.3</div>
-            <h3>Offline romanization &amp; compact WASM</h3>
-            <p>
-              Deterministic Pinyin, Hepburn Kana, Hangul, Cyrillic, Greek, Hebrew, Arabic, and Thai transliteration in ~53 KiB of packed static tables (replacing 465 KiB <code>deunicode</code>), keeping the full TXG v4 + offline-pack browser WASM at 523 KiB brotli.
-            </p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-num mono">04.4</div>
-            <h3>Built-in GeoIP, IANA Timezone &amp; Verify</h3>
-            <p>
-              Offline IPv4/IPv6 + ASN GeoIP, 444 IANA zones with RFC 8536 TZif v2/v3 DST rules (<code>tz.txg</code>), custom <code>TXGL</code> polygon layers, and <code>verify()</code> delivering structured postal lines, grades, and correction flags.
-            </p>
-          </div>
-        </div>
-
-        <div class="table-wrap" style="margin-top: 24px;">
-          <div class="table-bar mono">
-            <span>PLANET DEPLOYMENT FOOTPRINT &mdash; MEASURED RESOURCE USAGE</span>
-          </div>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Engine / Mode</th>
-                  <th>Server RAM</th>
-                  <th>Planet Disk</th>
-                  <th>Setup</th>
-                  <th>Runtime Stack</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="row-hi">
-                  <td><strong>texspace (.txg v4 over CDN)</strong></td>
-                  <td><strong>0 MB</strong> <span class="muted">(client / edge)</span></td>
-                  <td><strong>18 GB</strong> <span class="muted">(v4 Deflate on R2/S3)</span></td>
-                  <td><strong>0 sec</strong> <span class="muted">(point to URL)</span></td>
-                  <td>Static HTTP 206 Range + WASM / JS / Rust</td>
-                </tr>
-                <tr class="row-hi">
-                  <td><strong>texspace (.txg v4 local mmap)</strong></td>
-                  <td><strong>1&ndash;8 GB</strong> <span class="muted">(shared cache)</span></td>
-                  <td><strong>18&ndash;22 GB</strong> <span class="muted">(Deflate / LZ4)</span></td>
-                  <td><strong>~2 min sync</strong></td>
-                  <td>1 Rust binary + mmap .txg, 0 DB processes</td>
-                </tr>
-                <tr>
-                  <td>Nominatim</td>
-                  <td>64&ndash;128 GB</td>
-                  <td>900 GB&ndash;1 TB</td>
-                  <td>24&ndash;72 hrs</td>
-                  <td>PostgreSQL + PostGIS</td>
-                </tr>
-                <tr>
-                  <td>Pelias</td>
-                  <td>64&ndash;128 GB</td>
-                  <td>300+ GB</td>
-                  <td>18&ndash;48 hrs</td>
-                  <td>Elasticsearch + Node + libpostal</td>
-                </tr>
-                <tr>
-                  <td>Photon</td>
-                  <td>32&ndash;64 GB</td>
-                  <td>120&ndash;180 GB</td>
-                  <td>1&ndash;3 hrs</td>
-                  <td>JVM + OpenSearch</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="table-foot mono">
-            Single-region footprints: 1 state/metro .txg v4 shard is 8&ndash;944 MB (runs in &lt;256 MB RAM) &middot; iOS/Android FFI library is 4.5 MB (~10 MB dirty RAM).
-          </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;">
+          <a href="/how-it-works" class="btn btn-primary">Explore Interactive Walkthrough (Hilbert Curves &amp; Rooftop Snapping) &rarr;</a>
+          <a href="/docs/txg-format" class="btn btn-ghost">TXG v4 Binary Spec</a>
         </div>
       </div>
     </section>
@@ -1025,6 +932,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
         Data: &copy; OpenStreetMap contributors (ODbL), Overture Maps (CDLA-P / ODbL), Wikidata (CC0), USDOT NAD, StatCan ODA (OGL-CA), HM Land Registry PPD &amp; OS Code-Point Open (OGL v3.0), Geoscape G-NAF (CC-BY 4.0), IBGE CNEFE 2022, DB-IP City Lite, IPtoASN, IANA TZDB, Cadastre Etalab, TxGIO StratMap, NYC MapPLUTO, Open Data DC, Philadelphia DOR, Maricopa County Assessor, and City of Vancouver.
       </div>
       <div class="footer-links mono">
+        <a href="/how-it-works">/how-it-works</a>
         <a href="/pricing">/pricing</a>
         <a href="/docs">/docs</a>
         <a href="/checkout">/checkout</a>

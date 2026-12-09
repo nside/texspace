@@ -121,6 +121,12 @@
     <priority>0.85</priority>
   </url>
   <url>
+    <loc>https://texspace.dev/how-it-works</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.97</priority>
+  </url>
+  <url>
     <loc>https://texspace.dev/pricing</loc>
     <lastmod>2026-12-08</lastmod>
     <changefreq>weekly</changefreq>
