@@ -23,7 +23,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Range, If-None-Match, If-Modified-Since",
   "Access-Control-Expose-Headers":
-    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, X-Txg-Cache",
+    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, X-Txg-Cache, X-Txg-Origin",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -173,11 +173,160 @@ export async function handleRequest(request, env, ctx, edgeCacheOverride) {
         }
         outHeaders.set("Accept-Ranges", "bytes");
         outHeaders.set("X-Txg-Cache", "HIT");
+        outHeaders.set("X-Txg-Origin", "edge");
         return new Response(hit.body, { status: emitStatus, headers: outHeaders });
       }
     }
 
-    // 1b. Read ONLY the requested byte slice directly from R2 (zero whole-file download!)
+    // 1b. Hedged dual-origin read for cacheable bounded slices: race R2 (WNAM) against
+    // Hetzner NVMe + Cloudflare Regional Tiered Cache (`env.NVME_ORIGIN`), taking whichever
+    // responds first while keeping zero-downtime failover if either origin hiccups.
+    const nvmeOrigin =
+      typeof env?.NVME_ORIGIN === "string" && env.NVME_ORIGIN.trim()
+        ? env.NVME_ORIGIN.trim().replace(/\/+$/, "")
+        : null;
+    const requestedLen = isBoundedRange ? parsed.end - parsed.start + 1 : 0;
+    const canHedgeNvme =
+      Boolean(nvmeOrigin) &&
+      isBoundedRange &&
+      requestedLen > 0 &&
+      requestedLen <= MAX_CACHEABLE_SLICE_BYTES &&
+      key.startsWith("txg/v4/") &&
+      key.endsWith(".txg");
+
+    if (canHedgeNvme) {
+      const cc = cacheControlForKey(key);
+      const ct = contentTypeForKey(key, null);
+
+      const readFromR2 = async () => {
+        const obj = await bucket.get(key, {
+          range: { offset: parsed.start, length: requestedLen },
+        });
+        if (!obj) {
+          const err = new Error("Not Found");
+          err.status = 404;
+          throw err;
+        }
+        const totalSize = obj.size;
+        if (parsed.start >= totalSize) {
+          const err = new Error("Range Not Satisfiable");
+          err.status = 416;
+          err.totalSize = totalSize;
+          throw err;
+        }
+        const actualEnd = Math.min(parsed.end, totalSize - 1);
+        const buf = await obj.arrayBuffer();
+        return {
+          origin: "r2",
+          buf,
+          contentRange: `bytes ${parsed.start}-${actualEnd}/${totalSize}`,
+          etag: obj.httpEtag || null,
+          lastModified: obj.uploaded ? obj.uploaded.toUTCString() : null,
+          ct: contentTypeForKey(key, obj.httpMetadata),
+        };
+      };
+
+      const readFromNvme = async () => {
+        const sliceUrl = `${nvmeOrigin}/${key}?r=${parsed.start}-${parsed.end}`;
+        const resp = await fetch(sliceUrl, {
+          cf: { cacheEverything: true, cacheTtl: 31536000 },
+        });
+        if (resp.status !== 200 && resp.status !== 206) {
+          const err = new Error(`NVMe HTTP ${resp.status}`);
+          err.status = resp.status;
+          throw err;
+        }
+        const cr =
+          resp.headers.get("X-Txg-Content-Range") || resp.headers.get("Content-Range");
+        if (!cr) {
+          const err = new Error("NVMe missing Content-Range");
+          err.status = 502;
+          throw err;
+        }
+        const buf = await resp.arrayBuffer();
+        if (buf.byteLength === 0 || buf.byteLength > requestedLen) {
+          const err = new Error("NVMe invalid slice length");
+          err.status = 502;
+          throw err;
+        }
+        const cfHit = resp.headers.get("CF-Cache-Status");
+        return {
+          origin: cfHit === "HIT" ? "nvme-tiered" : "nvme",
+          buf,
+          contentRange: cr,
+          etag: resp.headers.get("ETag") || null,
+          lastModified: resp.headers.get("Last-Modified") || null,
+          ct,
+        };
+      };
+
+      const r2Promise = readFromR2();
+      const nvmePromise = readFromNvme();
+      // Keep the slower origin's promise settled so Regional Tiered Cache still warms cleanly.
+      const settleBoth = Promise.allSettled([r2Promise, nvmePromise]);
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(settleBoth);
+      }
+
+      let winner;
+      try {
+        winner = await Promise.any([r2Promise, nvmePromise]);
+      } catch (agg) {
+        const errs = Array.isArray(agg?.errors) ? agg.errors : [];
+        const r416 = errs.find((e) => e?.status === 416);
+        if (r416) {
+          const hdrs = r416.totalSize !== undefined
+            ? { "Content-Range": `bytes */${r416.totalSize}` }
+            : {};
+          return new Response("Range Not Satisfiable", {
+            status: 416,
+            headers: withCors(hdrs),
+          });
+        }
+        if (errs.some((e) => e?.status === 404)) {
+          return new Response("Not Found", { status: 404, headers: withCors() });
+        }
+        // Fallback to R2 head for exact 404 vs 416 status.
+        const head = await bucket.head(key);
+        if (!head) {
+          return new Response("Not Found", { status: 404, headers: withCors() });
+        }
+        return new Response("Range Not Satisfiable", {
+          status: 416,
+          headers: withCors({ "Content-Range": `bytes */${head.size}` }),
+        });
+      }
+
+      const baseHeaders = {
+        "Content-Type": winner.ct,
+        "Content-Length": String(winner.buf.byteLength),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": cc,
+      };
+      if (winner.etag) baseHeaders["ETag"] = winner.etag;
+      if (winner.lastModified) baseHeaders["Last-Modified"] = winner.lastModified;
+
+      if (cacheKey && winner.buf.byteLength > 0 && winner.buf.byteLength <= MAX_CACHEABLE_SLICE_BYTES) {
+        const cacheHeaders = new Headers(baseHeaders);
+        cacheHeaders.set("X-Txg-Content-Range", winner.contentRange);
+        const putPromise = cache
+          .put(cacheKey, new Response(winner.buf.slice(0), { status: 200, headers: cacheHeaders }))
+          .catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(putPromise);
+        } else {
+          await putPromise;
+        }
+      }
+
+      const outHeaders = withCors(baseHeaders);
+      outHeaders.set("Content-Range", winner.contentRange);
+      outHeaders.set("X-Txg-Cache", "MISS");
+      outHeaders.set("X-Txg-Origin", winner.origin);
+      return new Response(winner.buf, { status: emitStatus, headers: outHeaders });
+    }
+
+    // 1c. Read ONLY the requested byte slice directly from R2 (zero whole-file download!)
     let r2Range;
     if (parsed.kind === "suffix") {
       r2Range = { suffix: parsed.suffix };
@@ -256,6 +405,7 @@ export async function handleRequest(request, env, ctx, edgeCacheOverride) {
       outHeaders.set("Content-Length", String(buf.byteLength));
       outHeaders.set("Content-Range", contentRange);
       outHeaders.set("X-Txg-Cache", "MISS");
+      outHeaders.set("X-Txg-Origin", "r2");
       return new Response(buf, { status: emitStatus, headers: outHeaders });
     }
 

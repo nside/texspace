@@ -242,4 +242,58 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   assert.equal(nf.status, 404);
 }
 
-console.log("ALL 8 Cloudflare R2 Range Worker tests PASSED!");
+// 9. Dual-origin R2 + NVMe hedged race & automatic failover
+{
+  const origFetch = globalThis.fetch;
+  try {
+    // 9a. Fast NVMe origin wins over slow R2
+    const slowBucket = {
+      async head(k) { return bucket.head(k); },
+      async get(k, opts) {
+        await new Promise((res) => setTimeout(res, 60));
+        return bucket.get(k, opts);
+      },
+    };
+    globalThis.fetch = async (url) => {
+      assert.equal(url, "https://nvme.example/txg/v4/shards/br_se.txg?r=1000-2023");
+      const out = new Uint8Array(1024);
+      for (let i = 0; i < 1024; i++) out[i] = (1000 + i) & 0xff;
+      return new Response(out, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Txg-Content-Range": "bytes 1000-2023/846275876",
+          "CF-Cache-Status": "HIT",
+        },
+      });
+    };
+    const rFast = await handleRequest(
+      new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg?r=1000-2023"),
+      { SHARDS_BUCKET: slowBucket, NVME_ORIGIN: "https://nvme.example" },
+      ctx,
+      cache
+    );
+    await Promise.all(pending.splice(0));
+    assert.equal(rFast.status, 200);
+    assert.equal(rFast.headers.get("X-Txg-Cache"), "MISS");
+    assert.equal(rFast.headers.get("X-Txg-Origin"), "nvme-tiered");
+    assert.equal((await rFast.arrayBuffer()).byteLength, 1024);
+
+    // 9b. NVMe 503 fails over cleanly to R2
+    globalThis.fetch = async () => new Response("Service Unavailable", { status: 503 });
+    const rFailover = await handleRequest(
+      new Request("https://shards.texspace.dev/txg/v4/shards/br_se.txg?r=2048-3071"),
+      { SHARDS_BUCKET: bucket, NVME_ORIGIN: "https://nvme.example" },
+      ctx,
+      cache
+    );
+    await Promise.all(pending.splice(0));
+    assert.equal(rFailover.status, 200);
+    assert.equal(rFailover.headers.get("X-Txg-Origin"), "r2");
+    assert.equal((await rFailover.arrayBuffer()).byteLength, 1024);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+console.log("ALL 9 Cloudflare R2 Range Worker tests PASSED!");

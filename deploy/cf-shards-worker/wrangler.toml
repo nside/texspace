@@ -9,6 +9,9 @@ routes = [
   { pattern = "shards.texspace.dev/txg/*", zone_name = "texspace.dev" }
 ]
 
+[vars]
+NVME_ORIGIN = "https://texspace.dev"
+
 [[r2_buckets]]
 binding = "SHARDS_BUCKET"
 bucket_name = "texspace-shards"
