@@ -30,7 +30,7 @@ def detect_workspace_version() -> str:
         )
         if m:
             return f"v{m.group(1)}"
-    return "v0.9.0"
+    return "v0.9.1"
 
 
 def detect_duckdb_platform() -> str:

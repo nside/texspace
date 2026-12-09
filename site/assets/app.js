@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.9.0'} · MIT · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.9.1'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge

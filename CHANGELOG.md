@@ -4,6 +4,16 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.1] - 2026-12-08
+
+### Fixed & Improved
+- **Focused global city ranking (`crates/txg/src/query/{search,search_place,search_poi_expand}.rs`):**
+  - Added `cross_shard_major_macro_norms` guard so partial-name local venues near a browser GeoIP/viewport focus point (e.g. `Paris Baguette`, `Tokyo House`, `New York & Company`, `Berlin Food & Lab Equipment Co`) no longer outrank exact global megacities, states, or countries (`Paris`, `Tokyo`, `New York`, `Berlin`), while keeping local venue searches (`Paris Baguette`) and local homonyms (`Richmond`) at 100%.
+- **Standalone city HTTP 206 latency & range reduction (`crates/txg/src/query/search_stages.rs`):**
+  - Eliminated brute-force 192-block spatial POI scans on single-AMR covered queries and viewport-focused queries already resolved via the TXG v4 `POI_TOK` inverted index, plus avoided materializing sub-token interpretations for standalone major macros. Cut HTTP 206 requests by 3–10x on global city lookups (`Paris: 372 -> 85`, `London: 187 -> 19`, `Tokyo: 137 -> 14`, `Berlin: 104 -> 23`, `New York: 277 -> 77`) and improved Suite 1 p50 (`44.0 ms -> 35.6 ms`), Suite 6 p50 (`117.6 ms -> 69.8 ms`), and Suite 7 p50 (`100.3 ms -> 68.1 ms`) with zero regressions across all 53 tracked metrics.
+- **WASM `TxgCache` active-query eviction safety (`crates/txg/src/query/cache.rs`):**
+  - Protected blocks touched during the active Sans-I/O query from mid-query eviction, trimmed excess cleanly at the start of the next query, and raised `wasm32` `DEFAULT_MAX_DECODED_BLOCKS` from `512` to `1024`, fixing round-limit livelocks on wide unfocused autocomplete prefixes (`"2750 Mid"`).
+
 ## [v0.9.0] - 2026-12-08
 
 ### Breaking Changes
