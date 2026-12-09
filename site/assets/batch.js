@@ -118,7 +118,7 @@ function fetchRangeBytes(r) {
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const resp = await fetch(url, { headers: { Range: `bytes=${r.offset}-${end}` } });
+        const resp = await fetch(`${url}?r=${r.offset}-${end}`);
         if (resp.status !== 206 && resp.status !== 200) {
           throw new Error(`HTTP ${resp.status} for ${r.path}`);
         }

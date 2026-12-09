@@ -55,22 +55,32 @@ export function httpRangeTransport(baseUrl, options = {}) {
     throw new Error("No `fetch` implementation available; pass `options.fetch` or `options.transport`.");
   }
   const extraHeaders = options.headers || {};
+  const hasExtraHeaders = Object.keys(extraHeaders).length > 0;
+  const defaultQueryRange = /^https:\/\/shards\.texspace\.dev\/txg\//i.test(cleanBase);
+  const useQueryRange =
+    options.queryRange === true ||
+    (options.queryRange !== false && !hasExtraHeaders && defaultQueryRange);
 
   return async (req) => {
     const url = resolveRangeUrl(cleanBase, isSingleFile, req.path);
     const end = req.offset + req.len - 1;
-    const init = {
-      headers: {
-        ...extraHeaders,
-        Range: `bytes=${req.offset}-${end}`,
-      },
-    };
+    const reqUrl = useQueryRange
+      ? `${url}${url.includes("?") ? "&" : "?"}r=${req.offset}-${end}`
+      : url;
+    const init = useQueryRange
+      ? {}
+      : {
+          headers: {
+            ...extraHeaders,
+            Range: `bytes=${req.offset}-${end}`,
+          },
+        };
     if (options.cf) {
       init.cf = options.cf;
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const resp = await fetchImpl(url, init);
+        const resp = await fetchImpl(reqUrl, init);
         if (resp.status !== 206 && resp.status !== 200) {
           throw new Error(`TXG Range request failed: HTTP ${resp.status} for ${url} (bytes=${req.offset}-${end})`);
         }
