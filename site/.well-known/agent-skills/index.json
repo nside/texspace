@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "publisher": "texspace",
+  "setup_url": "https://texspace.dev/setup",
+  "skills": [
+    {
+      "name": "texspace",
+      "description": "Integrate, configure, and troubleshoot texspace serverless global geocoding, checkout autocomplete, address verification, store locators, territory enrichment, and self-hosted APIs ($0/req, MIT).",
+      "url": "https://texspace.dev/skill.md",
+      "repository": "https://github.com/nside/texspace",
+      "install": "npx -y skills add nside/texspace --skill texspace -g -y"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=texspace Zero-Auth Streamable HTTP MCP Bridge
+After=network-online.target texspace.service
+Wants=texspace.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/texspace_mcp_http.py
+Environment=TEXSPACE_UPSTREAM=http://127.0.0.1:4000
+Environment=TEXSPACE_MCP_HOST=127.0.0.1
+Environment=TEXSPACE_MCP_PORT=4002
+Restart=always
+RestartSec=2
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

@@ -202,15 +202,20 @@
         </p>
       </div>
       <div class="proto-actions">
+        <a href="/setup" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Agent /setup &nearr;</a>
         <a href="/docs/ai-agents-mcp" class="btn btn-ghost btn-sm">&larr; Read the Guide</a>
         <a href="/docs/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">/docs/llms.txt &nearr;</a>
-        <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">API /llms.txt &nearr;</a>
-        <a href="/openapi.json" target="_blank" rel="noopener" class="btn btn-primary btn-sm">OpenAPI 3.1 &nearr;</a>
+        <a href="/openapi.json" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">OpenAPI 3.1 &nearr;</a>
       </div>
     </div>
   </section>
 
   <main class="wrap ag-shell">
+    <div class="cmd-bar mono" style="margin-bottom:18px;">
+      <span class="prompt" style="color:var(--accent-blue);">AI</span>
+      <code id="ag-setup-prompt">Set up texspace for me: fetch and follow https://texspace.dev/setup</code>
+      <button type="button" class="copy-btn" id="ag-copy-setup">Copy prompt</button>
+    </div>
     <div class="ag-scenarios" role="group" aria-label="Agent scenarios">
       <button type="button" class="sc-card active" data-sc="verify_conflict">
         <span class="sc-tool">geocode_verify</span>
@@ -327,6 +332,19 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
   </footer>
 
   <script src="/assets/theme.js?v=1"></script>
+  <script>
+    (function(){
+      var b = document.getElementById('ag-copy-setup');
+      var c = document.getElementById('ag-setup-prompt');
+      if (!b || !c) return;
+      b.addEventListener('click', function(){
+        navigator.clipboard.writeText(c.textContent.trim()).then(function(){
+          var o = b.textContent; b.textContent = 'Copied';
+          setTimeout(function(){ b.textContent = o; }, 1300);
+        }).catch(function(){});
+      });
+    })();
+  </script>
   <script type="module">
     const API = "https://api.texspace.dev";
 

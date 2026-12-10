@@ -4,9 +4,12 @@
 
 Forward search, reverse geocoding, autocomplete, address verification, offline IANA timezones, and custom point-in-polygon joins across **529.8M global rooftops** and **102.8M entities** — queried directly from S3/R2 over HTTP `206 Range` requests (`523 KiB` brotli WASM) or memory-mapped on local disk (**`96.8%` Top-1** blind civic holdout, **`99.5%` Top-1** global blind holdout, **`88.4%` Top-1** non-address solo #1 ahead of Google `85.3%`, **`82.8%` GH6** MESSY STREETS ahead of Mapbox `81.0%`, **`100.0%` Top-1** viewport local focus). MIT license, `$0` per request, no Postgres, no Elasticsearch, no `libpostal`.
 
-- **Site & Docs:** [texspace.dev](https://texspace.dev) · [texspace.dev/docs](https://texspace.dev/docs) · In-repo: [`docs/README.md`](docs/README.md)
+- **Site & Docs:** [texspace.dev](https://texspace.dev) · [texspace.dev/benchmarks](https://texspace.dev/benchmarks) · [texspace.dev/how-it-works](https://texspace.dev/how-it-works) · [texspace.dev/pricing](https://texspace.dev/pricing) · [texspace.dev/docs](https://texspace.dev/docs)
 - **Live Browser Prototypes (0 servers):** [Checkout UI](https://texspace.dev/checkout) · [Store Locator](https://texspace.dev/locator) · [MapLibre](https://nside.github.io/texspace/) · [Territory Enrich](https://texspace.dev/enrich) · [Private Batch CSV](https://texspace.dev/batch) · [AI Agents / MCP](https://texspace.dev/agents) · [100% Offline](https://texspace.dev/offline)
 - **Packages:** [`npm install texspace`](https://www.npmjs.com/package/texspace) · [`cargo install texspace`](https://crates.io/crates/texspace) · [GitHub Releases](https://github.com/nside/texspace/releases)
+- **AI Agent One-Line Setup (Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Windsurf, opencode):**
+  > `Set up texspace for me: fetch and follow https://texspace.dev/setup`
+  *(Installs the official `skills/texspace/SKILL.md` skill + connects the zero-auth Streamable HTTP MCP endpoint `https://texspace.dev/mcp` — zero OAuth, zero API keys.)*
 
 ### Why Spatial-First (TEXSPACE) Beats Parse-First
 

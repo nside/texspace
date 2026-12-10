@@ -3,6 +3,11 @@
 > MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 18 GB of static TXG v4 files.
 > Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.
 
+## AI Agent Setup (Zero Auth, Zero API Keys)
+- Agent Setup Instructions (Markdown): https://texspace.dev/setup
+- Official Agent Skill (`SKILL.md`): https://texspace.dev/skill.md (`npx -y skills add nside/texspace --skill texspace -g -y`)
+- Hosted Zero-Auth Streamable HTTP MCP: https://texspace.dev/mcp
+
 ## Quick Install & Serverless Entrypoints
 - `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)
   - `texspace`: `Texspace.open('https://shards.texspace.dev/txg/v4')`, `search()`, `verify()`, `autocomplete()`, `reverse()`, `structured()`, `timezone()`, `lookupLayer()`, `enrich()`, `mountGeoJSON()`, `nearby()`, `batch()`, `TexspaceOffline`

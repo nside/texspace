@@ -1,0 +1,14 @@
+{
+  "name": "texspace",
+  "version": "0.9.1",
+  "description": "Zero-auth MIT-licensed global geocoder, address verifier, reverse geocoder, autocomplete, nearby search, timezone, and GeoIP MCP server (529.8M global rooftops).",
+  "endpoint": "https://texspace.dev/mcp",
+  "transport": "streamable-http",
+  "authentication": {
+    "type": "none"
+  },
+  "setup_url": "https://texspace.dev/setup",
+  "docs_url": "https://texspace.dev/docs/llms.txt",
+  "license": "MIT",
+  "repository": "https://github.com/nside/texspace"
+}

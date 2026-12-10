@@ -1185,6 +1185,7 @@ def write_sitemap() -> None:
         (f"{SITE_ORIGIN}/agents", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/offline", "weekly", "0.95"),
         (f"{SITE_ORIGIN}/demo", "weekly", "0.9"),
+        (f"{SITE_ORIGIN}/setup", "weekly", "0.9"),
         (f"{SITE_ORIGIN}/docs/llms.txt", "weekly", "0.7"),
         (f"{SITE_ORIGIN}/openapi.json", "monthly", "0.6"),
         (f"{SITE_ORIGIN}/llms.txt", "monthly", "0.6"),
@@ -1214,6 +1215,11 @@ def write_docs_llms_txt() -> None:
         "",
         "> MIT-licensed pure-Rust + WebAssembly geocoding engine covering 529.8M global rooftops and 102.8M entities in 18 GB of static TXG v4 files.",
         "> Zero API keys, zero backend servers required, zero customer PII uploaded, permanent data storage permitted.",
+        "",
+        "## AI Agent Setup (Zero Auth, Zero API Keys)",
+        "- Agent Setup Instructions (Markdown): https://texspace.dev/setup",
+        "- Official Agent Skill (`SKILL.md`): https://texspace.dev/skill.md (`npx -y skills add nside/texspace --skill texspace -g -y`)",
+        "- Hosted Zero-Auth Streamable HTTP MCP: https://texspace.dev/mcp",
         "",
         "## Quick Install & Serverless Entrypoints",
         "- `npm install texspace` (Browser, Cloudflare Workers, Node 18+, Deno, Bun — zero dependencies)",
@@ -1609,6 +1615,9 @@ def build_all() -> int:
     )
     write_sitemap()
     write_docs_llms_txt()
+    skill_src = REPO_ROOT / "skills" / "texspace" / "SKILL.md"
+    if skill_src.exists():
+        (SITE_DIR / "skill.md").write_text(skill_src.read_text(encoding="utf-8"), encoding="utf-8")
     return len(search_index)
 
 
