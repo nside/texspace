@@ -447,13 +447,15 @@ pre code, .cmd-bar code {
 .cmd-bar code {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
   color: var(--text);
 }
 .prompt {
   color: var(--accent);
   user-select: none;
+  flex-shrink: 0;
 }
 
 /* Workbench */
@@ -470,6 +472,10 @@ pre code, .cmd-bar code {
   border-bottom: 1px solid var(--line);
   background: var(--bg);
   overflow-x: auto;
+  scrollbar-width: none;
+}
+.wb-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .wb-tab {

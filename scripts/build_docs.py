@@ -33,7 +33,7 @@ GITHUB_BLOB_BASE = "https://github.com/nside/texspace/blob/main"
 GITHUB_TREE_BASE = "https://github.com/nside/texspace/tree/main"
 SITE_ORIGIN = "https://texspace.dev"
 
-CSS_STYLES_VER = "15"
+CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
 JS_DOCS_VER = "7"
