@@ -1,7 +1,8 @@
 #cloud-config
-# Zero-touch Hetzner Cloud provisioning for a full-planet texspace demo node (CPX32 / CPX42 / CAX41)
-# Pulls all 127 shards + 750.7M building rooftops (~34.3 GB zstd) straight from Cloudflare R2,
-# tunes Linux page-cache sysctls for mmap SQLite, and exposes HTTP/HTTPS behind Caddy.
+# Zero-touch Hetzner Cloud provisioning for a full-planet texspace node (CPX32 / CPX42 / CAX41)
+# Serves all 128 static TXG v4 shards (529.8M rooftops, 102.8M entities, 18 GB Deflate)
+# via zero-SQLite mmap (`texspace serve --db /var/lib/texspace/txg/v4`), tunes Linux page-cache
+# sysctls for mmap I/O, and exposes HTTP/HTTPS behind Caddy.
 #
 # Usage:
 #   1. Replace STADIA_API_KEY / DEMO_DOMAIN (optional; leave `:80` for IP/Cloudflare Tunnel)
@@ -26,7 +27,7 @@ write_files:
   - path: /etc/texspace.env
     permissions: "0600"
     content: |
-      TEXSPACE_DB=/var/lib/texspace
+      TEXSPACE_DB=/var/lib/texspace/txg/v4
       TEXSPACE_HOST=127.0.0.1
       TEXSPACE_PORT=4000
       TEXSPACE_MAX_BATCH_SIZE=500
@@ -38,14 +39,14 @@ write_files:
   - path: /etc/systemd/system/texspace.service
     content: |
       [Unit]
-      Description=texspace Planet-Scale Geocoding Server
+      Description=texspace Planet-Scale Geocoding Server (TXG v4 mmap)
       After=network-online.target
       Wants=network-online.target
 
       [Service]
       Type=simple
       EnvironmentFile=/etc/texspace.env
-      ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000
+      ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace/txg/v4 --host 127.0.0.1 --port 4000
       Restart=always
       RestartSec=2
       LimitNOFILE=1048576
@@ -62,8 +63,9 @@ write_files:
 
 runcmd:
   - sysctl --system
-  - mkdir -p /var/lib/texspace
+  - mkdir -p /var/lib/texspace/txg/v4
   - systemctl enable --now caddy
-  # Install pre-built texspace binary (or build from source) and pull planet shards from R2:
-  #   texspace pull planet --with-buildings --jobs 8 --out /var/lib/texspace
+  # Install pre-built texspace binary (or build from source) and mirror static TXG v4 shards from R2:
+  #   texspace pull planet --txg --jobs 8 --out /var/lib/texspace/txg/v4
+  #   (Optional: place geoip.db alongside router.txg or pass --geoip /var/lib/texspace/geoip.db)
   #   systemctl enable --now texspace

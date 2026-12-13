@@ -282,7 +282,7 @@
         <div class="logo">T</div>
         <div>
           <h1>texspace</h1>
-          <div class="sub">Pure-Rust · mmap SQLite · S2 Geometry</div>
+          <div class="sub">Pure-Rust · TXG v4 · S2 Geometry</div>
         </div>
       </a>
       <div class="status-pill" id="meta-pill"><span class="dot"></span><span>connecting...</span></div>
@@ -748,7 +748,11 @@ document.getElementById('q-input').addEventListener('input', e => {
   acTimer = setTimeout(async () => {
     try {
       const c = map.getCenter();
-      const res = await fetch(`/v1/autocomplete?text=${encodeURIComponent(v)}&size=5&focus.point.lat=${c.lat.toFixed(4)}&focus.point.lon=${c.lng.toFixed(4)}&format=compact`).then(r => r.json());
+      const isIata = /^[a-zA-Z]{3}$/.test(v);
+      const endpoint = isIata
+        ? `/v1/search?text=${encodeURIComponent(v)}&size=5&format=compact`
+        : `/v1/autocomplete?text=${encodeURIComponent(v)}&size=5&focus.point.lat=${c.lat.toFixed(4)}&focus.point.lon=${c.lng.toFixed(4)}&format=compact`;
+      const res = await fetch(endpoint).then(r => r.json());
       const items = res.results || [];
       if (!items.length) { list.style.display = 'none'; return; }
       list.innerHTML = items.map(it =>

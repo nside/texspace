@@ -17,7 +17,7 @@
  *   </form>
  */
 
-import { Texspace } from "./index.js";
+import { Texspace } from "./index.js?v=33";
 
 export const DEFAULT_TXG_URL = "https://shards.texspace.dev/txg/v4";
 export const DEFAULT_GEOIP_URL = "https://api.texspace.dev/v1/geoip";

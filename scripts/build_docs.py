@@ -36,7 +36,7 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "7"
+JS_DOCS_VER = "8"
 SEARCH_INDEX_VER = "4"
 
 BANNED_PREAMBLE_JARGON = [
@@ -1068,7 +1068,7 @@ def render_page_html(
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.1</span>
+          <span class="brand-ver mono">v0.9.2</span>
         </a>
       </div>
 
@@ -1470,7 +1470,7 @@ def run_checks() -> List[str]:
                 errors.append(f"[Prototype gate] {uc_file.relative_to(REPO_ROOT)} points to missing {proto_html.relative_to(REPO_ROOT)}")
 
     # 7. Prototype SEO (JSON-LD) & Theme CSS Hygiene Gate across all static landing/prototype pages
-    for proto_name in ["benchmarks.html", "how-it-works.html", "pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
+    for proto_name in ["demo.html", "benchmarks.html", "how-it-works.html", "pricing.html", "checkout.html", "locator.html", "enrich.html", "batch.html", "agents.html", "offline.html"]:
         p_path = SITE_DIR / proto_name
         if not p_path.exists():
             errors.append(f"[Prototype SEO] Missing site/{proto_name}")
@@ -1515,6 +1515,7 @@ def run_checks() -> List[str]:
     ]
     nav_pages = [
         "index.html",
+        "demo.html",
         "benchmarks.html",
         "how-it-works.html",
         "pricing.html",
@@ -1542,10 +1543,12 @@ def run_checks() -> List[str]:
         if found_items != expected_nav:
             errors.append(f"[Top Nav] site/{page_name} nav drift: {found_items} != {expected_nav}")
         m_brand = re.search(r'<span[^>]*class="brand-ver mono"[^>]*>(.*?)</span>', raw_html, flags=re.S)
-        if not m_brand or m_brand.group(1).strip() != "v0.9.1":
+        if not m_brand or m_brand.group(1).strip() != "v0.9.2":
             errors.append(f"[Top Nav] site/{page_name} brand-ver drift: {m_brand.group(1).strip() if m_brand else None}")
         if 'href="/demo" class="btn btn-primary btn-sm"' not in raw_html:
             errors.append(f"[Top Nav] site/{page_name} missing unified Map Demo CTA in header-actions")
+        if page_name == "demo.html":
+            continue
         m_ftr = re.search(r'<div class="footer-links[^"]*"[^>]*>(.*?)</div>', raw_html, flags=re.S)
         found_footer = [
             (href.strip(), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lbl))).strip())

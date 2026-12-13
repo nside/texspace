@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.9.1'} · MIT · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.9.2'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -318,10 +318,13 @@
       ],
       buildUrl: (v) => `/v1/verify?text=${encodeURIComponent(v)}`,
       demoUrl: (v) => `/demo?q=${encodeURIComponent(v)}`,
-      extractCoords: (d) =>
-        typeof d?.coordinates?.lat === 'number'
-          ? { lat: d.coordinates.lat, lon: d.coordinates.lon, zoom: zoomForHit({ match_level: d.precision }, 16.2) }
-          : null,
+      extractCoords: (d) => {
+        const lat = typeof d?.coordinates?.lat === 'number' ? d.coordinates.lat : d?.lat;
+        const lon = typeof d?.coordinates?.lon === 'number' ? d.coordinates.lon : d?.lon;
+        return typeof lat === 'number' && typeof lon === 'number'
+          ? { lat, lon, zoom: zoomForHit({ match_level: d.precision }, 16.2) }
+          : null;
+      },
     },
     wasm: {
       placeholder: 'San Francisco address, landmark, s2:, h3:, or lat,lng (100% offline)...',
@@ -508,8 +511,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=32', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=32', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=33', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=33', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;

@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
@@ -423,7 +423,7 @@ pub async fn run_server(
     cfg: ServerConfig,
 ) -> Result<()> {
     if crate::eval::is_txg_path(&db_path) {
-        return run_txg_server(db_path, overlays, tz_path, host, port, cfg).await;
+        return run_txg_server(db_path, overlays, geoip_path, tz_path, host, port, cfg).await;
     }
     let engine_slot = Arc::new(EngineSlot::open(db_path, overlays, geoip_path, tz_path)?);
     let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
@@ -536,11 +536,89 @@ pub async fn run_server(
 #[derive(Clone)]
 struct TxgServerState {
     engine: Arc<texspace_txg::TxgLocalEngine>,
+    geoip: Option<Arc<Mutex<texspace_index::GeoIpReader>>>,
+    geoip_meta: Option<texspace_index::GeoIpMetadata>,
     shard_count: usize,
     format_version: u8,
     max_batch_size: usize,
     batch_sem: Arc<Semaphore>,
     cache_seconds: u64,
+    ip_focus_default: bool,
+}
+
+impl TxgServerState {
+    fn enrich_geoip_result(&self, mut res: texspace_index::GeoIpResult) -> texspace_index::GeoIpResult {
+        if res.found && !res.is_private && res.city.is_none() {
+            if let (Some(lat), Some(lon)) = (res.lat, res.lon) {
+                if let Ok(rev) = self.engine.reverse(lat, lon, 1) {
+                    if let Some(first) = rev.results.first() {
+                        if res.city.is_none() {
+                            res.city = first.components.locality.clone();
+                        }
+                        if res.region.is_none() {
+                            res.region = first.components.region.clone();
+                        }
+                        if res.postcode.is_none() {
+                            res.postcode = first.components.postcode.clone();
+                        }
+                        res.label = texspace_index::format_geoip_label(
+                            res.city.as_deref(),
+                            res.region.as_deref(),
+                            res.country_name.as_deref(),
+                            res.country_code.as_deref(),
+                        );
+                    }
+                }
+            }
+        }
+        if res.found && !res.is_private && res.timezone.is_none() {
+            if let (Some(lat), Some(lon)) = (res.lat, res.lon) {
+                if let Ok(tz) = self.engine.timezone(lat, lon, None) {
+                    res.timezone = Some(tz.tzid);
+                }
+            }
+        }
+        res
+    }
+
+    fn geoip_lookup(&self, ip: &str) -> Result<texspace_index::GeoIpResult> {
+        let Some(ref reader_mu) = self.geoip else {
+            anyhow::bail!("no GeoIP database loaded");
+        };
+        let res = {
+            let guard = reader_mu.lock().unwrap_or_else(|e| e.into_inner());
+            guard.lookup(ip)?
+        };
+        Ok(self.enrich_geoip_result(res))
+    }
+
+    fn resolve_focus(
+        &self,
+        explicit_point: Option<(f64, f64)>,
+        focus_ip_param: Option<&str>,
+        headers: &HeaderMap,
+        peer: SocketAddr,
+    ) -> ResolvedFocus {
+        let geoip_loaded = self.geoip.is_some();
+        resolve_effective_focus_with_lookup(
+            explicit_point,
+            focus_ip_param,
+            self.ip_focus_default,
+            geoip_loaded,
+            headers,
+            peer,
+            |ip| {
+                let reader_mu = self.geoip.as_ref()?;
+                let guard = reader_mu.lock().unwrap_or_else(|e| e.into_inner());
+                guard.lookup(ip).ok().and_then(|r| r.lat.zip(r.lon))
+            },
+        )
+    }
+}
+
+#[inline]
+fn round2_ms(ms: f64) -> f64 {
+    (ms * 100.0).round() / 100.0
 }
 
 fn txg_hits_to_pelias_geojson(query: &str, hits: &[texspace_txg::TxgHit]) -> Value {
@@ -600,16 +678,37 @@ fn txg_hits_to_pelias_geojson(query: &str, hits: &[texspace_txg::TxgHit]) -> Val
     })
 }
 
-fn format_txg_search_output(resp: &texspace_txg::TxgSearchResponse, fmt: Option<&str>) -> Value {
+fn format_txg_search_output(
+    resp: &texspace_txg::TxgSearchResponse,
+    fmt: Option<&str>,
+    elapsed_ms: f64,
+) -> Value {
     match fmt.unwrap_or("pelias") {
-        "compact" | "raw" => serde_json::to_value(resp).unwrap_or_else(|_| json!({})),
+        "compact" | "raw" => {
+            let mut v = serde_json::to_value(resp).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("ms".to_string(), json!(round2_ms(elapsed_ms)));
+            }
+            v
+        }
         _ => txg_hits_to_pelias_geojson(&resp.query, &resp.results),
     }
 }
 
-fn format_txg_reverse_output(resp: &texspace_txg::TxgReverseResponse, fmt: Option<&str>) -> Value {
+fn format_txg_reverse_output(
+    resp: &texspace_txg::TxgReverseResponse,
+    fmt: Option<&str>,
+    elapsed_ms: f64,
+) -> Value {
     match fmt.unwrap_or("pelias") {
-        "compact" | "raw" => serde_json::to_value(resp).unwrap_or_else(|_| json!({})),
+        "compact" | "raw" => {
+            let mut v = serde_json::to_value(resp).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("ms".to_string(), json!(round2_ms(elapsed_ms)));
+                obj.insert("point".to_string(), json!({ "lat": resp.lat, "lon": resp.lon }));
+            }
+            v
+        }
         _ => {
             let features: Vec<Value> = resp
                 .results
@@ -652,9 +751,19 @@ fn format_txg_reverse_output(resp: &texspace_txg::TxgReverseResponse, fmt: Optio
     }
 }
 
-fn format_txg_nearby_output(resp: &texspace_txg::TxgNearbyResponse, fmt: Option<&str>) -> Value {
+fn format_txg_nearby_output(
+    resp: &texspace_txg::TxgNearbyResponse,
+    fmt: Option<&str>,
+    elapsed_ms: f64,
+) -> Value {
     match fmt.unwrap_or("pelias") {
-        "compact" | "raw" => serde_json::to_value(resp).unwrap_or_else(|_| json!({})),
+        "compact" | "raw" => {
+            let mut v = serde_json::to_value(resp).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("ms".to_string(), json!(round2_ms(elapsed_ms)));
+            }
+            v
+        }
         _ => {
             let features: Vec<Value> = resp
                 .results
@@ -703,6 +812,8 @@ async fn txg_cors_and_cache_layer(
 ) -> Response {
     let is_get = req.method() == Method::GET;
     let is_health = req.uri().path() == "/health";
+    let is_caller_geoip =
+        req.uri().path() == "/v1/geoip" && req.uri().query().is_none_or(|q| !q.contains("ip="));
     let is_live_tz =
         req.uri().path() == "/v1/timezone" && req.uri().query().is_none_or(|q| !q.contains("timestamp="));
     let mut resp = if req.method() == Method::OPTIONS {
@@ -721,7 +832,11 @@ async fn txg_cors_and_cache_layer(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
-    if is_live_tz {
+    h.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("X-Texspace-Focus"),
+    );
+    if is_caller_geoip || is_live_tz {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if is_get && !is_health && state.cache_seconds > 0 && is_ok {
         if let Ok(val) = HeaderValue::from_str(&format!(
@@ -736,10 +851,11 @@ async fn txg_cors_and_cache_layer(
 
 async fn txg_llms_txt(State(st): State<TxgServerState>) -> impl IntoResponse {
     let body = format!(
-        "# texspace ({} | mode: txg_mmap v{} | shards: {})\n\nEndpoints:\n- GET /health\n- GET /v1/meta\n- GET /openapi.json\n- GET /v1/search?text=<query>&format=compact\n- GET|POST /v1/search/structured\n- GET|POST /v1/verify?text=<address>\n- GET /v1/autocomplete?text=<prefix>\n- GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact\n- GET|POST /v1/nearby?q=<query>\n- POST /v1/batch\n- GET|POST /v1/timezone\n",
+        "# texspace ({} | mode: txg_mmap v{} | shards: {} | ip_focus_default: {})\n\nEndpoints:\n- GET /health\n- GET /v1/meta\n- GET /openapi.json\n- GET /v1/search?text=<query>&format=compact\n- GET|POST /v1/search/structured\n- GET|POST /v1/verify?text=<address>\n- GET /v1/autocomplete?text=<prefix>\n- GET /v1/reverse?point.lat=<lat>&point.lon=<lon>&format=compact\n- GET|POST /v1/nearby?q=<query>\n- POST /v1/batch\n- GET /v1/geoip?ip=<ipv4|ipv6>\n- POST /v1/geoip/batch\n- GET /v1/timezone?lat=<lat>&lon=<lon>\n- POST /v1/timezone/batch\n",
         env!("CARGO_PKG_VERSION"),
         st.format_version,
         st.shard_count,
+        st.ip_focus_default,
     );
     (
         [(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))],
@@ -765,6 +881,8 @@ fn build_txg_router(state: TxgServerState) -> Router {
         .route("/v1/reverse", get(txg_v1_reverse))
         .route("/v1/nearby", get(txg_v1_nearby_get).post(txg_v1_nearby_post))
         .route("/v1/batch", post(txg_v1_batch))
+        .route("/v1/geoip", get(txg_v1_geoip))
+        .route("/v1/geoip/batch", post(txg_v1_geoip_batch))
         .route("/v1/timezone", get(txg_v1_timezone))
         .route("/v1/timezone/batch", post(txg_v1_timezone_batch))
         .layer(middleware::from_fn_with_state(state.clone(), txg_cors_and_cache_layer))
@@ -774,6 +892,7 @@ fn build_txg_router(state: TxgServerState) -> Router {
 async fn run_txg_server(
     txg_path: PathBuf,
     overlays: Vec<PathBuf>,
+    geoip_path: Option<PathBuf>,
     tz_path: Option<PathBuf>,
     host: &str,
     port: u16,
@@ -788,17 +907,46 @@ async fn run_txg_server(
         .with_overlays(ov_strs)
         .with_tz_path(tz_str);
     let (shard_count, format_version) = engine.warm_router()?;
+
+    let resolved_geoip_path = match geoip_path {
+        Some(p) => Some(p),
+        None => {
+            let candidate = if txg_path.is_dir() {
+                txg_path.join("geoip.db")
+            } else {
+                txg_path
+                    .parent()
+                    .map(|p| p.join("geoip.db"))
+                    .unwrap_or_else(|| PathBuf::from("geoip.db"))
+            };
+            candidate.exists().then_some(candidate)
+        }
+    };
+    let (geoip, geoip_meta) = match resolved_geoip_path {
+        Some(gp) => {
+            let reader = texspace_index::GeoIpReader::open(&gp)?;
+            let meta = reader.metadata();
+            (Some(Arc::new(Mutex::new(reader))), Some(meta))
+        }
+        None => (None, None),
+    };
+
     let max_batch_size = cfg.max_batch_size.clamp(1, 100_000);
     let max_concurrent_batches = cfg.max_concurrent_batches.clamp(1, 64);
     let state = TxgServerState {
         engine: Arc::new(engine),
+        geoip,
+        geoip_meta,
         shard_count,
         format_version,
         max_batch_size,
         batch_sem: Arc::new(Semaphore::new(max_concurrent_batches)),
         cache_seconds: cfg.cache_seconds,
+        ip_focus_default: cfg.ip_focus_default,
     };
 
+    let geoip_loaded = state.geoip.is_some();
+    let tz_loaded = state.engine.has_timezone();
     let app = build_txg_router(state);
 
     let addr = format!("{host}:{port}");
@@ -808,9 +956,16 @@ async fn run_txg_server(
         txg = %txg_path.display(),
         shards = shard_count,
         txg_version = format_version,
-        "listening in zero-SQLite mmap TXG mode (/, /health, /v1/meta, /openapi.json, /llms.txt, /v1/search, /v1/search/structured, /v1/verify, /v1/autocomplete, /v1/reverse, /v1/nearby, /v1/batch, /v1/timezone)"
+        geoip_loaded,
+        tz_loaded,
+        ip_focus_default = cfg.ip_focus_default,
+        "listening in zero-SQLite mmap TXG mode (/, /health, /v1/meta, /openapi.json, /llms.txt, /v1/search, /v1/search/structured, /v1/verify, /v1/autocomplete, /v1/reverse, /v1/nearby, /v1/batch, /v1/geoip, /v1/geoip/batch, /v1/timezone, /v1/timezone/batch)"
     );
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -823,9 +978,28 @@ async fn txg_health(State(st): State<TxgServerState>) -> Json<Value> {
         "backend": "txg_mmap",
         "txg_version": st.format_version,
         "shards": st.shard_count,
+        "geoip_loaded": st.geoip.is_some(),
+        "ip_focus_default": st.ip_focus_default,
+        "ip_focus_active": st.ip_focus_default && st.geoip.is_some(),
         "timezone_loaded": st.engine.has_timezone(),
         "cached_blocks": st.engine.shared_cache().cached_blocks(),
         "max_batch_size": st.max_batch_size,
+        "endpoints": [
+            "/v1/search",
+            "/v1/search/structured",
+            "/v1/verify",
+            "/v1/autocomplete",
+            "/v1/reverse",
+            "/v1/nearby",
+            "/v1/batch",
+            "/v1/geoip",
+            "/v1/geoip/batch",
+            "/v1/timezone",
+            "/v1/timezone/batch",
+            "/v1/meta",
+            "/openapi.json",
+            "/llms.txt"
+        ],
     }))
 }
 
@@ -836,15 +1010,23 @@ async fn txg_v1_meta(State(st): State<TxgServerState>) -> Json<Value> {
         "mode": "txg_mmap",
         "txg_version": st.format_version,
         "shards_count": st.shard_count,
+        "geoip_loaded": st.geoip.is_some(),
+        "geoip": st.geoip_meta,
+        "ip_focus_default": st.ip_focus_default,
+        "ip_focus_active": st.ip_focus_default && st.geoip.is_some(),
         "timezone_loaded": st.engine.has_timezone(),
         "cached_blocks": st.engine.shared_cache().cached_blocks(),
+        "max_batch_size": st.max_batch_size,
+        "formats": ["pelias", "compact", "raw"],
     }))
 }
 
 async fn txg_v1_search(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(p): Query<SearchParams>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if p.text.trim().is_empty() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -853,40 +1035,53 @@ async fn txg_v1_search(
             "Pass ?text=4865+Mission+St+San+Francisco+CA",
         ));
     }
-    let engine = st.engine.clone();
-    let opts = texspace_txg::TxgQueryOptions {
-        limit: p.size.clamp(1, 50),
-        focus_lat: p.focus_lat,
-        focus_lon: p.focus_lon,
-    };
+    let explicit_focus = p.focus_lat.zip(p.focus_lon);
+    let focus_ip = p.focus_ip;
+    let limit = p.size.clamp(1, 50);
     let text = p.text;
     let fmt = p.format;
-    let resp = tokio::task::spawn_blocking(move || engine.search(&text, &opts))
-        .await
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "SEARCH_ERROR", e.to_string(), ""))?;
-    Ok(Json(format_txg_search_output(&resp, fmt.as_deref())))
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let resolved = st.resolve_focus(explicit_focus, focus_ip.as_deref(), &headers, peer);
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: resolved.point.map(|(la, _)| la),
+            focus_lon: resolved.point.map(|(_, lo)| lo),
+        };
+        let resp = st.engine.search(&text, &opts)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok((format_txg_search_output(&resp, fmt.as_deref(), elapsed_ms), resolved))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "SEARCH_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn txg_v1_structured_get(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(p): Query<StructuredParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_structured(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_structured(st, peer, headers, p).await
 }
 
 async fn txg_v1_structured_post(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(p): Json<StructuredParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_structured(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_structured(st, peer, headers, p).await
 }
 
 async fn txg_execute_structured(
     st: TxgServerState,
+    peer: SocketAddr,
+    headers: HeaderMap,
     p: StructuredParams,
-) -> Result<Json<Value>, ApiError> {
-    let engine = st.engine.clone();
+) -> Result<Response, ApiError> {
     let sq = texspace_txg::TxgStructuredQuery {
         housenumber: p.housenumber,
         street: p.street.or(p.address),
@@ -898,114 +1093,254 @@ async fn txg_execute_structured(
         postcode: p.postalcode,
         country: p.country,
     };
-    let opts = texspace_txg::TxgQueryOptions {
-        limit: p.size.clamp(1, 50),
-        focus_lat: p.focus_lat,
-        focus_lon: p.focus_lon,
-    };
+    let explicit_focus = p.focus_lat.zip(p.focus_lon);
+    let focus_ip = p.focus_ip;
+    let limit = p.size.clamp(1, 50);
     let fmt = p.format;
-    let resp = tokio::task::spawn_blocking(move || engine.structured(&sq, &opts))
-        .await
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "STRUCTURED_ERROR", e.to_string(), ""))?;
-    let val = match fmt.as_deref().unwrap_or("pelias") {
-        "compact" | "raw" => serde_json::to_value(&resp).unwrap_or_else(|_| json!({})),
-        _ => {
-            let hits: Vec<texspace_txg::TxgHit> =
-                resp.results.iter().map(|s| s.hit.clone()).collect();
-            txg_hits_to_pelias_geojson(&resp.composed_query, &hits)
-        }
-    };
-    Ok(Json(val))
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let resolved = st.resolve_focus(explicit_focus, focus_ip.as_deref(), &headers, peer);
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: resolved.point.map(|(la, _)| la),
+            focus_lon: resolved.point.map(|(_, lo)| lo),
+        };
+        let resp = st.engine.structured(&sq, &opts)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let val = match fmt.as_deref().unwrap_or("pelias") {
+            "compact" | "raw" => {
+                let mut v = serde_json::to_value(&resp).unwrap_or_else(|_| json!({}));
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("ms".to_string(), json!(round2_ms(elapsed_ms)));
+                }
+                v
+            }
+            _ => {
+                let hits: Vec<texspace_txg::TxgHit> =
+                    resp.results.iter().map(|s| s.hit.clone()).collect();
+                txg_hits_to_pelias_geojson(&resp.composed_query, &hits)
+            }
+        };
+        Ok((val, resolved))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "STRUCTURED_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn txg_v1_verify_get(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(p): Query<VerifyParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_verify(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_verify(st, peer, headers, p).await
 }
 
 async fn txg_v1_verify_post(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(p): Json<VerifyParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_verify(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_verify(st, peer, headers, p).await
 }
 
 async fn txg_execute_verify(
     st: TxgServerState,
+    peer: SocketAddr,
+    headers: HeaderMap,
     p: VerifyParams,
-) -> Result<Json<Value>, ApiError> {
-    let engine = st.engine.clone();
-    let text = p.text.or(p.address).unwrap_or_default();
-    let opts = texspace_txg::TxgQueryOptions {
-        limit: 5,
-        focus_lat: p.focus_lat,
-        focus_lon: p.focus_lon,
+) -> Result<Response, ApiError> {
+    let text = p
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(a) = p.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                parts.push(a.to_string());
+            } else {
+                let mut line1 = String::new();
+                if let Some(hn) = p.housenumber.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    line1.push_str(hn);
+                }
+                if let Some(st_name) = p.street.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if !line1.is_empty() {
+                        line1.push(' ');
+                    }
+                    line1.push_str(st_name);
+                }
+                if let Some(u) = p.unit.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if !line1.is_empty() {
+                        line1.push(' ');
+                    }
+                    line1.push_str(u);
+                }
+                if !line1.is_empty() {
+                    parts.push(line1);
+                }
+            }
+            for f in [
+                p.neighbourhood.as_deref(),
+                p.locality.as_deref(),
+                p.county.as_deref(),
+                p.region.as_deref(),
+                p.postalcode.as_deref(),
+                p.country.as_deref(),
+                p.apn.as_deref(),
+            ] {
+                if let Some(v) = f.map(str::trim).filter(|s| !s.is_empty()) {
+                    parts.push(v.to_string());
+                }
+            }
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(", "))
+            }
+        });
+    let Some(text) = text else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_verify_request",
+            "pass 'text' or at least one structured address field (street, housenumber, locality, postalcode, apn)",
+            "Example: GET /v1/verify?text=1735+Market+St+Floor+52+Philadelphia+PA+19103",
+        ));
     };
-    let resp = tokio::task::spawn_blocking(move || engine.verify(&text, &opts))
-        .await
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "VERIFY_ERROR", e.to_string(), ""))?;
-    Ok(Json(serde_json::to_value(resp).unwrap_or_else(|_| json!({}))))
+    let explicit_focus = p.focus_lat.zip(p.focus_lon);
+    let focus_ip = p.focus_ip;
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let resolved = st.resolve_focus(explicit_focus, focus_ip.as_deref(), &headers, peer);
+        let opts = texspace_txg::TxgQueryOptions {
+            limit: 5,
+            focus_lat: resolved.point.map(|(la, _)| la),
+            focus_lon: resolved.point.map(|(_, lo)| lo),
+        };
+        let resp = st.engine.verify(&text, &opts)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let mut val = serde_json::to_value(&resp).unwrap_or_else(|_| json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("ms".to_string(), json!(round2_ms(elapsed_ms)));
+            if let (Some(lat), Some(lon)) = (resp.lat, resp.lon) {
+                obj.insert("coordinates".to_string(), json!({ "lat": lat, "lon": lon }));
+            }
+        }
+        Ok((val, resolved))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "VERIFY_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn txg_v1_autocomplete(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(p): Query<SearchParams>,
-) -> Result<Json<Value>, ApiError> {
-    let engine = st.engine.clone();
-    let opts = texspace_txg::TxgQueryOptions {
-        limit: p.size.clamp(1, 25),
-        focus_lat: p.focus_lat,
-        focus_lon: p.focus_lon,
-    };
+) -> Result<Response, ApiError> {
+    if p.text.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_query",
+            "query parameter 'text' must not be empty",
+            "Pass ?text=4865+Miss",
+        ));
+    }
+    let explicit_focus = p.focus_lat.zip(p.focus_lon);
+    let focus_ip = p.focus_ip;
+    let limit = p.size.clamp(1, 25);
     let text = p.text;
     let fmt = p.format;
-    let resp = tokio::task::spawn_blocking(move || engine.autocomplete(&text, &opts))
-        .await
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "AUTOCOMPLETE_ERROR", e.to_string(), ""))?;
-    Ok(Json(format_txg_search_output(&resp, fmt.as_deref())))
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let resolved = st.resolve_focus(explicit_focus, focus_ip.as_deref(), &headers, peer);
+        let opts = texspace_txg::TxgQueryOptions {
+            limit,
+            focus_lat: resolved.point.map(|(la, _)| la),
+            focus_lon: resolved.point.map(|(_, lo)| lo),
+        };
+        let resp = st.engine.autocomplete(&text, &opts)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok((format_txg_search_output(&resp, fmt.as_deref(), elapsed_ms), resolved))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "AUTOCOMPLETE_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(body, resolved_focus))
 }
 
 async fn txg_v1_reverse(
     State(st): State<TxgServerState>,
     Query(p): Query<ReverseParams>,
 ) -> Result<Json<Value>, ApiError> {
+    if !(-90.0..=90.0).contains(&p.lat) || !(-180.0..=180.0).contains(&p.lon) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_coordinates",
+            format!("coordinates ({}, {}) out of WGS84 bounds", p.lat, p.lon),
+            "Provide point.lat in [-90, 90] and point.lon in [-180, 180]",
+        ));
+    }
     let engine = st.engine.clone();
     let limit = p.size.clamp(1, 25);
     let fmt = p.format;
-    let resp = tokio::task::spawn_blocking(move || engine.reverse(p.lat, p.lon, limit))
-        .await
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "REVERSE_ERROR", e.to_string(), ""))?;
-    Ok(Json(format_txg_reverse_output(&resp, fmt.as_deref())))
+    let (resp, elapsed_ms) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let t0 = Instant::now();
+        let r = engine.reverse(p.lat, p.lon, limit)?;
+        Ok((r, t0.elapsed().as_secs_f64() * 1000.0))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "REVERSE_ERROR", e.to_string(), ""))?;
+    Ok(Json(format_txg_reverse_output(&resp, fmt.as_deref(), elapsed_ms)))
 }
 
 async fn txg_v1_nearby_get(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(p): Query<NearbyParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_nearby(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_nearby(st, peer, headers, p).await
 }
 
 async fn txg_v1_nearby_post(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(p): Json<NearbyParams>,
-) -> Result<Json<Value>, ApiError> {
-    txg_execute_nearby(st, p).await
+) -> Result<Response, ApiError> {
+    txg_execute_nearby(st, peer, headers, p).await
 }
 
 async fn txg_execute_nearby(
     st: TxgServerState,
+    peer: SocketAddr,
+    headers: HeaderMap,
     p: NearbyParams,
-) -> Result<Json<Value>, ApiError> {
-    let engine = st.engine.clone();
+) -> Result<Response, ApiError> {
+    let query = p.q.or(p.anchor);
+    if query.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_none()
+        && p.lat.zip(p.lon).is_none()
+    {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "missing_anchor",
+            "nearby search requires either 'q', 'anchor', or 'point.lat'+'point.lon'",
+            "Pass ?q=hospitals+within+2km+of+SFO or ?what=coffee&point.lat=37.77&point.lon=-122.42",
+        ));
+    }
+    let explicit_focus = p.focus_lat.zip(p.focus_lon);
+    let focus_ip = p.focus_ip;
     let fmt = p.format;
-    let req = texspace_txg::TxgNearbyRequest {
-        query: p.q.or(p.anchor),
+    let mut req = texspace_txg::TxgNearbyRequest {
+        query,
         category: p.what,
         lat: p.lat,
         lon: p.lon,
@@ -1017,11 +1352,137 @@ async fn txg_execute_nearby(
         focus_lon: p.focus_lon,
         direction: p.direction,
     };
-    let resp = tokio::task::spawn_blocking(move || engine.nearby(&req))
+    let (body, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let resolved = if req.lat.is_some() && req.lon.is_some() {
+            ResolvedFocus {
+                point: explicit_focus,
+                source: if explicit_focus.is_some() {
+                    FocusSource::ExplicitPoint
+                } else {
+                    FocusSource::None
+                },
+            }
+        } else {
+            st.resolve_focus(explicit_focus, focus_ip.as_deref(), &headers, peer)
+        };
+        req.focus_lat = resolved.point.map(|(la, _)| la);
+        req.focus_lon = resolved.point.map(|(_, lo)| lo);
+        let resp = st.engine.nearby(&req)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok((format_txg_nearby_output(&resp, fmt.as_deref(), elapsed_ms), resolved))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "NEARBY_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(body, resolved_focus))
+}
+
+async fn txg_v1_geoip(
+    State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(params): Query<GeoIpParams>,
+) -> Result<Json<Value>, ApiError> {
+    if st.geoip.is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "geoip_not_loaded",
+            "no offline GeoIP database is attached to this server",
+            "Build geoip.db via `python3 scripts/build_geoip.py` or start `texspace serve --geoip <path>`",
+        ));
+    }
+    let ip = params
+        .ip
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| extract_client_ip(&headers, peer));
+    let res = tokio::task::spawn_blocking(move || st.geoip_lookup(&ip))
         .await
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "NEARBY_ERROR", e.to_string(), ""))?;
-    Ok(Json(format_txg_nearby_output(&resp, fmt.as_deref())))
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_ip",
+                e.to_string(),
+                "Pass a valid IPv4 or IPv6 address via ?ip=8.8.8.8",
+            )
+        })?;
+    Ok(Json(serde_json::to_value(res).unwrap_or_else(|_| json!({}))))
+}
+
+async fn txg_v1_geoip_batch(
+    State(st): State<TxgServerState>,
+    Json(req): Json<GeoIpBatchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if st.geoip.is_none() {
+        return Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "geoip_not_loaded",
+            "no offline GeoIP database is attached to this server",
+            "Build geoip.db via `python3 scripts/build_geoip.py` or start `texspace serve --geoip <path>`",
+        ));
+    }
+    if req.ips.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'ips' array must not be empty",
+            "Send {\"ips\": [\"8.8.8.8\", \"1.1.1.1\"]}",
+        ));
+    }
+    if req.ips.len() > st.max_batch_size {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "batch_too_large",
+            format!(
+                "batch contains {} IPs (max {} per HTTP request)",
+                req.ips.len(),
+                st.max_batch_size
+            ),
+            "Split into smaller chunks",
+        ));
+    }
+    let ips = req.ips;
+    let body = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        let t0 = Instant::now();
+        let raw_outcomes: Vec<Result<texspace_index::GeoIpResult, String>> = {
+            let reader_mu = st
+                .geoip
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("no GeoIP database loaded"))?;
+            let guard = reader_mu.lock().unwrap_or_else(|e| e.into_inner());
+            ips.iter()
+                .map(|ip| guard.lookup(ip).map_err(|e| e.to_string()))
+                .collect()
+        };
+        let results: Vec<Value> = ips
+            .par_iter()
+            .zip(raw_outcomes.into_par_iter())
+            .map(|(ip, out)| match out {
+                Ok(r) => serde_json::to_value(st.enrich_geoip_result(r)).unwrap_or_else(|_| json!({})),
+                Err(e) => json!({ "ip": ip, "error": e }),
+            })
+            .collect();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let qps = if elapsed_ms > 0.0 {
+            (results.len() as f64) / (elapsed_ms / 1000.0)
+        } else {
+            0.0
+        };
+        Ok(json!({
+            "count": results.len(),
+            "total_ms": round2_ms(elapsed_ms),
+            "qps": qps.round(),
+            "results": results,
+        }))
+    })
+    .await
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "geoip_batch_failed", e.to_string(), "Check IP payload"))?;
+    Ok(Json(body))
 }
 
 async fn txg_v1_timezone(
@@ -1057,6 +1518,14 @@ async fn txg_v1_timezone(
             ));
         }
     };
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_coordinates",
+            format!("coordinates ({lat}, {lon}) out of WGS84 bounds"),
+            "Provide lat in [-90, 90] and lon in [-180, 180]",
+        ));
+    }
     let engine = st.engine.clone();
     let ts = p.timestamp;
     let resp = tokio::task::spawn_blocking(move || engine.timezone(lat, lon, ts))
@@ -1070,6 +1539,14 @@ async fn txg_v1_timezone_batch(
     State(st): State<TxgServerState>,
     Json(body): Json<TimezoneBatchRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.points.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'points' array must not be empty",
+            "Send {\"points\": [{\"lat\": 37.7749, \"lon\": -122.4194}]}",
+        ));
+    }
     if body.points.len() > st.max_batch_size {
         return Err(err_json(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -1081,8 +1558,9 @@ async fn txg_v1_timezone_batch(
     let engine = st.engine.clone();
     let default_ts = body.timestamp;
     let points = body.points;
-    let out = tokio::task::spawn_blocking(move || {
-        points
+    let (out, elapsed_ms) = tokio::task::spawn_blocking(move || {
+        let t0 = Instant::now();
+        let results = points
             .par_iter()
             .map(|pt| match engine.timezone(pt.lat, pt.lon, pt.timestamp.or(default_ts)) {
                 Ok(tz) => {
@@ -1096,17 +1574,38 @@ async fn txg_v1_timezone_batch(
                 }
                 Err(e) => json!({ "id": pt.id, "lat": pt.lat, "lon": pt.lon, "error": e.to_string() }),
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        (results, t0.elapsed().as_secs_f64() * 1000.0)
     })
     .await
     .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?;
-    Ok(Json(json!({ "count": out.len(), "results": out })))
+    let qps = if elapsed_ms > 0.0 {
+        (out.len() as f64) / (elapsed_ms / 1000.0)
+    } else {
+        0.0
+    };
+    Ok(Json(json!({
+        "count": out.len(),
+        "total_ms": round2_ms(elapsed_ms),
+        "qps": qps.round(),
+        "results": out,
+    })))
 }
 
 async fn txg_v1_batch(
     State(st): State<TxgServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<BatchRequest>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
+    if body.queries.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "empty_batch",
+            "batch 'queries' array must not be empty",
+            "Send {\"queries\": [\"4865 Mission St, SF\", \"Pearl Harbor, HI\"], \"format\": \"compact\"}",
+        ));
+    }
     if body.queries.len() > st.max_batch_size {
         return Err(err_json(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -1117,21 +1616,31 @@ async fn txg_v1_batch(
     }
     let _permit = st
         .batch_sem
-        .try_acquire()
+        .clone()
+        .try_acquire_owned()
         .map_err(|_| err_json(StatusCode::TOO_MANY_REQUESTS, "BATCH_BUSY", "too many concurrent batches", "retry shortly"))?;
-    let engine = st.engine.clone();
     let limit = body.limit.clamp(1, 25);
     let items = body.queries;
     let fmt = body.format;
-    let out = tokio::task::spawn_blocking(move || {
-        let opts = texspace_txg::TxgQueryOptions {
-            limit,
-            ..Default::default()
+    let focus_ip = body.focus_ip;
+    let (out, resolved_focus) = tokio::task::spawn_blocking(move || -> anyhow::Result<(Value, ResolvedFocus)> {
+        let t0 = Instant::now();
+        let any_unfocused = items.iter().any(|item| match item {
+            BatchItemInput::Text(_) => true,
+            BatchItemInput::Object { focus_lat, focus_lon, .. } => focus_lat.is_none() || focus_lon.is_none(),
+        });
+        let batch_focus = if any_unfocused {
+            st.resolve_focus(None, focus_ip.as_deref(), &headers, peer)
+        } else {
+            ResolvedFocus {
+                point: None,
+                source: FocusSource::ExplicitPoint,
+            }
         };
-        items
+        let results: Vec<Value> = items
             .par_iter()
             .map_init(
-                || engine.make_cache(),
+                || st.engine.make_cache(),
                 |cache, item| {
                     let (id, q, fla, flo) = match item {
                         BatchItemInput::Text(s) => (None, s.as_str(), None, None),
@@ -1142,12 +1651,13 @@ async fn txg_v1_batch(
                             focus_lon,
                         } => (id.as_deref(), query.as_str(), *focus_lat, *focus_lon),
                     };
+                    let eff_focus = fla.zip(flo).or(batch_focus.point);
                     let item_opts = texspace_txg::TxgQueryOptions {
-                        limit: opts.limit,
-                        focus_lat: fla,
-                        focus_lon: flo,
+                        limit,
+                        focus_lat: eff_focus.map(|(la, _)| la),
+                        focus_lon: eff_focus.map(|(_, lo)| lo),
                     };
-                    let res = engine.search_with_cache(cache, q, &item_opts).ok();
+                    let res = st.engine.search_with_cache(cache, q, &item_opts).ok();
                     if fmt.as_deref() == Some("pelias") {
                         json!({
                             "id": id,
@@ -1163,11 +1673,27 @@ async fn txg_v1_batch(
                     }
                 },
             )
-            .collect::<Vec<_>>()
+            .collect();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let qps = if elapsed_ms > 0.0 {
+            (results.len() as f64) / (elapsed_ms / 1000.0)
+        } else {
+            0.0
+        };
+        Ok((
+            json!({
+                "count": results.len(),
+                "total_ms": round2_ms(elapsed_ms),
+                "qps": qps.round(),
+                "results": results,
+            }),
+            batch_focus,
+        ))
     })
     .await
-    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?;
-    Ok(Json(json!({ "count": out.len(), "results": out })))
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "JOIN_ERROR", e.to_string(), ""))?
+    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "BATCH_ERROR", e.to_string(), ""))?;
+    Ok(json_with_focus_headers(out, resolved_focus))
 }
 
 async fn demo_ui() -> Html<String> {
@@ -2805,31 +3331,60 @@ mod tests {
 
         let engine = texspace_txg::TxgLocalEngine::open(&shard).unwrap();
         let (shard_count, format_version) = engine.warm_router().unwrap();
+        let geoip_db = dir.join("geoip.db");
+        texspace_index::GeoIpBuilder::build_from_records(
+            &geoip_db,
+            &[texspace_index::GeoIpBlockInput {
+                start_ip: IpAddr::V4(Ipv4Addr::new(8, 8, 8, 0)),
+                end_ip: IpAddr::V4(Ipv4Addr::new(8, 8, 8, 255)),
+                country_code: "US".into(),
+                region: "California".into(),
+                city: "Mountain View".into(),
+                postcode: "94043".into(),
+                lat: 37.3861,
+                lon: -122.0839,
+                accuracy_km: 10,
+                timezone: "America/Los_Angeles".into(),
+            }],
+            &[],
+            "test",
+        )
+        .unwrap();
+        let geoip_reader = texspace_index::GeoIpReader::open(&geoip_db).unwrap();
+        let geoip_meta = geoip_reader.metadata();
         let st = TxgServerState {
             engine: Arc::new(engine),
+            geoip: Some(Arc::new(Mutex::new(geoip_reader))),
+            geoip_meta: Some(geoip_meta),
             shard_count,
             format_version,
             max_batch_size: 100,
             batch_sem: Arc::new(Semaphore::new(4)),
             cache_seconds: 300,
+            ip_focus_default: true,
         };
         let _router = build_txg_router(st.clone());
+        let peer = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 12345);
 
         let Json(health) = txg_health(State(st.clone())).await;
         assert_eq!(health["status"], "ok");
         assert_eq!(health["backend"], "txg_mmap");
         assert_eq!(health["txg_version"], 4);
+        assert_eq!(health["geoip_loaded"], true);
+        assert_eq!(health["ip_focus_active"], true);
         assert!(health["version"].as_str().is_some_and(|v| !v.is_empty()));
 
         // Default /v1/search must return Pelias GeoJSON FeatureCollection
-        let Json(pelias) = txg_v1_search(
+        let resp = txg_v1_search(
             State(st.clone()),
+            ConnectInfo(peer),
+            HeaderMap::new(),
             Query(SearchParams {
                 text: "Golden Gate Bridge".into(),
                 size: 3,
                 focus_lat: None,
                 focus_lon: None,
-                focus_ip: None,
+                focus_ip: Some("off".into()),
                 min_lat: None,
                 min_lon: None,
                 max_lat: None,
@@ -2841,18 +3396,23 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(resp.headers().get("x-texspace-focus").unwrap(), "none");
+        let pelias_bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let pelias: Value = serde_json::from_slice(&pelias_bytes).unwrap();
         assert_eq!(pelias["type"], "FeatureCollection");
         assert_eq!(pelias["features"][0]["properties"]["label"], "Golden Gate Bridge");
 
-        // ?format=compact returns compact TXG response
-        let Json(compact) = txg_v1_search(
+        // ?format=compact returns compact TXG response with latency ms
+        let resp_c = txg_v1_search(
             State(st.clone()),
+            ConnectInfo(peer),
+            HeaderMap::new(),
             Query(SearchParams {
                 text: "Golden Gate Bridge".into(),
                 size: 3,
                 focus_lat: None,
                 focus_lon: None,
-                focus_ip: None,
+                focus_ip: Some("8.8.8.8".into()),
                 min_lat: None,
                 min_lon: None,
                 max_lat: None,
@@ -2864,7 +3424,70 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(resp_c.headers().get("x-texspace-focus").unwrap(), "ip");
+        let compact_bytes = axum::body::to_bytes(resp_c.into_body(), usize::MAX).await.unwrap();
+        let compact: Value = serde_json::from_slice(&compact_bytes).unwrap();
         assert_eq!(compact["results"][0]["label"], "Golden Gate Bridge");
+        assert!(compact["ms"].is_number());
+
+        // /v1/verify returns coordinates object alongside lat/lon and ms
+        let resp_v = txg_v1_verify_get(
+            State(st.clone()),
+            ConnectInfo(peer),
+            HeaderMap::new(),
+            Query(VerifyParams {
+                text: Some("Golden Gate Bridge".into()),
+                address: None,
+                housenumber: None,
+                street: None,
+                unit: None,
+                neighbourhood: None,
+                locality: None,
+                county: None,
+                region: None,
+                postalcode: None,
+                country: None,
+                apn: None,
+                focus_lat: None,
+                focus_lon: None,
+                focus_ip: Some("off".into()),
+                profile: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let verify_bytes = axum::body::to_bytes(resp_v.into_body(), usize::MAX).await.unwrap();
+        let verify_val: Value = serde_json::from_slice(&verify_bytes).unwrap();
+        assert!(verify_val["coordinates"]["lat"].is_number());
+        assert!(verify_val["ms"].is_number());
+
+        // /v1/geoip returns Mountain View for 8.8.8.8
+        let Json(geo) = txg_v1_geoip(
+            State(st.clone()),
+            ConnectInfo(peer),
+            HeaderMap::new(),
+            Query(GeoIpParams {
+                ip: Some("8.8.8.8".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(geo["found"], true);
+        assert_eq!(geo["city"], "Mountain View");
+        assert_eq!(geo["timezone"], "America/Los_Angeles");
+
+        // /v1/geoip/batch returns batch with total_ms + qps
+        let Json(geo_batch) = txg_v1_geoip_batch(
+            State(st.clone()),
+            Json(GeoIpBatchRequest {
+                ips: vec!["8.8.8.8".into()],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(geo_batch["count"], 1);
+        assert_eq!(geo_batch["results"][0]["city"], "Mountain View");
+        assert!(geo_batch["total_ms"].is_number());
 
         // /v1/reverse returns Pelias GeoJSON FeatureCollection by default
         let Json(rev) = txg_v1_reverse(

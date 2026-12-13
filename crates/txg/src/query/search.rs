@@ -77,6 +77,7 @@ pub(super) struct ShardScoreCtx<'a> {
     pub cross_shard_admin_norms: &'a HashSet<&'a str>,
     pub cross_shard_macro_admin_norms: &'a HashSet<&'a str>,
     pub cross_shard_major_macro_norms: &'a HashSet<&'a str>,
+    pub has_cross_shard_major_iata: bool,
     pub shard_major_city_norms: &'a HashSet<String>,
     pub shard_canonical_airports: &'a [(String, f64, f64)],
     pub shard_city_anchors: &'a [(f64, f64)],
@@ -606,6 +607,8 @@ fn score_and_finalize_search(
     let trimmed_low = trimmed.to_ascii_lowercase();
     let first_comma_tok = first_clause_break(clause_break_mask);
     let q_mentions_airport = query_mentions_airport(tokens);
+    let q_is_iata = is_iata_query(tokens);
+    let iata_airport_norm = q_is_iata.then(|| format!("{} airport", tokens[0]));
     let mut candidates: Vec<TxgHit> = Vec::new();
 
     // Cross-shard prominent admin norms prevent a suffix-less road, Overture venue, or namesake
@@ -613,6 +616,7 @@ fn score_and_finalize_search(
     let mut cross_shard_admin_norms: HashSet<&str> = HashSet::new();
     let mut cross_shard_macro_admin_norms: HashSet<&str> = HashSet::new();
     let mut cross_shard_major_macro_norms: HashSet<&str> = HashSet::new();
+    let mut has_cross_shard_major_iata = false;
     // Data-driven country & broad-country detection (zero hardcoded country names):
     // Maps every exact `LAYER_COUNTRY` AMR norm present in a routed shard to its canonical country
     // name(s) and whether it is a non-city-state country. Non-city-state countries are excluded
@@ -730,6 +734,18 @@ fn score_and_finalize_search(
                     {
                         cross_shard_major_macro_norms.insert(amr.row.norm.as_str());
                     }
+                    if q_is_iata
+                        && e.source == SOURCE_CANONICAL
+                        && e.layer == LAYER_CAMPUS
+                        && pop >= 0.78
+                        && name_mentions_airport(&e.name)
+                        && (amr.row.norm == tokens[0]
+                            || iata_airport_norm
+                                .as_deref()
+                                .is_some_and(|an| amr.row.norm == an))
+                    {
+                        has_cross_shard_major_iata = true;
+                    }
                 }
             }
         }
@@ -757,7 +773,7 @@ fn score_and_finalize_search(
             if matches!(e.layer, LAYER_LOCALITY | LAYER_MACROHOOD) && e.popularity() >= 0.60 {
                 shard_city_anchors.push((e.lat, e.lon));
             }
-            if q_mentions_airport
+            if (q_mentions_airport || q_is_iata)
                 && e.source == SOURCE_CANONICAL
                 && e.layer == LAYER_CAMPUS
                 && name_mentions_airport(&e.name)
@@ -860,6 +876,7 @@ fn score_and_finalize_search(
             cross_shard_admin_norms: &cross_shard_admin_norms,
             cross_shard_macro_admin_norms: &cross_shard_macro_admin_norms,
             cross_shard_major_macro_norms: &cross_shard_major_macro_norms,
+            has_cross_shard_major_iata,
             shard_major_city_norms: &shard_major_city_norms,
             shard_canonical_airports: &shard_canonical_airports,
             shard_city_anchors: &shard_city_anchors,

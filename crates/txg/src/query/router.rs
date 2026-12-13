@@ -450,6 +450,9 @@ fn try_boot_fast_path(
     }
 
     // Case B: Standalone major country/region/city (`"France"`, `"Paris"`, `"London"`).
+    // For 3-letter ASCII IATA queries (`"lhr"`, `"sfo"`), only fast-path exact ISO-3 countries
+    // (`layer == 0`, e.g. `"fra"` -> France) so non-Latin consonantal transliterations (e.g.
+    // `"lhr"` -> Lahore) never shadow canonical IATA airports before `"{code} airport"` routing.
     if tokens.len() <= 3 {
         let full_sc = spans
             .iter()
@@ -458,6 +461,9 @@ fn try_boot_fast_path(
         let best = hits.first()?;
         let min_pop = if focus_pt.is_none() { 200 } else { 225 };
         if best.pop_q8 < min_pop || best.layer > 3 {
+            return None;
+        }
+        if is_iata_query(tokens) && best.layer != LAYER_COUNTRY {
             return None;
         }
         let mut cands: Vec<u16> = Vec::new();

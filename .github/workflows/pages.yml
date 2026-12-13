@@ -34,7 +34,10 @@ jobs:
           cp examples/maplibre-pmtiles/index.html _site/index.html
           cp js/index.js js/maplibre.js _site/sdk/
           cp js/wasm/texspace_wasm.js js/wasm/texspace_wasm_bg.wasm _site/sdk/wasm/
-          sed -i 's|https://cdn.jsdelivr.net/npm/texspace@[^/]*/maplibre.js|./sdk/maplibre.js?v=24|g' _site/index.html
+          sed -i -E 's|https://(cdn\.jsdelivr\.net/npm/texspace@[^/"'\'']*|texspace\.dev/sdk)/maplibre\.js(\?[^"'\'']*)?|./sdk/maplibre.js?v=33|g' _site/index.html
+          sed -i 's|from "./index.js"|from "./index.js?v=33"|g' _site/sdk/maplibre.js
+          sed -i 's|from "./wasm/texspace_wasm.js"|from "./wasm/texspace_wasm.js?v=33"|g' _site/sdk/index.js
+          sed -i "s|'texspace_wasm_bg.wasm'|'texspace_wasm_bg.wasm?v=33'|g" _site/sdk/wasm/texspace_wasm.js
       - name: Upload static serverless demo artifact
         uses: actions/upload-pages-artifact@v3
         with:

@@ -10,13 +10,14 @@ use texspace_spatial::{
 };
 use texspace_text::{
     attr_has_street_suffix, compute_highlights, expand_autocomplete_prefix_variants,
-    is_bare_street_affix, normalize_attribute, normalize_housenumber, romanize_to_latin_variants,
-    split_comma_admin_prefix, strip_directional_affix, strip_romance_street_connectors, tokenize,
+    is_bare_street_affix, name_mentions_airport, normalize_attribute, normalize_housenumber,
+    romanize_to_latin_variants, split_comma_admin_prefix, strip_directional_affix,
+    strip_romance_street_connectors, tokenize,
 };
 
 use super::admin::*;
 use super::cache::TxgCache;
-use super::helpers::{collect_s2_fences_for_cells, push_unique_fence};
+use super::helpers::{SOURCE_CANONICAL, collect_s2_fences_for_cells, push_unique_fence};
 use super::house::{
     HouseHit, block_overlaps_ranges, cell_overlaps_ranges, cluster_street_segments,
     footprint_to_ranges, resolve_house_pooled, snap_street_to_focus,
@@ -411,6 +412,8 @@ fn collect_router_admin_autocomplete(
         return Ok((Vec::new(), false));
     }
 
+    let is_3letter_ascii =
+        norm_pref.len() == 3 && norm_pref.bytes().all(|b| b.is_ascii_alphabetic());
     let mut results: Vec<TxgHit> = admin_hits
         .into_iter()
         .filter_map(|r| {
@@ -449,10 +452,29 @@ fn collect_router_admin_autocomplete(
             } else {
                 (1.0, 3.0, 0.0)
             };
+            // On exact 3-letter ASCII IATA codes (e.g. "sfo", "lax", "jfk", "lhr"), boost major
+            // global hub airports above local 3-letter prefix venues/shops, and demote obscure
+            // ISO-3166-2 region codes whose display name does not even start with the typed prefix
+            // (e.g. Trinidad & Tobago's "San Fernando" under code "sfo").
+            let iata_adj = if is_3letter_ascii && r.name_norm == norm_pref {
+                if r.layer == LAYER_CAMPUS && pop >= 0.78 && name_mentions_airport(&r.display_name)
+                {
+                    if focus_pt.is_some() { 2.4 } else { 0.4 }
+                } else if r.layer == LAYER_REGION
+                    && !normalize_attribute(&r.display_name).starts_with(&norm_pref)
+                {
+                    -1.2
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
             let score = 3.6
                 + completeness * comp_w
                 + pop * pop_w
                 + poi_b
+                + iata_adj
                 + ctx_bonus
                 + focus_proximity_bias(focus_pt, r.lat, r.lon);
             let shard_id = router
@@ -1490,8 +1512,56 @@ fn score_autocomplete_candidates(
             }
             continue;
         }
+        let is_3letter_iata_pref = street_prefix.len() == 3
+            && street_prefix.bytes().all(|b| b.is_ascii_alphabetic());
+        let pref_has_digit = street_prefix.bytes().any(|b| b.is_ascii_digit());
+        let sp_is_ascii = street_prefix.is_ascii();
+        let mut canon_airport_pts: Vec<(f64, f64)> = Vec::new();
+        if is_3letter_iata_pref {
+            for h in results.iter() {
+                if h.layer == "campus" && name_mentions_airport(&h.name) {
+                    canon_airport_pts.push((h.lat, h.lon));
+                }
+            }
+            for e in &s2.ents {
+                if e.source == SOURCE_CANONICAL
+                    && e.layer == LAYER_CAMPUS
+                    && name_mentions_airport(&e.name)
+                {
+                    canon_airport_pts.push((e.lat, e.lon));
+                }
+            }
+        }
         for e in &s2.ents {
             {
+                let en = normalize_attribute(&e.name);
+                let name_matches_prefix = street_prefix.is_empty()
+                    || ac.prefix_variants.iter().any(|vp| {
+                        en.starts_with(vp)
+                            || strip_directional_affix(&en)
+                                .as_deref()
+                                .is_some_and(|nd| nd.starts_with(vp))
+                            || strip_romance_street_connectors(&en)
+                                .as_deref()
+                                .is_some_and(|nr| nr.starts_with(vp))
+                            || en
+                                .strip_prefix("the ")
+                                .or_else(|| en.strip_prefix("la "))
+                                .or_else(|| en.strip_prefix("le "))
+                                .or_else(|| en.strip_prefix("el "))
+                                .is_some_and(|na| na.starts_with(vp))
+                    })
+                    || (sp_is_ascii
+                        && !e.name.is_ascii()
+                        && romanize_to_latin_variants(&e.name).iter().any(|r| {
+                            let rn = normalize_attribute(r);
+                            ac.prefix_variants.iter().any(|vp| rn.starts_with(vp))
+                        }));
+                // Prevent OSM highway ref tags (e.g. Bulgarian road ref `sfo1042`) from surfacing
+                // unrelated streets (`"1-ва"`, `"Букорска"`) on pure-alphabetic typeahead prefixes.
+                if e.layer == LAYER_STREET && !pref_has_digit && !name_matches_prefix {
+                    continue;
+                }
                 let (elat, elon) = if e.layer == LAYER_STREET
                     && focus_pt.is_some()
                     && !e.polyline.is_empty()
@@ -1514,9 +1584,11 @@ fn score_autocomplete_candidates(
                         continue;
                     }
                 }
-                let en = normalize_attribute(&e.name);
-                let completeness =
-                    (street_prefix.len() as f64 / en.len().max(1) as f64).min(1.0);
+                let completeness = if name_matches_prefix {
+                    (street_prefix.len() as f64 / en.len().max(1) as f64).min(1.0)
+                } else {
+                    0.25
+                };
                 let loc_pop = enclosing_locality_pop(
                     &s2.macros,
                     locals,
@@ -1558,6 +1630,18 @@ fn score_autocomplete_candidates(
                     };
                     (2.2, 2.4, adj + exact_b)
                 };
+                let dup_airport_pen = if is_3letter_iata_pref
+                    && e.source != SOURCE_CANONICAL
+                    && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK)
+                    && name_mentions_airport(&e.name)
+                    && canon_airport_pts.iter().any(|&(cla, clo)| {
+                        let d = haversine_meters(elat, elon, cla, clo);
+                        d > 1_500.0 && d <= 75_000.0
+                    }) {
+                    -3.5
+                } else {
+                    0.0
+                };
                 let vp_tight_b = focus_pt
                     .map(|(fla, flo)| {
                         let d_km = haversine_meters(fla, flo, elat, elon) / 1000.0;
@@ -1569,6 +1653,7 @@ fn score_autocomplete_candidates(
                     + e.popularity() * pop_w
                     + loc_boost
                     + layer_adj
+                    + dup_airport_pen
                     + vp_tight_b
                     + focus_proximity_bias(focus_pt, elat, elon);
                 let highlights = compute_highlights(&label, trimmed);

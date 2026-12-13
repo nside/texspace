@@ -4,6 +4,22 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.2] - 2026-12-12
+
+### Added & Changed
+- **Serverless TXG v4 full demo (`site/demo.html`, `site/assets/demo.js`):**
+  - Replaced the legacy backend-proxied `/demo` page on `texspace.dev` with a 100% serverless TXG v4 WASM + HTTP 206 Range demo featuring Search, Autocomplete, Reverse, Verify, Nearby, Structured, and 0-upload Batch tabs, interactive MapLibre GL boundary rendering, S2/H3/Geohash/Plus Code/DMS/WKT/offline `tz.txg` spatial inspector, and unified light/dark site chrome.
+- **TXG v4 `mmap` HTTP server feature parity (`crates/cli/src/serve.rs`):**
+  - Added offline GeoIP (`--geoip` + auto-detect `geoip.db`, `GET /v1/geoip`, `POST /v1/geoip/batch`), origin-IP proximity focus (`X-Texspace-Focus`, `focus.ip`, `Cache-Control: private, no-store`), latency/throughput reporting (`ms`, `total_ms`, `qps`), and `/v1/verify` structured-field + `coordinates` parity to `texspace serve` in zero-SQLite TXG v4 `mmap` mode.
+- **GitHub Pages MapLibre demo (`examples/maplibre-pmtiles/index.html`, `.github/workflows/pages.yml`):**
+  - Fixed Pages staging workflow to self-host and cache-bust the latest `js/` SDK + WASM bundle rather than pointing at an immutable-cached prior version.
+
+### Fixed
+- **Focused & unfocused 3-letter IATA airport search and autocomplete (`crates/txg/src/query/{router,search,search_place,search_poi_expand,autocomplete}.rs`):**
+  - Guarded `try_boot_fast_path` Case B on `is_iata_query` to only fast-path `LAYER_COUNTRY` (fixing unfocused `lhr` returning Lahore instead of London Heathrow Airport).
+  - Added cross-shard canonical major airport hub detection (`has_cross_shard_major_iata`) to demote unrelated viewport-local venues/landmarks and skip viewport POI expansion when an exact canonical IATA hub exists (fixing `sfo`, `lax`, `ams`, `sin`, `syd` under remote viewport focus while preserving local generic terms like `spa`, `pub`, `gym`, `bar` and country ISO-3 codes like `fra`, `can`, `aus`).
+  - Filtered non-prefix OSM highway `ref` street collisions (e.g. `sfo1042` Bulgarian streets) in autocomplete, fixed non-prefix completeness inflation, boosted exact canonical IATA hubs, and demoted non-prefix ISO-3166-2 region collisions and outlying non-canonical duplicate airport pins — verified with zero regressions across all 53 tracked benchmark floors.
+
 ## [v0.9.1] - 2026-12-08
 
 ### Fixed & Improved

@@ -7,7 +7,7 @@
  *   map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v4"), "top-left");
  */
 
-import { Texspace } from "./index.js";
+import { Texspace } from "./index.js?v=33";
 
 const STYLE_ID = "texspace-maplibre-control-styles";
 

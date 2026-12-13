@@ -982,7 +982,8 @@ pub(super) fn try_txg_viewport_local_place_match(
     }
 
     let mut best: Option<(f64, LocalMatch<'_>)> = None;
-    let skip_viewport_pois = sctx.cross_shard_major_macro_norms.contains(q_norm.as_str());
+    let skip_viewport_pois = sctx.cross_shard_major_macro_norms.contains(q_norm.as_str())
+        || sctx.has_cross_shard_major_iata;
     if !skip_viewport_pois {
         for e in sctx.focus_pois {
             let d_m = haversine_meters(fla, flo, e.lat, e.lon);

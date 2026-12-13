@@ -205,19 +205,32 @@ pub(super) fn emit_place_candidates(
         } else {
             0.0
         };
-        let canon_airport_adj = if sctx.query_mentions_airport && primary.layer == LAYER_CAMPUS {
+        let is_iata_airport_dup = flags.is_iata
+            && primary.source != SOURCE_CANONICAL
+            && matches!(primary.layer, LAYER_CAMPUS | LAYER_LANDMARK)
+            && name_mentions_airport(&primary.name)
+            && sctx.shard_canonical_airports.iter().any(|(_, cla, clo)| {
+                let d = haversine_meters(lat, lon, *cla, *clo);
+                d > 1_500.0 && d <= 75_000.0
+            });
+        let canon_airport_adj = if (sctx.query_mentions_airport || flags.is_iata)
+            && primary.layer == LAYER_CAMPUS
+        {
             if primary.source != SOURCE_CANONICAL {
-                if is_canonical_airport_duplicate(
-                    &primary_norm,
-                    lat,
-                    lon,
-                    sctx.shard_canonical_airports,
-                ) {
+                if is_iata_airport_dup
+                    || is_canonical_airport_duplicate(
+                        &primary_norm,
+                        lat,
+                        lon,
+                        sctx.shard_canonical_airports,
+                    )
+                {
                     -5.5
                 } else {
                     0.0
                 }
-            } else if sctx.first_comma_tok >= 2
+            } else if sctx.query_mentions_airport
+                && sctx.first_comma_tok >= 2
                 && name_mentions_airport(&primary.name)
                 && sctx
                     .shard_city_anchors
@@ -228,6 +241,8 @@ pub(super) fn emit_place_candidates(
             } else {
                 0.0
             }
+        } else if is_iata_airport_dup {
+            -5.5
         } else if sctx.query_mentions_airport
             && primary.layer == LAYER_LANDMARK
             && !query_has_airport_sub_facility
@@ -1027,6 +1042,22 @@ fn compute_intra_group_adjustments(
     {
         intra_adj -= 5.5;
     }
+    // Major canonical IATA airport guard: when a 3-letter IATA query resolves a globally notable
+    // canonical airport (`pop >= 0.78`, e.g. SFO/LAX/AMS/SIN/SYD), prevent unrelated viewport-local
+    // venues, commuter rail stations (e.g. UK rail CRS codes), or non-airport landmarks from
+    // outranking the international hub via proximity focus bias.
+    if flags.is_iata
+        && ictx.non_broad_amrs <= 1
+        && ictx.unmapped_hns.is_empty()
+        && !sctx.is_intersection_query
+        && sctx.focus_pt.is_some()
+        && sctx.has_cross_shard_major_iata
+        && matches!(e.layer, LAYER_VENUE | LAYER_LANDMARK | LAYER_CAMPUS)
+        && !name_mentions_airport(&e.name)
+        && e.popularity() < 0.75
+    {
+        intra_adj -= 7.5;
+    }
     if gctx.demote_bare_street
         && e.layer == LAYER_STREET
         && (!near_focus || gctx.has_local_admin_or_place || gctx.has_major_macro_admin)
@@ -1119,14 +1150,21 @@ fn compute_intra_group_adjustments(
         intra_adj -= 4.5;
     }
     if e.source != SOURCE_CANONICAL && is_poi_layer(e.layer) {
-        let canon_rad_m = if sctx.query_mentions_airport && e.layer == LAYER_CAMPUS {
-            75_000.0
-        } else {
-            30_000.0
-        };
-        let has_shard_canon_airport = sctx.query_mentions_airport
-            && e.layer == LAYER_CAMPUS
-            && is_canonical_airport_duplicate(en, e.lat, e.lon, sctx.shard_canonical_airports);
+        let canon_rad_m =
+            if (sctx.query_mentions_airport || flags.is_iata) && e.layer == LAYER_CAMPUS {
+                75_000.0
+            } else {
+                30_000.0
+            };
+        let has_shard_canon_airport = (sctx.query_mentions_airport || flags.is_iata)
+            && matches!(e.layer, LAYER_CAMPUS | LAYER_LANDMARK)
+            && (is_canonical_airport_duplicate(en, e.lat, e.lon, sctx.shard_canonical_airports)
+                || (flags.is_iata
+                    && name_mentions_airport(&e.name)
+                    && sctx.shard_canonical_airports.iter().any(|(_, cla, clo)| {
+                        let d = haversine_meters(e.lat, e.lon, *cla, *clo);
+                        d > 1_500.0 && d <= 75_000.0
+                    })));
         if gctx.has_canonical_landmark || has_shard_canon_airport {
             let has_nearby_landmark = has_shard_canon_airport
                 || gctx.group.iter().any(|c| {
