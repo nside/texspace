@@ -34,10 +34,30 @@ jobs:
           cp examples/maplibre-pmtiles/index.html _site/index.html
           cp js/index.js js/maplibre.js _site/sdk/
           cp js/wasm/texspace_wasm.js js/wasm/texspace_wasm_bg.wasm _site/sdk/wasm/
-          sed -i -E 's|https://(cdn\.jsdelivr\.net/npm/texspace@[^/"'\'']*|texspace\.dev/sdk)/maplibre\.js(\?[^"'\'']*)?|./sdk/maplibre.js?v=33|g' _site/index.html
-          sed -i 's|from "./index.js"|from "./index.js?v=33"|g' _site/sdk/maplibre.js
-          sed -i 's|from "./wasm/texspace_wasm.js"|from "./wasm/texspace_wasm.js?v=33"|g' _site/sdk/index.js
-          sed -i "s|'texspace_wasm_bg.wasm'|'texspace_wasm_bg.wasm?v=33'|g" _site/sdk/wasm/texspace_wasm.js
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          p = Path("_site/index.html")
+          s = p.read_text(encoding="utf-8")
+          s2 = re.sub(
+              r'https://(?:cdn\.jsdelivr\.net/npm/texspace@[^/"\']*|texspace\.dev/sdk)/maplibre\.js(?:\?[^"\']*)?',
+              "./sdk/maplibre.js?v=33",
+              s,
+          )
+          assert "./sdk/maplibre.js?v=33" in s2, "failed to rewrite maplibre.js import"
+          p.write_text(s2, encoding="utf-8")
+
+          for rel, old, new in [
+              ("_site/sdk/maplibre.js", 'from "./index.js"', 'from "./index.js?v=33"'),
+              ("_site/sdk/index.js", 'from "./wasm/texspace_wasm.js"', 'from "./wasm/texspace_wasm.js?v=33"'),
+              ("_site/sdk/wasm/texspace_wasm.js", "'texspace_wasm_bg.wasm'", "'texspace_wasm_bg.wasm?v=33'"),
+          ]:
+              path = Path(rel)
+              txt = path.read_text(encoding="utf-8")
+              assert old in txt, f"expected {old} in {path}"
+              path.write_text(txt.replace(old, new), encoding="utf-8")
+          PY
       - name: Upload static serverless demo artifact
         uses: actions/upload-pages-artifact@v3
         with:
