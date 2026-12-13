@@ -1,6 +1,8 @@
 //! Admin hierarchy resolution (TXG v2 O(1) precomputed full-res parents + exact PIP point fallback),
 //! label formatting, and geometry helpers.
 
+use std::collections::HashMap;
+
 use geo::{BoundingRect, Contains, Geometry, Point};
 use texspace_spatial::{geometry_to_compact_geojson, haversine_meters};
 use texspace_text::normalize_attribute;
@@ -186,39 +188,109 @@ pub(crate) fn strip_lga_wrapper(norm: &str) -> &str {
     norm
 }
 
-/// Fill missing component slots from matched admin entities, and promote a matched major metro
-/// (`London`, `東京都`, `Brisbane`) over an LGA wrapper or small sub-locality (`Camden Town`, `渋谷区`).
+fn find_locality_poly<'a>(
+    si: usize,
+    e: &TxgEntity,
+    e_norm: &str,
+    macro_poly_by_idx: &'a HashMap<(usize, u32), TxgAdmin>,
+) -> Option<&'a Geometry<f64>> {
+    let pidx = e.parent_admins[3];
+    if pidx != NO_ADMIN {
+        if let Some(a) = macro_poly_by_idx.get(&(si, pidx)) {
+            if a.layer == LAYER_LOCALITY && normalize_attribute(&a.name) == e_norm {
+                if let Some(ref g) = a.geometry {
+                    return Some(g);
+                }
+            }
+        }
+    }
+    macro_poly_by_idx
+        .iter()
+        .filter(|((s, _), a)| {
+            *s == si
+                && a.layer == LAYER_LOCALITY
+                && a.geometry.is_some()
+                && normalize_attribute(&a.name) == e_norm
+        })
+        .min_by(|(_, a), (_, b)| {
+            haversine_meters(e.lat, e.lon, a.lat, a.lon)
+                .total_cmp(&haversine_meters(e.lat, e.lon, b.lat, b.lon))
+        })
+        .and_then(|(_, a)| {
+            (haversine_meters(e.lat, e.lon, a.lat, a.lon) <= 30_000.0)
+                .then_some(a.geometry.as_ref())
+                .flatten()
+        })
+}
+
+/// Fill missing component slots from spatially relevant matched admin entities, and promote a
+/// matched major metro (`London`, `東京都`, `Brisbane`, `Sydney`) over an LGA wrapper or enclosed
+/// sub-locality (`Camden Town`, `渋谷区`) without overwriting independent or distant cities.
 pub(super) fn enrich_components_from_matched(
     comps: &mut TxgComponents,
     matched: &[&TxgEntity],
+    si: usize,
     macros: &[TxgAdmin],
+    macro_poly_by_idx: &HashMap<(usize, u32), TxgAdmin>,
+    cur_loc_idx: u32,
+    (lat, lon): (f64, f64),
 ) {
-    let cur_county_norm = comps.county.as_deref().map(normalize_attribute);
+    let cur_county_norm = comps
+        .county
+        .as_deref()
+        .map(normalize_attribute)
+        .filter(|s| !s.is_empty());
+    let cur_loc_pop = (cur_loc_idx != NO_ADMIN)
+        .then(|| macros.get(cur_loc_idx as usize).map(TxgAdmin::popularity))
+        .flatten()
+        .unwrap_or(0.0);
     for e in matched {
         match e.layer {
             LAYER_LOCALITY => {
+                let e_norm = normalize_attribute(&e.name);
+                if e_norm.is_empty() {
+                    continue;
+                }
+                let dist_m = haversine_meters(lat, lon, e.lat, e.lon);
+                let spatially_in_e = match find_locality_poly(si, e, &e_norm, macro_poly_by_idx) {
+                    Some(g) => geom_contains_point(g, lat, lon),
+                    None => dist_m <= 35_000.0,
+                };
                 if comps.locality.is_none() {
-                    comps.locality = Some(e.name.clone());
+                    if spatially_in_e {
+                        comps.locality = Some(e.name.clone());
+                    }
                 } else if let Some(ref cur_loc) = comps.locality {
                     let cur_norm = normalize_attribute(cur_loc);
-                    let e_norm = normalize_attribute(&e.name);
-                    if !e_norm.is_empty() && cur_norm != e_norm {
+                    if cur_norm != e_norm {
                         let cur_is_lga = is_lga_council_name(cur_loc);
                         let e_is_lga = is_lga_council_name(&e.name);
                         let cur_is_city_county =
                             cur_county_norm.as_deref() == Some(cur_norm.as_str());
-                        let different_county = e.parent_admins[2] != NO_ADMIN
-                            && cur_county_norm.as_deref().is_some_and(|cc| {
-                                !cc.is_empty()
-                                    && macros
-                                        .get(e.parent_admins[2] as usize)
-                                        .is_some_and(|ec| normalize_attribute(&ec.name) != cc)
-                            });
-                        let promote_metro = (!e_is_lga && cur_is_lga)
+                        let e_county_norm = (e.parent_admins[2] != NO_ADMIN)
+                            .then(|| {
+                                macros
+                                    .get(e.parent_admins[2] as usize)
+                                    .map(|ec| normalize_attribute(&ec.name))
+                            })
+                            .flatten()
+                            .filter(|s| !s.is_empty());
+                        let different_county = match (e_county_norm.as_deref(), cur_county_norm.as_deref()) {
+                            (Some(ec), Some(cc)) => ec != cc,
+                            (Some(_), None) => cur_loc_pop >= 0.72 && e.popularity() < 0.88,
+                            _ => false,
+                        };
+                        let smaller_than_cur = e.popularity() + 0.01 < cur_loc_pop;
+                        let promote_metro = (!e_is_lga
+                            && cur_is_lga
+                            && (spatially_in_e
+                                || (strip_lga_wrapper(&cur_norm) == e_norm && dist_m <= 40_000.0)))
                             || (!e_is_lga
                                 && !cur_is_city_county
                                 && !different_county
-                                && e.popularity() >= 0.72);
+                                && !smaller_than_cur
+                                && e.popularity() >= 0.72
+                                && spatially_in_e);
                         if promote_metro {
                             if comps.neighbourhood.is_none() && !cur_is_lga {
                                 comps.neighbourhood = Some(cur_loc.clone());
@@ -228,7 +300,11 @@ pub(super) fn enrich_components_from_matched(
                     }
                 }
             }
-            LAYER_POSTALCODE if comps.postcode.is_none() => comps.postcode = Some(e.name.clone()),
+            LAYER_POSTALCODE
+                if comps.postcode.is_none() && haversine_meters(lat, lon, e.lat, e.lon) <= 15_000.0 =>
+            {
+                comps.postcode = Some(e.name.clone());
+            }
             LAYER_REGION if comps.region.is_none() => comps.region = Some(e.name.clone()),
             LAYER_COUNTRY if comps.country.is_none() => comps.country = Some(e.name.clone()),
             _ => {}
@@ -582,5 +658,148 @@ mod tests {
         assert_eq!(dst.locality.as_deref(), Some("New York"));
         assert_eq!(dst.postcode.as_deref(), Some("10001"));
         assert!(!dst.merge_missing_from(&src));
+    }
+
+    #[test]
+    fn enrich_components_protects_independent_and_distant_cities() {
+        let mk_box = |min_lat: f64, min_lon: f64, max_lat: f64, max_lon: f64| {
+            Geometry::Polygon(geo::Polygon::new(
+                geo::LineString::from(vec![
+                    (min_lon, min_lat),
+                    (max_lon, min_lat),
+                    (max_lon, max_lat),
+                    (min_lon, max_lat),
+                    (min_lon, min_lat),
+                ]),
+                vec![],
+            ))
+        };
+        let macros = vec![TxgAdmin {
+            s2_cell: 0,
+            layer: LAYER_COUNTY,
+            pop_q8: 180,
+            lat: 46.81,
+            lon: -71.21,
+            name: "Agglomération de Québec".into(),
+            geometry: None,
+        }];
+        let mut macro_polys: HashMap<(usize, u32), TxgAdmin> = HashMap::new();
+        // Québec City north shore box (excludes Lévis south of 46.79)
+        macro_polys.insert(
+            (0, 1),
+            TxgAdmin {
+                s2_cell: 0,
+                layer: LAYER_LOCALITY,
+                pop_q8: 220,
+                lat: 46.8137,
+                lon: -71.2084,
+                name: "Québec".into(),
+                geometry: Some(mk_box(46.795, -71.35, 46.95, -71.13)),
+            },
+        );
+        // Lévis south shore box (excludes Québec City north of 46.79)
+        macro_polys.insert(
+            (0, 2),
+            TxgAdmin {
+                s2_cell: 0,
+                layer: LAYER_LOCALITY,
+                pop_q8: 195,
+                lat: 46.7604,
+                lon: -71.2317,
+                name: "Lévis".into(),
+                geometry: Some(mk_box(46.60, -71.40, 46.79, -71.00)),
+            },
+        );
+        // Greater Sydney wide polygon (> 45 km across)
+        macro_polys.insert(
+            (0, 3),
+            TxgAdmin {
+                s2_cell: 0,
+                layer: LAYER_LOCALITY,
+                pop_q8: 230,
+                lat: -33.8688,
+                lon: 151.2093,
+                name: "Sydney".into(),
+                geometry: Some(mk_box(-34.29, 150.29, -33.37, 151.32)),
+            },
+        );
+        let mk_ent = |name: &str, lat: f64, lon: f64, pop_q8: u8, county_idx: u32, loc_idx: u32| TxgEntity {
+            hilbert_id: 1,
+            s2_cell: 0,
+            layer: LAYER_LOCALITY,
+            source: 2,
+            pop_q8,
+            category_bits: 0,
+            flags: 0,
+            lat,
+            lon,
+            name: name.into(),
+            parent_admins: [NO_ADMIN, NO_ADMIN, county_idx, loc_idx, NO_ADMIN],
+            polyline: vec![],
+            polyline_breaks: vec![],
+        };
+        let quebec = mk_ent("Québec", 46.8137, -71.2084, 220, 0, 1);
+        let levis = mk_ent("Lévis", 46.7604, -71.2317, 195, NO_ADMIN, 2);
+        let sydney = mk_ent("Sydney", -33.8688, 151.2093, 230, NO_ADMIN, 3);
+        let london = mk_ent("London", 51.5074, -0.1278, 245, NO_ADMIN, NO_ADMIN);
+        let brisbane = mk_ent("Brisbane", -27.4698, 153.0251, 215, NO_ADMIN, NO_ADMIN);
+
+        // 1. Québec must NOT overwrite Lévis (outside Québec polygon)
+        let mut c_levis = TxgComponents {
+            locality: Some("Lévis".into()),
+            region: Some("Québec".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_levis, &[&quebec], 0, &macros, &macro_polys, NO_ADMIN, (46.7604, -71.2317));
+        assert_eq!(c_levis.locality.as_deref(), Some("Lévis"));
+        assert!(c_levis.neighbourhood.is_none());
+
+        // 2. Québec must NOT overwrite distant Trois-Rivières (outside Québec polygon)
+        let mut c_tr = TxgComponents {
+            locality: Some("Trois-Rivières".into()),
+            region: Some("Québec".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_tr, &[&quebec], 0, &macros, &macro_polys, NO_ADMIN, (46.3401, -72.5477));
+        assert_eq!(c_tr.locality.as_deref(), Some("Trois-Rivières"));
+        assert!(c_tr.neighbourhood.is_none());
+
+        // 3. Lévis must NOT overwrite Québec City (outside Lévis polygon)
+        let mut c_qc = TxgComponents {
+            county: Some("Agglomération de Québec".into()),
+            locality: Some("Québec".into()),
+            region: Some("Québec".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_qc, &[&levis], 0, &macros, &macro_polys, NO_ADMIN, (46.8118, -71.2197));
+        assert_eq!(c_qc.locality.as_deref(), Some("Québec"));
+        assert!(c_qc.neighbourhood.is_none());
+
+        // 4. Greater Sydney STILL promotes over an outer suburb 50 km from CBD inside Sydney polygon
+        let mut c_penrith = TxgComponents {
+            locality: Some("Penrith".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_penrith, &[&sydney], 0, &macros, &macro_polys, NO_ADMIN, (-33.7510, 150.6942));
+        assert_eq!(c_penrith.locality.as_deref(), Some("Sydney"));
+        assert_eq!(c_penrith.neighbourhood.as_deref(), Some("Penrith"));
+
+        // 5. Point-only megacity London STILL promotes over nearby sub-locality Camden Town
+        let mut c_camden = TxgComponents {
+            locality: Some("Camden Town".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_camden, &[&london], 0, &macros, &macro_polys, NO_ADMIN, (51.5390, -0.1426));
+        assert_eq!(c_camden.locality.as_deref(), Some("London"));
+        assert_eq!(c_camden.neighbourhood.as_deref(), Some("Camden Town"));
+
+        // 6. Brisbane STILL promotes over LGA wrapper "City of Brisbane"
+        let mut c_bris = TxgComponents {
+            locality: Some("City of Brisbane".into()),
+            ..TxgComponents::default()
+        };
+        enrich_components_from_matched(&mut c_bris, &[&brisbane], 0, &macros, &macro_polys, NO_ADMIN, (-27.4705, 153.0260));
+        assert_eq!(c_bris.locality.as_deref(), Some("Brisbane"));
+        assert!(c_bris.neighbourhood.is_none());
     }
 }

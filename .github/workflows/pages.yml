@@ -42,16 +42,16 @@ jobs:
           s = p.read_text(encoding="utf-8")
           s2 = re.sub(
               r'https://(?:cdn\.jsdelivr\.net/npm/texspace@[^/"\']*|texspace\.dev/sdk)/maplibre\.js(?:\?[^"\']*)?',
-              "./sdk/maplibre.js?v=33",
+              "./sdk/maplibre.js?v=34",
               s,
           )
-          assert "./sdk/maplibre.js?v=33" in s2, "failed to rewrite maplibre.js import"
+          assert "./sdk/maplibre.js?v=34" in s2, "failed to rewrite maplibre.js import"
           p.write_text(s2, encoding="utf-8")
 
           for rel, old, new in [
-              ("_site/sdk/maplibre.js", 'from "./index.js"', 'from "./index.js?v=33"'),
-              ("_site/sdk/index.js", 'from "./wasm/texspace_wasm.js"', 'from "./wasm/texspace_wasm.js?v=33"'),
-              ("_site/sdk/wasm/texspace_wasm.js", "'texspace_wasm_bg.wasm'", "'texspace_wasm_bg.wasm?v=33'"),
+              ("_site/sdk/maplibre.js", 'from "./index.js"', 'from "./index.js?v=34"'),
+              ("_site/sdk/index.js", 'from "./wasm/texspace_wasm.js"', 'from "./wasm/texspace_wasm.js?v=34"'),
+              ("_site/sdk/wasm/texspace_wasm.js", "'texspace_wasm_bg.wasm'", "'texspace_wasm_bg.wasm?v=34'"),
           ]:
               path = Path(rel)
               txt = path.read_text(encoding="utf-8")

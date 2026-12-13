@@ -116,7 +116,15 @@ pub(super) fn emit_intersection_candidates(
     for (ai1, ai2, s1, s2, ix_lat, ix_lon, dist_m, mut comps, admin_agree) in
         scored_ix.into_iter().take(6)
     {
-        enrich_components_from_matched(&mut comps, ictx.all_matched_ents, sctx.macros);
+        enrich_components_from_matched(
+            &mut comps,
+            ictx.all_matched_ents,
+            sctx.si,
+            sctx.macros,
+            sctx.macro_poly_by_idx,
+            s1.parent_admins[3],
+            (ix_lat, ix_lon),
+        );
         let name = format!("{} & {}", s1.name, s2.name);
         comps.street = Some(name.clone());
         let label = format_address_label(&name, &comps);
@@ -583,7 +591,20 @@ fn score_street_segment_cluster(
 
     let st_subloc = sublocality_name(sctx.macros, resolved.primary_st);
     let admin_agree = admin_agreement_bonus_with_sub(ictx.all_matched_ents, &resolved.comps, st_subloc);
-    enrich_components_from_matched(&mut resolved.comps, ictx.all_matched_ents, sctx.macros);
+    let cur_loc_idx = if resolved.hit.locality_override != NO_ADMIN {
+        resolved.hit.locality_override
+    } else {
+        resolved.primary_st.parent_admins[3]
+    };
+    enrich_components_from_matched(
+        &mut resolved.comps,
+        ictx.all_matched_ents,
+        sctx.si,
+        sctx.macros,
+        sctx.macro_poly_by_idx,
+        cur_loc_idx,
+        (resolved.hit.lat, resolved.hit.lon),
+    );
 
     let (pc_adj, matched_near_pc, exact_rooftop_pc, eff_full_mask, eff_dropped_zip_pen, eff_conflicting_toks) =
         adjust_street_postcode_score(
@@ -634,7 +655,15 @@ fn score_street_segment_cluster(
     let anchor_bonus =
         anchor_proximity_bonus(ictx.anchor_center, hit.lat, hit.lon, 1.8, 2.5) - out_of_locality_pen;
 
-    comps.housenumber = Some(hn_plan.display_hn.clone());
+    let (out_layer, out_match_level) =
+        if is_out_of_range_street_snap && hit.match_level == "interpolated" {
+            ("street", "street")
+        } else {
+            (hit.layer, hit.match_level)
+        };
+    let is_out_street = out_match_level == "street";
+
+    comps.housenumber = (!is_out_street).then(|| hn_plan.display_hn.clone());
     comps.street = Some(primary_st.name.clone());
     comps.unit = sctx.unit_display.map(str::to_string);
 
@@ -673,14 +702,18 @@ fn score_street_segment_cluster(
     };
     let coverage =
         (eff_cov_mask.count_ones() as f64).min(sctx.meaningful_count) / sctx.meaningful_count;
-    let name = format!("{} {}", hn_plan.display_hn, primary_st.name);
+    let name = if is_out_street {
+        primary_st.name.clone()
+    } else {
+        format!("{} {}", hn_plan.display_hn, primary_st.name)
+    };
     let label = format_address_label(&name, &comps);
     let primary_name_bonus = if actx.is_primary_seg(primary_st) {
         0.55
     } else {
         0.0
     };
-    let (score, confidence, rank_features) = score_candidate_with_features(&ScoreInputs {
+    let mut score_inputs = ScoreInputs {
         coverage,
         idf_sum: ictx.verified_idf,
         compactness: ictx.compactness,
@@ -717,14 +750,18 @@ fn score_street_segment_cluster(
         num_amrs: ictx.interp.amr_indices.len(),
         has_unmapped_hn: is_street_downgrade,
         ..ScoreInputs::default()
-    });
+    };
+    let (score, mut confidence, rank_features) = score_candidate_with_features(&score_inputs);
+    if is_out_street && !is_street_downgrade {
+        // Out-of-range street snap keeps its street-vs-city ranking `score`, while calibrating
+        // reported `confidence` honestly as a `street` fallback (with unmapped house number).
+        score_inputs.match_level = "street";
+        score_inputs.has_unmapped_hn = true;
+        score_inputs.specificity = if grounded_street { 0.84 } else { 0.72 };
+        let (_, street_conf, _) = score_candidate_with_features(&score_inputs);
+        confidence = confidence.min(street_conf);
+    }
 
-    let (out_layer, out_match_level) =
-        if is_out_of_range_street_snap && hit.match_level == "interpolated" {
-            ("street", "street")
-        } else {
-            (hit.layer, hit.match_level)
-        };
     let mut matched_tokens = ictx.matched_toks.to_vec();
     let comps_pc_exact = comps.postcode.as_deref().is_some_and(|pc| {
         postcode_concordance(pc, sctx.query_postcodes) == PostcodeConcordance::Exact
@@ -747,7 +784,7 @@ fn score_street_segment_cluster(
         confidence,
         score,
         shard_id: sctx.shard_id.to_string(),
-        housenumber: Some(hn_plan.display_hn.clone()),
+        housenumber: (!is_out_street).then(|| hn_plan.display_hn.clone()),
         unit: sctx.unit_display.map(str::to_string),
         apn: hit.apn,
         postcode: comps.postcode.clone(),
@@ -999,13 +1036,23 @@ pub(super) fn emit_rescued_street_candidates(
             hit.layer = "street";
             hit.precision_boost = 0.2;
         }
-        comps.housenumber = (!is_no_hn_rescue).then(|| hn.clone());
+        let (out_layer, out_match_level) = if is_rescued_street_snap
+            && hit.match_level == "interpolated"
+            && (sim < 0.99 || !addrs.is_empty())
+        {
+            ("street", "street")
+        } else {
+            (hit.layer, hit.match_level)
+        };
+        let is_out_street = out_match_level == "street";
+        let emit_hn = !is_no_hn_rescue && !is_out_street;
+        comps.housenumber = emit_hn.then(|| hn.clone());
         comps.street = Some(st.name.clone());
         comps.unit = sctx.unit_display.map(str::to_string);
-        let name = if is_no_hn_rescue {
-            st.name.clone()
-        } else {
+        let name = if emit_hn {
             format!("{hn} {}", st.name)
+        } else {
+            st.name.clone()
         };
         let label = format_address_label(&name, &comps);
         let anchor_b = anchor_proximity_bonus(rescue_anchor, hit.lat, hit.lon, 1.6, 2.5);
@@ -1072,7 +1119,7 @@ pub(super) fn emit_rescued_street_candidates(
             0.0
         };
 
-        let (score, confidence, rank_features) = score_candidate_with_features(&ScoreInputs {
+        let mut score_inputs = ScoreInputs {
             coverage: if hit.match_level == "street" {
                 if exact_local_street {
                     0.86 * rs.explained_ratio
@@ -1125,16 +1172,15 @@ pub(super) fn emit_rescued_street_candidates(
             num_amrs: if strong_rescue || exact_local_street { 2 } else { 1 },
             is_rescued: true,
             ..ScoreInputs::default()
-        });
-
-        let (out_layer, out_match_level) = if is_rescued_street_snap
-            && hit.match_level == "interpolated"
-            && (sim < 0.99 || !addrs.is_empty())
-        {
-            ("street", "street")
-        } else {
-            (hit.layer, hit.match_level)
         };
+        let (score, mut confidence, rank_features) = score_candidate_with_features(&score_inputs);
+        if is_out_street && hit.match_level != "street" {
+            score_inputs.match_level = "street";
+            score_inputs.has_unmapped_hn = !is_no_hn_rescue;
+            score_inputs.specificity = 0.84;
+            let (_, street_conf, _) = score_candidate_with_features(&score_inputs);
+            confidence = confidence.min(street_conf);
+        }
         let mut rescued_matched = rs.container_norms.clone();
         let st_norm = normalize_attribute(&st.name);
         if !st_norm.is_empty() && !rescued_matched.contains(&st_norm) {
@@ -1152,7 +1198,7 @@ pub(super) fn emit_rescued_street_candidates(
             confidence,
             score,
             shard_id: sctx.shard_id.to_string(),
-            housenumber: (!is_no_hn_rescue).then(|| hn.clone()),
+            housenumber: emit_hn.then(|| hn.clone()),
             unit: sctx.unit_display.map(str::to_string),
             apn: hit.apn,
             postcode: comps.postcode.clone(),

@@ -477,26 +477,34 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
     let mut results: Vec<TxgHit> = Vec::with_capacity(limit);
     for c in candidates {
         if let Some(existing) = results.iter_mut().find(|e| {
-            e.name.eq_ignore_ascii_case(&c.name)
-                && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
+            let same_place = e.name.eq_ignore_ascii_case(&c.name)
+                || (c.layer == "street"
+                    && matches!(e.layer.as_str(), "address" | "parcel")
+                    && e.components
+                        .as_ref()
+                        .and_then(|ec| ec.street.as_deref())
+                        .is_some_and(|st| st.eq_ignore_ascii_case(&c.name)));
+            same_place && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
         }) {
             // Merge richer admin hierarchy from overlapping border shards (e.g. `us_ny` supplying
             // `region = New York` when `us_nj` tied on score, or `fr_idf` over `fr_north`).
-            if let (Some(ec), Some(cc)) = (existing.components.as_mut(), c.components.as_ref()) {
-                let changed = if (existing.score - c.score).abs() <= 0.05
-                    && component_richness(Some(cc)) > component_richness(Some(ec))
-                {
-                    *ec = cc.clone();
-                    existing.shard_id = c.shard_id.clone();
-                    true
-                } else {
-                    ec.merge_missing_from(cc)
-                };
-                if changed {
-                    if existing.postcode.is_none() && ec.postcode.is_some() {
-                        existing.postcode = ec.postcode.clone();
+            if e_can_merge_components(existing, &c) {
+                if let (Some(ec), Some(cc)) = (existing.components.as_mut(), c.components.as_ref()) {
+                    let changed = if (existing.score - c.score).abs() <= 0.05
+                        && component_richness(Some(cc)) > component_richness(Some(ec))
+                    {
+                        *ec = cc.clone();
+                        existing.shard_id = c.shard_id.clone();
+                        true
+                    } else {
+                        ec.merge_missing_from(cc)
+                    };
+                    if changed {
+                        if existing.postcode.is_none() && ec.postcode.is_some() {
+                            existing.postcode = ec.postcode.clone();
+                        }
+                        existing.label = super::admin::format_address_label(&existing.name, ec);
                     }
-                    existing.label = super::admin::format_address_label(&existing.name, ec);
                 }
             }
             if existing.bbox.is_none() && c.bbox.is_some() {
@@ -511,7 +519,24 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
             results.push(c);
         }
     }
+    if let Some(top_score) = results.first().map(|h| h.score) {
+        // Attenuate runner-up confidences smoothly by their score deficit relative to #1 so
+        // weaker secondary alternatives (e.g. region-only matches trailing a city+region match)
+        // never display saturated 0.97-0.98 confidence alongside a clearly superior #1 hit.
+        for hit in results.iter_mut().skip(1) {
+            let gap = (top_score - hit.score).max(0.0);
+            if gap > 0.25 {
+                let rel = (-(gap - 0.25) * 0.28).exp();
+                hit.confidence = ((hit.confidence * rel) * 1000.0).round() / 1000.0;
+            }
+        }
+    }
     results
+}
+
+#[inline]
+fn e_can_merge_components(existing: &TxgHit, cand: &TxgHit) -> bool {
+    existing.name.eq_ignore_ascii_case(&cand.name)
 }
 
 pub(super) fn layer_specificity_rank(layer: u8) -> u8 {
@@ -540,6 +565,62 @@ pub(super) fn focus_proximity_bias(focus_pt: Option<(f64, f64)>, lat: f64, lon: 
                 + 0.65 / (1.0 + d_km / 400.0)
         }
         None => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedup_attenuates_distant_runner_up_confidence_and_dedups_same_street_fallback() {
+        let top = TxgHit {
+            name: "315 Rue Saint-Olivier".into(),
+            label: "315 Rue Saint-Olivier, Québec".into(),
+            lat: 46.80954,
+            lon: -71.22449,
+            layer: "address".into(),
+            match_level: "interpolated".into(),
+            score: 13.08,
+            confidence: 0.984,
+            components: Some(TxgComponents {
+                street: Some("Rue Saint-Olivier".into()),
+                locality: Some("Québec".into()),
+                ..TxgComponents::default()
+            }),
+            ..TxgHit::default()
+        };
+        let same_street_dup = TxgHit {
+            name: "Rue Saint-Olivier".into(),
+            label: "Rue Saint-Olivier, Québec".into(),
+            lat: 46.80960,
+            lon: -71.22450,
+            layer: "street".into(),
+            match_level: "street".into(),
+            score: 9.0,
+            confidence: 0.72,
+            ..TxgHit::default()
+        };
+        let runner_up = TxgHit {
+            name: "315 Rue Saint Olivier".into(),
+            label: "315 Rue Saint Olivier, Saint-Alexis-des-Monts, Québec".into(),
+            lat: 46.46685,
+            lon: -73.15081,
+            layer: "address".into(),
+            match_level: "interpolated".into(),
+            score: 10.265,
+            confidence: 0.977,
+            ..TxgHit::default()
+        };
+
+        let out = dedup_ranked_hits(vec![runner_up, same_street_dup, top], 3);
+        assert_eq!(out.len(), 2, "same-street fallback within 150m should dedup against address hit");
+        assert_eq!(out[0].confidence, 0.984, "top-1 confidence must stay untouched");
+        assert!(
+            out[1].confidence < 0.55,
+            "runner-up trailing by 2.8 pts should attenuate below 0.55, got {}",
+            out[1].confidence
+        );
     }
 }
 

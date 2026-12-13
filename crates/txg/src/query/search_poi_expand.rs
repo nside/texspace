@@ -728,7 +728,15 @@ fn build_focus_poi_hit(
         && !ent_matches_any_loc
         && ((ent_dist_m > 3_500.0 && raw_sim < 0.92)
             || (ent_dist_m > 12_000.0 && raw_sim < 0.97));
-    enrich_components_from_matched(&mut comps, &all_matched_ents, sctx.macros);
+    enrich_components_from_matched(
+        &mut comps,
+        &all_matched_ents,
+        sctx.si,
+        sctx.macros,
+        sctx.macro_poly_by_idx,
+        ent.parent_admins[3],
+        (ent.lat, ent.lon),
+    );
     let label = format_address_label(&ent.name, &comps);
     let (bbox, geometry) = find_admin_bounds(sctx.macros, sctx.locals, ent);
     let anchor_b = if wrong_town_partial {

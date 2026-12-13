@@ -265,7 +265,15 @@ pub(super) fn emit_place_candidates(
             conflicting_len: conflicting_toks.len(),
         };
         let ent_anchor_bonus = compute_place_anchor_bonus(sctx, ictx, &flags, &cand_ctx);
-        enrich_components_from_matched(&mut comps, ictx.all_matched_ents, sctx.macros);
+        enrich_components_from_matched(
+            &mut comps,
+            ictx.all_matched_ents,
+            sctx.si,
+            sctx.macros,
+            sctx.macro_poly_by_idx,
+            primary.parent_admins[3],
+            (lat, lon),
+        );
         comps.clamp_to_layer(primary.layer, primary.name.clone());
 
         let name_uncovered_bonus =
