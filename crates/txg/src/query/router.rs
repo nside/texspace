@@ -827,8 +827,10 @@ fn prefetch_fuzzy_router_blocks(
         } else {
             255
         };
-        let obscure_standalone =
-            sc.len == tokens.len() && exact_mask.is_some() && exact_max_admin_pop < 175;
+        let obscure_standalone = rq.clause_break_mask == 0
+            && sc.len == tokens.len()
+            && exact_mask.is_some()
+            && exact_max_admin_pop < 175;
         let (obscure_post_comma, _) = if !obscure_standalone && !(exact_mask.is_none() && has_uncovered_tok) {
             is_obscure_post_comma_admin(rq, sc, block_map, admin_block_map)
         } else {
@@ -1573,6 +1575,8 @@ fn select_final_shards(
                 && (!any_postal_shard || top_has_postal)
                 && (top0.1 >= ranked[1].1 + 2 || score_of(&ranked[1]) < best_score * 0.72);
 
+            let top0_np = (top0.1 as f64) * 1.15 + accum.weight[top0.0];
+
             for r in ranked.iter().skip(1) {
                 if selected_idxs.len() >= max_shards {
                     break;
@@ -1583,13 +1587,26 @@ fn select_final_shards(
                 }
                 let sc = score_of(r);
                 let explains_new = (accum.masks[idx] & !covered_mask) != 0;
+                let idx_np = (cov as f64) * 1.15 + accum.weight[idx];
+                let strong_np_lead = top0.1 >= 2
+                    && accum.has_prom[top0.0]
+                    && !accum.has_prom[idx]
+                    && !accum.has_postal[idx]
+                    && top0_np >= idx_np + 2.2;
+                let postal_ratio = if top_has_postal && tokens.len() >= 3 && !explains_new {
+                    0.65
+                } else {
+                    0.40
+                };
                 let keep = (tokens.len() <= 2
                     && top_has_postal
                     && accum.has_postal[idx]
                     && cov >= top_cov
                     && sc >= best_score - 3.2)
                     || (!strict_single_winner && cov >= top_cov && sc >= best_score - 0.95)
-                    || (!strict_single_winner && selected_idxs.len() < 2)
+                    || (!strict_single_winner
+                        && selected_idxs.len() < 2
+                        && (!strong_np_lead || explains_new))
                     || (!strict_single_winner
                         && accum.has_prom[idx]
                         && cov + 1 >= top_cov
@@ -1597,7 +1614,10 @@ fn select_final_shards(
                     || (explains_new
                         && ((cov >= max_cov.saturating_sub(1) && sc >= best_score * 0.50)
                             || (cov >= 2 && sc >= best_score * 0.65)))
-                    || (accum.has_postal[idx] && cov >= 2 && sc >= best_score * 0.40)
+                    || (!strict_single_winner
+                        && accum.has_postal[idx]
+                        && cov >= 2
+                        && sc >= best_score * postal_ratio)
                     || (accum.has_airport_probe[idx] && sc >= best_score * 0.45);
                 if keep {
                     selected_idxs.push(idx);
@@ -2711,5 +2731,65 @@ mod tests {
             "exact small-town shard must remain in top-3 alongside rescued multi-shard major city: {:?}",
             selected
         );
+    }
+
+    #[test]
+    fn select_final_shards_prunes_spurious_postal_collisions_and_weak_namesakes() {
+        let mk_shard = |id: &str| ShardCatalogEntry {
+            shard_id: id.to_string(),
+            rel_path: format!("shards/{id}.txg"),
+            min_lat: 0.0,
+            min_lon: 0.0,
+            max_lat: 1.0,
+            max_lon: 1.0,
+            entity_count: 10,
+            address_count: 10,
+            shard_root_end: 64,
+        };
+        let router = RouterRoot {
+            version: TXG_VERSION,
+            compression: Compression::None,
+            shards: vec![mk_shard("us_ca"), mk_shard("sea_id_ph"), mk_shard("pl_pl")],
+            attr_fences: Vec::new(),
+            admin_fences: Vec::new(),
+            hot_place_fences: Vec::new(),
+            trigram_fences: Vec::new(),
+            postal_prefixes: Vec::new(),
+            top_admins: Vec::new(),
+        };
+        // Case 1: Strict single winner with postal code must not drag in lower-coverage postal collisions.
+        let mut accum = RoutingAccum::new(3);
+        accum.masks[0] = 0b1111110; // 6 tokens (mission st, san francisco, ca, 94112)
+        accum.weight[0] = 6.5;
+        accum.has_postal[0] = true;
+        accum.has_prom[0] = true;
+        accum.masks[1] = 0b1011000; // 3 tokens (san francisco, 94112)
+        accum.weight[1] = 2.8;
+        accum.has_postal[1] = true;
+        accum.masks[2] = 0b1100000; // 2 tokens (ca, 94112)
+        accum.weight[2] = 2.0;
+        accum.has_postal[2] = true;
+        let tokens: Vec<String> = ["4865", "mission", "st", "san", "francisco", "ca", "94112"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let selected = select_final_shards(&router, &tokens, None, false, &accum);
+        assert_eq!(selected.len(), 1, "strict postal winner must not open colliding shards: {:?}", selected);
+        assert_eq!(selected[0].0, "shards/us_ca.txg");
+
+        // Case 2: Equal-coverage non-prominent namesake trailing by >= 2.2 non-proximity points is pruned.
+        let mut accum2 = RoutingAccum::new(3);
+        accum2.masks[0] = 0b11110; // 4 tokens
+        accum2.weight[0] = 4.6;
+        accum2.has_prom[0] = true;
+        accum2.masks[1] = 0b11110; // same 4 tokens, obscure non-prominent namesake
+        accum2.weight[1] = 1.2;
+        let tokens2: Vec<String> = ["315", "rue", "st", "olivier", "quebec"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let selected2 = select_final_shards(&router, &tokens2, None, false, &accum2);
+        assert_eq!(selected2.len(), 1, "weak non-prominent namesake must be pruned: {:?}", selected2);
+        assert_eq!(selected2[0].0, "shards/us_ca.txg");
     }
 }

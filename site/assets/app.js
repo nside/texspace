@@ -489,7 +489,6 @@
     let wasmEnginePromise = null;
     let txgClientPromise = null;
     let visitorFocus = null;
-    let visitorPrefetched = false;
 
     // Non-blocking city-level focus bias via /v1/geoip so street-only queries (e.g. "2750 middlefield rd")
     // bias toward the visitor's region while full addresses still resolve globally.
@@ -511,8 +510,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=34', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=34', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=35', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=35', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -556,7 +555,6 @@
     const txgIdleWaiters = [];
     const txgWarmedKeys = new Set();
     const txgWarmingKeys = new Set();
-    let txgSamplesWarmStarted = false;
 
     function txgMemGet(key) {
       const val = txgMemCache.get(key);
@@ -849,34 +847,6 @@
 
     let querySeq = 0;
 
-    async function prefetchVisitorShardIdle(lat, lon) {
-      let mod;
-      try {
-        mod = await ensureWasmModule();
-      } catch {
-        return;
-      }
-      const warmClient = mod.TxgClient.routed('router.txg');
-      try {
-        if (typeof warmClient.stepPrefetchJson !== 'function') return;
-        for (let round = 0; round < 8; round++) {
-          await waitTxgIdle();
-          const step = JSON.parse(warmClient.stepPrefetchJson(lat, lon));
-          if (step.error || step.done) break;
-          const fetched = await Promise.all(
-            step.ranges.map(async (r) => [r, await fetchTxgRange(r)])
-          );
-          for (const [r, buf] of fetched) {
-            warmClient.provideRange(r.path, r.offset, r.len, r.clamp_eof, buf);
-          }
-        }
-      } catch (_) {
-        // Best-effort prefetch
-      } finally {
-        warmClient.free();
-      }
-    }
-
     async function runQuery({ allowPrefetch = false } = {}) {
       const seq = ++querySeq;
       const epName = currentEp;
@@ -922,25 +892,7 @@
           } else if (pt) {
             focusMap(pt.lat, pt.lon, pt.zoom, pt.tz || null, true, pt.bbox || null, pt.polygon || null);
           }
-          if (!visitorPrefetched) {
-            visitorPrefetched = true;
-            visitorFocusPromise.then((f) => {
-              if (f) prefetchVisitorShardIdle(f.lat, f.lon).catch(() => {});
-            });
-          }
-          if (!txgSamplesWarmStarted) {
-            txgSamplesWarmStarted = true;
-            txgWarmedKeys.add(val.trim().toLowerCase());
-            const remaining = ENDPOINTS.txg.samples
-              .map((s) => s.val)
-              .filter((v) => v.trim().toLowerCase() !== val.trim().toLowerCase());
-            const scheduleWarm = () => warmTxgValues(remaining, { respectSaveData: true, delayMs: 80 }).catch(() => {});
-            if (typeof window.requestIdleCallback === 'function') {
-              window.requestIdleCallback(scheduleWarm, { timeout: 1500 });
-            } else {
-              setTimeout(scheduleWarm, 400);
-            }
-          }
+          txgWarmedKeys.add(val.trim().toLowerCase());
         } catch (err) {
           if (seq !== querySeq) return;
           statusEl.textContent = 'txg range error';

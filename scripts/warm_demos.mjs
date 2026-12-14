@@ -128,8 +128,8 @@ const TZ_DEMOS = [
 // Static manifests & WASM assets
 const STATIC_ASSET_URLS = [
   "https://shards.texspace.dev/mobile/latest.json",
-  `${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=34`,
-  `${SITE_URL}/wasm/texspace_wasm.js?v=34`,
+  `${SITE_URL}/wasm/texspace_wasm_bg.wasm?v=35`,
+  `${SITE_URL}/wasm/texspace_wasm.js?v=35`,
   `${SITE_URL}/wasm/sf_city.txw.zst`,
 ];
 

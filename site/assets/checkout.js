@@ -3,7 +3,7 @@
  * `<texspace-address-input>` Web Component (`texspace/element`).
  */
 
-import "../sdk/element.js?v=34";
+import "../sdk/element.js?v=35";
 
 const addrEl = document.getElementById("addr-el");
 const form = document.getElementById("checkout-form");

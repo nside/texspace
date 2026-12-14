@@ -8,7 +8,8 @@ use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, cover_point, haversine_meters};
 use texspace_text::query_parse::*;
 use texspace_text::{
-    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, normalize_attribute,
+    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, name_mentions_airport,
+    normalize_attribute,
 };
 
 use super::admin::entity_closest_point_and_dist_m;
@@ -18,9 +19,9 @@ use super::fuzzy::{
     fuzzy_lookup_in_attr_blocks, is_fuzzy_eligible,
 };
 use super::helpers::{
-    collect_s2_fences_for_cells, first_clause_break, interp_has_narrow_amr, is_skipped_broad_admin,
-    push_unique_fence, query_mentions_airport, should_skip_long_span, span_crosses_clause_break,
-    verified_interp_mask,
+    SOURCE_CANONICAL, collect_s2_fences_for_cells, first_clause_break, interp_has_narrow_amr,
+    is_iata_query, is_skipped_broad_admin, push_unique_fence, query_mentions_airport,
+    should_skip_long_span, span_crosses_clause_break, verified_interp_mask,
 };
 use super::house::*;
 use super::router::SpanCandidate;
@@ -63,6 +64,7 @@ struct MaterializeCtx<'a> {
     amrs: &'a [MatchedAmr],
     has_narrow_amr: bool,
     is_intersection_query: bool,
+    is_major_macro_single: bool,
     focus_ranges: &'a [(u64, u64)],
     local_range_tiers: &'a [Vec<(u64, u64)>],
     narrow_center_pt: Option<(f64, f64)>,
@@ -137,6 +139,7 @@ pub(super) fn stage_load_attrs_and_macros(
                 }
             }
         }
+        let missing_before_shard = missing.len();
         let mut block_map: HashMap<u64, Arc<Vec<AttrRow>>> = HashMap::new();
         for bref in needed_fences {
             if let Some(rows) = cache.get_shard_attr_block(sp, root.compression, bref, missing)? {
@@ -148,8 +151,9 @@ pub(super) fn stage_load_attrs_and_macros(
             .unwrap_or_default();
         shard_macros.push(macros);
 
+        let shard_base_ready = missing.len() == missing_before_shard;
         let mut matched_amrs: Vec<MatchedAmr> = Vec::new();
-        if missing.is_empty() {
+        if shard_base_ready {
             let lookup_row = |key: &str, bmap: &HashMap<u64, Arc<Vec<AttrRow>>>| -> Option<AttrRow> {
                 let f = find_str_fence(&root.attr_fences, key)?;
                 let rows = bmap.get(&f.block.offset)?;
@@ -168,18 +172,22 @@ pub(super) fn stage_load_attrs_and_macros(
             };
 
             let mut exact_covered_mask = 0u64;
+            let mut exact_multi_spans: Vec<(usize, u64)> = Vec::new();
             for sc in spans {
                 if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
                     || should_skip_long_span(tokens, sc.start, sc.len)
                 {
                     continue;
                 }
-                if sc
+                if let Some(row) = sc
                     .lookups
                     .iter()
-                    .any(|(lk, _, _, _)| lookup_row(lk, &block_map).is_some())
+                    .find_map(|(lk, _, _, _)| lookup_row(lk, &block_map))
                 {
                     exact_covered_mask |= sc.mask;
+                    if sc.len >= 2 && row.entity_count > 4 {
+                        exact_multi_spans.push((sc.len, sc.mask));
+                    }
                 }
             }
 
@@ -207,7 +215,11 @@ pub(super) fn stage_load_attrs_and_macros(
                         .last()
                         .is_some_and(|w| is_bare_street_affix(w) && !texspace_text::is_directional(w));
                 let suffix_fixed = fuzzy_canonicalize_suffix_subseq(&sc.raw_norm);
-                let obscure_span = exact_row.as_ref().is_some_and(|r| r.entity_count <= 4)
+                let inside_exact_phrase = exact_multi_spans
+                    .iter()
+                    .any(|&(mlen, mmask)| mlen > sc.len && (sc.mask & mmask) == sc.mask);
+                let obscure_span = !inside_exact_phrase
+                    && exact_row.as_ref().is_some_and(|r| r.entity_count <= 4)
                     && (sc.len == tokens.len() || sc.raw_norm.chars().count() >= 5);
                 if (exact_row.is_none()
                     && (has_uncovered_tok || ends_with_st_suffix || suffix_fixed.is_some()))
@@ -237,6 +249,7 @@ pub(super) fn stage_load_attrs_and_macros(
                     }
                 }
             }
+            let missing_before_trans = missing.len();
             for bref in trans_fences {
                 if let Some(rows) =
                     cache.get_shard_attr_block(sp, root.compression, bref, missing)?
@@ -245,7 +258,7 @@ pub(super) fn stage_load_attrs_and_macros(
                 }
             }
 
-            if missing.is_empty() {
+            if missing.len() == missing_before_trans {
                 for sc in spans {
                     if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
                         || should_skip_long_span(tokens, sc.start, sc.len)
@@ -375,6 +388,7 @@ fn materialize_amr_postings(
         amrs,
         has_narrow_amr,
         is_intersection_query,
+        is_major_macro_single,
         focus_ranges,
         local_range_tiers,
         narrow_center_pt,
@@ -500,9 +514,17 @@ fn materialize_amr_postings(
                 if (row.entity_count > 48 || (is_street_attr && row.entity_count > 32))
                     && hids_ord.len() < 32
                 {
-                    let n_cap = if is_street_attr { 48 } else { 32 };
+                    let n_cap = if is_street_attr {
+                        48
+                    } else if is_major_macro_single {
+                        16
+                    } else {
+                        32
+                    };
                     let n_chunks = if is_street_attr {
                         max_chunks.max(8)
+                    } else if is_major_macro_single {
+                        3
                     } else {
                         max_chunks.max(6)
                     };
@@ -534,8 +556,19 @@ fn materialize_amr_postings(
                         scan_pages(&ix_ranges, max_chunks.max(6), 32, &mut hids_ord, &mut hids_seen, &mut amr_loaded)?;
                     }
                 }
-                if (is_street_attr || hids_ord.len() < 24) && amr_loaded {
-                    let lim = if is_street_attr && is_narrow_focus { 64 } else { 48 };
+                let need_full_focus_scan = if is_major_macro_single {
+                    hids_ord.is_empty()
+                } else {
+                    is_street_attr || hids_ord.len() < 24
+                };
+                if need_full_focus_scan && amr_loaded {
+                    let lim = if is_street_attr && is_narrow_focus {
+                        64
+                    } else if is_major_macro_single {
+                        16
+                    } else {
+                        48
+                    };
                     scan_pages(focus_ranges, max_chunks, lim, &mut hids_ord, &mut hids_seen, &mut amr_loaded)?;
                 }
                 if is_street_attr
@@ -686,13 +719,42 @@ fn plan_focus_expansion(
         } else {
             5.0e-4
         };
+        let top_has_exact_street = top
+            .amr_indices
+            .iter()
+            .any(|&ai| amrs[ai].exact && attr_has_street_suffix(&amrs[ai].row.norm));
+        let mut query_postcode_tok_mask = 0u64;
+        if top_has_exact_street
+            && (top_verified_mask & global_query_zip_mask) != 0
+            && !qctx.query_postcodes.is_empty()
+        {
+            for (i, t) in tokens.iter().enumerate() {
+                if i >= 64 {
+                    break;
+                }
+                let tl = t.to_ascii_lowercase();
+                if qctx.query_postcodes.iter().any(|p| p == &tl) {
+                    query_postcode_tok_mask |= 1u64 << i;
+                }
+                if let Some(next) = tokens.get(i + 1) {
+                    let pair = format!("{tl}{}", next.to_ascii_lowercase());
+                    if qctx.query_postcodes.iter().any(|p| p == &pair) {
+                        query_postcode_tok_mask |= 1u64 << i;
+                        if i + 1 < 64 {
+                            query_postcode_tok_mask |= 1u64 << (i + 1);
+                        }
+                    }
+                }
+            }
+        }
         let unmatched_words = if top.focus_area_sr < max_area {
             tokens
                 .iter()
                 .enumerate()
                 .filter(|&(i, t)| {
                     i < 64
-                        && ((eff_verified_mask | unit_mask) & (1u64 << i)) == 0
+                        && ((eff_verified_mask | unit_mask | query_postcode_tok_mask) & (1u64 << i))
+                            == 0
                         && !unmapped_hns.iter().any(|(hi, _)| *hi == i)
                         && !is_zip_plus4_extension(tokens, i)
                         && !texspace_text::is_stopword(t)
@@ -702,10 +764,6 @@ fn plan_focus_expansion(
         } else {
             0
         };
-        let top_has_exact_street = top
-            .amr_indices
-            .iter()
-            .any(|&ai| amrs[ai].exact && attr_has_street_suffix(&amrs[ai].row.norm));
         let no_hn_street_postcode_rescue = unmapped_hns.is_empty()
             && global_query_zip_mask != 0
             && (top_verified_mask & global_query_zip_mask) != 0
@@ -722,11 +780,22 @@ fn plan_focus_expansion(
                 .iter()
                 .take(first_comma_tok)
                 .any(|t| t.bytes().any(|b| b.is_ascii_digit()) || is_bare_street_affix(t));
+        let split_venue_probe = unmapped_hns.is_empty()
+            && !top_has_exact_street
+            && top.amr_indices.len() >= 2
+            && top.focus_area_sr < 5.0e-4
+            && !tokens
+                .iter()
+                .any(|t| t.bytes().any(|b| b.is_ascii_digit()) || is_bare_street_affix(t));
         let airport_focus_probe = query_mentions_airport(tokens)
             && unmapped_hns.is_empty()
             && top.focus_area_sr < max_area;
 
-        if unmatched_words > 0 || comma_poi_local_branch_probe || airport_focus_probe {
+        if unmatched_words > 0
+            || comma_poi_local_branch_probe
+            || split_venue_probe
+            || airport_focus_probe
+        {
             focus_expansion_is_address = !unmapped_hns.is_empty() || no_hn_street_postcode_rescue;
             let loc_center_with_area = top
                 .amr_indices
@@ -1042,6 +1111,23 @@ pub(super) fn stage_plan_interps(
                     (Some((_, pt)), _) => Some(pt),
                     (None, hint) => hint,
                 }
+            } else if top_is_exact_major_macro
+                && interp.amr_indices.len() == 1
+                && local_range_tiers.is_empty()
+            {
+                macros_arc.as_ref().zip(macro_idx.as_ref()).and_then(|(mvec, midx)| {
+                    let norm = amrs[interp.amr_indices[0]].row.norm.as_str();
+                    midx.exact.get(norm).and_then(|idxs| {
+                        idxs.iter()
+                            .filter_map(|&mi| mvec.get(mi))
+                            .filter(|adm| is_macro_admin_layer(adm.layer) && adm.pop_q8 >= 225)
+                            .max_by_key(|adm| {
+                                let loc_pref = if adm.layer == LAYER_LOCALITY { 1u8 } else { 0u8 };
+                                (adm.pop_q8, loc_pref)
+                            })
+                            .map(|adm| (adm.lat, adm.lon))
+                    })
+                })
             } else {
                 None
             };
@@ -1063,6 +1149,7 @@ pub(super) fn stage_plan_interps(
                 amrs,
                 has_narrow_amr,
                 is_intersection_query,
+                is_major_macro_single: top_is_exact_major_macro && interp.amr_indices.len() == 1,
                 focus_ranges: &focus_ranges,
                 local_range_tiers: &local_range_tiers,
                 narrow_center_pt,
@@ -1901,7 +1988,18 @@ pub(super) fn stage_load_entities(
     let mut shard_focus_pois: Vec<Vec<TxgEntity>> = Vec::with_capacity(roots.len());
     let mut shard_poi_tok_df: Vec<HashMap<String, usize>> = Vec::with_capacity(roots.len());
 
-    for (si, (plan, (sp, root))) in shard_plans.iter().zip(roots.iter()).enumerate() {
+    // Pass 1: load planned `ENTS` blocks across every routed shard in parallel so cross-shard
+    // major cities and IATA airports are known before launching any spatial `POIS` scan.
+    struct Pass1Shard {
+        needed_ent_fences: Vec<EntFence>,
+        initial_plan_fence_cnt: usize,
+        ent_map: HashMap<u32, TxgEntity>,
+        loaded_plan_offsets: HashSet<u64>,
+        any_plan_ent_missing: bool,
+    }
+    let mut pass1: Vec<Pass1Shard> = Vec::with_capacity(roots.len());
+    let mut any_shard_plan_missing = false;
+    for (plan, (sp, root)) in shard_plans.iter().zip(roots.iter()) {
         let mut needed_ent_fences: Vec<EntFence> = Vec::new();
         for &hid in &plan.entity_ids {
             if let Some(ef) = root.find_ent_block_by_id(hid) {
@@ -1929,7 +2027,77 @@ pub(super) fn stage_load_entities(
                 any_plan_ent_missing = true;
             }
         }
-        let exact_anchor_center = if !any_plan_ent_missing {
+        any_shard_plan_missing |= any_plan_ent_missing;
+        pass1.push(Pass1Shard {
+            needed_ent_fences,
+            initial_plan_fence_cnt,
+            ent_map,
+            loaded_plan_offsets,
+            any_plan_ent_missing,
+        });
+    }
+
+    // Mirror `search_poi_expand::try_txg_viewport_local_place_match` (`skip_viewport_pois`) so
+    // Stage 5 never downloads 140+ spatial `POIS` blocks around a viewport when another shard
+    // already holds an exact major city/region/country or canonical IATA hub.
+    let skip_viewport_pois = if !any_shard_plan_missing
+        && qctx.focus_pt.is_some()
+        && qctx.tokens.len() <= 3
+    {
+        let q_norm = normalize_attribute(qctx.trimmed);
+        let q_is_iata = is_iata_query(qctx.tokens);
+        let iata_airport_norm = q_is_iata.then(|| format!("{} airport", qctx.tokens[0]));
+        shard_plans.iter().enumerate().any(|(si, plan)| {
+            let ent_map = &pass1[si].ent_map;
+            let amrs = &shard_attr_hits[si];
+            plan.interp_entities.iter().any(|(interp, per_amr_hids)| {
+                interp.amr_indices.iter().zip(per_amr_hids.iter()).any(|(&ai, hids)| {
+                    let amr = &amrs[ai];
+                    if !amr.exact || attr_has_street_suffix(&amr.row.norm) {
+                        return false;
+                    }
+                    hids.iter().filter_map(|id| ent_map.get(id)).any(|e| {
+                        let pop = e.popularity();
+                        let major_macro = is_macro_admin_layer(e.layer)
+                            && amr.row.norm == q_norm
+                            && normalize_attribute(&e.name) == q_norm
+                            && (e.layer == LAYER_COUNTRY
+                                || (e.layer == LAYER_REGION && pop >= 0.72)
+                                || (e.layer == LAYER_LOCALITY && pop >= 0.78));
+                        let major_iata = q_is_iata
+                            && e.source == SOURCE_CANONICAL
+                            && e.layer == LAYER_CAMPUS
+                            && pop >= 0.78
+                            && name_mentions_airport(&e.name)
+                            && (amr.row.norm == qctx.tokens[0]
+                                || iata_airport_norm
+                                    .as_deref()
+                                    .is_some_and(|an| amr.row.norm == an));
+                        major_macro || major_iata
+                    })
+                })
+            })
+        })
+    } else {
+        false
+    };
+
+    for (si, ((plan, (sp, root)), p1)) in shard_plans
+        .iter()
+        .zip(roots.iter())
+        .zip(pass1)
+        .enumerate()
+    {
+        let Pass1Shard {
+            mut needed_ent_fences,
+            initial_plan_fence_cnt,
+            mut ent_map,
+            loaded_plan_offsets,
+            any_plan_ent_missing,
+        } = p1;
+        let want_focus_expansion =
+            !plan.focus_expansion_cells.is_empty() || plan.focus_expansion_center.is_some();
+        let exact_anchor_center = if want_focus_expansion && !any_plan_ent_missing {
             resolve_exact_anchor_center(
                 plan,
                 &shard_attr_hits[si],
@@ -1961,14 +2129,19 @@ pub(super) fn stage_load_entities(
             exact_anchor_center,
             any_plan_ent_missing,
         };
-        let (poi_tok_hit_hids, poi_tok_df, poi_tok_resolved) = probe_poi_tok_index(
-            qctx,
-            &sctx,
-            probe_state,
-            cache,
-            missing,
-            &mut needed_ent_fences,
-        )?;
+        let viewport_only_skipped = skip_viewport_pois && !plan.focus_expansion_is_address;
+        let (poi_tok_hit_hids, poi_tok_df, poi_tok_resolved) = if viewport_only_skipped {
+            (HashSet::new(), HashMap::new(), true)
+        } else {
+            probe_poi_tok_index(
+                qctx,
+                &sctx,
+                probe_state,
+                cache,
+                missing,
+                &mut needed_ent_fences,
+            )?
+        };
         let st_tok_hit_hids = probe_st_tok_index(
             qctx,
             &sctx,
@@ -1978,81 +2151,67 @@ pub(super) fn stage_load_entities(
             &mut needed_ent_fences,
         )?;
 
-        let top_cov_mask = plan
-            .interp_entities
-            .first()
-            .map(|(it, _)| it.mask)
-            .unwrap_or(0)
-            | qctx.unit_mask
-            | global_query_zip_mask;
-        let has_uncovered_meaningful = qctx.tokens.iter().enumerate().any(|(i, t)| {
-            (i >= 64 || (top_cov_mask & (1u64 << i)) == 0)
-                && !texspace_text::is_stopword(t)
-                && t.chars().any(|c| c.is_alphabetic())
-        });
-        let top_single_covered = plan
-            .interp_entities
-            .first()
-            .is_some_and(|(it, _)| it.amr_indices.len() == 1)
-            && !has_uncovered_meaningful;
-        let use_dedicated_pois = !plan.focus_expansion_is_address
-            && (!plan.focus_expansion_cells.is_empty()
-                || (eff_focus_center.is_some() && !top_single_covered))
-            && !root.poi_fences.is_empty();
+        let has_dedicated_pois = !plan.focus_expansion_is_address && !root.poi_fences.is_empty();
         let mut focus_fences: Vec<EntFence> = Vec::new();
         let mut focus_poi_fences: Vec<PoiFence> = Vec::new();
-        if use_dedicated_pois && !poi_tok_resolved {
-            if let Some((cla, clo)) = eff_focus_center {
-                let p_cell = s2_cell_l30(cla, clo);
-                for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 4) {
-                    push_unique_fence(&mut focus_poi_fences, pf, 192, |f| f.block.offset);
-                }
-                for rad_m in [2_000.0_f64, 6_000.0] {
-                    let cap = cover_point(cla, clo, rad_m, 8);
+        if want_focus_expansion && !viewport_only_skipped {
+            if has_dedicated_pois {
+                if !poi_tok_resolved && !any_shard_plan_missing {
+                    if let Some((cla, clo)) = eff_focus_center {
+                        let p_cell = s2_cell_l30(cla, clo);
+                        for pf in root.find_poi_blocks_for_s2_range(p_cell, p_cell, 4) {
+                            push_unique_fence(&mut focus_poi_fences, pf, 192, |f| f.block.offset);
+                        }
+                        for rad_m in [2_000.0_f64, 6_000.0] {
+                            let cap = cover_point(cla, clo, rad_m, 8);
+                            collect_s2_fences_for_cells(
+                                &mut focus_poi_fences,
+                                cap.cells(),
+                                20,
+                                192,
+                                |lo, hi, lim| root.find_poi_blocks_for_s2_range(lo, hi, lim),
+                                |f| f.block.offset,
+                            );
+                        }
+                    }
+                    let cap_cells =
+                        &plan.focus_expansion_cells[..plan.focus_expansion_cells.len().min(24)];
                     collect_s2_fences_for_cells(
                         &mut focus_poi_fences,
-                        cap.cells(),
+                        cap_cells,
                         20,
                         192,
                         |lo, hi, lim| root.find_poi_blocks_for_s2_range(lo, hi, lim),
                         |f| f.block.offset,
                     );
                 }
-            }
-            let cap_cells = &plan.focus_expansion_cells[..plan.focus_expansion_cells.len().min(24)];
-            collect_s2_fences_for_cells(
-                &mut focus_poi_fences,
-                cap_cells,
-                20,
-                192,
-                |lo, hi, lim| root.find_poi_blocks_for_s2_range(lo, hi, lim),
-                |f| f.block.offset,
-            );
-        } else if !use_dedicated_pois && !plan.focus_expansion_cells.is_empty() {
-            if let Some((cla, clo)) = eff_focus_center {
-                let p_cell = s2_cell_l30(cla, clo);
-                for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 4) {
-                    push_unique_fence(&mut focus_fences, ef, 192, |f| f.block.offset);
+            } else if !plan.focus_expansion_cells.is_empty() {
+                if let Some((cla, clo)) = eff_focus_center {
+                    let p_cell = s2_cell_l30(cla, clo);
+                    for ef in root.find_ent_blocks_for_s2_range(p_cell, p_cell, 4) {
+                        push_unique_fence(&mut focus_fences, ef, 192, |f| f.block.offset);
+                    }
+                    let cap = cover_point(cla, clo, 2_000.0, 8);
+                    collect_s2_fences_for_cells(
+                        &mut focus_fences,
+                        cap.cells(),
+                        24,
+                        192,
+                        |lo, hi, lim| root.find_ent_blocks_for_s2_range(lo, hi, lim),
+                        |f| f.block.offset,
+                    );
                 }
-                let cap = cover_point(cla, clo, 2_000.0, 8);
+                let cap_cells =
+                    &plan.focus_expansion_cells[..plan.focus_expansion_cells.len().min(24)];
                 collect_s2_fences_for_cells(
                     &mut focus_fences,
-                    cap.cells(),
-                    24,
+                    cap_cells,
+                    20,
                     192,
                     |lo, hi, lim| root.find_ent_blocks_for_s2_range(lo, hi, lim),
                     |f| f.block.offset,
                 );
             }
-            let cap_cells = &plan.focus_expansion_cells[..plan.focus_expansion_cells.len().min(24)];
-            collect_s2_fences_for_cells(
-                &mut focus_fences,
-                cap_cells,
-                20,
-                192,
-                |lo, hi, lim| root.find_ent_blocks_for_s2_range(lo, hi, lim),
-                |f| f.block.offset,
-            );
         }
         for ef in &focus_fences {
             if !needed_ent_fences
@@ -2849,5 +3008,108 @@ mod tests {
         );
         assert!(hits.contains(&2), "2-token match must outrank single-token multi-block fuzzy hit");
         assert!(!hits.contains(&1), "duplicate blocks for same query token must not double-vote");
+    }
+
+    #[test]
+    fn plan_focus_expansion_ignores_unmatched_spaced_postcode_inward_code() {
+        let fp = texspace_spatial::cover_point(51.5034, -0.1276, 1_500.0, 4);
+        let root = ShardRoot {
+            version: crate::TXG_VERSION,
+            compression: crate::codec::Compression::None,
+            shard_id: "gb_lon".into(),
+            min_lat: 51.0,
+            min_lon: -0.6,
+            max_lat: 52.0,
+            max_lon: 0.4,
+            admin_names_block: BlockRef::default(),
+            macro_poly_fences: Vec::new(),
+            attr_fences: Vec::new(),
+            ent_fences: Vec::new(),
+            addr_fences: Vec::new(),
+            admin_fences: Vec::new(),
+            rgeo_fences: Vec::new(),
+            poi_fences: Vec::new(),
+            poi_tok_fences: Vec::new(),
+            st_tok_fences: Vec::new(),
+        };
+        let amrs = vec![
+            MatchedAmr {
+                start: 1,
+                len: 2,
+                mask: (1u64 << 1) | (1u64 << 2),
+                text_score: 1.0,
+                exact: true,
+                row: AttrRow {
+                    norm: "downing st".into(),
+                    idf_q8: 180,
+                    entity_count: 2,
+                    footprint: fp.clone(),
+                    postings: AttrPostings::Inline(vec![(s2_cell_l30(51.5034, -0.1276), 1)]),
+                },
+            },
+            MatchedAmr {
+                start: 3,
+                len: 1,
+                mask: 1u64 << 3,
+                text_score: 1.0,
+                exact: true,
+                row: AttrRow {
+                    norm: "london".into(),
+                    idf_q8: 120,
+                    entity_count: 100,
+                    footprint: fp.clone(),
+                    postings: AttrPostings::Inline(vec![(s2_cell_l30(51.5034, -0.1276), 2)]),
+                },
+            },
+            MatchedAmr {
+                start: 4,
+                len: 1,
+                mask: 1u64 << 4,
+                text_score: 1.0,
+                exact: true,
+                row: AttrRow {
+                    norm: "sw1a".into(),
+                    idf_q8: 160,
+                    entity_count: 20,
+                    footprint: fp.clone(),
+                    postings: AttrPostings::Inline(vec![(s2_cell_l30(51.5034, -0.1276), 3)]),
+                },
+            },
+        ];
+        let interp = Interp {
+            mask: (1u64 << 1) | (1u64 << 2) | (1u64 << 3) | (1u64 << 4),
+            amr_indices: vec![0, 1, 2],
+            focus: fp.clone(),
+            focus_area_sr: fp.area_steradians(),
+            idf_sum: 3.0,
+        };
+        let tokens: Vec<String> = ["10", "downing", "street", "london", "sw1a", "2aa"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let query_postcodes = extract_query_postcodes(&tokens, 0);
+        let qctx = SearchQueryCtx {
+            query: "10 Downing Street, London, SW1A 2AA",
+            trimmed: "10 Downing Street, London, SW1A 2AA",
+            tokens: &tokens,
+            unit_display: None,
+            unit_mask: 0,
+            clause_break_mask: (1u64 << 2) | (1u64 << 3),
+            query_postcodes: &query_postcodes,
+            global_query_zip_mask: 1u64 << 4,
+            is_intersection_query: false,
+            focus_pt: None,
+            limit: 5,
+        };
+        let (cells, center, is_addr) = plan_focus_expansion(
+            &qctx,
+            &root,
+            &[(interp, vec![vec![1], vec![2], vec![3]])],
+            &amrs,
+            &[],
+        );
+        assert!(cells.is_empty(), "unmatched UK inward code '2aa' must not trigger 5.5km ENTS scan");
+        assert!(center.is_none());
+        assert!(!is_addr);
     }
 }

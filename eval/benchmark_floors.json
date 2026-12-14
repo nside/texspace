@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "Monotonic zero-regression benchmark floors for texspace (.txg v3). Floors may only be tightened via `python3 scripts/eval_scorecard.py --ratchet`, never relaxed.",
-  "baseline_commit": "d38d1de",
+  "baseline_commit": "d67b437",
   "metrics": {
     "third_party_global_top1_pct": {
       "label": "Third-Party Global Addresses Top-1",
@@ -70,7 +70,7 @@
       "label": "MESSY STREETS Table 4 GH1",
       "direction": "higher",
       "unit": "%",
-      "floor": 99.8,
+      "floor": 99.9,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t4_gh4_pct": {
@@ -91,7 +91,7 @@
       "label": "MESSY STREETS Table 5 Gold Low-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 86.9,
+      "floor": 87.0,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_gold_high_gh6_pct": {
@@ -126,7 +126,7 @@
       "label": "MESSY STREETS Full Gold 10k GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 81.88,
+      "floor": 81.89,
       "report": "txg_messy_streets_report.md"
     },
     "non_address_top1_pct": {
@@ -154,7 +154,7 @@
       "label": "Non-Address Calibration ECE",
       "direction": "lower",
       "unit": "",
-      "floor": 0.052,
+      "floor": 0.051,
       "report": "third_party_non_address_holdout_report.md"
     },
     "non_address_slice_na_airport_iata_pct": {
