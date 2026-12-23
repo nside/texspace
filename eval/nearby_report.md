@@ -7,8 +7,8 @@
 
 | Engine | Queries | Anchor Pass | Radius Invariant | Category Precision | Third-Party Recall@15 | Centroid-Polluted Cases | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **sqlite** | 18 | 100.0% (12/12) | 100.0% (247/247) | 93.5% (231/247) | 42.2% (86/204) | 0/18 | 19.3 |
-| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 98.9% (267/270) | 62.7% (128/204) | 0/18 | 54.4 |
+| **sqlite** | 18 | 100.0% (12/12) | 100.0% (247/247) | 93.5% (231/247) | 42.2% (86/204) | 0/18 | 25.4 |
+| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 98.9% (267/270) | 62.7% (128/204) | 0/18 | 56.6 |
 | **arcgis** | 18 | given GT | 100.0% (270/270) | 100.0% (270/270) | 24.5% (50/204) | 0/18 | 942.1 |
 | **here** | 18 | given GT | 100.0% (242/242) | 98.8% (239/242) | 27.9% (57/204) | 3/18 | 191.6 |
 | **mapbox** | 18 | given GT | 95.8% (23/24) | 100.0% (24/24) | 2.9% (6/204) | 0/18 | 88.0 |
@@ -24,7 +24,7 @@
 ## Private `TXGO` Overlay Nearby Fusion
 
 - **Recall:** **100.0%** (40/40 expected sites across 8 hub×category queries)
-- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `25.7 ms`
+- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `26.4 ms`
 
 ## Per-Case Breakdown
 

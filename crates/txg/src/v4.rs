@@ -1586,6 +1586,81 @@ pub fn decode_poi_block(raw: &[u8]) -> Result<Vec<TxgEntity>> {
     Ok(out)
 }
 
+/// Backfill missing `country` (slot 0) and `region` (slot 1) parent indices inside a decoded
+/// Hilbert block from sibling rows sharing the exact same unambiguous finer admin (`region`,
+/// `county`, or `locality`). Recovers coastal/riverfront points that fell just outside a
+/// simplified country or region polygon without risking cross-border leakage.
+fn repair_block_parents(parents: &mut [[u32; 5]]) {
+    if !parents
+        .iter()
+        .any(|p| p[0] == NO_ADMIN || p[1] == NO_ADMIN)
+    {
+        return;
+    }
+    let mut reg_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
+    let mut cnty_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
+    let mut loc_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
+    let mut cnty_to_reg: HashMap<u32, Option<u32>> = HashMap::new();
+    let mut loc_to_reg: HashMap<u32, Option<u32>> = HashMap::new();
+
+    let record = |map: &mut HashMap<u32, Option<u32>>, k: u32, v: u32| {
+        if k == NO_ADMIN || v == NO_ADMIN {
+            return;
+        }
+        map.entry(k)
+            .and_modify(|cur| {
+                if *cur != Some(v) {
+                    *cur = None;
+                }
+            })
+            .or_insert(Some(v));
+    };
+
+    for p in parents.iter() {
+        record(&mut reg_to_ctry, p[1], p[0]);
+        record(&mut cnty_to_ctry, p[2], p[0]);
+        record(&mut loc_to_ctry, p[3], p[0]);
+        record(&mut cnty_to_reg, p[2], p[1]);
+        record(&mut loc_to_reg, p[3], p[1]);
+    }
+
+    for p in parents.iter_mut() {
+        if p[1] == NO_ADMIN {
+            if let Some(r) = cnty_to_reg
+                .get(&p[2])
+                .and_then(|v| *v)
+                .or_else(|| loc_to_reg.get(&p[3]).and_then(|v| *v))
+            {
+                p[1] = r;
+            }
+        }
+        if p[0] == NO_ADMIN {
+            if let Some(c) = reg_to_ctry
+                .get(&p[1])
+                .and_then(|v| *v)
+                .or_else(|| cnty_to_ctry.get(&p[2]).and_then(|v| *v))
+                .or_else(|| loc_to_ctry.get(&p[3]).and_then(|v| *v))
+            {
+                p[0] = c;
+            }
+        }
+    }
+}
+
+fn repair_rgeo_street_parents(streets: &mut [RgeoStreet]) {
+    if !streets
+        .iter()
+        .any(|s| s.parent_admins[0] == NO_ADMIN || s.parent_admins[1] == NO_ADMIN)
+    {
+        return;
+    }
+    let mut parents: Vec<[u32; 5]> = streets.iter().map(|s| s.parent_admins).collect();
+    repair_block_parents(&mut parents);
+    for (s, p) in streets.iter_mut().zip(parents.into_iter()) {
+        s.parent_admins = p;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // TXS4 Hilbert `RGEO` Spatial Reverse Tiles (5-slot parents)
 // ---------------------------------------------------------------------------
@@ -1742,6 +1817,7 @@ pub fn decode_rgeo_tile(raw: &[u8]) -> Result<RgeoTile> {
             parent_admins: p,
         });
     }
+    repair_rgeo_street_parents(&mut streets);
     let n_pc = r.read_uvarint()? as usize;
     let mut pc_dict = Vec::with_capacity(n_pc);
     for _ in 0..n_pc {
@@ -2045,4 +2121,24 @@ pub fn repack_router_codec(
     std::fs::rename(&tmp, out_path)?;
     let out_size = HEADER_SIZE as u64 + final_root_comp.len() as u64 + data_out.len() as u64;
     Ok((buf.len() as u64, out_size))
+}
+
+#[cfg(test)]
+mod parent_repair_tests {
+    use super::*;
+
+    #[test]
+    fn repair_block_parents_backfills_country_and_region_without_cross_border_leak() {
+        let mut parents = vec![
+            // Inland Manhattan street with full hierarchy
+            [0, 1, 2, 3, NO_ADMIN],
+            // Coastal Manhattan venue missing country and region (same county=2, locality=3)
+            [NO_ADMIN, NO_ADMIN, 2, 3, NO_ADMIN],
+            // Cross-border venue (e.g. Geneva / Windsor) with distinct locality=9 and no country/region
+            [NO_ADMIN, NO_ADMIN, NO_ADMIN, 9, NO_ADMIN],
+        ];
+        repair_block_parents(&mut parents);
+        assert_eq!(parents[1], [0, 1, 2, 3, NO_ADMIN]);
+        assert_eq!(parents[2], [NO_ADMIN, NO_ADMIN, NO_ADMIN, 9, NO_ADMIN]);
+    }
 }

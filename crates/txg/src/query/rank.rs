@@ -465,7 +465,144 @@ fn component_richness(c: Option<&TxgComponents>) -> u8 {
         + (c.neighbourhood.is_some() as u8)
 }
 
+/// Backfill missing `country` / `region` on hits from sibling candidates in the same shard that
+/// share an identical unambiguous `region`, `county`, or `locality` (and refresh labels).
+pub(super) fn backfill_missing_hit_hierarchy(candidates: &mut [TxgHit]) {
+    if !candidates.iter().any(|h| {
+        h.components
+            .as_ref()
+            .is_some_and(|c| c.country.is_none() || c.region.is_none())
+    }) {
+        return;
+    }
+    let mut reg_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_reg: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_reg: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+
+    let record = |map: &mut std::collections::HashMap<(String, String), Option<String>>,
+                  sid: &str,
+                  k: Option<&str>,
+                  v: Option<&str>| {
+        let (Some(k), Some(v)) = (k, v) else {
+            return;
+        };
+        let kn = normalize_attribute(k);
+        if kn.is_empty() {
+            return;
+        }
+        map.entry((sid.to_string(), kn))
+            .and_modify(|cur| {
+                if cur.as_deref() != Some(v) {
+                    *cur = None;
+                }
+            })
+            .or_insert_with(|| Some(v.to_string()));
+    };
+
+    for h in candidates.iter() {
+        let Some(ref c) = h.components else {
+            continue;
+        };
+        record(&mut reg_to_ctry, &h.shard_id, c.region.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_ctry, &h.shard_id, c.county.as_deref(), c.country.as_deref());
+        record(&mut loc_to_ctry, &h.shard_id, c.locality.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_reg, &h.shard_id, c.county.as_deref(), c.region.as_deref());
+        record(&mut loc_to_reg, &h.shard_id, c.locality.as_deref(), c.region.as_deref());
+    }
+
+    let lookup = |map: &std::collections::HashMap<(String, String), Option<String>>,
+                  sid: &str,
+                  k: Option<&str>|
+     -> Option<String> {
+        let kn = normalize_attribute(k?);
+        if kn.is_empty() {
+            return None;
+        }
+        map.get(&(sid.to_string(), kn)).and_then(|v| v.clone())
+    };
+
+    for h in candidates.iter_mut() {
+        if matches!(h.layer.as_str(), "country" | "direct") {
+            continue;
+        }
+        let Some(ref mut c) = h.components else {
+            continue;
+        };
+        let mut changed = false;
+        if c.region.is_none() && h.layer != "region" {
+            if let Some(reg) = lookup(&cnty_to_reg, &h.shard_id, c.county.as_deref())
+                .or_else(|| lookup(&loc_to_reg, &h.shard_id, c.locality.as_deref()))
+            {
+                c.region = Some(reg);
+                changed = true;
+            }
+        }
+        if c.country.is_none() {
+            if let Some(ctry) = lookup(&reg_to_ctry, &h.shard_id, c.region.as_deref())
+                .or_else(|| lookup(&cnty_to_ctry, &h.shard_id, c.county.as_deref()))
+                .or_else(|| lookup(&loc_to_ctry, &h.shard_id, c.locality.as_deref()))
+            {
+                c.country = Some(ctry);
+                changed = true;
+            }
+        }
+        if changed {
+            c.sync_country_code();
+            h.label = super::admin::format_address_label(&h.name, c);
+        }
+    }
+}
+
 pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
+    // Snapshot unambiguous per-shard hierarchy from all candidates before truncation so final
+    // hits can backfill missing `country`/`region` without perturbing ranking or tie-breaks.
+    let mut reg_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_reg: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_reg: std::collections::HashMap<(String, String), Option<String>> =
+        std::collections::HashMap::new();
+    let record = |map: &mut std::collections::HashMap<(String, String), Option<String>>,
+                  sid: &str,
+                  k: Option<&str>,
+                  v: Option<&str>| {
+        let (Some(k), Some(v)) = (k, v) else {
+            return;
+        };
+        let kn = normalize_attribute(k);
+        if kn.is_empty() {
+            return;
+        }
+        map.entry((sid.to_string(), kn))
+            .and_modify(|cur| {
+                if cur.as_deref() != Some(v) {
+                    *cur = None;
+                }
+            })
+            .or_insert_with(|| Some(v.to_string()));
+    };
+    for h in &candidates {
+        let Some(ref c) = h.components else {
+            continue;
+        };
+        record(&mut reg_to_ctry, &h.shard_id, c.region.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_ctry, &h.shard_id, c.county.as_deref(), c.country.as_deref());
+        record(&mut loc_to_ctry, &h.shard_id, c.locality.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_reg, &h.shard_id, c.county.as_deref(), c.region.as_deref());
+        record(&mut loc_to_reg, &h.shard_id, c.locality.as_deref(), c.region.as_deref());
+    }
+
     candidates.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
@@ -529,6 +666,46 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
                 let rel = (-(gap - 0.25) * 0.28).exp();
                 hit.confidence = ((hit.confidence * rel) * 1000.0).round() / 1000.0;
             }
+        }
+    }
+    let lookup = |map: &std::collections::HashMap<(String, String), Option<String>>,
+                  sid: &str,
+                  k: Option<&str>|
+     -> Option<String> {
+        let kn = normalize_attribute(k?);
+        if kn.is_empty() {
+            return None;
+        }
+        map.get(&(sid.to_string(), kn)).and_then(|v| v.clone())
+    };
+    for h in &mut results {
+        if matches!(h.layer.as_str(), "country" | "direct") {
+            continue;
+        }
+        let Some(ref mut c) = h.components else {
+            continue;
+        };
+        let mut changed = false;
+        if c.region.is_none() && h.layer != "region" {
+            if let Some(reg) = lookup(&cnty_to_reg, &h.shard_id, c.county.as_deref())
+                .or_else(|| lookup(&loc_to_reg, &h.shard_id, c.locality.as_deref()))
+            {
+                c.region = Some(reg);
+                changed = true;
+            }
+        }
+        if c.country.is_none() {
+            if let Some(ctry) = lookup(&reg_to_ctry, &h.shard_id, c.region.as_deref())
+                .or_else(|| lookup(&cnty_to_ctry, &h.shard_id, c.county.as_deref()))
+                .or_else(|| lookup(&loc_to_ctry, &h.shard_id, c.locality.as_deref()))
+            {
+                c.country = Some(ctry);
+                changed = true;
+            }
+        }
+        if changed {
+            c.sync_country_code();
+            h.label = super::admin::format_address_label(&h.name, c);
         }
     }
     results

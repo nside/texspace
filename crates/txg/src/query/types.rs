@@ -198,9 +198,32 @@ pub struct TxgComponents {
     pub postcode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// ISO 3166-1 alpha-2 country code (e.g. `"US"`, `"DE"`, `"JP"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
 }
 
 impl TxgComponents {
+    /// Populate `country_code` (ISO 3166-1 alpha-2) from `country` (or unambiguous autonomous
+    /// territory `region`/`locality` such as Hong Kong, Macao, Puerto Rico when `country` is absent).
+    pub fn sync_country_code(&mut self) {
+        let code = self
+            .country
+            .as_deref()
+            .and_then(crate::country_code::country_name_to_iso2)
+            .or_else(|| {
+                if self.country.is_none() {
+                    crate::country_code::territory_fallback_iso2(
+                        self.region.as_deref(),
+                        self.locality.as_deref(),
+                    )
+                } else {
+                    None
+                }
+            });
+        self.country_code = code.map(str::to_string);
+    }
+
     /// Set the component for an admin/street/postcode primary entity and clear any finer sub-admin fields.
     pub(super) fn clamp_to_layer(&mut self, layer: u8, name: String) {
         match layer {
@@ -234,6 +257,7 @@ impl TxgComponents {
             LAYER_POSTALCODE => self.postcode = Some(name),
             _ => {}
         }
+        self.sync_country_code();
     }
 
     /// Backfill any `None` administrative fields from `other`, returning `true` if any slot changed.
@@ -250,6 +274,12 @@ impl TxgComponents {
             if dst.is_none() && src.is_some() {
                 *dst = src.clone();
                 changed = true;
+            }
+        }
+        if changed || (self.country_code.is_none() && other.country_code.is_some()) {
+            self.sync_country_code();
+            if self.country_code.is_none() && other.country_code.is_some() {
+                self.country_code = other.country_code.clone();
             }
         }
         changed

@@ -97,13 +97,15 @@ impl PolyEntry {
         })
     }
 
-    fn edge_dist_m(&self, lat: f64, lon: f64) -> f64 {
+    fn edge_dist_m(&self, lat: f64, lon: f64, pad_deg: f64) -> f64 {
         let mut best = f64::INFINITY;
+        let lon_pad = pad_deg * 1.5;
         for sp in &self.sub_polys {
-            if lat >= sp.min_lat - 0.002
-                && lat <= sp.max_lat + 0.002
-                && lon >= sp.min_lon - 0.003
-                && lon <= sp.max_lon + 0.003
+            if sp.poly.exterior().0.len() <= 12_000
+                && lat >= sp.min_lat - pad_deg
+                && lat <= sp.max_lat + pad_deg
+                && lon >= sp.min_lon - lon_pad
+                && lon <= sp.max_lon + lon_pad
             {
                 let d = linestring_dist_m(lat, lon, sp.poly.exterior());
                 if d < best {
@@ -147,7 +149,7 @@ fn build_admin_to_loc_map(
                     return false;
                 }
                 let l = &macros[lmi as usize];
-                pe.contains(l.lat, l.lon) || pe.edge_dist_m(l.lat, l.lon) <= 500.0
+                pe.contains(l.lat, l.lon) || pe.edge_dist_m(l.lat, l.lon, 0.005) <= 500.0
             })
             .max_by_key(|&&lmi| macros[lmi as usize].pop_q8)
         {
@@ -170,6 +172,8 @@ pub(super) struct MacroPipIndex<'a> {
     point_locs: Vec<Vec<u32>>,
     county_to_loc: HashMap<u32, u32>,
     region_to_loc: HashMap<u32, u32>,
+    macro_country: Vec<u32>,
+    macro_region: Vec<u32>,
 }
 
 impl<'a> MacroPipIndex<'a> {
@@ -210,7 +214,11 @@ impl<'a> MacroPipIndex<'a> {
         let mut macro_to_poly: HashMap<u32, (usize, usize)> = HashMap::new();
         for lyr in 0..4 {
             polys[lyr].sort_by(|a, b| a.area.total_cmp(&b.area));
-            let pad = if lyr == 3 { 0.002 } else { 0.001 };
+            let pad = match lyr {
+                0 => 0.006,
+                1 => 0.004,
+                _ => 0.002,
+            };
             for (pi, pe) in polys[lyr].iter().enumerate() {
                 macro_to_poly.insert(pe.macro_idx, (lyr, pi));
                 let y0 = cell_coord(pe.min_lat - pad, min_lat, lat_span);
@@ -259,7 +267,7 @@ impl<'a> MacroPipIndex<'a> {
         let region_to_loc =
             build_admin_to_loc_map(&polys[1], 1.50, macros, &macro_norms, &all_loc_indices);
 
-        Self {
+        let mut idx = Self {
             macros,
             macro_norms,
             min_lat,
@@ -272,7 +280,32 @@ impl<'a> MacroPipIndex<'a> {
             point_locs,
             county_to_loc,
             region_to_loc,
+            macro_country: vec![NO_ADMIN; macros.len()],
+            macro_region: vec![NO_ADMIN; macros.len()],
+        };
+        // Precompute enclosing country & region for every macro admin so coastal/island points
+        // inside a region/county/locality always inherit their parent country & region even if
+        // they fall outside a simplified country or state shoreline ring.
+        for (i, a) in macros.iter().enumerate() {
+            if !a.lat.is_finite() || !a.lon.is_finite() {
+                continue;
+            }
+            if a.layer >= 1 {
+                idx.macro_country[i] = idx.pick_layer_poly(0, a.lat, a.lon);
+            }
+            if a.layer >= 2 {
+                idx.macro_region[i] = idx.pick_layer_poly(1, a.lat, a.lon);
+            }
         }
+        for i in 0..macros.len() {
+            if idx.macro_country[i] == NO_ADMIN {
+                let r = idx.macro_region[i];
+                if r != NO_ADMIN {
+                    idx.macro_country[i] = idx.macro_country[r as usize];
+                }
+            }
+        }
+        idx
     }
 
     #[inline]
@@ -298,26 +331,29 @@ impl<'a> MacroPipIndex<'a> {
                 return pe.macro_idx;
             }
         }
-        if layer >= 1 {
-            let max_sliver = if layer == 3 { PIP_BORDER_SLIVER_M } else { 150.0 };
-            let mut best_sliver: Option<(f64, u32)> = None;
-            for &pi in cands {
-                let pe = &self.polys[layer][pi as usize];
-                if pe.total_verts <= 4_000
-                    && lat >= pe.min_lat - 0.002
-                    && lat <= pe.max_lat + 0.002
-                    && lon >= pe.min_lon - 0.003
-                    && lon <= pe.max_lon + 0.003
-                {
-                    let em = pe.edge_dist_m(lat, lon);
-                    if em <= max_sliver && best_sliver.is_none_or(|(pd, _)| em < pd) {
-                        best_sliver = Some((em, pe.macro_idx));
-                    }
+        let (max_sliver, pad_deg) = match layer {
+            0 => (600.0, 0.006),
+            1 => (400.0, 0.004),
+            2 => (150.0, 0.002),
+            _ => (PIP_BORDER_SLIVER_M, 0.002),
+        };
+        let lon_pad = pad_deg * 1.5;
+        let mut best_sliver: Option<(f64, u32)> = None;
+        for &pi in cands {
+            let pe = &self.polys[layer][pi as usize];
+            if (layer <= 1 || pe.total_verts <= 4_000)
+                && lat >= pe.min_lat - pad_deg
+                && lat <= pe.max_lat + pad_deg
+                && lon >= pe.min_lon - lon_pad
+                && lon <= pe.max_lon + lon_pad
+            {
+                let em = pe.edge_dist_m(lat, lon, pad_deg);
+                if em <= max_sliver && best_sliver.is_none_or(|(pd, _)| em < pd) {
+                    best_sliver = Some((em, pe.macro_idx));
                 }
             }
-            return best_sliver.map(|(_, idx)| idx).unwrap_or(NO_ADMIN);
         }
-        NO_ADMIN
+        best_sliver.map(|(_, idx)| idx).unwrap_or(NO_ADMIN)
     }
 
     /// Promote a polygon locality (`poly_loc`) to an enclosing metro polygon, matching
@@ -533,10 +569,32 @@ impl<'a> MacroPipIndex<'a> {
         if !lat.is_finite() || !lon.is_finite() {
             return [NO_ADMIN; 5];
         }
-        let country = self.pick_layer_poly(0, lat, lon);
-        let region = self.pick_layer_poly(1, lat, lon);
+        let mut country = self.pick_layer_poly(0, lat, lon);
+        let mut region = self.pick_layer_poly(1, lat, lon);
         let county = self.pick_layer_poly(2, lat, lon);
         let (locality, sublocality) = self.resolve_locality_and_sub(lat, lon, region, county);
+        if region == NO_ADMIN {
+            for sub in [county, locality] {
+                if sub != NO_ADMIN {
+                    let r = self.macro_region[sub as usize];
+                    if r != NO_ADMIN {
+                        region = r;
+                        break;
+                    }
+                }
+            }
+        }
+        if country == NO_ADMIN {
+            for sub in [region, county, locality] {
+                if sub != NO_ADMIN {
+                    let c = self.macro_country[sub as usize];
+                    if c != NO_ADMIN {
+                        country = c;
+                        break;
+                    }
+                }
+            }
+        }
         [country, region, county, locality, sublocality]
     }
 
@@ -582,4 +640,62 @@ fn linestring_dist_m(lat: f64, lon: f64, ls: &LineString<f64>) -> f64 {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coastal_sliver_and_subadmin_inheritance_resolve_country_and_region() {
+        let mk_box = |min_lat: f64, min_lon: f64, max_lat: f64, max_lon: f64| {
+            Geometry::Polygon(Polygon::new(
+                LineString::from(vec![
+                    (min_lon, min_lat),
+                    (max_lon, min_lat),
+                    (max_lon, max_lat),
+                    (min_lon, max_lat),
+                    (min_lon, min_lat),
+                ]),
+                vec![],
+            ))
+        };
+        // Simplified country + state polygon ending at lon=-73.950 (210m west of coastal point),
+        // while the county polygon extends to lon=-73.944 and covers the coastal point.
+        let macros = vec![
+            TxgAdmin {
+                s2_cell: 0,
+                layer: 0,
+                pop_q8: 250,
+                lat: 40.75,
+                lon: -73.98,
+                name: "United States".into(),
+                geometry: Some(mk_box(40.70, -74.02, 40.82, -73.950)),
+            },
+            TxgAdmin {
+                s2_cell: 1,
+                layer: 1,
+                pop_q8: 240,
+                lat: 40.75,
+                lon: -73.98,
+                name: "New York".into(),
+                geometry: Some(mk_box(40.70, -74.02, 40.82, -73.950)),
+            },
+            TxgAdmin {
+                s2_cell: 2,
+                layer: 2,
+                pop_q8: 220,
+                lat: 40.76,
+                lon: -73.97,
+                name: "New York County".into(),
+                geometry: Some(mk_box(40.70, -74.02, 40.82, -73.944)),
+            },
+        ];
+        let idx = MacroPipIndex::build(&macros, 40.68, 40.84, -74.04, -73.92);
+        // Coastal point ~210m east of the simplified country/state edge, inside New York County
+        let p = idx.resolve_parents(40.779044, -73.947528);
+        assert_eq!(p[0], 0, "coastal point should resolve country");
+        assert_eq!(p[1], 1, "coastal point should resolve region");
+        assert_eq!(p[2], 2, "coastal point should resolve county");
+    }
 }

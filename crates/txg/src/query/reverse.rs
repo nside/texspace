@@ -193,6 +193,20 @@ pub fn step_reverse(
             .iter()
             .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         let shard_has_region = shard_best.is_some_and(|c| c.2.components.region.is_some());
+        let cached_router = cache.any_cached_router();
+        let router_shards = cached_router.as_deref().map(|r| r.shards.as_slice());
+        for (_, _, hit) in &mut candidates[shard_cand_start..] {
+            if backfill_unambiguous_shard_country(
+                &mut hit.components,
+                &probe.root.shard_id,
+                &shard_ctx.macros,
+                router_shards,
+                hit.lat,
+                hit.lon,
+            ) {
+                hit.label = format_address_label(&hit.name, &hit.components);
+            }
+        }
         let best_cand_d = candidates
             .iter()
             .map(|c| c.2.distance_m)
@@ -838,6 +852,84 @@ fn probe_wilderness_admin_fallback(
 }
 
 fn dedup_reverse_hits(mut candidates: Vec<RankedRevHit>, limit: usize) -> Vec<TxgReverseHit> {
+    // Backfill missing `country` / `region` from sibling reverse hits at the same coordinate
+    // sharing the same unambiguous region, county, or locality (e.g. a venue 15m from a street).
+    let mut reg_to_ctry: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_ctry: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_ctry: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    let mut cnty_to_reg: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    let mut loc_to_reg: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    let record = |map: &mut std::collections::HashMap<String, Option<String>>,
+                  k: Option<&str>,
+                  v: Option<&str>| {
+        let (Some(k), Some(v)) = (k, v) else {
+            return;
+        };
+        let kn = texspace_text::normalize_attribute(k);
+        if kn.is_empty() {
+            return;
+        }
+        map.entry(kn)
+            .and_modify(|cur| {
+                if cur.as_deref() != Some(v) {
+                    *cur = None;
+                }
+            })
+            .or_insert_with(|| Some(v.to_string()));
+    };
+    for (_, dist, hit) in &candidates {
+        if *dist > 500.0 {
+            continue;
+        }
+        let c = &hit.components;
+        record(&mut reg_to_ctry, c.region.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_ctry, c.county.as_deref(), c.country.as_deref());
+        record(&mut loc_to_ctry, c.locality.as_deref(), c.country.as_deref());
+        record(&mut cnty_to_reg, c.county.as_deref(), c.region.as_deref());
+        record(&mut loc_to_reg, c.locality.as_deref(), c.region.as_deref());
+    }
+    let lookup = |map: &std::collections::HashMap<String, Option<String>>,
+                  k: Option<&str>|
+     -> Option<String> {
+        let kn = texspace_text::normalize_attribute(k?);
+        if kn.is_empty() {
+            return None;
+        }
+        map.get(&kn).and_then(|v| v.clone())
+    };
+    for (_, dist, hit) in &mut candidates {
+        if *dist > 500.0 {
+            continue;
+        }
+        let mut changed = false;
+        if hit.components.region.is_none() {
+            if let Some(reg) = lookup(&cnty_to_reg, hit.components.county.as_deref())
+                .or_else(|| lookup(&loc_to_reg, hit.components.locality.as_deref()))
+            {
+                hit.components.region = Some(reg);
+                changed = true;
+            }
+        }
+        if hit.components.country.is_none() && hit.components.country_code.is_none() {
+            if let Some(ctry) = lookup(&reg_to_ctry, hit.components.region.as_deref())
+                .or_else(|| lookup(&cnty_to_ctry, hit.components.county.as_deref()))
+                .or_else(|| lookup(&loc_to_ctry, hit.components.locality.as_deref()))
+            {
+                hit.components.country = Some(ctry);
+                changed = true;
+            }
+        }
+        if changed {
+            hit.components.sync_country_code();
+            hit.label = format_address_label(&hit.name, &hit.components);
+        }
+    }
+
     candidates.sort_by(|a, b| {
         a.0.cmp(&b.0).then_with(|| {
             // When overlapping border shards both return close candidates in the same tier,

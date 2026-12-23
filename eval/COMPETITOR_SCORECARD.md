@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-14 17:10 UTC
+- **Updated:** 2026-12-22 23:22 UTC
 - **Engines tracked:** `texspace` (`.txg` v4 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -8,7 +8,7 @@
 
 | Benchmark / Metric | **texspace (.txg v4)** | Google Maps | ArcGIS World | HERE v7 | Mapbox v6 | Pelias (Geocode.earth) | Photon (OSM) | Report |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| **Third-Party Global Addresses** (440, Top-1) | 96.8% | 93.6% | 95.0% | 90.9% | 87.5% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
+| **Third-Party Global Addresses** (440, Top-1) | 96.8% | 93.9% | 95.0% | 90.9% | 87.0% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
 | **Global Blind Holdout** (440 mixed, Top-1) | 99.5% | 92.5% | 91.6% | 84.3% | 85.9% | 58.2% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | ↳ Global Blind Unmatchable FPR (↓) | 0.0% | 0.0% | 30.0% | 0.0% | 6.7% | 0.0% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 82.8% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [messy_streets_report.md](messy_streets_report.md) |
