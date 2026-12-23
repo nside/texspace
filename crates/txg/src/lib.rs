@@ -4,6 +4,7 @@
 //! See `TXG_SPEC.md` for the full binary specification.
 
 pub mod codec;
+pub mod country_code;
 pub mod format;
 pub mod layer;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +26,7 @@ pub use codec::{
     BlockRef, Compression, HEADER_SIZE, MAGIC_ROUTER, MAGIC_SHARD, NO_ADDR_FENCE, NO_ADMIN,
     TXG_VERSION, hn_sort_key, s2_cell_l30,
 };
+pub use country_code::country_name_to_iso2;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mmap::{MmapRangeSource, SharedBlockCache, TxgLocalEngine};
 pub use v4::{

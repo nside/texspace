@@ -99,6 +99,9 @@ fn txg_hits_to_pelias(query: &str, hits: &[texspace_txg::TxgHit]) -> Value {
                     if let Some(ref v) = c.country {
                         obj.insert("country".to_string(), json!(v));
                     }
+                    if let Some(ref v) = c.country_code {
+                        obj.insert("country_code".to_string(), json!(v));
+                    }
                 }
             }
             json!({
@@ -143,6 +146,7 @@ fn txg_reverse_to_pelias(resp: &texspace_txg::TxgReverseResponse) -> Value {
                     "region": h.components.region,
                     "postalcode": h.components.postcode,
                     "country": h.components.country,
+                    "country_code": h.components.country_code,
                     "apn": h.apn,
                 }
             })

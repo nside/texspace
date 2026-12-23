@@ -17,6 +17,8 @@ export interface TxgComponents {
   region?: string;
   postcode?: string;
   country?: string;
+  /** ISO 3166-1 alpha-2 country code (e.g. `"US"`, `"DE"`, `"JP"`). */
+  country_code?: string;
 }
 
 /** A forward-search or autocomplete geocoding hit. */

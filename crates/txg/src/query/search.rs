@@ -21,6 +21,7 @@ use super::helpers::{
 use super::house::{
     Interp, MatchedAmr, ShardInterpPlan, compute_interp_anchor, postcode_effective_radius_m,
 };
+use super::admin::{backfill_unambiguous_shard_country, format_address_label};
 use super::rank::dedup_ranked_hits;
 use super::router::{
     RoutedShardList, RouterQuery, SpanCandidate, build_query_spans, pick_shard_for_point,
@@ -593,6 +594,8 @@ fn score_and_finalize_search(
         overlay_hits,
     } = stages;
     let cached_router = cache.any_cached_router();
+    let router_shards: Option<&[ShardCatalogEntry]> =
+        cached_router.as_deref().map(|r| r.shards.as_slice());
     let boot_admins: &[RouterAdminRow] = cached_router
         .as_deref()
         .map(|r| r.top_admins.as_slice())
@@ -1008,7 +1011,99 @@ fn score_and_finalize_search(
 
     candidates.extend(overlay_hits);
     apply_txg_intra_shard_grounding_guard(&mut candidates, &known_country_attrs);
-    let results = dedup_ranked_hits(candidates, limit);
+    let mut results = dedup_ranked_hits(candidates, limit);
+
+    // Backfill missing `country` / `region` (and `country_code`) on final results after ranking
+    // & grounding complete, first from decoded sibling entities in the same shard sharing the
+    // exact same county/locality/region, then from unambiguous single-country shards.
+    for hit in &mut results {
+        if matches!(hit.layer.as_str(), "country" | "direct") {
+            continue;
+        }
+        let Some(ref mut comps) = hit.components else {
+            continue;
+        };
+        if comps.country.is_some() && comps.region.is_some() {
+            continue;
+        }
+        let Some(si) = roots.iter().position(|(_, r)| r.shard_id == hit.shard_id) else {
+            continue;
+        };
+        let macros = &attr_stage.shard_macros[si];
+        let mut changed = false;
+        if comps.country.is_none() || (comps.region.is_none() && hit.layer != "region") {
+            let want_reg = comps.region.as_deref().map(normalize_attribute);
+            let want_cnty = comps.county.as_deref().map(normalize_attribute);
+            let want_loc = comps.locality.as_deref().map(normalize_attribute);
+            let mut found_ctry: Option<Option<u32>> = None;
+            let mut found_reg: Option<Option<u32>> = None;
+            let macro_name_eq = |idx: u32, want: &Option<String>| -> bool {
+                let Some(w) = want.as_deref() else {
+                    return false;
+                };
+                !w.is_empty()
+                    && idx != NO_ADMIN
+                    && macros
+                        .get(idx as usize)
+                        .is_some_and(|a| normalize_attribute(&a.name) == w)
+            };
+            for e in ent_stage.shard_entities[si].values() {
+                let same_reg = macro_name_eq(e.parent_admins[1], &want_reg);
+                let same_cnty = macro_name_eq(e.parent_admins[2], &want_cnty);
+                let same_loc = macro_name_eq(e.parent_admins[3], &want_loc);
+                if (same_reg || same_cnty || same_loc) && e.parent_admins[0] != NO_ADMIN {
+                    let c = e.parent_admins[0];
+                    found_ctry = match found_ctry {
+                        None => Some(Some(c)),
+                        Some(Some(prev)) if prev == c => Some(Some(prev)),
+                        _ => Some(None),
+                    };
+                }
+                if (same_cnty || same_loc) && e.parent_admins[1] != NO_ADMIN {
+                    let r = e.parent_admins[1];
+                    found_reg = match found_reg {
+                        None => Some(Some(r)),
+                        Some(Some(prev)) if prev == r => Some(Some(prev)),
+                        _ => Some(None),
+                    };
+                }
+            }
+            if comps.region.is_none() && hit.layer != "region" {
+                if let Some(Some(ridx)) = found_reg {
+                    if let Some(a) = macros.get(ridx as usize) {
+                        comps.region = Some(a.name.clone());
+                        changed = true;
+                    }
+                }
+            }
+            if comps.country.is_none() {
+                if let Some(Some(cidx)) = found_ctry {
+                    if let Some(a) = macros.get(cidx as usize) {
+                        comps.country = Some(a.name.clone());
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                comps.sync_country_code();
+            }
+        }
+        if comps.country.is_none()
+            && backfill_unambiguous_shard_country(
+                comps,
+                &roots[si].1.shard_id,
+                macros,
+                router_shards,
+                hit.lat,
+                hit.lon,
+            )
+        {
+            changed = true;
+        }
+        if changed {
+            hit.label = format_address_label(&hit.name, comps);
+        }
+    }
 
     Ok(Step::Done(TxgSearchResponse {
         query: query.to_string(),

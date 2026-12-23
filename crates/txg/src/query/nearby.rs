@@ -15,7 +15,9 @@ use serde_json::Value as JsonValue;
 use texspace_spatial::{cover_point, haversine_meters};
 use texspace_text::{normalize_attribute, tokenize};
 
-use super::admin::{format_address_label, resolve_txg_admin_for_entity};
+use super::admin::{
+    backfill_unambiguous_shard_country, format_address_label, resolve_txg_admin_for_entity,
+};
 use super::cache::TxgCache;
 use super::helpers::{collect_s2_fences_for_cells, push_unique_fence};
 use super::rank::SOURCE_OVERTURE;
@@ -855,6 +857,8 @@ fn collect_planet_nearby_hits(
         return Ok(());
     }
 
+    let cached_router = cache.any_cached_router();
+    let router_shards = cached_router.as_deref().map(|r| r.shards.as_slice());
     let p_cell = s2_cell_l30(fctx.anchor_lat, fctx.anchor_lon);
     let inner_cap = cover_point(
         fctx.anchor_lat,
@@ -952,13 +956,21 @@ fn collect_planet_nearby_hits(
             if !matches_planet_poi_category(&e, &hay, fctx) {
                 continue;
             }
-            let comps = resolve_txg_admin_for_entity(
+            let mut comps = resolve_txg_admin_for_entity(
                 &macros,
                 &[],
                 e.lat,
                 e.lon,
                 e.parent_admins,
                 NO_ADMIN,
+            );
+            backfill_unambiguous_shard_country(
+                &mut comps,
+                &root.shard_id,
+                &macros,
+                router_shards,
+                e.lat,
+                e.lon,
             );
             let label = format_address_label(&e.name, &comps);
             let tier = if e.layer == LAYER_VENUE {

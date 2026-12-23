@@ -64,38 +64,198 @@ pub(super) fn resolve_txg_admin_for_entity(
             Some(sub)
         },
     );
+    comps.sync_country_code();
     comps
 }
 
+/// Minimum distance in meters from `(lat, lon)` to any exterior ring edge of `geom`,
+/// bbox-pruned by `pad_deg`.
+fn geom_edge_dist_m(geom: &Geometry<f64>, lat: f64, lon: f64, pad_deg: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    let check_poly = |p: &geo::Polygon<f64>, best: &mut f64| {
+        let Some(r) = p.bounding_rect() else {
+            return;
+        };
+        if lat < r.min().y - pad_deg
+            || lat > r.max().y + pad_deg
+            || lon < r.min().x - pad_deg * 1.5
+            || lon > r.max().x + pad_deg * 1.5
+        {
+            return;
+        }
+        let coords = &p.exterior().0;
+        if coords.len() < 2 {
+            return;
+        }
+        for w in coords.windows(2) {
+            let (_, _, d) = project_point_to_seg((lat, lon), (w[0].y, w[0].x), (w[1].y, w[1].x));
+            if d < *best {
+                *best = d;
+            }
+        }
+    };
+    match geom {
+        Geometry::Polygon(p) => check_poly(p, &mut best),
+        Geometry::MultiPolygon(mp) => {
+            for p in &mp.0 {
+                check_poly(p, &mut best);
+            }
+        }
+        _ => {}
+    }
+    best
+}
+
 /// Exact PIP fallback for raw coordinate reverse-geocoding (wilderness / ocean points with no
-/// nearby street or entity).
+/// nearby street or entity), with coastal/island border-sliver recovery for country and region.
 pub(super) fn resolve_txg_admin_for_point(
     macros: &[TxgAdmin],
     locals: &[TxgAdmin],
     lat: f64,
     lon: f64,
 ) -> TxgComponents {
-    let pick_exact = |layer: u8| -> Option<String> {
+    let pick_exact_admin = |layer: u8| -> Option<&TxgAdmin> {
         macros
             .iter()
             .filter(|a| a.layer == layer)
             .filter_map(|a| {
                 let g = a.geometry.as_ref()?;
-                geom_contains_point(g, lat, lon).then(|| (geom_bbox_area(g), &a.name))
+                geom_contains_point(g, lat, lon).then(|| (geom_bbox_area(g), a))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, name)| name.clone())
+            .map(|(_, a)| a)
     };
+    let pick_sliver_admin = |layer: u8, max_m: f64| -> Option<&TxgAdmin> {
+        let pad_deg = (max_m / 111_000.0) + 0.002;
+        macros
+            .iter()
+            .filter(|a| a.layer == layer)
+            .filter_map(|a| {
+                let g = a.geometry.as_ref()?;
+                let d = geom_edge_dist_m(g, lat, lon, pad_deg);
+                (d <= max_m).then_some((d, a))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, a)| a)
+    };
+    let loc_adm = pick_exact_admin(LAYER_LOCALITY);
+    let cnty_adm = pick_exact_admin(LAYER_COUNTY);
+    let reg_adm = pick_exact_admin(LAYER_REGION).or_else(|| pick_sliver_admin(LAYER_REGION, 500.0));
+    let mut ctry_adm =
+        pick_exact_admin(LAYER_COUNTRY).or_else(|| pick_sliver_admin(LAYER_COUNTRY, 2_500.0));
+    if ctry_adm.is_none() {
+        for sub in [reg_adm, cnty_adm, loc_adm].into_iter().flatten() {
+            if let Some(c) = macros
+                .iter()
+                .filter(|a| a.layer == LAYER_COUNTRY)
+                .filter_map(|a| {
+                    let g = a.geometry.as_ref()?;
+                    geom_contains_point(g, sub.lat, sub.lon).then(|| (geom_bbox_area(g), a))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, a)| a)
+            {
+                ctry_adm = Some(c);
+                break;
+            }
+        }
+    }
     let mut comps = TxgComponents {
-        country: pick_exact(LAYER_COUNTRY),
-        region: pick_exact(LAYER_REGION),
-        county: pick_exact(LAYER_COUNTY),
-        locality: pick_exact(LAYER_LOCALITY),
+        country: ctry_adm.map(|a| a.name.clone()),
+        region: reg_adm.map(|a| a.name.clone()),
+        county: cnty_adm.map(|a| a.name.clone()),
+        locality: loc_adm.map(|a| a.name.clone()),
         ..TxgComponents::default()
     };
     comps.postcode = pick_postalcode(locals, lat, lon);
     comps.neighbourhood = pick_neighbourhood(locals, lat, lon, comps.locality.is_some());
+    comps.sync_country_code();
     comps
+}
+
+/// Returns `true` if `shard_id` encodes multiple distinct ISO-2 territories (e.g. `tw_hk_mo`).
+fn is_multi_territory_shard_id(shard_id: &str) -> bool {
+    let parts: Vec<&str> = shard_id.split('_').collect();
+    parts.len() >= 3
+        && parts
+            .iter()
+            .all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
+/// Backfill `comps.country` (and `country_code`) when a coastal/island entity missed a simplified
+/// country polygon in an unambiguous single-country shard.
+///
+/// Guards against cross-border false positives (e.g. Geneva inside `fr_east`, Windsor inside
+/// `us_mi`, Hong Kong/Macao inside `tw_hk_mo`):
+/// - Never runs if `comps.country` or `comps.country_code` is already known (preserves HK/MO/PR).
+/// - Requires `macros` to contain **exactly 1** `LAYER_COUNTRY` entry with a known ISO-2 code.
+/// - In routed mode (`router_shards = Some`), requires **every** shard whose bounding box covers
+///   `(lat, lon)` to share that country's `<iso2>_` prefix and not be a multi-territory shard.
+/// - In standalone single-shard mode (`router_shards = None`), requires `comps.region.is_some()`
+///   (and a non-multi-territory `shard_id`) so cross-border overlap cities are never mislabeled.
+pub(super) fn backfill_unambiguous_shard_country(
+    comps: &mut TxgComponents,
+    shard_id: &str,
+    macros: &[TxgAdmin],
+    router_shards: Option<&[ShardCatalogEntry]>,
+    lat: f64,
+    lon: f64,
+) -> bool {
+    if comps.country.is_some() || comps.country_code.is_some() {
+        return false;
+    }
+    if !lat.is_finite() || !lon.is_finite() || is_multi_territory_shard_id(shard_id) {
+        return false;
+    }
+    let mut sole_country: Option<&TxgAdmin> = None;
+    for a in macros {
+        if a.layer == LAYER_COUNTRY {
+            if sole_country.is_some() {
+                return false;
+            }
+            sole_country = Some(a);
+        }
+    }
+    let Some(ctry) = sole_country else {
+        return false;
+    };
+    let Some(cc) = crate::country_code::country_name_to_iso2(&ctry.name) else {
+        return false;
+    };
+    let cc_prefix = format!("{}_", cc.to_ascii_lowercase());
+    if !shard_id.is_empty() && !shard_id.starts_with(&cc_prefix) {
+        return false;
+    }
+    match router_shards {
+        Some(shards) => {
+            let mut saw_any = false;
+            for sd in shards {
+                if lat >= sd.min_lat
+                    && lat <= sd.max_lat
+                    && lon >= sd.min_lon
+                    && lon <= sd.max_lon
+                {
+                    saw_any = true;
+                    if !sd.shard_id.starts_with(&cc_prefix)
+                        || is_multi_territory_shard_id(&sd.shard_id)
+                    {
+                        return false;
+                    }
+                }
+            }
+            if !saw_any {
+                return false;
+            }
+        }
+        None => {
+            if comps.region.is_none() {
+                return false;
+            }
+        }
+    }
+    comps.country = Some(ctry.name.clone());
+    comps.sync_country_code();
+    true
 }
 
 fn pick_postalcode(locals: &[TxgAdmin], lat: f64, lon: f64) -> Option<String> {
@@ -310,6 +470,7 @@ pub(super) fn enrich_components_from_matched(
             _ => {}
         }
     }
+    comps.sync_country_code();
 }
 
 pub(super) fn format_address_label(base: &str, c: &TxgComponents) -> String {
@@ -801,5 +962,106 @@ mod tests {
         enrich_components_from_matched(&mut c_bris, &[&brisbane], 0, &macros, &macro_polys, NO_ADMIN, (-27.4705, 153.0260));
         assert_eq!(c_bris.locality.as_deref(), Some("Brisbane"));
         assert!(c_bris.neighbourhood.is_none());
+    }
+
+    #[test]
+    fn backfill_unambiguous_shard_country_fixes_coastal_us_and_guards_borders() {
+        let mk_shard = |id: &str, min_lat: f64, min_lon: f64, max_lat: f64, max_lon: f64| {
+            ShardCatalogEntry {
+                shard_id: id.into(),
+                rel_path: format!("shards/{id}.txg"),
+                min_lat,
+                min_lon,
+                max_lat,
+                max_lon,
+                entity_count: 100,
+                address_count: 100,
+                shard_root_end: 1024,
+            }
+        };
+        let router_shards = vec![
+            mk_shard("us_nj", 38.9, -75.6, 41.4, -73.8),
+            mk_shard("us_ny", 40.4, -79.8, 45.0, -71.8),
+            mk_shard("fr_east", 44.0, 4.0, 49.0, 8.3),
+            mk_shard("ch_li", 45.8, 5.9, 47.9, 10.5),
+            mk_shard("tw_hk_mo", 21.8, 113.4, 25.4, 122.1),
+        ];
+        let us_macros = vec![TxgAdmin {
+            s2_cell: 0,
+            layer: LAYER_COUNTRY,
+            pop_q8: 250,
+            lat: 39.78,
+            lon: -100.44,
+            name: "United States".into(),
+            geometry: None,
+        }];
+        let fr_macros = vec![TxgAdmin {
+            s2_cell: 0,
+            layer: LAYER_COUNTRY,
+            pop_q8: 245,
+            lat: 46.6,
+            lon: 2.2,
+            name: "France".into(),
+            geometry: None,
+        }];
+        let tw_macros = vec![TxgAdmin {
+            s2_cell: 0,
+            layer: LAYER_COUNTRY,
+            pop_q8: 220,
+            lat: 23.7,
+            lon: 121.0,
+            name: "臺灣".into(),
+            geometry: None,
+        }];
+
+        // 1. Manhattan (us_nj + us_ny overlap): both shards start with `us_` -> filled!
+        let mut nyc = TxgComponents {
+            county: Some("New York County".into()),
+            locality: Some("New York".into()),
+            ..TxgComponents::default()
+        };
+        assert!(backfill_unambiguous_shard_country(
+            &mut nyc,
+            "us_nj",
+            &us_macros,
+            Some(&router_shards),
+            40.779044,
+            -73.947528,
+        ));
+        assert_eq!(nyc.country.as_deref(), Some("United States"));
+        assert_eq!(nyc.country_code.as_deref(), Some("US"));
+
+        // 2. Geneva inside fr_east: ch_li also covers (46.2, 6.15) -> MUST NOT label France!
+        let mut geneva = TxgComponents {
+            locality: Some("Geneva".into()),
+            ..TxgComponents::default()
+        };
+        assert!(!backfill_unambiguous_shard_country(
+            &mut geneva,
+            "fr_east",
+            &fr_macros,
+            Some(&router_shards),
+            46.20,
+            6.15,
+        ));
+        assert!(geneva.country.is_none());
+
+        // 3. Hong Kong inside tw_hk_mo: multi-territory shard -> MUST NOT label Taiwan!
+        let mut hk = TxgComponents {
+            locality: Some("Hong Kong".into()),
+            ..TxgComponents::default()
+        };
+        hk.sync_country_code();
+        assert_eq!(hk.country_code.as_deref(), Some("HK"));
+        assert!(!backfill_unambiguous_shard_country(
+            &mut hk,
+            "tw_hk_mo",
+            &tw_macros,
+            Some(&router_shards),
+            22.28,
+            114.17,
+        ));
+        assert!(hk.country.is_none());
+        assert_eq!(hk.country_code.as_deref(), Some("HK"));
     }
 }
