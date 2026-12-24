@@ -54,7 +54,7 @@ export const TexspaceAddressInput = forwardRef(function TexspaceAddressInput(pro
     debounceMs = 120,
     minLength = 2,
     focus,
-    geoip = true,
+    geoip = false,
     theme = "auto",
     autofill = true,
     verify = false,
@@ -199,9 +199,7 @@ export function useTexspace(source = DEFAULT_TXG_URL, options = {}) {
     const target = source || DEFAULT_TXG_URL;
     const openPromise =
       typeof target === "string"
-        ? target.endsWith(".txg")
-          ? Texspace.openShard(target, optionsRef.current)
-          : Texspace.open(target, optionsRef.current)
+        ? Texspace.open(target, optionsRef.current)
         : Promise.resolve(target);
 
     openPromise
@@ -233,9 +231,7 @@ export function useTexspace(source = DEFAULT_TXG_URL, options = {}) {
     const target = source || DEFAULT_TXG_URL;
     const geo =
       typeof target === "string"
-        ? target.endsWith(".txg")
-          ? await Texspace.openShard(target, optionsRef.current)
-          : await Texspace.open(target, optionsRef.current)
+        ? await Texspace.open(target, optionsRef.current)
         : await target;
     clientRef.current = geo;
     return geo;

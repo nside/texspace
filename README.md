@@ -287,12 +287,36 @@ Full guides and reference live at **[texspace.dev/docs](https://texspace.dev/doc
 # Offline unit, integration & property-fuzz tests across the workspace
 cargo test --workspace --offline
 
-# JS/WASM SDK integration suite (22 checks over HTTP 206 Range + offline TXW)
-cd js && node test.mjs
+# JS/WASM SDK integration suite and synthetic release tests
+(cd js && npm test)
+python3 -m unittest discover -s scripts/tests
 
 # Regenerate the unified 8-suite scorecard (external competitor responses are locally cached)
 python3 scripts/eval_scorecard.py
 ```
+
+### Publishing TXG v4 archives
+
+The scorecard checks existing reports. Before publishing shards, rebuild the release CLI and affected archives, then record all eight [benchmark suites](AGENTS.md) against that build. Run the following commands from the repo root with a current `origin/main` and the archives in `data/txg_planet_v4`.
+
+```bash
+python3 scripts/benchmark_evidence.py prepare
+export TEXSPACE_BENCH_EVIDENCE=1
+```
+
+Run `python3 scripts/bench_geocoders.py` for each of the three holdouts with `texspace_txg` in `--providers` and the matching `--queries eval/<name>.json --report eval/<name>_report.md`. Run the five remaining suites in full with `python3 scripts/<script>` using `bench_messy_streets.py`, `bench_reverse_autocomplete_global.py`, `bench_nearby.py`, `bench_local_focus.py` and `bench_enrich.py`. Keep the binary, source and archives unchanged throughout. Running `prepare` again starts a new set of local records in `target/benchmark-evidence/`.
+
+```bash
+unset TEXSPACE_BENCH_EVIDENCE
+python3 scripts/benchmark_evidence.py record
+python3 scripts/eval_scorecard.py
+python3 scripts/eval_scorecard.py --check --require-evidence --base-ref origin/main
+python3 scripts/publish_txg_r2.py --src data/txg_planet_v4 --dry-run
+```
+
+Commit the resulting `eval/benchmark_evidence.json` with the reports. CI and the pre-push hook compare the source and report hashes with this record. Use `verify` instead of `record` for read-only verification on the build machine.
+
+Stop on any regression. For improvements with zero regressions, run `python3 scripts/eval_scorecard.py --ratchet` and repeat the check. A dry run previews the release path without credentials. Removing `--dry-run` rechecks the local evidence, uploads all files under `txg/v4/releases/<digest>/`, then updates `txg/v4/manifest.json` last. Keep previous releases available for clients already reading them.
 
 See [`ROADMAP.md`](ROADMAP.md) for completed milestones and upcoming work (72.9M commercial places `TXGP` sidecar, messy-web improvements, incremental `TXGD` CDN deltas, and sub-linear R-tree `TXGL v2`).
 

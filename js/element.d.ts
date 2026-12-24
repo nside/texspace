@@ -43,6 +43,8 @@ export interface TexspaceAddressDetail {
   region: string;
   postcode: string;
   country: string;
+  /** ISO 3166-1 alpha-2 country code, or an empty string when unknown. */
+  countryCode: string;
   lat: number | null;
   lon: number | null;
   apn: string;
@@ -94,7 +96,7 @@ export class TexspaceAddressInputElement extends HTMLElement {
   verify: boolean;
   showStats: boolean;
   prefetch: boolean;
-  /** Origin-IP focus endpoint (`"auto"` -> `https://api.texspace.dev/v1/geoip`, custom URL, or `false`/`"off"`). */
+  /** Origin-IP focus endpoint (default false, `"auto"` -> `https://api.texspace.dev/v1/geoip`, custom URL, or `false`/`"off"`). */
   geoip: string | false;
   readonly geoipLocation: GeoipFocus | null;
   readonly resolvedFocus: [number, number] | null;

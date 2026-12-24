@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/reference/js-sdk" data-search-index="/assets/docs-search-index.json?v=4">
+<body data-docs-url="/docs/reference/js-sdk" data-search-index="/assets/docs-search-index.json?v=5">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.2</span>
+          <span class="brand-ver mono">v0.9.3</span>
         </a>
       </div>
 
@@ -79,17 +79,19 @@
         <h1>JavaScript &amp; TypeScript SDK Reference</h1>
 <p>Package: <strong><code>texspace</code></strong> (MIT, zero runtime dependencies, ESM + TypeScript <code>.d.ts</code> definitions included). Runs in Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun.</p>
 <h2 id="package-entrypoints">Package Entrypoints<a class="heading-anchor" href="#package-entrypoints" aria-label="Link to Package Entrypoints">#</a></h2>
-<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Import Path</th><th>Contents</th></tr></thead><tbody><tr><td><code>texspace</code></td><td><code>Texspace</code>, <code>TexspaceOffline</code>, <code>httpRangeTransport</code>, <code>cachedRangeTransport</code>, <code>r2BucketTransport</code></td></tr><tr><td><code>texspace/element</code></td><td><code>&lt;texspace-address-input&gt;</code> (<code>TexspaceAddressInputElement</code>), <code>defineTexspaceAddressInput</code>, <code>extractAddressDetail</code>, <code>autofillFormFields</code>, <code>resolveGeoipFocus</code>, <code>DEFAULT_TXG_URL</code>, <code>DEFAULT_GEOIP_URL</code></td></tr><tr><td><code>texspace/react</code></td><td><code>&lt;TexspaceAddressInput /&gt;</code>, <code>useTexspace()</code> hook (SSR-safe, optional <code>react</code> peer dep)</td></tr><tr><td><code>texspace/maplibre</code></td><td><code>TexspaceControl</code> drop-in MapLibre GL JS <code>IControl</code></td></tr><tr><td><code>texspace/wasm/texspace_wasm_bg.wasm</code></td><td>Direct <code>.wasm</code> binary asset (useful for Cloudflare Workers static module imports)</td></tr></tbody></table></div>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Import Path</th><th>Contents</th></tr></thead><tbody><tr><td><code>texspace</code></td><td><code>Texspace</code>, <code>TexspaceOffline</code>, <code>createRangeTransport</code>, <code>httpRangeTransport</code>, <code>cachedRangeTransport</code>, <code>r2BucketTransport</code></td></tr><tr><td><code>texspace/element</code></td><td><code>&lt;texspace-address-input&gt;</code> (<code>TexspaceAddressInputElement</code>), <code>defineTexspaceAddressInput</code>, <code>extractAddressDetail</code>, <code>autofillFormFields</code>, <code>resolveGeoipFocus</code>, <code>DEFAULT_TXG_URL</code>, <code>DEFAULT_GEOIP_URL</code></td></tr><tr><td><code>texspace/react</code></td><td><code>&lt;TexspaceAddressInput /&gt;</code>, <code>useTexspace()</code> hook (SSR-safe, optional <code>react</code> peer dep)</td></tr><tr><td><code>texspace/maplibre</code></td><td><code>TexspaceControl</code> drop-in MapLibre GL JS <code>IControl</code></td></tr><tr><td><code>texspace/wasm/texspace_wasm_bg.wasm</code></td><td>Direct <code>.wasm</code> binary asset (useful for Cloudflare Workers static module imports)</td></tr></tbody></table></div>
 <hr />
 <h2 id="texspace-serverless-http-range-client"><code>Texspace</code> (Serverless HTTP-Range Client)<a class="heading-anchor" href="#texspace-serverless-http-range-client" aria-label="Link to Texspace (Serverless HTTP-Range Client)">#</a></h2>
 <h3 id="factory-methods">Factory Methods<a class="heading-anchor" href="#factory-methods" aria-label="Link to Factory Methods">#</a></h3>
 <h4 id="texspaceopenbaseurl-options"><code>Texspace.open(baseUrl, options?)</code><a class="heading-anchor" href="#texspaceopenbaseurl-options" aria-label="Link to Texspace.open(baseUrl, options?)">#</a></h4>
-<p>Opens a routed multi-shard planet archive anchored at <code>router.txg</code>.</p>
+<p>Opens a routed multi-shard planet archive anchored at <code>router.txg</code>. A URL ending in <code>.txg</code> before its query string opens a single shard.</p>
+<p>The public CDN client reads <code>manifest.json</code> on its first archive request. A <code>release</code> of 64 lowercase hex characters pins the client to the same-origin <code>releases/&lt;release&gt;/</code> directory for its lifetime. A missing manifest (404) or a legacy manifest without <code>release</code> uses the original archive URL. Invalid releases fail the request. Direct spatial decoding and custom transports skip this lookup. On a custom routed origin, set <code>releaseManifest: true</code> to enable it.</p>
+<p>The shared cache skips custom headers, custom fetch functions, URLs with query strings, and responses marked private, no-store, no-cache, or varying by request header. Use <code>cache: false</code> to disable transport caching. Hosts must expose <code>Content-Range</code> to browser clients and return exactly the requested bytes, except for initial probes that reach the end of a file.</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;, {
   routerPath: &quot;router.txg&quot;,     // default
   cache: &quot;auto&quot;,                // &quot;auto&quot; | false | custom Cache API namespace
   overlays: [],                 // static TXGO archive paths or absolute https:// URLs
-  headers: {},                  // extra HTTP headers on Range requests
+  headers: {},                  // extra headers on archive-origin requests
   fetch: globalThis.fetch,      // custom fetch implementation
   transport: undefined,         // custom RangeTransport (overrides fetch)
   wasm: undefined,              // WebAssembly.Module | URL | Uint8Array | ArrayBuffer
@@ -130,7 +132,8 @@
         &quot;county&quot;: &quot;San Francisco&quot;,
         &quot;region&quot;: &quot;California&quot;,
         &quot;postcode&quot;: &quot;94112&quot;,
-        &quot;country&quot;: &quot;United States&quot;
+        &quot;country&quot;: &quot;United States&quot;,
+        &quot;country_code&quot;: &quot;US&quot;
       }
     }
   ],
@@ -243,9 +246,10 @@
 <hr />
 <h2 id="transports">Transports<a class="heading-anchor" href="#transports" aria-label="Link to Transports">#</a></h2>
 <ul>
+<li><strong><code>createRangeTransport(baseUrl, options?)</code></strong> — Builds the same cached transport with release selection used by <code>Texspace.open</code>.</li>
 <li><strong><code>httpRangeTransport(baseUrl, options?)</code></strong> — Standard <code>fetch()</code> HTTP <code>206 Partial Content</code> transport (automatically routes absolute <code>http(s)://</code> paths directly for cross-origin layers/overlays).</li>
 <li><strong><code>cachedRangeTransport(baseUrl, inner, cacheName?)</code></strong> — Wraps any transport with in-flight request coalescing, a 512-entry / 24 MB LRU RAM cache, and Web <code>Cache API</code> persistence.</li>
-<li><strong><code>r2BucketTransport(bucket, prefix?)</code></strong> — Zero-egress Cloudflare Workers R2 binding transport (<code>bucket.get(key, { range: { offset, length } })</code>).</li>
+<li><strong><code>r2BucketTransport(bucket, prefix?)</code></strong> — Zero-egress Cloudflare Workers R2 binding transport. The default <code>txg/v4</code> prefix resolves the release from the bucket manifest once. Other prefixes are used directly.</li>
 </ul>
 <hr />
 <h2 id="texspaceoffline-100-offline-txwzst-city-packs"><code>TexspaceOffline</code> (100% Offline <code>.txw.zst</code> City Packs)<a class="heading-anchor" href="#texspaceoffline-100-offline-txwzst-city-packs" aria-label="Link to TexspaceOffline (100% Offline .txw.zst City Packs)">#</a></h2>
@@ -307,6 +311,6 @@ sf.free();</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=10"></script>
+  <script type="module" src="/assets/docs.js?v=11"></script>
 </body>
 </html>

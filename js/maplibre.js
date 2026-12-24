@@ -291,9 +291,7 @@ export class TexspaceControl {
   #getClient() {
     if (!this.#clientPromise) {
       if (typeof this.#source === "string") {
-        this.#clientPromise = this.#source.endsWith(".txg")
-          ? Texspace.openShard(this.#source, this.#opts.openOptions)
-          : Texspace.open(this.#source, this.#opts.openOptions);
+        this.#clientPromise = Texspace.open(this.#source, this.#opts.openOptions);
       } else {
         this.#clientPromise = Promise.resolve(this.#source);
       }

@@ -5,15 +5,21 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
+if __package__:
+    from . import benchmark_evidence as evidence
+else:
+    import benchmark_evidence as evidence
+
 ROOT = Path(__file__).resolve().parent.parent
+IMMUTABLE = "public, max-age=31536000, immutable"
 
 
 def load_dotenv(path: Path) -> None:
@@ -25,14 +31,6 @@ def load_dotenv(path: Path) -> None:
             continue
         k, v = line.split("=", 1)
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def upload_one(
@@ -67,17 +65,36 @@ def upload_one(
 def main() -> None:
     ap = argparse.ArgumentParser(description="Upload TXG v4 archives to Cloudflare R2")
     ap.add_argument("--src", type=Path, required=True, help="Directory containing router.txg and shards/*.txg")
+    ap.add_argument("--bin", type=Path, default=evidence.DEFAULT_BIN, help="Benchmarked texspace binary")
     ap.add_argument("--prefix", default="txg/v4", help="R2 key prefix (default: txg/v4)")
     ap.add_argument("--jobs", type=int, default=12, help="Parallel upload workers")
-    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="Preview the release without local run evidence or credentials")
     args = ap.parse_args()
 
-    # Enforce zero benchmark regressions before publishing shards to Cloudflare R2
+    prefix = args.prefix.strip("/")
+    if not prefix or any(part in ("", ".", "..", "releases") for part in prefix.split("/")):
+        ap.error("Expected a stable TXG prefix such as txg/v4")
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "eval_scorecard.py"), "--check"],
+        [sys.executable, "scripts/eval_scorecard.py", "--check", "--require-evidence", "--base-ref", "origin/main"],
         cwd=ROOT,
         check=True,
     )
+
+    try:
+        index = evidence.archive_index(args.src)
+        if not args.dry_run:
+            receipt = evidence.verify(args.src, args.bin, index)
+            if receipt != json.loads((ROOT / evidence.RECEIPT).read_text()):
+                raise ValueError("Local build differs from the recorded release")
+    except (OSError, ValueError) as e:
+        ap.error(f"{e}. Check the archives and run scripts/benchmark_evidence.py prepare before benchmarking.")
+    release = evidence.digest(index)
+    release_prefix = f"{prefix}/releases/{release}"
+    files = [(args.src / path, f"{release_prefix}/{path}") for path in index]
+    total_bytes = sum(entry["bytes"] for entry in index.values())
+    print(f"Prepared {len(files)} TXG objects ({total_bytes / 1e9:.2f} GB) -> {release_prefix}/")
+    if args.dry_run:
+        return
 
     load_dotenv(ROOT / ".env")
     bucket = os.environ["R2_BUCKET"]
@@ -87,31 +104,6 @@ def main() -> None:
     env["AWS_ACCESS_KEY_ID"] = os.environ["R2_ACCESS_KEY_ID"]
     env["AWS_SECRET_ACCESS_KEY"] = os.environ["R2_SECRET_ACCESS_KEY"]
     env.setdefault("AWS_DEFAULT_REGION", "auto")
-
-    router = args.src / "router.txg"
-    shards_dir = args.src / "shards"
-    if not router.exists():
-        raise SystemExit(f"missing {router}")
-    shard_files = sorted(shards_dir.glob("*.txg"))
-    if not shard_files:
-        raise SystemExit(f"no *.txg shards found in {shards_dir}")
-
-    prefix = args.prefix.strip("/")
-    files: list[tuple[Path, str]] = [(f, f"{prefix}/shards/{f.name}") for f in shard_files]
-    files.append((router, f"{prefix}/router.txg"))
-    tz_file = args.src / "tz.txg"
-    if tz_file.exists():
-        files.append((tz_file, f"{prefix}/tz.txg"))
-    layers_dir = args.src / "layers"
-    if layers_dir.is_dir():
-        for lf in sorted(layers_dir.glob("*.txg")):
-            files.append((lf, f"{prefix}/layers/{lf.name}"))
-
-    total_bytes = sum(p.stat().st_size for p, _ in files)
-    print(f"Prepared {len(files)} TXG objects ({total_bytes / 1e9:.2f} GB) -> s3://{bucket}/{prefix}/")
-
-    if args.dry_run:
-        return
 
     t0 = time.monotonic()
     done_count = 0
@@ -126,7 +118,7 @@ def main() -> None:
                 endpoint,
                 env,
                 "application/octet-stream",
-                "public, max-age=31536000, immutable",
+                IMMUTABLE,
             )
             for p, key in files
         ]
@@ -141,49 +133,32 @@ def main() -> None:
                     flush=True,
                 )
 
-    # Write & upload lightweight manifest.json
-    magic = router.read_bytes()[:5]
-    fmt = "txg-v4" if magic == b"TXGR\x04" else "txg-v3"
+    # No existing readers use the new prefix until every upload succeeds.
+    # Recheck file identities and report hashes before switching the pointer.
+    if evidence.verify(args.src, args.bin, index) != receipt:
+        raise ValueError("Benchmarked build changed during upload")
     manifest = {
-        "format": fmt,
-        "prefix": prefix,
-        "base_url": f"{public_url}/{prefix}",
-        "router": {
-            "path": "router.txg",
-            "bytes": router.stat().st_size,
-            "sha256": sha256_file(router),
-        },
+        "format": "txg-v4",
+        "release": release,
+        "prefix": release_prefix,
+        "base_url": f"{public_url}/{release_prefix}",
+        "router": {"path": "router.txg", **index["router.txg"]},
         "shards": [
-            {
-                "id": f.stem,
-                "path": f"shards/{f.name}",
-                "bytes": f.stat().st_size,
-                "sha256": sha256_file(f),
-            }
-            for f in shard_files
+            {"id": Path(path).stem, "path": path, **info}
+            for path, info in index.items() if path.startswith("shards/")
         ],
         "sidecars": [
-            {
-                "path": rel,
-                "bytes": p.stat().st_size,
-                "sha256": sha256_file(p),
-            }
-            for p, key in files
-            if (rel := key[len(prefix) + 1 :]) not in ("router.txg",) and not rel.startswith("shards/")
+            {"path": path, **info}
+            for path, info in index.items() if path != "router.txg" and not path.startswith("shards/")
         ],
         "total_bytes": total_bytes,
     }
-    mpath = args.src / "manifest.json"
-    mpath.write_text(json.dumps(manifest, indent=2) + "\n")
-    upload_one(
-        mpath,
-        bucket,
-        f"{prefix}/manifest.json",
-        endpoint,
-        env,
-        "application/json",
-        "public, max-age=300",
-    )
+    # Each concurrent publisher must switch to its own immutable objects.
+    with tempfile.TemporaryDirectory(dir=args.src) as tmp:
+        mpath = Path(tmp) / "manifest.json"
+        mpath.write_text(json.dumps(manifest, indent=2) + "\n")
+        upload_one(mpath, bucket, f"{prefix}/manifest.json", endpoint, env, "application/json", "public, max-age=300")
+        mpath.replace(args.src / "manifest.json")
     print(f"Done! Uploaded {len(files) + 1} files ({total_bytes / 1e9:.2f} GB) in {time.monotonic() - t0:.1f}s.")
 
 

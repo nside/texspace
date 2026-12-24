@@ -1,0 +1,16 @@
+{
+  "source": "cabe4da2481d29f60f367845dd0083647b22b34a5bd4099cc83629209e9ba1d0",
+  "lock": "b8b83b95d343994ec718f2228ffa91a0023c41a2b25d4717c2c71452de346d0d",
+  "binary": "ec2290eae52bf19fd96e50ceda09612cf5fc69ee438ce010a6a964971c97b589",
+  "release": "0d06ea9ad3751ebf5612b9f1e7235597ec78f63c7e64604db8014d28c0300d28",
+  "reports": {
+    "enrich_sidecars_report.md": "ea2ee066c76cb8b4dc71265a18cff38891a6341e5487f9ec4bfc3de9f95970fc",
+    "global_blind_holdout_report.md": "d9d60a3f76c1531a6c0b0083611fc77711e0204f064af9e5e3616920f4319958",
+    "global_reverse_autocomplete_report.md": "601509d540634071cc2d2896a22dfcad5cf7a9307fda01710609a6d35cea0c0d",
+    "local_focus_report.md": "11e0a0d2b384349e4b9b4bf4d6dfb432d6f7ee2951d3e238e80ab913d2ee5005",
+    "nearby_report.md": "926c693a58ac51171a3dc34112a42da447510fd984417a324fb539688e58c2fd",
+    "third_party_global_holdout_report.md": "68bc6b7a9802e1e09dd7a396e900b33ff4a9a1b323de77050fc1d04c34f60741",
+    "third_party_non_address_holdout_report.md": "89145c2788886e7585b141e6edc80a52f3c135af0fa8c1e61175bf9b1f14c2db",
+    "txg_messy_streets_report.md": "0733f6b5690e0a67c9132cae491d738415787a95d2f3a10a9fbacfbfb20beb5b"
+  }
+}

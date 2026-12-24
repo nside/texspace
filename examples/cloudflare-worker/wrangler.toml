@@ -1,6 +1,7 @@
 name = "texspace-txg-worker"
 main = "worker.js"
 compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
 
 [vars]
 TXG_BASE_URL = "https://shards.texspace.dev/txg/v4"

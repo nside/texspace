@@ -28,6 +28,7 @@ import argparse
 import gzip
 import json
 import math
+import shlex
 import statistics
 import subprocess
 import sys
@@ -35,11 +36,17 @@ import tempfile
 import time
 from pathlib import Path
 
+if __package__:
+    from .benchmark_evidence import start_run
+else:
+    from benchmark_evidence import start_run
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = ROOT / "eval" / "cache" / "messy_streets"
-DEFAULT_DB = ROOT / "data" / "global"
+DEFAULT_DB = ROOT / "data" / "txg_planet_v4"
 DEFAULT_BIN = ROOT / "target" / "release" / "texspace"
-DEFAULT_REPORT = ROOT / "eval" / "messy_streets_report.md"
+DEFAULT_REPORT = ROOT / "eval" / "txg_messy_streets_report.md"
+SQLITE_REPORT = ROOT / "eval" / "messy_streets_report.md"
 
 _GH_ALPHABET = "0123456789bcdefghjkmnpqrstuvwxyz"
 _GH_MAP = {c: i for i, c in enumerate(_GH_ALPHABET)}
@@ -290,6 +297,22 @@ def fmt_dist(m: float) -> str:
     return f"{m/1000.0:.2f} km" if m >= 1000.0 else f"{m:.1f} m"
 
 
+def report_target(db: Path, report: Path | None) -> tuple[Path, str]:
+    # Match the batch CLI's engine selection and check the actual archive version.
+    router = db / "router.txg"
+    txg = router.is_file() or db.suffix.lower() == ".txg"
+    if not txg and db.resolve() == DEFAULT_DB.resolve():
+        raise ValueError(f"Missing {router}")
+    if txg:
+        with (router if router.is_file() else db).open("rb") as f:
+            if f.read(8) not in (b"TXGR\x04\0\0\0", b"TXGS\x04\0\0\0"):
+                raise ValueError("MESSY STREETS requires TXG v4 archives")
+    report = report or (DEFAULT_REPORT if txg else SQLITE_REPORT)
+    if report.resolve() == (SQLITE_REPORT if txg else DEFAULT_REPORT).resolve():
+        raise ValueError("Benchmark engine and report path do not match")
+    return report, "texspace (TXG v4)" if txg else "texspace (SQLite)"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark texspace on MESSY STREETS (SIGSPATIAL '26)")
     parser.add_argument("--repo", type=Path, default=DEFAULT_REPO, help="Local EdGaere/MessyStreets checkout")
@@ -298,8 +321,16 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=0, help="Worker threads for texspace batch (0=all cores)")
     parser.add_argument("--skip-full-10k", action="store_true", help="Skip the full 10,000-query Gold tier run")
     parser.add_argument("--skip-table5", action="store_true", help="Skip the 4,000-query Table 5 divergence slices")
-    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Output Markdown report path")
+    parser.add_argument("--report", type=Path, help="Output Markdown report path (defaults to the selected engine's report)")
     args = parser.parse_args()
+    try:
+        args.report, engine = report_target(args.db, args.report)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    record_success = start_run(
+        args.report, args.db, args.bin,
+        full_suite=not args.skip_full_10k and not args.skip_table5,
+    )
 
     ensure_repo(args.repo)
     if not args.bin.exists():
@@ -393,7 +424,7 @@ def main() -> None:
     # Sort all rows by GH6 descending
     t4_rows = [
         (
-            "**texspace (TXG v4)**",
+            f"**{engine}**",
             "Self-hosted / MIT",
             t4_res["crr"][0],
             t4_res["crr"][1],
@@ -454,7 +485,7 @@ def main() -> None:
                 "| Geocoder | Gold Low-Div CRR | Gold Low-Div GH6 | Gold High-Div CRR | Gold High-Div GH6 | Silver Low-Div CRR | Silver Low-Div GH6 | Silver High-Div CRR | Silver High-Div GH6 |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
                 (
-                    f"| **texspace (TXG v4)** "
+                    f"| **{engine}** "
                     f"| **{fmt_pm(t5_results['gold_low_div']['crr'])}** | **{fmt_pm(t5_results['gold_low_div']['gh6'])}** "
                     f"| **{fmt_pm(t5_results['gold_high_div']['crr'])}** | **{fmt_pm(t5_results['gold_high_div']['gh6'])}** "
                     f"| **{fmt_pm(t5_results['silver_low_div']['crr'])}** | **{fmt_pm(t5_results['silver_low_div']['gh6'])}** "
@@ -502,7 +533,10 @@ def main() -> None:
             "## Reproduction",
             "",
             "```bash",
-            "python3 scripts/bench_messy_streets.py --db data/txg_planet_v4 --threads 0",
+            shlex.join(["python3", "scripts/bench_messy_streets.py", "--db",
+                        str(args.db.relative_to(ROOT) if args.db.is_relative_to(ROOT) else args.db),
+                        "--report", str(args.report.relative_to(ROOT) if args.report.is_relative_to(ROOT) else args.report),
+                        "--threads", str(args.threads)]),
             "```",
             "",
             "## Citation & Data Attribution",
@@ -516,6 +550,7 @@ def main() -> None:
 
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text("\n".join(lines), encoding="utf-8")
+    record_success()
     print(f"\n[messy-streets] wrote report -> {args.report}", flush=True)
 
 

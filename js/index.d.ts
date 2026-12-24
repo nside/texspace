@@ -350,8 +350,12 @@ export type RangeTransport = (req: RangeRequest) => Promise<Uint8Array>;
 export interface OpenOptions {
   /** Custom `fetch` implementation (defaults to `globalThis.fetch`). */
   fetch?: typeof globalThis.fetch;
-  /** Extra HTTP headers sent on every Range request (e.g. auth tokens). */
+  /** Extra HTTP headers for archive-origin requests. Cross-origin sidecars omit them. */
   headers?: Record<string, string>;
+  /** Use ?r=start-end slices. Defaults to true only for public Texspace CDN reads without extra headers. */
+  queryRange?: boolean;
+  /** Resolve manifest.json once per client. Enabled automatically on the public v4 archive. */
+  releaseManifest?: boolean;
   /** Custom byte-range transport (overrides `fetch` and `baseUrl` networking). */
   transport?: RangeTransport;
   /** Router filename relative to `baseUrl` (default: `"router.txg"`). */
@@ -362,7 +366,8 @@ export interface OpenOptions {
   cf?: Record<string, unknown>;
   /**
    * Persistent browser / Edge Cache API caching for immutable `.txg` byte ranges.
-   * Defaults to `"auto"` (enabled automatically whenever `globalThis.caches` is available).
+   * Defaults to "auto" for public ranges. Requests with custom headers, query strings
+   * or custom fetch implementations bypass shared storage.
    * Pass `false` to disable, or a custom cache namespace string.
    */
   cache?: "auto" | boolean | string;
@@ -462,8 +467,11 @@ export interface ReverseOptions {
 /** Create an HTTP `206 Partial Content` Range transport rooted at `baseUrl`. */
 export function httpRangeTransport(
   baseUrl: string,
-  options?: Pick<OpenOptions, "fetch" | "headers" | "cf">
+  options?: Pick<OpenOptions, "fetch" | "headers" | "cf" | "queryRange">
 ): RangeTransport;
+
+/** Create the same release-aware, cached transport used by Texspace.open(). */
+export function createRangeTransport(baseUrl: string, options?: OpenOptions): RangeTransport;
 
 /** Wrap any `RangeTransport` with persistent browser / Edge Cache API storage (`caches.open`). */
 export function cachedRangeTransport(
@@ -474,7 +482,7 @@ export function cachedRangeTransport(
 
 /** Create a zero-egress Cloudflare Workers R2 bucket binding transport (`env.TXG_BUCKET`). */
 export function r2BucketTransport(
-  bucket: { get(key: string, options: { range: { offset: number; length: number } }): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null> },
+  bucket: { get(key: string, options?: { range: { offset: number; length: number } }): Promise<{ size?: number; arrayBuffer(): Promise<ArrayBuffer> } | null> },
   prefix?: string
 ): RangeTransport;
 

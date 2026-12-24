@@ -62,7 +62,7 @@ export interface TexspaceAddressInputProps {
   focus?: [number, number];
   /**
    * Automatic city-level origin-IP proximity bias + regional shard prefetching.
-   * Defaults to `true` (`https://api.texspace.dev/v1/geoip`). Pass a custom GeoIP URL, or `false`/`"off"` to disable.
+   * Defaults to `false`. Pass `true` for `https://api.texspace.dev/v1/geoip` or a custom GeoIP URL.
    */
   geoip?: boolean | string;
   /** Visual theme: `"auto"`, `"light"`, or `"dark"`. */

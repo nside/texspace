@@ -6,6 +6,7 @@
 pub mod codec;
 pub mod country_code;
 pub mod format;
+mod hierarchy;
 pub mod layer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mmap;

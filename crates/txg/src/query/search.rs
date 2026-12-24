@@ -21,7 +21,7 @@ use super::helpers::{
 use super::house::{
     Interp, MatchedAmr, ShardInterpPlan, compute_interp_anchor, postcode_effective_radius_m,
 };
-use super::admin::{backfill_unambiguous_shard_country, format_address_label};
+use super::admin::backfill_shard_hits;
 use super::rank::dedup_ranked_hits;
 use super::router::{
     RoutedShardList, RouterQuery, SpanCandidate, build_query_spans, pick_shard_for_point,
@@ -368,12 +368,13 @@ impl SearchSession {
             cache,
             &mut missing,
         )?;
-        let (macro_poly_by_idx, bare_place_admins) = load_bare_place_macro_polys(
+        let (macro_poly_by_idx, bare_place_admins) = load_search_macro_polys(
             &qctx,
             roots,
             shard_plans,
             attr_stage,
             ent_stage,
+            &addr_stage,
             cache,
             &mut missing,
         )?;
@@ -428,14 +429,73 @@ pub fn step_search(
     session.step(cache)
 }
 
-/// Lazy TXS4 `MACRO_POLY` loader piggybacked onto Stage 6: 0 bytes fetched on address/POI queries;
-/// fetches only 1-4 compact 24 KiB polygon blocks for bare place queries (`"France"`, `"Paris"`).
-fn load_bare_place_macro_polys(
+/// Load a matched locality's boundary only when it could replace a different
+/// pack-time locality. The street and its rooftops may straddle a municipal boundary.
+fn contested_localities(
+    si: usize,
+    plan: &ShardInterpPlan,
+    entities: &HashMap<u32, TxgEntity>,
+    addresses: &HashMap<(usize, u32), Vec<TxgAddr>>,
+    macros: &[TxgAdmin],
+    index: &super::cache::MacroAdminIndex,
+    root: &ShardRoot,
+) -> Vec<u32> {
+    let mut wanted = Vec::new();
+    for (_, groups) in &plan.interp_entities {
+        let matched = || groups.iter().flatten().filter_map(|id| entities.get(id));
+        let mut localities = matched().filter(|e| e.layer == LAYER_LOCALITY).peekable();
+        if localities.peek().is_none() {
+            continue;
+        }
+        let mut parents = HashSet::new();
+        for e in matched().filter(|e| e.layer == LAYER_STREET || is_poi_layer(e.layer)) {
+            parents.insert(e.parent_admins[3]);
+            if let Some(rows) = addresses.get(&(si, e.hilbert_id)) {
+                parents.extend(rows.iter().map(|a| a.locality_override));
+            }
+        }
+        parents.remove(&NO_ADMIN);
+        if parents.is_empty() {
+            continue;
+        }
+        for locality in localities {
+            let name = normalize_attribute(&locality.name);
+            if !parents.iter().any(|&idx| {
+                macros.get(idx as usize).is_some_and(|m| {
+                    m.name != locality.name && normalize_attribute(&m.name) != name
+                })
+            }) {
+                continue;
+            }
+            // A locality's centroid may itself belong to a different municipality.
+            // Match its own ADMIN_NAMES row and prune distant namesakes by block bounds.
+            for &i in index.exact.get(&name).into_iter().flatten() {
+                let adm = &macros[i];
+                if adm.layer == LAYER_LOCALITY
+                    && adm.name == locality.name
+                    && adm.pop_q8 == locality.pop_q8
+                    && root.find_macro_poly_by_idx(i as u32).is_some_and(|f| {
+                        (f.min_lat..=f.max_lat).contains(&locality.lat)
+                            && (f.min_lon..=f.max_lon).contains(&locality.lon)
+                    })
+                    && !wanted.contains(&(i as u32))
+                {
+                    wanted.push(i as u32);
+                }
+            }
+        }
+    }
+    wanted
+}
+
+/// Lazy TXS4 `MACRO_POLY` reads share Stage 6 with ADDR and local ADMIN.
+fn load_search_macro_polys(
     qctx: &SearchQueryCtx<'_>,
     roots: &[(String, Arc<ShardRoot>)],
     shard_plans: &[ShardInterpPlan],
     attr_stage: &AttrMacroStage,
     ent_stage: &EntityStage,
+    addr_stage: &AddrAndLocalStage,
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<BarePlaceMacroPolys> {
@@ -443,55 +503,65 @@ fn load_bare_place_macro_polys(
     let mut macro_poly_by_idx: HashMap<(usize, u32), TxgAdmin> = HashMap::new();
     let mut bare_place_admins: Vec<Vec<BarePlaceAdmin>> = vec![Vec::new(); roots.len()];
 
-    if tokens.len() > 4 || !extract_unmapped_house_numbers(tokens, unit_mask).is_empty() {
-        return Ok((macro_poly_by_idx, bare_place_admins));
-    }
     let q_norm = normalize_attribute(trimmed);
-    if attr_has_street_suffix(&q_norm) || is_iata_query(tokens) || q_norm.len() < 3 {
-        return Ok((macro_poly_by_idx, bare_place_admins));
-    }
+    let bare_place = tokens.len() <= 4
+        && extract_unmapped_house_numbers(tokens, unit_mask).is_empty()
+        && !attr_has_street_suffix(&q_norm)
+        && !is_iata_query(tokens)
+        && q_norm.len() >= 3;
 
     let mut per_shard_matches: Vec<Vec<(u32, bool)>> = vec![Vec::new(); roots.len()];
     for (si, (sp, root)) in roots.iter().enumerate() {
         let macros = &attr_stage.shard_macros[si];
         let macro_idx = cache.get_or_build_macro_index(macros);
+        let mut want_idxs = contested_localities(
+            si,
+            &shard_plans[si],
+            &ent_stage.shard_entities[si],
+            &addr_stage.addr_by_street,
+            macros,
+            &macro_idx,
+            root,
+        );
         let mut matched_admins: Vec<(usize, bool)> = Vec::new();
-        if let Some(exact_idxs) = macro_idx.exact.get(&q_norm) {
-            matched_admins.extend(exact_idxs.iter().map(|&ai| (ai, true)));
-        }
-        if is_fuzzy_eligible(&q_norm) {
-            for (ai, admin_norm) in &macro_idx.high_pop {
-                if admin_norm != &q_norm
-                    && damerau_levenshtein_bounded(&q_norm, admin_norm, 1) == Some(1)
-                {
-                    matched_admins.push((*ai, false));
+        if bare_place {
+            if let Some(exact_idxs) = macro_idx.exact.get(&q_norm) {
+                matched_admins.extend(exact_idxs.iter().map(|&ai| (ai, true)));
+            }
+            if is_fuzzy_eligible(&q_norm) {
+                for (ai, admin_norm) in &macro_idx.high_pop {
+                    if admin_norm != &q_norm
+                        && damerau_levenshtein_bounded(&q_norm, admin_norm, 1) == Some(1)
+                    {
+                        matched_admins.push((*ai, false));
+                    }
                 }
             }
-        }
-        matched_admins.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| macros[b.0].pop_q8.cmp(&macros[a.0].pop_q8))
-                .then_with(|| macros[a.0].layer.cmp(&macros[b.0].layer))
-        });
-        matched_admins.truncate(32);
+            matched_admins.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| macros[b.0].pop_q8.cmp(&macros[a.0].pop_q8))
+                    .then_with(|| macros[a.0].layer.cmp(&macros[b.0].layer))
+            });
+            matched_admins.truncate(32);
 
-        let mut want_idxs: Vec<u32> = matched_admins.iter().map(|&(ai, _)| ai as u32).collect();
-        for (_, per_amr) in shard_plans[si].interp_entities.iter().take(4) {
-            for hids in per_amr {
-                for hid in hids.iter().take(8) {
-                    if let Some(e) = ent_stage.shard_entities[si].get(hid) {
-                        if (e.layer as usize) < 4 {
-                            let pidx = e.parent_admins[e.layer as usize];
-                            if pidx != NO_ADMIN && !want_idxs.contains(&pidx) {
-                                want_idxs.push(pidx);
-                            }
-                            let enorm = normalize_attribute(&e.name);
-                            if let Some(exact_idxs) = macro_idx.exact.get(&enorm) {
-                                for &ai in exact_idxs.iter().take(4) {
-                                    if macros[ai].layer == e.layer
-                                        && !want_idxs.contains(&(ai as u32))
-                                    {
-                                        want_idxs.push(ai as u32);
+            want_idxs.extend(matched_admins.iter().map(|&(ai, _)| ai as u32));
+            for (_, per_amr) in shard_plans[si].interp_entities.iter().take(4) {
+                for hids in per_amr {
+                    for hid in hids.iter().take(8) {
+                        if let Some(e) = ent_stage.shard_entities[si].get(hid) {
+                            if (e.layer as usize) < 4 {
+                                let pidx = e.parent_admins[e.layer as usize];
+                                if pidx != NO_ADMIN && !want_idxs.contains(&pidx) {
+                                    want_idxs.push(pidx);
+                                }
+                                let enorm = normalize_attribute(&e.name);
+                                if let Some(exact_idxs) = macro_idx.exact.get(&enorm) {
+                                    for &ai in exact_idxs.iter().take(4) {
+                                        if macros[ai].layer == e.layer
+                                            && !want_idxs.contains(&(ai as u32))
+                                        {
+                                            want_idxs.push(ai as u32);
+                                        }
                                     }
                                 }
                             }
@@ -1013,96 +1083,15 @@ fn score_and_finalize_search(
     apply_txg_intra_shard_grounding_guard(&mut candidates, &known_country_attrs);
     let mut results = dedup_ranked_hits(candidates, limit);
 
-    // Backfill missing `country` / `region` (and `country_code`) on final results after ranking
-    // & grounding complete, first from decoded sibling entities in the same shard sharing the
-    // exact same county/locality/region, then from unambiguous single-country shards.
-    for hit in &mut results {
-        if matches!(hit.layer.as_str(), "country" | "direct") {
-            continue;
-        }
-        let Some(ref mut comps) = hit.components else {
-            continue;
-        };
-        if comps.country.is_some() && comps.region.is_some() {
-            continue;
-        }
-        let Some(si) = roots.iter().position(|(_, r)| r.shard_id == hit.shard_id) else {
-            continue;
-        };
-        let macros = &attr_stage.shard_macros[si];
-        let mut changed = false;
-        if comps.country.is_none() || (comps.region.is_none() && hit.layer != "region") {
-            let want_reg = comps.region.as_deref().map(normalize_attribute);
-            let want_cnty = comps.county.as_deref().map(normalize_attribute);
-            let want_loc = comps.locality.as_deref().map(normalize_attribute);
-            let mut found_ctry: Option<Option<u32>> = None;
-            let mut found_reg: Option<Option<u32>> = None;
-            let macro_name_eq = |idx: u32, want: &Option<String>| -> bool {
-                let Some(w) = want.as_deref() else {
-                    return false;
-                };
-                !w.is_empty()
-                    && idx != NO_ADMIN
-                    && macros
-                        .get(idx as usize)
-                        .is_some_and(|a| normalize_attribute(&a.name) == w)
-            };
-            for e in ent_stage.shard_entities[si].values() {
-                let same_reg = macro_name_eq(e.parent_admins[1], &want_reg);
-                let same_cnty = macro_name_eq(e.parent_admins[2], &want_cnty);
-                let same_loc = macro_name_eq(e.parent_admins[3], &want_loc);
-                if (same_reg || same_cnty || same_loc) && e.parent_admins[0] != NO_ADMIN {
-                    let c = e.parent_admins[0];
-                    found_ctry = match found_ctry {
-                        None => Some(Some(c)),
-                        Some(Some(prev)) if prev == c => Some(Some(prev)),
-                        _ => Some(None),
-                    };
-                }
-                if (same_cnty || same_loc) && e.parent_admins[1] != NO_ADMIN {
-                    let r = e.parent_admins[1];
-                    found_reg = match found_reg {
-                        None => Some(Some(r)),
-                        Some(Some(prev)) if prev == r => Some(Some(prev)),
-                        _ => Some(None),
-                    };
-                }
-            }
-            if comps.region.is_none() && hit.layer != "region" {
-                if let Some(Some(ridx)) = found_reg {
-                    if let Some(a) = macros.get(ridx as usize) {
-                        comps.region = Some(a.name.clone());
-                        changed = true;
-                    }
-                }
-            }
-            if comps.country.is_none() {
-                if let Some(Some(cidx)) = found_ctry {
-                    if let Some(a) = macros.get(cidx as usize) {
-                        comps.country = Some(a.name.clone());
-                        changed = true;
-                    }
-                }
-            }
-            if changed {
-                comps.sync_country_code();
-            }
-        }
-        if comps.country.is_none()
-            && backfill_unambiguous_shard_country(
-                comps,
-                &roots[si].1.shard_id,
-                macros,
-                router_shards,
-                hit.lat,
-                hit.lon,
-            )
-        {
-            changed = true;
-        }
-        if changed {
-            hit.label = format_address_label(&hit.name, comps);
-        }
+    for (si, (_, root)) in roots.iter().enumerate() {
+        backfill_shard_hits(
+            &mut results,
+            &root.shard_id,
+            &attr_stage.shard_macros[si],
+            ent_stage.shard_entities[si].values(),
+            router_shards,
+            cache,
+        );
     }
 
     Ok(Step::Done(TxgSearchResponse {

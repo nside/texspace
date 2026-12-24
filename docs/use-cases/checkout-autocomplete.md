@@ -16,7 +16,7 @@ demo_label: Open Checkout Form Prototype
 
 Checkout forms lose conversions when shoppers have to type full street addresses on mobile, and fulfillment teams lose money when typos or wrong cities slip into shipping labels. Traditional autocomplete services solve part of that problem, but charge per session, require managing API keys, and send every customer's home address to a third-party server.
 
-With `texspace`, you drop a single web component or React input into any existing `<form>`. Shoppers get instant global address suggestions biased to their city, automatic autofill for city, state, postal code, and country fields, and rooftop deliverability verification — all running privately inside the browser with **$0/mo** usage fees.
+With `texspace`, you drop a single web component or React input into any existing `<form>`. Shoppers get global address suggestions with optional city bias, automatic autofill for city, state, postal code, and country fields, and rooftop deliverability verification — all running privately inside the browser with **$0/mo** usage fees.
 
 ## What this solves
 
@@ -107,9 +107,12 @@ Use standard HTML `autocomplete` attributes (with or without `shipping`/`billing
 | City / Locality | `address-level2` | `city`, `locality` |
 | State / Region | `address-level1` | `region`, `state` |
 | Postal / ZIP code | `postal-code` | `postcode`, `zip` |
-| Country | `country-name`, `country` | `country` |
+| Country name | `country-name` | `country-name` |
+| ISO country code | `country` | `country` |
 | Latitude / Longitude | — | `lat`, `lon` |
 | Parcel APN | — | `apn` |
+
+The selection detail includes `country` (localized name) and `countryCode` (ISO alpha-2 when available). For a country dropdown, the component tries both values so localized results work with ISO-coded options.
 
 ## Configuration Options & Events
 
@@ -117,7 +120,7 @@ Use standard HTML `autocomplete` attributes (with or without `shipping`/`billing
 |---|---|---|
 | `verify` | `false` | Runs full deliverability verification on selection (populates `deliverable`, `status`, `formattedLines`, `corrections`, `conflictingTokens`, and `apn`). |
 | `autofill` | `true` | Automatically fills sibling form inputs inside the enclosing `<form>`. |
-| `geoip` | `"auto"` | Automatically biases suggestions toward the visitor's city and pre-warms their local region. Pass `"off"` to disable or provide your own GeoIP endpoint. |
+| `geoip` | `false` | Opt in with `geoip="auto"` in HTML or `geoip={true}` in React to request city-level focus from `https://api.texspace.dev/v1/geoip`. You can provide a custom endpoint instead. |
 | `focus` | — | Explicit proximity center (`"37.4419,-122.1430"` in HTML, `[37.4419, -122.1430]` in React). Overrides automatic GeoIP. |
 | `theme` | `"auto"` | `"auto"` (follows system dark/light preference), `"light"`, or `"dark"`. |
 | `limit` | `5` | Maximum number of suggestions shown in the dropdown. |

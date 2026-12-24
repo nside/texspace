@@ -123,6 +123,16 @@ const baseUrl = `http://127.0.0.1:${server.address().port}`;
 try {
   const geo = await Texspace.open(baseUrl);
 
+  // A signed single-shard URL must not swallow relative sidecar paths.
+  const shard = await Texspace.openShard(baseUrl + "/shards/us_ca.txg?version=1");
+  try {
+    assert.equal((await shard.prefetch()).shard_id, "us_ca");
+    const tz = await shard.timezone(37.7749, -122.4194, { tzPath: "../tz.txg" });
+    assert.equal(tz.tzid, "America/Los_Angeles");
+  } finally {
+    shard.free();
+  }
+
   // Verify prefetch API warms router.txg + enclosing regional shard (`us_ca`).
   const pf = await geo.prefetch(37.7749, -122.4194);
   assert.equal(pf.router_loaded, true);
@@ -325,6 +335,7 @@ try {
   assert.equal(detail.region, "California");
   assert.equal(detail.postcode, "94112");
   assert.equal(detail.country, "United States");
+  assert.equal(detail.countryCode, "US");
   assert.equal(detail.apn, "6272-015B");
   assert.equal(detail.deliverable, true);
   assert.equal(detail.verified, true);

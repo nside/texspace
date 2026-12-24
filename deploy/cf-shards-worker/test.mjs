@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { handleRequest, parseByteRange } from "./worker.js";
 
+const release = "a".repeat(64);
+const releasePrefix = `txg/v4/releases/${release}`;
+
+function assertRangeCors(response) {
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  const exposed = response.headers.get("Access-Control-Expose-Headers").toLowerCase().split(/,\s*/);
+  for (const name of ["content-range", "content-length", "accept-ranges"]) {
+    assert.ok(exposed.includes(name), `Missing CORS exposure for ${name}`);
+  }
+}
+
 // Mock Cloudflare Cache API (enforces Cloudflare's real rule: status must be 200, NOT 206!)
 function makeMockCache() {
   const store = new Map();
@@ -25,10 +36,11 @@ function makeMockCache() {
 
 // Mock R2 bucket with both small objects and a virtual 846,275,876-byte `br_se.txg`!
 function makeMockBucket() {
-  const manifestBytes = new TextEncoder().encode('{"prefix":"txg/v4","shards":128}');
+  const manifestBytes = new TextEncoder().encode(JSON.stringify({ prefix: releasePrefix, release, shards: 128 }));
   const objects = {
     "txg/v4/manifest.json": { size: manifestBytes.byteLength, contentType: "application/json", data: manifestBytes },
     "txg/v4/shards/br_se.txg": { size: 846_275_876, contentType: "application/octet-stream", virtual: true },
+    [`${releasePrefix}/shards/br_se.txg`]: { size: 4096, contentType: "application/octet-stream", virtual: true },
   };
   const calls = [];
   return {
@@ -220,6 +232,8 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   await Promise.all(pending.splice(0));
   assert.equal(m1.status, 200);
   assert.equal(m1.headers.get("X-Txg-Cache"), "MISS");
+  assert.equal(m1.headers.get("Cache-Control"), "public, max-age=300");
+  assert.equal(m1.headers.get("Access-Control-Allow-Origin"), "*");
   assert.equal((await m1.json()).shards, 128);
 
   const m2 = await handleRequest(
@@ -230,6 +244,9 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   );
   assert.equal(m2.status, 200);
   assert.equal(m2.headers.get("X-Txg-Cache"), "HIT");
+  assert.equal(m2.headers.get("Cache-Control"), "public, max-age=300");
+  assert.equal(m2.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal((await m2.json()).release, release);
 
   const nf = await handleRequest(
     new Request("https://shards.texspace.dev/txg/v4/shards/missing.txg", {
@@ -296,4 +313,42 @@ const ctx = { waitUntil: (p) => pending.push(p) };
   }
 }
 
-console.log("ALL 9 Cloudflare R2 Range Worker tests PASSED!");
+// 10. Immutable release slices use R2 even when legacy data has an NVMe mirror.
+{
+  const origFetch = globalThis.fetch;
+  let mirrorReads = 0;
+  globalThis.fetch = async () => {
+    mirrorReads++;
+    return new Response("Unverified mirror", { status: 503 });
+  };
+  try {
+    const origin = { SHARDS_BUCKET: bucket, NVME_ORIGIN: "https://nvme.example" };
+    const key = `${releasePrefix}/shards/br_se.txg`;
+    const url = `https://shards.texspace.dev/${key}`;
+    const before = bucket.calls.length;
+    // Same byte window as test 9a, but a different release and total length.
+    const cold = await handleRequest(new Request(url, {
+      headers: { Range: "bytes=1000-2023" },
+    }), origin, ctx, cache);
+    await Promise.all(pending.splice(0));
+    assert.equal(cold.status, 206);
+    assert.equal(cold.headers.get("X-Txg-Origin"), "r2");
+    assert.equal(cold.headers.get("X-Txg-Cache"), "MISS");
+    const warm = await handleRequest(new Request(url + "?r=1000-2023"), origin, ctx, cache);
+    assert.equal(warm.status, 200);
+    assert.equal(warm.headers.get("X-Txg-Cache"), "HIT");
+    for (const response of [cold, warm]) {
+      assertRangeCors(response);
+      assert.equal(response.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+      assert.equal(response.headers.get("Content-Range"), "bytes 1000-2023/4096");
+      assert.equal(response.headers.get("Content-Length"), "1024");
+      assert.equal((await response.arrayBuffer()).byteLength, 1024);
+    }
+    assert.deepEqual(bucket.calls.slice(before), [{ op: "get", key, range: { offset: 1000, length: 1024 } }]);
+    assert.equal(mirrorReads, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+console.log("ALL 10 Cloudflare R2 Range Worker tests PASSED!");

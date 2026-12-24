@@ -26,6 +26,9 @@ pub(super) fn dump_rank_features_enabled() -> bool {
 pub(super) struct ResolvedHouse {
     pub lat: f64,
     pub lon: f64,
+    /// Keep the original precision even when a street snap receives an interpolation
+    /// ranking boost. Locality refinement can replace the entire resolved hit.
+    pub is_street_snap: bool,
     pub match_level: &'static str,
     pub layer: &'static str,
     pub apn: Option<String>,
@@ -35,6 +38,14 @@ pub(super) struct ResolvedHouse {
 }
 
 impl ResolvedHouse {
+    pub(super) fn reported_precision(&self) -> (&'static str, &'static str) {
+        if self.is_street_snap {
+            ("street", "street")
+        } else {
+            (self.layer, self.match_level)
+        }
+    }
+
     #[inline]
     pub(super) fn is_exact_point(&self) -> bool {
         matches!(self.match_level, "rooftop" | "parcel")
@@ -52,6 +63,7 @@ pub(super) fn unpack_house_hit(
 ) -> ResolvedHouse {
     match resolved {
         Some(HouseHit::Parcel(a, sub_t, inherited_pc)) => ResolvedHouse {
+            is_street_snap: false,
             lat: a.lat,
             lon: a.lon,
             match_level: "parcel",
@@ -64,6 +76,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: if sub_t == 0 { 4.3 } else { 4.15 },
         },
         Some(HouseHit::RangedParcel(a)) => ResolvedHouse {
+            is_street_snap: false,
             lat: a.lat,
             lon: a.lon,
             match_level: "parcel",
@@ -74,6 +87,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: 2.75,
         },
         Some(HouseHit::Rooftop(a, sub_t)) => ResolvedHouse {
+            is_street_snap: false,
             lat: a.lat,
             lon: a.lon,
             match_level: "rooftop",
@@ -84,6 +98,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: if sub_t == 0 { 4.2 } else { 4.05 },
         },
         Some(HouseHit::Interpolated { lat, lon, postcode, .. }) => ResolvedHouse {
+            is_street_snap: false,
             lat,
             lon,
             match_level: "interpolated",
@@ -94,6 +109,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: if is_rescued { 2.4 } else { 2.7 },
         },
         Some(HouseHit::StreetSnap { lat, lon }) if allow_street_snap_as_interp => ResolvedHouse {
+            is_street_snap: true,
             lat,
             lon,
             match_level: "interpolated",
@@ -104,6 +120,7 @@ pub(super) fn unpack_house_hit(
             precision_boost: if is_rescued { 0.7 } else { 0.9 },
         },
         Some(HouseHit::StreetSnap { lat, lon }) => ResolvedHouse {
+            is_street_snap: true,
             lat,
             lon,
             match_level: "street",
@@ -116,6 +133,7 @@ pub(super) fn unpack_house_hit(
         None => {
             let (lat, lon) = snap_street_to_anchor(segs, anchor_center, fine_unit_center);
             ResolvedHouse {
+                is_street_snap: false,
                 lat,
                 lon,
                 match_level: "street",
@@ -465,144 +483,7 @@ fn component_richness(c: Option<&TxgComponents>) -> u8 {
         + (c.neighbourhood.is_some() as u8)
 }
 
-/// Backfill missing `country` / `region` on hits from sibling candidates in the same shard that
-/// share an identical unambiguous `region`, `county`, or `locality` (and refresh labels).
-pub(super) fn backfill_missing_hit_hierarchy(candidates: &mut [TxgHit]) {
-    if !candidates.iter().any(|h| {
-        h.components
-            .as_ref()
-            .is_some_and(|c| c.country.is_none() || c.region.is_none())
-    }) {
-        return;
-    }
-    let mut reg_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut cnty_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut loc_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut cnty_to_reg: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut loc_to_reg: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-
-    let record = |map: &mut std::collections::HashMap<(String, String), Option<String>>,
-                  sid: &str,
-                  k: Option<&str>,
-                  v: Option<&str>| {
-        let (Some(k), Some(v)) = (k, v) else {
-            return;
-        };
-        let kn = normalize_attribute(k);
-        if kn.is_empty() {
-            return;
-        }
-        map.entry((sid.to_string(), kn))
-            .and_modify(|cur| {
-                if cur.as_deref() != Some(v) {
-                    *cur = None;
-                }
-            })
-            .or_insert_with(|| Some(v.to_string()));
-    };
-
-    for h in candidates.iter() {
-        let Some(ref c) = h.components else {
-            continue;
-        };
-        record(&mut reg_to_ctry, &h.shard_id, c.region.as_deref(), c.country.as_deref());
-        record(&mut cnty_to_ctry, &h.shard_id, c.county.as_deref(), c.country.as_deref());
-        record(&mut loc_to_ctry, &h.shard_id, c.locality.as_deref(), c.country.as_deref());
-        record(&mut cnty_to_reg, &h.shard_id, c.county.as_deref(), c.region.as_deref());
-        record(&mut loc_to_reg, &h.shard_id, c.locality.as_deref(), c.region.as_deref());
-    }
-
-    let lookup = |map: &std::collections::HashMap<(String, String), Option<String>>,
-                  sid: &str,
-                  k: Option<&str>|
-     -> Option<String> {
-        let kn = normalize_attribute(k?);
-        if kn.is_empty() {
-            return None;
-        }
-        map.get(&(sid.to_string(), kn)).and_then(|v| v.clone())
-    };
-
-    for h in candidates.iter_mut() {
-        if matches!(h.layer.as_str(), "country" | "direct") {
-            continue;
-        }
-        let Some(ref mut c) = h.components else {
-            continue;
-        };
-        let mut changed = false;
-        if c.region.is_none() && h.layer != "region" {
-            if let Some(reg) = lookup(&cnty_to_reg, &h.shard_id, c.county.as_deref())
-                .or_else(|| lookup(&loc_to_reg, &h.shard_id, c.locality.as_deref()))
-            {
-                c.region = Some(reg);
-                changed = true;
-            }
-        }
-        if c.country.is_none() {
-            if let Some(ctry) = lookup(&reg_to_ctry, &h.shard_id, c.region.as_deref())
-                .or_else(|| lookup(&cnty_to_ctry, &h.shard_id, c.county.as_deref()))
-                .or_else(|| lookup(&loc_to_ctry, &h.shard_id, c.locality.as_deref()))
-            {
-                c.country = Some(ctry);
-                changed = true;
-            }
-        }
-        if changed {
-            c.sync_country_code();
-            h.label = super::admin::format_address_label(&h.name, c);
-        }
-    }
-}
-
 pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
-    // Snapshot unambiguous per-shard hierarchy from all candidates before truncation so final
-    // hits can backfill missing `country`/`region` without perturbing ranking or tie-breaks.
-    let mut reg_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut cnty_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut loc_to_ctry: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut cnty_to_reg: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let mut loc_to_reg: std::collections::HashMap<(String, String), Option<String>> =
-        std::collections::HashMap::new();
-    let record = |map: &mut std::collections::HashMap<(String, String), Option<String>>,
-                  sid: &str,
-                  k: Option<&str>,
-                  v: Option<&str>| {
-        let (Some(k), Some(v)) = (k, v) else {
-            return;
-        };
-        let kn = normalize_attribute(k);
-        if kn.is_empty() {
-            return;
-        }
-        map.entry((sid.to_string(), kn))
-            .and_modify(|cur| {
-                if cur.as_deref() != Some(v) {
-                    *cur = None;
-                }
-            })
-            .or_insert_with(|| Some(v.to_string()));
-    };
-    for h in &candidates {
-        let Some(ref c) = h.components else {
-            continue;
-        };
-        record(&mut reg_to_ctry, &h.shard_id, c.region.as_deref(), c.country.as_deref());
-        record(&mut cnty_to_ctry, &h.shard_id, c.county.as_deref(), c.country.as_deref());
-        record(&mut loc_to_ctry, &h.shard_id, c.locality.as_deref(), c.country.as_deref());
-        record(&mut cnty_to_reg, &h.shard_id, c.county.as_deref(), c.region.as_deref());
-        record(&mut loc_to_reg, &h.shard_id, c.locality.as_deref(), c.region.as_deref());
-    }
-
     candidates.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
@@ -621,7 +502,10 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
                         .as_ref()
                         .and_then(|ec| ec.street.as_deref())
                         .is_some_and(|st| st.eq_ignore_ascii_case(&c.name)));
-            same_place && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
+            same_place
+                && haversine_meters(e.lat, e.lon, c.lat, c.lon) < 150.0
+                && e.components.as_ref().zip(c.components.as_ref())
+                    .is_none_or(|(a, b)| a.compatible_country(b))
         }) {
             // Merge richer admin hierarchy from overlapping border shards (e.g. `us_ny` supplying
             // `region = New York` when `us_nj` tied on score, or `fr_idf` over `fr_north`).
@@ -666,46 +550,6 @@ pub(super) fn dedup_ranked_hits(mut candidates: Vec<TxgHit>, limit: usize) -> Ve
                 let rel = (-(gap - 0.25) * 0.28).exp();
                 hit.confidence = ((hit.confidence * rel) * 1000.0).round() / 1000.0;
             }
-        }
-    }
-    let lookup = |map: &std::collections::HashMap<(String, String), Option<String>>,
-                  sid: &str,
-                  k: Option<&str>|
-     -> Option<String> {
-        let kn = normalize_attribute(k?);
-        if kn.is_empty() {
-            return None;
-        }
-        map.get(&(sid.to_string(), kn)).and_then(|v| v.clone())
-    };
-    for h in &mut results {
-        if matches!(h.layer.as_str(), "country" | "direct") {
-            continue;
-        }
-        let Some(ref mut c) = h.components else {
-            continue;
-        };
-        let mut changed = false;
-        if c.region.is_none() && h.layer != "region" {
-            if let Some(reg) = lookup(&cnty_to_reg, &h.shard_id, c.county.as_deref())
-                .or_else(|| lookup(&loc_to_reg, &h.shard_id, c.locality.as_deref()))
-            {
-                c.region = Some(reg);
-                changed = true;
-            }
-        }
-        if c.country.is_none() {
-            if let Some(ctry) = lookup(&reg_to_ctry, &h.shard_id, c.region.as_deref())
-                .or_else(|| lookup(&cnty_to_ctry, &h.shard_id, c.county.as_deref()))
-                .or_else(|| lookup(&loc_to_ctry, &h.shard_id, c.locality.as_deref()))
-            {
-                c.country = Some(ctry);
-                changed = true;
-            }
-        }
-        if changed {
-            c.sync_country_code();
-            h.label = super::admin::format_address_label(&h.name, c);
         }
     }
     results

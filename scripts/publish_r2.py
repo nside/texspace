@@ -13,12 +13,17 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+if __package__:
+    from .benchmark_evidence import RECEIPT, check_staged_packs, sha256_file
+else:
+    from benchmark_evidence import RECEIPT, check_staged_packs, sha256_file
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARDS_MANIFEST = ROOT / "config" / "global_shards.json"
@@ -35,14 +40,6 @@ def load_dotenv(path: Path) -> None:
         k = k.strip()
         v = v.strip().strip('"').strip("'")
         os.environ.setdefault(k, v)
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def compress_one(src: Path, dst: Path, level: int, force: bool) -> dict:
@@ -72,10 +69,11 @@ def upload_one(
     cache_control: str,
     content_type: str,
     env: dict[str, str],
-    skip_if_same_size: bool = False,
+    checksum: str | None = None,
+    force: bool = False,
 ) -> tuple[str, int, bool]:
     local_size = local_path.stat().st_size
-    if skip_if_same_size:
+    if checksum and not force:
         chk = subprocess.run(
             [
                 "aws",
@@ -88,7 +86,7 @@ def upload_one(
                 "--endpoint-url",
                 endpoint,
                 "--query",
-                "ContentLength",
+                "Metadata.sha256",
                 "--output",
                 "text",
             ],
@@ -96,7 +94,7 @@ def upload_one(
             capture_output=True,
             text=True,
         )
-        if chk.returncode == 0 and chk.stdout.strip() == str(local_size):
+        if chk.returncode == 0 and chk.stdout.strip() == checksum:
             return key, 0, True
 
     subprocess.run(
@@ -110,6 +108,7 @@ def upload_one(
             endpoint,
             "--cache-control",
             cache_control,
+            *(["--metadata", f"sha256={checksum}"] if checksum else []),
             "--content-type",
             content_type,
             "--only-show-errors",
@@ -161,7 +160,7 @@ def main() -> None:
     parser.add_argument("--only-shards", type=str, default="", help="Optional comma-separated subset of shards")
     parser.add_argument("--skip-router", action="store_true")
     parser.add_argument("--compress-only", action="store_true")
-    parser.add_argument("--upload-only", action="store_true", help="Reuse existing compressed .zst files and manifest.json in stage_dir without re-hashing")
+    parser.add_argument("--upload-only", action="store_true", help="Verify and upload already compressed .zst files in stage_dir")
     parser.add_argument("--force", action="store_true")
     parser.add_argument(
         "--base-manifest",
@@ -265,6 +264,7 @@ def main() -> None:
         manifest: dict = {
             "schema_version": 1,
             "release": args.release,
+            "benchmark_sha256": sha256_file(ROOT / RECEIPT),
             "license": "ODbL-1.0 AND CDLA-Permissive-2.0 AND CC0-1.0 AND CC-BY-4.0 AND Licence-Ouverte-2.0",
             "mirrors": [f"{public_url}/{args.release}"] if public_url else [],
             "presets": build_presets(target_ids),
@@ -304,6 +304,13 @@ def main() -> None:
     if args.compress_only:
         return
 
+    subprocess.run(
+        [sys.executable, "scripts/eval_scorecard.py", "--check", "--require-evidence", "--base-ref", "origin/main"],
+        cwd=ROOT, check=True,
+    )
+
+    checksums = check_staged_packs(json.loads(manifest_path.read_text()), args.release,
+                                   {rel: dst for rel, _, dst in jobs})
     if not endpoint or not os.environ.get("R2_ACCESS_KEY_ID") or not os.environ.get("R2_SECRET_ACCESS_KEY"):
         raise SystemExit("Missing R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY in .env or env")
 
@@ -327,7 +334,8 @@ def main() -> None:
                 "public, max-age=31536000, immutable",
                 "application/zstd",
                 aws_env,
-                not args.force,
+                checksums[rel],
+                args.force,
             )
             for rel, _, dst in jobs
         ]

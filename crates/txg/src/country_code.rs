@@ -15,41 +15,33 @@ pub fn country_name_to_iso2(raw: &str) -> Option<&'static str> {
     if let Some(cc) = lookup_single(&cleaned) {
         return Some(cc);
     }
-    // Split multilingual names separated by `/` or ` - ` (e.g. `"Mauritius / Maurice"`,
-    // `"Κύπρος - Kıbrıs"`, `"België / Belgique / Belgien"`).
-    for sep in ['/', '–', '—'] {
-        if cleaned.contains(sep) {
-            for part in cleaned.split(sep) {
-                let p = part.trim();
-                if !p.is_empty() {
-                    if let Some(cc) = lookup_single(p) {
-                        return Some(cc);
-                    }
+    // Some sources append an alpha-2/3 abbreviation to a full country label.
+    // Never use a single word from an otherwise unrecognized multi-word name.
+    let label = cleaned.strip_suffix(')')
+        .and_then(|s| s.rsplit_once(" ("))
+        .filter(|(_, suffix)| matches!(suffix.len(), 2 | 3) && suffix.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map_or(cleaned.as_str(), |(name, _)| name.trim());
+    let mut code = None;
+    for part in label.split(['/', '–', '—']).flat_map(|p| p.split(" - ")) {
+        let part = part.trim();
+        if let Some(cc) = lookup_single(part) {
+            if code.is_some_and(|prev| prev != cc) {
+                return None;
+            }
+            code = Some(cc);
+        } else {
+            // Unseparated bilingual labels such as "Djibouti جيبوتي"
+            // are safe only when every token independently agrees.
+            for token in part.split_whitespace() {
+                let cc = lookup_single(token)?;
+                if code.is_some_and(|prev| prev != cc) {
+                    return None;
                 }
+                code = Some(cc);
             }
         }
     }
-    if cleaned.contains(" - ") {
-        for part in cleaned.split(" - ") {
-            let p = part.trim();
-            if !p.is_empty() {
-                if let Some(cc) = lookup_single(p) {
-                    return Some(cc);
-                }
-            }
-        }
-    }
-    // Multi-script names joined by spaces (e.g. `"Djibouti جيبوتي"`, `"ኤርትራ Eritrea إرتريا"`).
-    if cleaned.contains(' ') {
-        for part in cleaned.split_whitespace() {
-            if part.chars().count() >= 3 {
-                if let Some(cc) = lookup_single(part) {
-                    return Some(cc);
-                }
-            }
-        }
-    }
-    None
+    code
 }
 
 /// Unambiguous ISO 3166-1 alpha-2 territory fallback when a shard stores an autonomous territory
@@ -131,6 +123,7 @@ fn lookup_single(s: &str) -> Option<&'static str> {
         "canada" => "CA",
         "cocos (keeling) islands" | "cocos islands" => "CC",
         "democratic republic of the congo"
+        | "democratic republic of congo"
         | "république démocratique du congo"
         | "republique democratique du congo"
         | "dr congo"
@@ -195,7 +188,7 @@ fn lookup_single(s: &str) -> Option<&'static str> {
         "guadeloupe" => "GP",
         "equatorial guinea" | "guinea ecuatorial" | "guinée équatoriale" => "GQ",
         "greece" | "ελλάς" | "ελλάδα" | "hellas" => "GR",
-        "south georgia and the south sandwich islands" => "GS",
+        "south georgia and the south sandwich islands" | "south georgia & south sandwich islands" => "GS",
         "guatemala" => "GT",
         "guam" => "GU",
         "guinea-bissau" | "guiné-bissau" | "guine-bissau" => "GW",
@@ -245,7 +238,7 @@ fn lookup_single(s: &str) -> Option<&'static str> {
         "lebanon" | "لبنان" => "LB",
         "saint lucia" => "LC",
         "liechtenstein" => "LI",
-        "sri lanka" | "ශ්‍රී ලංකාව" | "இலங்கை" => "LK",
+        "sri lanka" | "ශ්රී ලංකාව" | "இலங்கை" => "LK",
         "liberia" => "LR",
         "lesotho" => "LS",
         "lithuania" | "lietuva" => "LT",
@@ -440,6 +433,24 @@ mod tests {
                 Some(expected),
                 "expected {expected} for {name:?}"
             );
+        }
+    }
+
+    #[test]
+    fn whole_names_and_consistent_translations_only() {
+        for (label, expected) in [
+            ("Papua New Guinea (PNG)", "PG"),
+            ("Christmas Island (AU)", "CX"),
+            ("South Georgia & South Sandwich Islands", "GS"),
+            ("South Sudan (SS)", "SS"),
+            ("Democratic Republic of Congo", "CD"),
+            ("ශ්‍රී ලංකාව", "LK"),
+            ("Djibouti جيبوتي", "DJ"),
+        ] {
+            assert_eq!(country_name_to_iso2(label), Some(expected));
+        }
+        for label in ["Canada / France", "Unknown Island", "New Jersey"] {
+            assert_eq!(country_name_to_iso2(label), None);
         }
     }
 

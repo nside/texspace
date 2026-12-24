@@ -8,10 +8,10 @@ use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
 use texspace_index::{TxgPackOptions, pack_directory_to_txg_with_opts, repack_router_txg};
 use texspace_txg::{
-    Compression, MmapRangeSource, RangeReq, RangeSource, TxgCache, TxgEnrichSpec,
-    TxgNearbyRequest, TxgQueryOptions, TxgTarget, repack_router_codec, repack_shard_codec,
-    run_sync, search_sync, step_autocomplete, step_enrich, step_layer_lookup, step_nearby,
-    step_reverse, step_timezone, step_verify,
+    Compression, MmapRangeSource, RangeReq, RangeSource, TxgCache, TxgEnrichSpec, TxgNearbyRequest,
+    TxgQueryOptions, TxgTarget, repack_router_codec, repack_shard_codec, run_sync, search_sync,
+    step_autocomplete, step_enrich, step_layer_lookup, step_nearby, step_reverse, step_timezone,
+    step_verify,
 };
 
 /// Parallel HTTP `206 Partial Content` Range transport backed by `curl`.
@@ -19,14 +19,73 @@ pub struct HttpRangeSource {
     base_url: String,
 }
 
-impl HttpRangeSource {
-    pub fn new(base_url: impl Into<String>) -> Self {
-        let mut url = base_url.into();
-        while url.ends_with('/') {
-            url.pop();
-        }
-        Self { base_url: url }
+const PUBLIC_V4: &str = "https://shards.texspace.dev/txg/v4";
+
+fn release_url(base: &str, manifest: &serde_json::Value) -> Result<String> {
+    let Some(release) = manifest.get("release") else {
+        // Older manifests describe the files directly at the stable prefix.
+        return Ok(base.to_owned());
+    };
+    let digest = release.as_str().unwrap_or_default();
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+    {
+        bail!("Invalid TXG manifest release");
     }
+    let suffix = &base[PUBLIC_V4.len()..];
+    Ok(format!("{PUBLIC_V4}/releases/{digest}{suffix}"))
+}
+
+impl HttpRangeSource {
+    pub fn new(base_url: &str) -> Result<Self> {
+        let base = base_url.trim_end_matches('/');
+        let shard = base
+            .strip_prefix(PUBLIC_V4)
+            .is_some_and(|p| p.starts_with("/shards/") && p.ends_with(".txg") && !p.contains('?'));
+        if base != PUBLIC_V4 && !shard {
+            return Ok(Self {
+                base_url: base.to_owned(),
+            });
+        }
+        // Resolve once per query, before the router and shard reads run in parallel.
+        let out = Command::new("curl")
+            .args(["-sSL", "--retry", "1", "-w", "\n%{http_code}"])
+            .arg(format!("{PUBLIC_V4}/manifest.json"))
+            .output()?;
+        if !out.status.success() {
+            bail!(
+                "TXG manifest request failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        let (body, status) = std::str::from_utf8(&out.stdout)?
+            .rsplit_once('\n')
+            .ok_or_else(|| anyhow!("Missing TXG manifest status"))?;
+        let base_url = match status {
+            "404" => base.to_owned(),
+            "200" => release_url(base, &serde_json::from_str(body)?)?,
+            _ => bail!("TXG manifest request failed: HTTP {status}"),
+        };
+        Ok(Self { base_url })
+    }
+}
+
+#[test]
+fn public_archive_paths_pin_the_same_release() {
+    let digest = "ac".repeat(32);
+    let shard = format!("{PUBLIC_V4}/shards/example.txg");
+    let manifest = serde_json::json!({"release": digest});
+    let root = release_url(PUBLIC_V4, &manifest).unwrap();
+    assert_eq!(root, format!("{PUBLIC_V4}/releases/{digest}"));
+    assert_eq!(
+        release_url(&shard, &manifest).unwrap(),
+        format!("{root}/shards/example.txg")
+    );
+    assert_eq!(release_url(&shard, &serde_json::json!({})).unwrap(), shard);
+    assert!(release_url(&shard, &serde_json::json!({"release": "../bad"})).is_err());
+    assert_eq!(HttpRangeSource::new(&root).unwrap().base_url, root);
 }
 
 impl RangeSource for HttpRangeSource {
@@ -414,7 +473,7 @@ pub fn run_txg_query(
         let base = source_spec
             .strip_suffix("/router.txg")
             .unwrap_or(source_spec);
-        let http = HttpRangeSource::new(base);
+        let http = HttpRangeSource::new(base)?;
         execute(&http, &mut cache)?
     } else {
         let p = Path::new(source_spec);

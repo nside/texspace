@@ -4,6 +4,24 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.3] - 2026-12-24
+
+### Address and country accuracy
+
+- Search and autocomplete keep same-named places on either side of a border separate. The shard writer checks the country before filling a missing region from a nearby polygon.
+- Exact reverse hits now recover the same country as nearby lookups. Country-code lookup handles multilingual labels and parenthesized abbreviations.
+- A street match without supporting address records no longer supplies a house number or passes delivery verification. A typed city cannot override a known municipality when its boundary excludes the result.
+
+### SDK and distribution
+
+- Checkout forms use ISO codes for country selectors. GeoIP focus is now opt-in for the Web Component and React wrapper.
+- The SDK checks HTTP range responses and isolates private catalogs. Browser origins must expose `Content-Range` through CORS.
+- The SDK and CLI can pin reads to one immutable TXG v4 release. Legacy archives without a release pointer remain supported.
+
+### Benchmark exception
+
+The v0.9.3 software release accepts three regressions on the rebuilt planet. Non-address Top-1 moved from 88.4% to 88.1%, commercial venue Top-1 from 44.7% to 42.1%, and non-address calibration error from 0.051 to 0.055. MESSY STREETS Table 5 Silver High-Div GH6 improved from 75.1% to 75.2%. The other 49 metrics matched their floors. All floors remain unchanged.
+
 ## [v0.9.2] - 2026-12-12
 
 ### Added & Changed

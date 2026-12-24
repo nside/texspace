@@ -22,6 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Enforce monotonic zero-regression benchmark floors
+        run: python3 scripts/eval_scorecard.py --check --require-evidence --base-ref origin/main
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install system GIS & compression tools
@@ -46,6 +50,12 @@ jobs:
           ./target/release/texspace geoip --db data/global 8.8.8.8 1.1.1.1
           ./target/release/texspace timezone --db data/global --lat 37.7749 --lon -122.4194
           ./target/release/texspace timezone --db data/global --lat 35.6762 --lon 139.6503
+      - name: Check rebuilt sidecars against the timezone floors and GeoIP cases
+        run: |
+          sha256sum target/release/texspace data/global/{geoip,tz}.db > "$RUNNER_TEMP/tested.sha256"
+          ./target/release/texspace pack-tz-txg --from data/global/tz.db --out "$RUNNER_TEMP/tz.txg"
+          python3 scripts/bench_enrich.py --check-monthly --txg-db "$RUNNER_TEMP"
+          sha256sum -c "$RUNNER_TEMP/tested.sha256"
       - name: Publish updated sidecars to Cloudflare R2 (when enabled)
         if: ${{ inputs.dry_run != true }}
         env:
@@ -61,6 +71,9 @@ jobs:
           fi
           zstd -9 -T0 -f data/global/geoip.db -o /tmp/geoip.db.zst
           zstd -9 -T0 -f data/global/tz.db -o /tmp/tz.db.zst
+          sha256sum -c "$RUNNER_TEMP/tested.sha256"
+          zstd -dc /tmp/geoip.db.zst | cmp - data/global/geoip.db
+          zstd -dc /tmp/tz.db.zst | cmp - data/global/tz.db
           AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto \
             aws s3 cp /tmp/geoip.db.zst "s3://${R2_BUCKET}/${{ steps.rel.outputs.tag }}/geoip.db.zst" --endpoint-url "$R2_ENDPOINT"
           AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto \

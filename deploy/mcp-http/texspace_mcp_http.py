@@ -206,7 +206,7 @@ def upstream_get(path: str, params: Optional[Dict[str, Any]] = None) -> Any:
             qs = "?" + urllib.parse.urlencode(clean)
     req = urllib.request.Request(
         f"{UPSTREAM}{path}{qs}",
-        headers={"Accept": "application/json", "User-Agent": "texspace-mcp-http/0.9.2"},
+        headers={"Accept": "application/json", "User-Agent": "texspace-mcp-http/0.9.3"},
     )
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -221,7 +221,7 @@ def upstream_post(path: str, payload: Dict[str, Any]) -> Any:
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "texspace-mcp-http/0.9.2",
+            "User-Agent": "texspace-mcp-http/0.9.3",
         },
     )
     with urllib.request.urlopen(req, timeout=20) as r:
@@ -371,7 +371,7 @@ def handle_rpc(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "result": {
                 "protocolVersion": proto,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "texspace", "version": "0.9.2"},
+                "serverInfo": {"name": "texspace", "version": "0.9.3"},
                 "instructions": (
                     "texspace zero-auth global geocoding MCP server (529.8M rooftops, MIT). "
                     "Use geocode_verify for shipping/checkout validation (check deliverable and conflicting_tokens), "

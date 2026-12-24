@@ -22,7 +22,7 @@ use super::house::{
     HouseHit, block_overlaps_ranges, cell_overlaps_ranges, cluster_street_segments,
     footprint_to_ranges, resolve_house_pooled, snap_street_to_focus,
 };
-use super::rank::{backfill_missing_hit_hierarchy, focus_proximity_bias, unpack_house_hit};
+use super::rank::{focus_proximity_bias, unpack_house_hit};
 use super::router::pick_shard_for_point;
 use super::types::*;
 use crate::codec::{NO_ADMIN, hn_sort_key, s2_cell_l30};
@@ -244,28 +244,16 @@ pub fn step_autocomplete(
     score_autocomplete_candidates(&stage3, &ac, &mut results);
     let cached_router = cache.any_cached_router();
     let router_shards = cached_router.as_deref().map(|r| r.shards.as_slice());
-    for hit in &mut results {
-        if matches!(hit.layer.as_str(), "country" | "direct") {
-            continue;
-        }
-        if let Some(ref mut comps) = hit.components {
-            if comps.country.is_none() {
-                if let Some((s2, _, _)) = stage3.iter().find(|(s, _, _)| s.root.shard_id == hit.shard_id) {
-                    if backfill_unambiguous_shard_country(
-                        comps,
-                        &s2.root.shard_id,
-                        &s2.macros,
-                        router_shards,
-                        hit.lat,
-                        hit.lon,
-                    ) {
-                        hit.label = format_address_label(&hit.name, comps);
-                    }
-                }
-            }
-        }
+    for (shard, _, _) in &stage3 {
+        backfill_shard_hits(
+            &mut results,
+            &shard.root.shard_id,
+            &shard.macros,
+            shard.ents.iter(),
+            router_shards,
+            cache,
+        );
     }
-    backfill_missing_hit_hierarchy(&mut results);
 
     Ok(Step::Done(finish_autocomplete_response(
         prefix,
@@ -1452,6 +1440,7 @@ fn score_autocomplete_candidates(
                         _ => None,
                     };
                     let hit = unpack_house_hit(Some(raw_hit), &cluster, focus_pt, None, false, true);
+                    let (layer, match_level) = hit.reported_precision();
                     let e = winning_hid
                         .and_then(|whid| cluster.iter().copied().find(|st| st.hilbert_id == whid))
                         .unwrap_or(cluster[0]);
@@ -1466,9 +1455,13 @@ fn score_autocomplete_candidates(
                     if comps.postcode.is_none() {
                         comps.postcode = hit.postcode;
                     }
-                    comps.housenumber = Some(hn.to_string());
+                    comps.housenumber = (!hit.is_street_snap).then(|| hn.to_string());
                     comps.street = Some(e.name.clone());
-                    let name = format!("{hn} {}", e.name);
+                    let name = if hit.is_street_snap {
+                        e.name.clone()
+                    } else {
+                        format!("{hn} {}", e.name)
+                    };
                     let label = format_address_label(&name, &comps);
                     if let Some(cp) = ctx_prefix {
                         if !normalize_attribute(&label).contains(cp) {
@@ -1519,12 +1512,12 @@ fn score_autocomplete_candidates(
                         name,
                         lat: hit.lat,
                         lon: hit.lon,
-                        layer: hit.layer.to_string(),
-                        match_level: hit.match_level.to_string(),
+                        layer: layer.to_string(),
+                        match_level: match_level.to_string(),
                         confidence: (score / 9.5).clamp(0.35, 0.99),
                         score,
                         shard_id: s2.root.shard_id.clone(),
-                        housenumber: Some(hn.to_string()),
+                        housenumber: comps.housenumber.clone(),
                         apn: hit.apn,
                         postcode: comps.postcode.clone(),
                         highlights,

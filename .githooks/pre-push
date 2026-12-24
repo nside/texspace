@@ -4,8 +4,12 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
-  python3 scripts/eval_scorecard.py --check --base-ref origin/main
-else
-  python3 scripts/eval_scorecard.py --check
-fi
+# Git can push multiple refs, none of which need to match the working tree.
+while read -r local_ref local_oid remote_ref remote_oid; do
+  [[ "$local_oid" =~ ^0+$ ]] && continue  # deletion
+  args=(--check --require-evidence --base-ref origin/main --commit "$local_oid")
+  if [[ "$local_ref" == refs/tags/v0.9.3 && "$remote_ref" == "$local_ref" && "$remote_oid" =~ ^0+$ ]]; then
+    args+=(--release-ref "$remote_ref")
+  fi
+  python3 scripts/eval_scorecard.py "${args[@]}" </dev/null
+done

@@ -110,9 +110,7 @@ function getSharedClient(src, openOptions) {
   if (!hasCustomOptions && clientPool.has(key)) {
     return clientPool.get(key);
   }
-  const promise = key.endsWith(".txg")
-    ? Texspace.openShard(key, openOptions || {})
-    : Texspace.open(key, openOptions || {});
+  const promise = Texspace.open(key, openOptions || {});
   if (!hasCustomOptions) {
     clientPool.set(key, promise);
     promise.catch(() => {
@@ -181,6 +179,7 @@ export function extractAddressDetail(hit, verification = null, rangeStats = null
   const region = vc.region || hc.region || "";
   const postcode = vc.postcode || hit?.postcode || hc.postcode || "";
   const country = vc.country || hc.country || "";
+  const countryCode = vc.country_code || ((!vc.country || vc.country === hc.country) && hc.country_code) || "";
 
   let addressLine1 = "";
   if (housenumber && street) {
@@ -226,6 +225,7 @@ export function extractAddressDetail(hit, verification = null, rangeStats = null
     region,
     postcode,
     country,
+    countryCode,
     lat: typeof verification?.lat === "number" ? verification.lat : hit?.lat ?? null,
     lon: typeof verification?.lon === "number" ? verification.lon : hit?.lon ?? null,
     apn: verification?.apn || hit?.apn || "",
@@ -247,23 +247,22 @@ export function extractAddressDetail(hit, verification = null, rangeStats = null
   };
 }
 
-function setNativeControlValue(control, value) {
-  if (!control) return;
+function setNativeControlValue(control, value, fallback) {
   const str = String(value ?? "");
   if (control.tagName === "SELECT") {
-    const lower = str.toLowerCase();
-    for (const opt of control.options) {
-      if (
-        opt.value.toLowerCase() === lower ||
-        opt.text.toLowerCase() === lower
-      ) {
-        control.value = opt.value;
-        control.dispatchEvent(new Event("input", { bubbles: true }));
-        control.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
-      }
+    for (const candidate of fallback ? [str, fallback] : [str]) {
+      if (!candidate && fallback) continue;
+      const lower = candidate.toLowerCase();
+      const opt = Array.from(control.options).find(
+        (o) => o.value.toLowerCase() === lower || o.text.toLowerCase() === lower
+      );
+      if (!opt) continue;
+      control.value = opt.value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
     }
-    return;
+    return false;
   }
   const proto =
     control.tagName === "TEXTAREA"
@@ -281,6 +280,7 @@ function setNativeControlValue(control, value) {
   }
   control.dispatchEvent(new Event("input", { bubbles: true }));
   control.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
 }
 
 const AUTOFILL_TOKEN_MAP = {
@@ -298,7 +298,7 @@ const AUTOFILL_TOKEN_MAP = {
   "postal-code": (d) => d.postcode,
   "postcode": (d) => d.postcode,
   "zip": (d) => d.postcode,
-  "country": (d) => d.country,
+  "country": (d) => d.countryCode || d.country,
   "country-name": (d) => d.country,
   "lat": (d) => (typeof d.lat === "number" ? d.lat.toFixed(6) : ""),
   "lon": (d) => (typeof d.lon === "number" ? d.lon.toFixed(6) : ""),
@@ -329,8 +329,8 @@ export function autofillFormFields(container, detail, excludeEl = null) {
     const token = explicit || acLast;
     const getter = AUTOFILL_TOKEN_MAP[token];
     if (!getter) continue;
-    setNativeControlValue(field, getter(detail));
-    filled += 1;
+    const fallback = token === "country" ? detail.country : token === "country-name" ? detail.countryCode : null;
+    if (setNativeControlValue(field, getter(detail), fallback)) filled += 1;
   }
   return filled;
 }
@@ -694,7 +694,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
    * a custom URL string, or `"off"` / `"false"` to disable). Ignored when explicit `focus="lat,lon"` is set.
    */
   get geoip() {
-    if (!this.hasAttribute("geoip")) return DEFAULT_GEOIP_URL;
+    if (!this.hasAttribute("geoip")) return false;
     const raw = (this.getAttribute("geoip") || "").trim();
     const low = raw.toLowerCase();
     if (low === "off" || low === "false" || low === "0" || low === "no") return false;
@@ -702,9 +702,9 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     return raw;
   }
   set geoip(v) {
-    if (v === false || v === "off" || v === "false") {
+    if (v == null || v === false || v === "off" || v === "false") {
       this.setAttribute("geoip", "off");
-    } else if (v === true || v == null || v === "" || v === "auto") {
+    } else if (v === true || v === "" || v === "auto") {
       this.setAttribute("geoip", "auto");
     } else {
       this.setAttribute("geoip", String(v));
@@ -921,7 +921,7 @@ export class TexspaceAddressInputElement extends BaseHTMLElement {
     if (!url || this.#geoipPromise) return;
     this.#geoipPromise = resolveGeoipFocus(url)
       .then((loc) => {
-        if (!loc) return null;
+        if (!loc || this.geoip !== url) return null;
         this.#geoipLocation = loc;
         this.dispatchEvent(
           new CustomEvent("texspace:geoip", { bubbles: true, composed: true, detail: loc })

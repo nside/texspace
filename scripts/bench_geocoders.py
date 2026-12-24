@@ -36,6 +36,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .benchmark_evidence import start_run
+else:
+    from benchmark_evidence import start_run
+
 
 USER_AGENT = "texspace-benchmark/0.1 (+https://github.com/local/texspace)"
 
@@ -1102,6 +1107,14 @@ def main() -> None:
     queries = select_stratified(fixture["queries"], args.per_category, exclude)
     raw_providers = [p.strip().lower() for p in args.providers.split(",") if p.strip()]
     providers = [PROVIDER_ALIASES.get(p, p) for p in raw_providers]
+    record_success = start_run(
+        args.report, args.texspace_txg_db, args.texspace_bin,
+        full_suite=(
+            "texspace_txg" in providers and args.top_k == 3
+            and len(queries) == len(fixture["queries"])
+            and args.report.resolve() == args.queries.resolve().with_name(f"{args.queries.stem}_report.md")
+        ),
+    )
     cache = ResponseCache(args.cache)
 
     # Preflight credential check before firing API calls
@@ -1253,6 +1266,7 @@ def main() -> None:
         md = md + "\n" + "\n".join(h2h) + "\n"
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(md)
+    record_success()
     print(md)
     print(f"\nSaved report to {args.report}", file=sys.stderr)
 

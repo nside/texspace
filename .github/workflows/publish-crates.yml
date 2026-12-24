@@ -46,8 +46,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Enforce monotonic zero-regression benchmark floors
-        run: python3 scripts/eval_scorecard.py --check
+        run: python3 scripts/eval_scorecard.py --check --require-evidence --base-ref origin/main
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Authenticate with crates.io (Trusted Publishing OIDC)

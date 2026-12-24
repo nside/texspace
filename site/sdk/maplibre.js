@@ -7,7 +7,7 @@
  *   map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v4"), "top-left");
  */
 
-import { Texspace } from "./index.js?v=35";
+import { Texspace } from "./index.js?v=36";
 
 const STYLE_ID = "texspace-maplibre-control-styles";
 
@@ -291,9 +291,7 @@ export class TexspaceControl {
   #getClient() {
     if (!this.#clientPromise) {
       if (typeof this.#source === "string") {
-        this.#clientPromise = this.#source.endsWith(".txg")
-          ? Texspace.openShard(this.#source, this.#opts.openOptions)
-          : Texspace.open(this.#source, this.#opts.openOptions);
+        this.#clientPromise = Texspace.open(this.#source, this.#opts.openOptions);
       } else {
         this.#clientPromise = Promise.resolve(this.#source);
       }

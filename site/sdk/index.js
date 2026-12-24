@@ -10,7 +10,7 @@ import initWasm, {
   TxgClient,
   encodeSpatialJson,
   parseDirectLocationJson,
-} from "./wasm/texspace_wasm.js?v=35";
+} from "./wasm/texspace_wasm.js?v=36";
 
 let wasmInitPromise = null;
 
@@ -37,59 +37,106 @@ async function ensureWasmInitialized(wasmSource) {
   return wasmInitPromise;
 }
 
-function resolveRangeUrl(cleanBase, isSingleFile, reqPath) {
-  if (/^https?:\/\//i.test(reqPath)) {
-    return reqPath;
+const PUBLIC_V4 = "https://shards.texspace.dev/txg/v4";
+const privateTransports = new WeakSet();
+const uncachedRanges = new WeakSet();
+
+function archivePath(url) {
+  return String(url || "").split(/[?#]/, 1)[0].replace(/\/+$/, "");
+}
+
+// Resolve the main shard separately from sibling sidecars. Never copy a shard's
+// signed query string onto a layer, overlay or timezone URL.
+function rangeResolver(baseUrl) {
+  const base = String(baseUrl || "").split("#", 1)[0];
+  const path = archivePath(base);
+  const file = path.endsWith(".txg") ? path.slice(path.lastIndexOf("/") + 1) : null;
+  let dir = file ? path.slice(0, -file.length) : `${path}/`;
+  if (file && dir.startsWith(PUBLIC_V4 + "/") && dir.endsWith("/shards/")) {
+    dir = dir.slice(0, -"shards/".length);
   }
-  return isSingleFile ? cleanBase : `${cleanBase}/${reqPath}`;
+  return (reqPath) => {
+    if (/^https?:\/\//i.test(reqPath)) return reqPath.split("#", 1)[0];
+    if (file && reqPath === file) return base;
+    return `${dir}${reqPath}`;
+  };
+}
+
+function validLength(req, length) {
+  return length === req.len || (req.clamp_eof && length > 0 && length < req.len);
+}
+
+function expectedRangeLength(resp, req, useQueryRange) {
+  // Only the explicit ?r= slice protocol responds with 200. Reject a whole
+  // archive before attempting to buffer it when an origin ignores Range.
+  const cr = resp.headers.get("Content-Range");
+  const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(cr);
+  const start = Number(match?.[1]);
+  const end = Number(match?.[2]);
+  const total = match?.[3] === "*" ? Infinity : Number(match?.[3]);
+  const length = end - start + 1;
+  const contentLength = resp.headers.get("Content-Length");
+  if ((resp.status !== 206 && !(useQueryRange && resp.status === 200)) ||
+      start !== req.offset || end >= total || !validLength(req, length) ||
+      (length !== req.len && end + 1 !== total) ||
+      (contentLength !== null && Number(contentLength) !== length)) {
+    resp.body?.cancel().catch(() => {});
+    throw new Error(`Invalid TXG Range response: HTTP ${resp.status}, Content-Range ${cr}, expected bytes=${req.offset}-${req.offset + req.len - 1}`);
+  }
+  return length;
 }
 
 /**
  * Create an HTTP `206 Partial Content` byte-range transport rooted at `baseUrl`.
  */
 export function httpRangeTransport(baseUrl, options = {}) {
-  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
-  const isSingleFile = cleanBase.endsWith(".txg");
+  const resolve = rangeResolver(baseUrl);
   const fetchImpl = options.fetch || globalThis.fetch;
   if (typeof fetchImpl !== "function") {
     throw new Error("No `fetch` implementation available; pass `options.fetch` or `options.transport`.");
   }
   const extraHeaders = options.headers || {};
   const hasExtraHeaders = Object.keys(extraHeaders).length > 0;
-  const defaultQueryRange = /^https:\/\/shards\.texspace\.dev\/txg\//i.test(cleanBase);
-  const useQueryRange =
-    options.queryRange === true ||
-    (options.queryRange !== false && !hasExtraHeaders && defaultQueryRange);
-
-  return async (req) => {
-    const url = resolveRangeUrl(cleanBase, isSingleFile, req.path);
+  const baseOrigin = hasExtraHeaders
+    ? new URL(baseUrl, globalThis.location?.href || "file:///").origin
+    : null;
+  const transport = async (req) => {
+    const url = resolve(req.path);
+    const external = /^https?:\/\//i.test(req.path) && hasExtraHeaders && new URL(url).origin !== baseOrigin;
+    const useQueryRange = options.queryRange ??
+      (!hasExtraHeaders && !url.includes("?") && /^https:\/\/shards\.texspace\.dev\/txg\//i.test(url));
     const end = req.offset + req.len - 1;
     const reqUrl = useQueryRange
       ? `${url}${url.includes("?") ? "&" : "?"}r=${req.offset}-${end}`
       : url;
-    const init = useQueryRange
-      ? {}
-      : {
-          headers: {
-            ...extraHeaders,
-            Range: `bytes=${req.offset}-${end}`,
-          },
-        };
+    const init = { headers: external ? {} : { ...extraHeaders } };
+    if (!useQueryRange) init.headers.Range = `bytes=${req.offset}-${end}`;
     if (options.cf) {
       init.cf = options.cf;
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const resp = await fetchImpl(reqUrl, init);
-        if (resp.status !== 206 && resp.status !== 200) {
-          throw new Error(`TXG Range request failed: HTTP ${resp.status} for ${url} (bytes=${req.offset}-${end})`);
+        const expected = expectedRangeLength(resp, req, useQueryRange);
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        if (bytes.length !== expected) {
+          throw new Error(`Invalid TXG Range size: received ${bytes.length}, expected ${expected}`);
         }
-        return new Uint8Array(await resp.arrayBuffer());
+        if (/\b(no-store|no-cache|private)\b/i.test(resp.headers.get("Cache-Control")) ||
+            resp.headers.has("Vary")) {
+          uncachedRanges.add(bytes);
+        }
+        return bytes;
       } catch (err) {
         if (attempt === 1) throw err;
       }
     }
   };
+  // A custom fetch function may attach credentials or select a private catalog.
+  if (hasExtraHeaders || (options.fetch && options.fetch !== globalThis.fetch)) {
+    privateTransports.add(transport);
+  }
+  return transport;
 }
 
 /**
@@ -102,8 +149,7 @@ export function httpRangeTransport(baseUrl, options = {}) {
  * get 0-RTT router boot and instant sub-50ms repeat or pre-warmed queries.
  */
 export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v4") {
-  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
-  const isSingleFile = cleanBase.endsWith(".txg");
+  const resolve = rangeResolver(baseUrl);
   const MAX_MEM_ENTRIES = 512;
   const MAX_MEM_BYTES = 24 * 1024 * 1024;
   const memCache = new Map();
@@ -154,9 +200,9 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
   }
 
   return async (req) => {
-    const url = resolveRangeUrl(cleanBase, isSingleFile, req.path);
+    const url = resolve(req.path);
     const end = req.offset + req.len - 1;
-    const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range=${req.offset}-${end}`;
+    const cacheKey = `${url}${url.includes("?") ? "&" : "?"}txg_range_v2=${req.offset}-${end}${req.clamp_eof ? "-probe" : ""}`;
 
     const memHit = memGet(cacheKey);
     if (memHit) {
@@ -169,14 +215,16 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
     }
 
     const promise = (async () => {
-      const cache = await getCache();
+      const cache = privateTransports.has(inner) || url.includes("?") ? null : await getCache();
       if (cache) {
         try {
           const hit = await cache.match(cacheKey);
           if (hit) {
             const buf = new Uint8Array(await hit.arrayBuffer());
-            memSet(cacheKey, buf);
-            return buf;
+            if (validLength(req, buf.byteLength)) {
+              memSet(cacheKey, buf);
+              return buf;
+            }
           }
         } catch {
           // Ignore Cache API read errors (e.g. private mode / quota).
@@ -184,6 +232,10 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
       }
 
       const bytes = await inner(req);
+      if (!validLength(req, bytes.byteLength)) {
+        throw new Error(`Invalid TXG Range size: received ${bytes.byteLength}, expected ${req.len}`);
+      }
+      if (uncachedRanges.has(bytes)) return bytes;
       memSet(cacheKey, bytes);
       if (cache && bytes.byteLength > 0) {
         try {
@@ -212,9 +264,6 @@ export function cachedRangeTransport(baseUrl, inner, cacheName = "texspace-txg-v
 }
 
 function buildTransport(baseUrl, options) {
-  if (options.transport) {
-    return options.transport;
-  }
   const raw = httpRangeTransport(baseUrl, options);
   const cacheOpt = options.cache ?? "auto";
   if (cacheOpt === false) {
@@ -224,21 +273,75 @@ function buildTransport(baseUrl, options) {
   return cachedRangeTransport(baseUrl, raw, name);
 }
 
+function releaseRoot(root, manifest) {
+  if (!Object.hasOwn(manifest, "release")) return root;
+  if (typeof manifest.release !== "string" || !/^[0-9a-f]{64}$/.test(manifest.release)) {
+    throw new Error("Invalid TXG manifest release");
+  }
+  // Never follow an arbitrary origin or prefix supplied by the manifest.
+  return `${root}/releases/${manifest.release}`;
+}
+
+function lazyRangeTransport(openRelease) {
+  let pending;
+  return async (req) => {
+    pending ??= openRelease().catch((error) => {
+      pending = null;
+      throw error;
+    });
+    const transport = await pending;
+    return transport(req);
+  };
+}
+
+/** Pin each HTTP client to a single immutable release on its first archive read. */
+export function createRangeTransport(baseUrl, options = {}) {
+  if (options.transport) return options.transport;
+  const base = String(baseUrl || "");
+  const path = archivePath(base);
+  const publicShard = path.startsWith(PUBLIC_V4 + "/shards/") && path.endsWith(".txg");
+  const pin = options.releaseManifest ?? (path === PUBLIC_V4 || publicShard);
+  if (!pin || base.includes("?") || (path.endsWith(".txg") && !publicShard)) {
+    return buildTransport(base, options);
+  }
+  return lazyRangeTransport(async () => {
+    const root = publicShard ? PUBLIC_V4 : path;
+    const fetchImpl = options.fetch || globalThis.fetch;
+    const resp = await fetchImpl(`${root}/manifest.json`, { headers: options.headers, cache: "no-store" });
+    if (resp.status === 404) return buildTransport(base, options);
+    if (!resp.ok) throw new Error(`TXG manifest request failed: HTTP ${resp.status}`);
+    const pinned = releaseRoot(root, await resp.json());
+    return buildTransport(pinned + path.slice(root.length), options);
+  });
+}
+
 /**
  * Create a zero-egress Cloudflare Workers R2 bucket transport (`env.TXG_BUCKET`).
  */
 export function r2BucketTransport(bucket, prefix = "txg/v4") {
-  const cleanPrefix = String(prefix || "").replace(/^\/+|\/+$/g, "");
-  return async (req) => {
-    const key = cleanPrefix ? `${cleanPrefix}/${req.path}` : req.path;
-    const obj = await bucket.get(key, {
-      range: { offset: req.offset, length: req.len },
-    });
-    if (!obj) {
-      throw new Error(`Missing TXG object in R2 bucket: ${key}`);
+  return lazyRangeTransport(async () => {
+    let root = String(prefix || "").replace(/^\/+|\/+$/g, "");
+    if (root === "txg/v4") {
+      const manifest = await bucket.get(`${root}/manifest.json`);
+      if (manifest) {
+        const json = new TextDecoder().decode(await manifest.arrayBuffer());
+        root = releaseRoot(root, JSON.parse(json));
+      }
     }
-    return new Uint8Array(await obj.arrayBuffer());
-  };
+    return async (req) => {
+      const key = root ? `${root}/${req.path}` : req.path;
+      const obj = await bucket.get(key, {
+        range: { offset: req.offset, length: req.len },
+      });
+      if (!obj) throw new Error(`Missing TXG object in R2 bucket: ${key}`);
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      if (!validLength(req, bytes.length) ||
+          (bytes.length < req.len && obj.size !== undefined && req.offset + bytes.length !== obj.size)) {
+        throw new Error(`Invalid R2 TXG Range size for ${key}`);
+      }
+      return bytes;
+    };
+  });
 }
 
 function nowMs() {
@@ -392,8 +495,9 @@ export class Texspace {
    * Open a routed multi-shard archive (e.g. `"https://shards.texspace.dev/txg/v4"`).
    */
   static async open(baseUrl, options = {}) {
+    if (archivePath(baseUrl).endsWith(".txg")) return Texspace.openShard(baseUrl, options);
     await ensureWasmInitialized(options.wasm);
-    const transport = buildTransport(baseUrl, options);
+    const transport = createRangeTransport(baseUrl, options);
     const routerPath = options.routerPath || "router.txg";
     const client = TxgClient.routed(routerPath);
     if (Array.isArray(options.overlays)) {
@@ -411,8 +515,8 @@ export class Texspace {
    */
   static async openShard(shardUrl, options = {}) {
     await ensureWasmInitialized(options.wasm);
-    const transport = buildTransport(shardUrl, options);
-    const fileName = String(shardUrl).split("/").pop() || "shard.txg";
+    const transport = createRangeTransport(shardUrl, options);
+    const fileName = archivePath(shardUrl).split("/").pop() || "shard.txg";
     const client = TxgClient.singleShard(fileName);
     if (Array.isArray(options.overlays)) {
       for (const ov of options.overlays) {

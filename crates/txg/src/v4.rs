@@ -1597,53 +1597,9 @@ fn repair_block_parents(parents: &mut [[u32; 5]]) {
     {
         return;
     }
-    let mut reg_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
-    let mut cnty_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
-    let mut loc_to_ctry: HashMap<u32, Option<u32>> = HashMap::new();
-    let mut cnty_to_reg: HashMap<u32, Option<u32>> = HashMap::new();
-    let mut loc_to_reg: HashMap<u32, Option<u32>> = HashMap::new();
-
-    let record = |map: &mut HashMap<u32, Option<u32>>, k: u32, v: u32| {
-        if k == NO_ADMIN || v == NO_ADMIN {
-            return;
-        }
-        map.entry(k)
-            .and_modify(|cur| {
-                if *cur != Some(v) {
-                    *cur = None;
-                }
-            })
-            .or_insert(Some(v));
-    };
-
-    for p in parents.iter() {
-        record(&mut reg_to_ctry, p[1], p[0]);
-        record(&mut cnty_to_ctry, p[2], p[0]);
-        record(&mut loc_to_ctry, p[3], p[0]);
-        record(&mut cnty_to_reg, p[2], p[1]);
-        record(&mut loc_to_reg, p[3], p[1]);
-    }
-
-    for p in parents.iter_mut() {
-        if p[1] == NO_ADMIN {
-            if let Some(r) = cnty_to_reg
-                .get(&p[2])
-                .and_then(|v| *v)
-                .or_else(|| loc_to_reg.get(&p[3]).and_then(|v| *v))
-            {
-                p[1] = r;
-            }
-        }
-        if p[0] == NO_ADMIN {
-            if let Some(c) = reg_to_ctry
-                .get(&p[1])
-                .and_then(|v| *v)
-                .or_else(|| cnty_to_ctry.get(&p[2]).and_then(|v| *v))
-                .or_else(|| loc_to_ctry.get(&p[3]).and_then(|v| *v))
-            {
-                p[0] = c;
-            }
-        }
+    let index = crate::hierarchy::ParentIndex::new(parents.iter().copied());
+    for row in parents {
+        index.repair(row);
     }
 }
 

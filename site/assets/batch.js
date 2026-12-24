@@ -3,9 +3,11 @@
  * Powered by pure-Rust WebAssembly + HTTP 206 Partial Content against static TXG v4 + tz.txg.
  */
 
+import { createRangeTransport } from "../sdk/index.js?v=36";
+
 const TXG_BASE = "https://shards.texspace.dev/txg/v4";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=35", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=35", import.meta.url).href;
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=36", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=36", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,10 Downing Street, London, SW1A 2AA
@@ -30,37 +32,7 @@ Montreal City,Montreal`;
 // ---------------------------------------------------------------------------
 let wasmModPromise = null;
 let txgClientPromise = null;
-let cachePromise = null;
-const memCache = new Map();
-const MAX_MEM_ENTRIES = 512;
-const MAX_MEM_BYTES = 24 * 1024 * 1024;
-let memBytes = 0;
-const inflightRanges = new Map();
-
-function memGet(key) {
-  const val = memCache.get(key);
-  if (!val) return null;
-  memCache.delete(key);
-  memCache.set(key, val);
-  return val;
-}
-
-function memSet(key, bytes) {
-  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_MEM_BYTES / 2) return;
-  const prev = memCache.get(key);
-  if (prev) {
-    memBytes -= prev.byteLength;
-    memCache.delete(key);
-  }
-  memCache.set(key, bytes);
-  memBytes += bytes.byteLength;
-  while (memCache.size > MAX_MEM_ENTRIES || memBytes > MAX_MEM_BYTES) {
-    const oldestKey = memCache.keys().next().value;
-    const oldest = memCache.get(oldestKey);
-    memCache.delete(oldestKey);
-    if (oldest) memBytes -= oldest.byteLength;
-  }
-}
+const fetchRangeBytes = createRangeTransport(TXG_BASE);
 
 async function ensureWasm() {
   if (!wasmModPromise) {
@@ -81,74 +53,6 @@ async function ensureClient() {
     })();
   }
   return txgClientPromise;
-}
-
-function getBrowserCache() {
-  if (cachePromise !== null) return cachePromise;
-  if (typeof window === "undefined" || !window.caches || typeof Response === "undefined") {
-    cachePromise = Promise.resolve(null);
-    return cachePromise;
-  }
-  cachePromise = window.caches.open("texspace-txg-v4").catch(() => null);
-  return cachePromise;
-}
-
-function fetchRangeBytes(r) {
-  const end = r.offset + r.len - 1;
-  const url = `${TXG_BASE}/${r.path}`;
-  const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
-
-  const memHit = memGet(cacheKey);
-  if (memHit) return Promise.resolve(memHit);
-
-  const pending = inflightRanges.get(cacheKey);
-  if (pending) return pending;
-
-  const promise = (async () => {
-    const browserCache = await getBrowserCache();
-    if (browserCache) {
-      try {
-        const hit = await browserCache.match(cacheKey);
-        if (hit) {
-          const buf = new Uint8Array(await hit.arrayBuffer());
-          memSet(cacheKey, buf);
-          return buf;
-        }
-      } catch (_) {}
-    }
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const resp = await fetch(`${url}?r=${r.offset}-${end}`);
-        if (resp.status !== 206 && resp.status !== 200) {
-          throw new Error(`HTTP ${resp.status} for ${r.path}`);
-        }
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        memSet(cacheKey, buf);
-        if (browserCache && buf.byteLength > 0) {
-          try {
-            browserCache
-              .put(
-                cacheKey,
-                new Response(buf.slice().buffer, {
-                  status: 200,
-                  headers: {
-                    "Content-Type": "application/octet-stream",
-                    "Cache-Control": "public, max-age=31536000, immutable",
-                  },
-                })
-              )
-              .catch(() => {});
-          } catch (_) {}
-        }
-        return buf;
-      } catch (err) {
-        if (attempt === 1) throw err;
-      }
-    }
-  })();
-
-  inflightRanges.set(cacheKey, promise);
-  return promise.finally(() => inflightRanges.delete(cacheKey));
 }
 
 async function runStep(client, stepFn) {

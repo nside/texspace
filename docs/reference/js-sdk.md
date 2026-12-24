@@ -14,7 +14,7 @@ Package: **`texspace`** (MIT, zero runtime dependencies, ESM + TypeScript `.d.ts
 
 | Import Path | Contents |
 |---|---|
-| `texspace` | `Texspace`, `TexspaceOffline`, `httpRangeTransport`, `cachedRangeTransport`, `r2BucketTransport` |
+| `texspace` | `Texspace`, `TexspaceOffline`, `createRangeTransport`, `httpRangeTransport`, `cachedRangeTransport`, `r2BucketTransport` |
 | `texspace/element` | `<texspace-address-input>` (`TexspaceAddressInputElement`), `defineTexspaceAddressInput`, `extractAddressDetail`, `autofillFormFields`, `resolveGeoipFocus`, `DEFAULT_TXG_URL`, `DEFAULT_GEOIP_URL` |
 | `texspace/react` | `<TexspaceAddressInput />`, `useTexspace()` hook (SSR-safe, optional `react` peer dep) |
 | `texspace/maplibre` | `TexspaceControl` drop-in MapLibre GL JS `IControl` |
@@ -27,14 +27,18 @@ Package: **`texspace`** (MIT, zero runtime dependencies, ESM + TypeScript `.d.ts
 ### Factory Methods
 
 #### `Texspace.open(baseUrl, options?)`
-Opens a routed multi-shard planet archive anchored at `router.txg`.
+Opens a routed multi-shard planet archive anchored at `router.txg`. A URL ending in `.txg` before its query string opens a single shard.
+
+The public CDN client reads `manifest.json` on its first archive request. A `release` of 64 lowercase hex characters pins the client to the same-origin `releases/<release>/` directory for its lifetime. A missing manifest (404) or a legacy manifest without `release` uses the original archive URL. Invalid releases fail the request. Direct spatial decoding and custom transports skip this lookup. On a custom routed origin, set `releaseManifest: true` to enable it.
+
+The shared cache skips custom headers, custom fetch functions, URLs with query strings, and responses marked private, no-store, no-cache, or varying by request header. Use `cache: false` to disable transport caching. Hosts must expose `Content-Range` to browser clients and return exactly the requested bytes, except for initial probes that reach the end of a file.
 
 ```ts
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v4", {
   routerPath: "router.txg",     // default
   cache: "auto",                // "auto" | false | custom Cache API namespace
   overlays: [],                 // static TXGO archive paths or absolute https:// URLs
-  headers: {},                  // extra HTTP headers on Range requests
+  headers: {},                  // extra headers on archive-origin requests
   fetch: globalThis.fetch,      // custom fetch implementation
   transport: undefined,         // custom RangeTransport (overrides fetch)
   wasm: undefined,              // WebAssembly.Module | URL | Uint8Array | ArrayBuffer
@@ -81,7 +85,8 @@ Forward geocoding across streets, rooftops, parcels, intersections (`Market St &
         "county": "San Francisco",
         "region": "California",
         "postcode": "94112",
-        "country": "United States"
+        "country": "United States",
+        "country_code": "US"
       }
     }
   ],
@@ -226,9 +231,10 @@ Returns `{ cached_blocks, total_bytes_fetched, total_range_requests, total_cache
 
 ## Transports
 
+- **`createRangeTransport(baseUrl, options?)`** — Builds the same cached transport with release selection used by `Texspace.open`.
 - **`httpRangeTransport(baseUrl, options?)`** — Standard `fetch()` HTTP `206 Partial Content` transport (automatically routes absolute `http(s)://` paths directly for cross-origin layers/overlays).
 - **`cachedRangeTransport(baseUrl, inner, cacheName?)`** — Wraps any transport with in-flight request coalescing, a 512-entry / 24 MB LRU RAM cache, and Web `Cache API` persistence.
-- **`r2BucketTransport(bucket, prefix?)`** — Zero-egress Cloudflare Workers R2 binding transport (`bucket.get(key, { range: { offset, length } })`).
+- **`r2BucketTransport(bucket, prefix?)`** — Zero-egress Cloudflare Workers R2 binding transport. The default `txg/v4` prefix resolves the release from the bucket manifest once. Other prefixes are used directly.
 
 ---
 

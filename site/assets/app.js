@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.9.2'} · MIT · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.9.3'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -488,30 +488,11 @@
     let wasmModPromise = null;
     let wasmEnginePromise = null;
     let txgClientPromise = null;
-    let visitorFocus = null;
-
-    // Non-blocking city-level focus bias via /v1/geoip so street-only queries (e.g. "2750 middlefield rd")
-    // bias toward the visitor's region while full addresses still resolve globally.
-    const visitorFocusPromise = (async () => {
-      try {
-        const r = await fetch(`${API_BASE}/v1/geoip`);
-        if (!r.ok) return null;
-        const d = await r.json();
-        if (d && d.found && typeof d.lat === 'number' && typeof d.lon === 'number') {
-          visitorFocus = { lat: d.lat, lon: d.lon, city: d.city || d.region || '' };
-          return visitorFocus;
-        }
-      } catch {
-        // Optional focus hint; TXG still runs 100% serverless without it.
-      }
-      return null;
-    })();
-
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=35', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=35', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=36', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=36', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -544,119 +525,19 @@
       return txgClientPromise;
     }
 
-    let txgBrowserCachePromise = null;
-    const txgMemCache = new Map();
-    const TXG_MAX_MEM_ENTRIES = 512;
-    const TXG_MAX_MEM_BYTES = 24 * 1024 * 1024;
-    let txgMemBytes = 0;
-    const txgInflight = new Map();
     let txgQueue = Promise.resolve();
     let txgActiveQueries = 0;
     const txgIdleWaiters = [];
     const txgWarmedKeys = new Set();
     const txgWarmingKeys = new Set();
 
-    function txgMemGet(key) {
-      const val = txgMemCache.get(key);
-      if (!val) return null;
-      txgMemCache.delete(key);
-      txgMemCache.set(key, val);
-      return val;
-    }
-
-    function txgMemSet(key, bytes) {
-      if (!bytes || bytes.byteLength === 0 || bytes.byteLength > TXG_MAX_MEM_BYTES / 2) return;
-      const prev = txgMemCache.get(key);
-      if (prev) {
-        txgMemBytes -= prev.byteLength;
-        txgMemCache.delete(key);
-      }
-      txgMemCache.set(key, bytes);
-      txgMemBytes += bytes.byteLength;
-      while (txgMemCache.size > TXG_MAX_MEM_ENTRIES || txgMemBytes > TXG_MAX_MEM_BYTES) {
-        const oldestKey = txgMemCache.keys().next().value;
-        const oldest = txgMemCache.get(oldestKey);
-        txgMemCache.delete(oldestKey);
-        if (oldest) txgMemBytes -= oldest.byteLength;
-      }
-    }
-
-    const TXG_CACHE_NAME = 'texspace-txg-v4';
-
-    function getTxgBrowserCache() {
-      if (txgBrowserCachePromise !== null) return txgBrowserCachePromise;
-      if (typeof window === 'undefined' || !window.caches || typeof Response === 'undefined') {
-        txgBrowserCachePromise = Promise.resolve(null);
-        return txgBrowserCachePromise;
-      }
-      if (typeof window.caches.keys === 'function') {
-        window.caches.keys().then((names) => {
-          for (const n of names) {
-            if (n.startsWith('texspace-txg-') && n !== TXG_CACHE_NAME) {
-              window.caches.delete(n).catch(() => {});
-            }
-          }
-        }).catch(() => {});
-      }
-      txgBrowserCachePromise = window.caches.open(TXG_CACHE_NAME).catch(() => null);
-      return txgBrowserCachePromise;
-    }
-
-    function fetchTxgRange(r) {
-      const baseUrl = 'https://shards.texspace.dev/txg/v4';
-      const end = r.offset + r.len - 1;
-      const url = `${baseUrl}/${r.path}`;
-      const cacheKey = `${url}?txg_range=${r.offset}-${end}`;
-
-      const memHit = txgMemGet(cacheKey);
-      if (memHit) return Promise.resolve(memHit);
-
-      const pending = txgInflight.get(cacheKey);
-      if (pending) return pending;
-
-      const promise = (async () => {
-        const browserCache = await getTxgBrowserCache();
-        if (browserCache) {
-          try {
-            const hit = await browserCache.match(cacheKey);
-            if (hit) {
-              const buf = new Uint8Array(await hit.arrayBuffer());
-              txgMemSet(cacheKey, buf);
-              return buf;
-            }
-          } catch (_) {}
-        }
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const resp = await fetch(`${url}?r=${r.offset}-${end}`);
-            if (resp.status !== 206 && resp.status !== 200) {
-              throw new Error(`HTTP ${resp.status} for ${r.path} bytes=${r.offset}-${end}`);
-            }
-            const buf = new Uint8Array(await resp.arrayBuffer());
-            txgMemSet(cacheKey, buf);
-            if (browserCache && buf.byteLength > 0) {
-              try {
-                browserCache.put(
-                  cacheKey,
-                  new Response(buf.slice().buffer, {
-                    status: 200,
-                    headers: {
-                      'Content-Type': 'application/octet-stream',
-                      'Cache-Control': 'public, max-age=31536000, immutable',
-                    },
-                  })
-                ).catch(() => {});
-              } catch (_) {}
-            }
-            return buf;
-          } catch (err) {
-            if (attempt === 1) throw err;
-          }
-        }
-      })();
-
-      txgInflight.set(cacheKey, promise);
-      return promise.finally(() => txgInflight.delete(cacheKey));
+    // Share release pinning, range validation and caching with the SDK.
+    let txgTransport;
+    async function fetchTxgRange(req) {
+      txgTransport ??= import('../sdk/index.js?v=36').then(({ createRangeTransport }) =>
+        createRangeTransport('https://shards.texspace.dev/txg/v4')
+      );
+      return (await txgTransport)(req);
     }
 
     function waitTxgIdle() {
@@ -865,10 +746,6 @@
         try {
           const client = await ensureTxgClient();
           if (seq !== querySeq) return;
-          // Use visitorFocus if already resolved, without stalling the initial query on /v1/geoip.
-          const focus = visitorFocus;
-          const focusLat = focus ? focus.lat : NaN;
-          const focusLon = focus ? focus.lon : NaN;
           const t0 = performance.now();
           const coordMatch = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(val);
           const clickLat = coordMatch ? parseFloat(coordMatch[1]) : NaN;
@@ -878,7 +755,7 @@
             ? await runTxgQuery(client, () =>
                 client.stepReverseJson(clickLat, clickLon, 3)
               )
-            : await runTxgQuery(client, () => client.stepSearchJson(val, 3, focusLat, focusLon));
+            : await runTxgQuery(client, () => client.stepSearchJson(val, 3, NaN, NaN));
           if (seq !== querySeq) return;
           const dt = typeof data._exec_ms === 'number' ? data._exec_ms : Math.round(performance.now() - t0);
           delete data._exec_ms;

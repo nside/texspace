@@ -36,8 +36,8 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "10"
-SEARCH_INDEX_VER = "4"
+JS_DOCS_VER = "11"
+SEARCH_INDEX_VER = "5"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -1068,7 +1068,7 @@ def render_page_html(
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.2</span>
+          <span class="brand-ver mono">v0.9.3</span>
         </a>
       </div>
 
@@ -1543,7 +1543,7 @@ def run_checks() -> List[str]:
         if found_items != expected_nav:
             errors.append(f"[Top Nav] site/{page_name} nav drift: {found_items} != {expected_nav}")
         m_brand = re.search(r'<span[^>]*class="brand-ver mono"[^>]*>(.*?)</span>', raw_html, flags=re.S)
-        if not m_brand or m_brand.group(1).strip() != "v0.9.2":
+        if not m_brand or m_brand.group(1).strip() != "v0.9.3":
             errors.append(f"[Top Nav] site/{page_name} brand-ver drift: {m_brand.group(1).strip() if m_brand else None}")
         if 'href="/demo" class="btn btn-primary btn-sm"' not in raw_html:
             errors.append(f"[Top Nav] site/{page_name} missing unified Map Demo CTA in header-actions")

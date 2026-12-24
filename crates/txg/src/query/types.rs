@@ -260,8 +260,18 @@ impl TxgComponents {
         self.sync_country_code();
     }
 
+    pub(super) fn compatible_country(&self, other: &Self) -> bool {
+        if let (Some(a), Some(b)) = (&self.country_code, &other.country_code) {
+            return a == b;
+        }
+        self.country.as_ref().zip(other.country.as_ref()).is_none_or(|(a, b)| a == b)
+    }
+
     /// Backfill any `None` administrative fields from `other`, returning `true` if any slot changed.
     pub(super) fn merge_missing_from(&mut self, other: &TxgComponents) -> bool {
+        if !self.compatible_country(other) {
+            return false;
+        }
         let mut changed = false;
         for (dst, src) in [
             (&mut self.country, &other.country),

@@ -1,4 +1,4 @@
-import { Texspace } from "/sdk/index.js?v=35";
+import { Texspace } from "/sdk/index.js?v=36";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v4";
 

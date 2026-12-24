@@ -293,11 +293,14 @@ impl<'a> MacroPipIndex<'a> {
             if a.layer >= 1 {
                 idx.macro_country[i] = idx.pick_layer_poly(0, a.lat, a.lon);
             }
-            if a.layer >= 2 {
-                idx.macro_region[i] = idx.pick_layer_poly(1, a.lat, a.lon);
-            }
         }
-        for i in 0..macros.len() {
+        // Resolve regions only after all country links are available. The
+        // macro table is spatially ordered, so a region can follow its children.
+        for (i, a) in macros.iter().enumerate() {
+            if a.layer < 2 || !a.lat.is_finite() || !a.lon.is_finite() {
+                continue;
+            }
+            idx.macro_region[i] = idx.pick_region(a.lat, a.lon, idx.macro_country[i]);
             if idx.macro_country[i] == NO_ADMIN {
                 let r = idx.macro_region[i];
                 if r != NO_ADMIN {
@@ -323,6 +326,14 @@ impl<'a> MacroPipIndex<'a> {
     }
 
     fn pick_layer_poly(&self, layer: usize, lat: f64, lon: f64) -> u32 {
+        self.pick_poly(layer, lat, lon, NO_ADMIN)
+    }
+
+    fn pick_region(&self, lat: f64, lon: f64, country: u32) -> u32 {
+        self.pick_poly(1, lat, lon, country)
+    }
+
+    fn pick_poly(&self, layer: usize, lat: f64, lon: f64, country: u32) -> u32 {
         let cell = self.grid_cell_idx(lat, lon);
         let cands = &self.grid[layer][cell];
         for &pi in cands {
@@ -341,6 +352,10 @@ impl<'a> MacroPipIndex<'a> {
         let mut best_sliver: Option<(f64, u32)> = None;
         for &pi in cands {
             let pe = &self.polys[layer][pi as usize];
+            // A coastal tolerance must not extend a foreign region across a border.
+            if country != NO_ADMIN && self.macro_country[pe.macro_idx as usize] != country {
+                continue;
+            }
             if (layer <= 1 || pe.total_verts <= 4_000)
                 && lat >= pe.min_lat - pad_deg
                 && lat <= pe.max_lat + pad_deg
@@ -570,14 +585,14 @@ impl<'a> MacroPipIndex<'a> {
             return [NO_ADMIN; 5];
         }
         let mut country = self.pick_layer_poly(0, lat, lon);
-        let mut region = self.pick_layer_poly(1, lat, lon);
+        let mut region = self.pick_region(lat, lon, country);
         let county = self.pick_layer_poly(2, lat, lon);
         let (locality, sublocality) = self.resolve_locality_and_sub(lat, lon, region, county);
         if region == NO_ADMIN {
             for sub in [county, locality] {
                 if sub != NO_ADMIN {
                     let r = self.macro_region[sub as usize];
-                    if r != NO_ADMIN {
+                    if r != NO_ADMIN && (country == NO_ADMIN || self.macro_country[r as usize] == country) {
                         region = r;
                         break;
                     }
@@ -602,7 +617,7 @@ impl<'a> MacroPipIndex<'a> {
         if !lat.is_finite() || !lon.is_finite() {
             return NO_ADMIN;
         }
-        let region = self.pick_layer_poly(1, lat, lon);
+        let region = self.pick_region(lat, lon, self.pick_layer_poly(0, lat, lon));
         let county = self.pick_layer_poly(2, lat, lon);
         self.resolve_locality_and_sub(lat, lon, region, county).0
     }

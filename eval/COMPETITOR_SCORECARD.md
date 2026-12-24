@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-22 23:22 UTC
+- **Updated:** 2026-12-24 17:01 UTC
 - **Engines tracked:** `texspace` (`.txg` v4 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -11,8 +11,8 @@
 | **Third-Party Global Addresses** (440, Top-1) | 96.8% | 93.9% | 95.0% | 90.9% | 87.0% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
 | **Global Blind Holdout** (440 mixed, Top-1) | 99.5% | 92.5% | 91.6% | 84.3% | 85.9% | 58.2% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | ↳ Global Blind Unmatchable FPR (↓) | 0.0% | 0.0% | 30.0% | 0.0% | 6.7% | 0.0% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
-| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 82.8% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [messy_streets_report.md](messy_streets_report.md) |
-| **Third-Party Non-Address Holdout** (319, Top-1) | 88.4% | 85.3% | 77.4% | 66.8% | 33.2% | 60.2% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
+| **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 82.8% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [txg_messy_streets_report.md](txg_messy_streets_report.md) |
+| **Third-Party Non-Address Holdout** (319, Top-1) | 88.1% | 85.3% | 77.4% | 66.8% | 33.2% | 60.2% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
 | ↳ Non-Address Unmatchable FPR (↓) | 0.0% | 0.0% | 62.5% | 27.5% | 22.5% | 47.5% | — | [third_party_non_address_holdout_report.md](third_party_non_address_holdout_report.md) |
 | **Global Reverse Geocoding** (120 pts, ≤150m) | 100.0% | 100.0% | 100.0% | 100.0% | 99.2% | 99.2% | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
 | ↳ Global Reverse Median Error (↓) | 2.6m | 10.0m | 4.7m | 4.6m | 10.3m | 2.6m | — | [global_reverse_autocomplete_report.md](global_reverse_autocomplete_report.md) |
@@ -32,7 +32,7 @@
 | `na_airport_iata` | 97.5% | 55.0% | 45.0% | 17.5% | 2.5% | 57.5% | — |
 | `na_airport_name` | 92.5% | 97.5% | 82.5% | 40.0% | 12.5% | 90.0% | — |
 | `na_civic_pois` | 88.4% | 85.5% | 81.2% | 82.6% | 26.1% | 36.2% | — |
-| `na_commercial_venues` | 44.7% | 57.9% | 26.3% | 47.4% | 2.6% | 15.8% | — |
+| `na_commercial_venues` | 42.1% | 57.9% | 26.3% | 47.4% | 2.6% | 15.8% | — |
 | `na_global_postcodes` | 92.0% | 100.0% | 98.0% | 88.0% | 66.0% | 78.0% | — |
 | `na_intersections` | 100.0% | 96.0% | 100.0% | 78.0% | 38.0% | 68.0% | — |
 | `na_neighborhood_admin` | 100.0% | 100.0% | 96.9% | 100.0% | 90.6% | 90.6% | — |
@@ -43,13 +43,13 @@
 - **Curated edge-case TZID accuracy (`tz.txg` TXG v2):** 100.0% (34/34)
 - **SQLite vs TXG v2 exact TZID parity (all 114 pts):** 100.0% (114/114)
 - **Python `zoneinfo` UTC/DST offset exact match (winter + summer):** 100.0% (228/228)
-- **SQLite `tz.db` internal latency p50 / p95:** 0.052 ms / 0.296 ms
-- **TXG `tz.txg` cold CLI latency p50 / p95:** 5.4 ms / 8.2 ms
+- **SQLite `tz.db` internal latency p50 / p95:** 0.057 ms / 0.477 ms
+- **TXG `tz.txg` cold CLI latency p50 / p95:** 13.7 ms / 38.0 ms
 - **`world_countries.txg` exact country match:** 100.0% (109/109)
 - **`us_states.txg` exact US state/DC match:** 100.0% (27/27)
 - **Open-ocean zero false polygon match:** 100.0% (5/5)
 - **Spatial grid encodings (S2 + H3 + Geohash + Plus Code):** 100.0% (114/114)
-- **Combined `enrich` cold CLI latency p50 / p95:** 17.0 ms / 30.0 ms
+- **Combined `enrich` cold CLI latency p50 / p95:** 30.2 ms / 48.8 ms
 
 ## Re-run Scorecard & Regression Gate
 

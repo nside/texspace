@@ -21,6 +21,13 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+if __package__:
+    from .benchmark_evidence import start_run
+    from .eval_scorecard import evaluate_floors
+else:
+    from benchmark_evidence import start_run
+    from eval_scorecard import evaluate_floors
+
 # Winter & Summer 2026 UTC timestamps for DST offset verification
 TS_WINTER = int(datetime(2026, 1, 15, 12, 0, 0, tzinfo=timezone.utc).timestamp())
 TS_SUMMER = int(datetime(2026, 7, 15, 12, 0, 0, tzinfo=timezone.utc).timestamp())
@@ -282,7 +289,11 @@ def main() -> None:
     ap.add_argument("--holdout", type=Path, default=Path("eval/third_party_global_holdout.json"))
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--report", type=Path, default=Path("eval/enrich_sidecars_report.md"))
+    ap.add_argument("--check-monthly", action="store_true",
+                    help="Check rebuilt timezone and GeoIP files without writing a full planet report")
     args = ap.parse_args()
+    if not args.check_monthly:
+        record_success = start_run(args.report, args.txg_db, args.bin)
 
     edge_pts = curated_tz_edge_cases()
     hold_pts = sample_holdout_points(args.holdout, per_cat=8)
@@ -347,6 +358,26 @@ def main() -> None:
                         tz_offset_ok += 1
                 except Exception:
                     pass
+
+    if args.check_monthly:
+        # Only these two tracked metrics depend on the refreshed databases.
+        # The workflow packs a temporary tz.txg from the same tz.db.
+        metrics = json.loads(Path("eval/benchmark_floors.json").read_text())["metrics"]
+        observed = {
+            "sidecar_tz_txg_accuracy_pct": 100 * tz_edge_ok_txg / tz_edge_tot if tz_edge_tot else None,
+            "sidecar_tz_parity_pct": 100 * tz_parity_ok / tz_parity_tot if tz_parity_tot else None,
+        }
+        errors, _ = evaluate_floors({"metrics": {k: metrics[k] for k in observed}}, observed)
+        if any("txg" not in r or "sqlite_winter" not in r for r in tz_results.values()):
+            errors.append("Incomplete timezone evaluation")
+        geoip = eval_geoip(args.bin, args.sqlite_db)
+        if not geoip.get("ok") or not geoip["pub_found"][0] or geoip["priv_ok"][0] != geoip["priv_ok"][1]:
+            errors.append("Offline GeoIP validation failed")
+        if errors:
+            raise SystemExit("\n".join(errors))
+        print(f"Monthly timezone checks passed ({tz_edge_tot} edge cases, {tz_parity_tot} pairs). "
+              f"GeoIP checked {geoip['total']} inputs.")
+        return
 
     # 2. TXGL Spatial Join + Combined Enrich evaluation (parallel)
     enr_results: dict[str, dict[str, Any]] = {}
@@ -478,6 +509,7 @@ def main() -> None:
     md = "\n".join(lines) + "\n"
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(md)
+    record_success()
     print(md)
     print(f"Saved report to {args.report}", file=sys.stderr)
 

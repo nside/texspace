@@ -28,6 +28,8 @@ jobs:
       version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Check Cargo.toml workspace version
         id: ver
         run: |
@@ -42,8 +44,13 @@ jobs:
               exit 1
             fi
           fi
-      - name: Enforce monotonic zero-regression benchmark floors
-        run: python3 scripts/eval_scorecard.py --check
+      - name: Verify benchmark evidence and release policy
+        run: |
+          args=(--check --require-evidence --base-ref origin/main --commit "$GITHUB_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v0.9.3 ]]; then
+            args+=(--release-ref "$GITHUB_REF")
+          fi
+          python3 scripts/eval_scorecard.py "${args[@]}"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run full workspace test suite

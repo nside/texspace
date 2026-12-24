@@ -140,26 +140,26 @@ pub(super) fn resolve_txg_admin_for_point(
     };
     let loc_adm = pick_exact_admin(LAYER_LOCALITY);
     let cnty_adm = pick_exact_admin(LAYER_COUNTY);
-    let reg_adm = pick_exact_admin(LAYER_REGION).or_else(|| pick_sliver_admin(LAYER_REGION, 500.0));
-    let mut ctry_adm =
-        pick_exact_admin(LAYER_COUNTRY).or_else(|| pick_sliver_admin(LAYER_COUNTRY, 2_500.0));
-    if ctry_adm.is_none() {
-        for sub in [reg_adm, cnty_adm, loc_adm].into_iter().flatten() {
-            if let Some(c) = macros
-                .iter()
-                .filter(|a| a.layer == LAYER_COUNTRY)
-                .filter_map(|a| {
-                    let g = a.geometry.as_ref()?;
-                    geom_contains_point(g, sub.lat, sub.lon).then(|| (geom_bbox_area(g), a))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, a)| a)
-            {
-                ctry_adm = Some(c);
-                break;
-            }
-        }
-    }
+    let exact_region = pick_exact_admin(LAYER_REGION);
+    let ctry_adm = pick_exact_admin(LAYER_COUNTRY)
+        .or_else(|| {
+            [exact_region, cnty_adm, loc_adm].into_iter().flatten().find_map(|sub| {
+                macros.iter().filter(|a| a.layer == LAYER_COUNTRY)
+                    .filter_map(|a| {
+                        let g = a.geometry.as_ref()?;
+                        geom_contains_point(g, sub.lat, sub.lon).then(|| (geom_bbox_area(g), a))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, a)| a)
+            })
+        })
+        .or_else(|| pick_sliver_admin(LAYER_COUNTRY, 2_500.0));
+    let reg_adm = exact_region.or_else(|| {
+        pick_sliver_admin(LAYER_REGION, 500.0).filter(|reg| {
+            ctry_adm.and_then(|a| a.geometry.as_ref())
+                .is_none_or(|g| geom_contains_point(g, reg.lat, reg.lon))
+        })
+    });
     let mut comps = TxgComponents {
         country: ctry_adm.map(|a| a.name.clone()),
         region: reg_adm.map(|a| a.name.clone()),
@@ -256,6 +256,72 @@ pub(super) fn backfill_unambiguous_shard_country(
     comps.country = Some(ctry.name.clone());
     comps.sync_country_code();
     true
+}
+
+/// Only infer from the actual IDs of decoded entities. Once ranking has
+/// discarded IDs, recover a slot only if the whole shard has one such admin.
+pub(super) fn backfill_shard_hits<'a>(
+    hits: &mut [TxgHit],
+    shard_id: &str,
+    macros: &std::sync::Arc<Vec<TxgAdmin>>,
+    entities: impl Iterator<Item = &'a TxgEntity>,
+    router_shards: Option<&[ShardCatalogEntry]>,
+    cache: &mut super::cache::TxgCache,
+) {
+    let mut index = None;
+    let mut rows = entities.map(|e| e.parent_admins);
+    for h in hits {
+        if h.shard_id != shard_id || matches!(h.layer.as_str(), "country" | "direct") {
+            continue;
+        }
+        let Some(c) = h.components.as_mut() else { continue };
+        if c.region.is_some() && c.country.is_some() {
+            continue;
+        }
+        let mut changed = false;
+        if c.region.is_some() || c.county.is_some() || c.locality.is_some() {
+            let (names, parents) = index.get_or_insert_with(|| {
+                (cache.get_or_build_macro_index(macros), crate::hierarchy::ParentIndex::new(&mut rows))
+            });
+            let unique = |layer: u8, name: Option<&str>| -> Option<u32> {
+                let ids = names.exact.get(&normalize_attribute(name?))?;
+                let mut matches = ids.iter().filter(|&&i| macros[i].layer == layer);
+                let first = *matches.next()?;
+                matches.next().is_none().then_some(first as u32)
+            };
+            let mut row = [
+                unique(LAYER_COUNTRY, c.country.as_deref()).unwrap_or(NO_ADMIN),
+                unique(LAYER_REGION, c.region.as_deref()).unwrap_or(NO_ADMIN),
+                unique(LAYER_COUNTY, c.county.as_deref()).unwrap_or(NO_ADMIN),
+                unique(LAYER_LOCALITY, c.locality.as_deref()).unwrap_or(NO_ADMIN),
+                NO_ADMIN,
+            ];
+            parents.repair(&mut row);
+            let name = |id: u32| macros.get(id as usize).map(|a| a.name.as_str());
+            let inferred = name(row[0]);
+            let compatible = if let Some(cc) = c.country_code.as_deref() {
+                inferred.and_then(crate::country_name_to_iso2) == Some(cc)
+            } else {
+                c.country.is_none() || c.country.as_deref() == inferred
+            };
+            if compatible {
+                if c.country.is_none() && c.country_code.is_none() && inferred.is_some() {
+                    c.country = inferred.map(str::to_owned);
+                    c.sync_country_code();
+                    changed = true;
+                }
+                if c.region.is_none() && h.layer != "region" && name(row[1]).is_some() {
+                    c.region = name(row[1]).map(str::to_owned);
+                    c.sync_country_code();
+                    changed = true;
+                }
+            }
+        }
+        changed |= backfill_unambiguous_shard_country(c, shard_id, macros, router_shards, h.lat, h.lon);
+        if changed {
+            h.label = format_address_label(&h.name, c);
+        }
+    }
 }
 
 fn pick_postalcode(locals: &[TxgAdmin], lat: f64, lon: f64) -> Option<String> {
@@ -412,7 +478,8 @@ pub(super) fn enrich_components_from_matched(
                     continue;
                 }
                 let dist_m = haversine_meters(lat, lon, e.lat, e.lon);
-                let spatially_in_e = match find_locality_poly(si, e, &e_norm, macro_poly_by_idx) {
+                let boundary = find_locality_poly(si, e, &e_norm, macro_poly_by_idx);
+                let spatially_in_e = match boundary {
                     Some(g) => geom_contains_point(g, lat, lon),
                     None => dist_m <= 35_000.0,
                 };
@@ -444,7 +511,7 @@ pub(super) fn enrich_components_from_matched(
                         let promote_metro = (!e_is_lga
                             && cur_is_lga
                             && (spatially_in_e
-                                || (strip_lga_wrapper(&cur_norm) == e_norm && dist_m <= 40_000.0)))
+                                || (boundary.is_none() && strip_lga_wrapper(&cur_norm) == e_norm && dist_m <= 40_000.0)))
                             || (!e_is_lga
                                 && !cur_is_city_county
                                 && !different_county

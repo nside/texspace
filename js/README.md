@@ -90,6 +90,10 @@ const nearby = await geo.nearby({
 
 ### Prefetching, Background `warm()` & Persistent Browser Cache
 
+On the public CDN the first range request resolves `manifest.json` and pins the client to one immutable release if available. Set `releaseManifest: true` on custom routed origins with the same directory layout. On custom origins, return HTTP 206 and expose `Content-Range` via CORS. Signed shard URLs are supported. Relative sidecars use sibling URLs without the shard's query parameters.
+
+Requests with custom HTTP headers or fetch implementations, and URLs with query strings, bypass shared storage. Private, no-store, no-cache and varying responses skip the transport cache.
+
 In browsers and Cloudflare Workers, `Texspace.open()` automatically caches immutable `.txg` byte ranges with in-flight coalescing, an in-memory 24 MB LRU cache, and the Web `Cache API` (`caches.open("texspace-txg-v4")`) so returning visitors get 0-RTT router boot across page reloads (pass `{ cache: false }` to opt out).
 
 ```ts
@@ -100,6 +104,8 @@ geo.warm(["10 Downing Street, London, SW1A 2AA", { type: "timezone", lat: 37.774
 ```
 
 ## Checkout Address Autocomplete Web Component (`texspace/element`)
+
+The component fills `autocomplete="country"` with the ISO code when available and `autocomplete="country-name"` with the localized name. GeoIP is off by default. Set `geoip="auto"` or the React prop `geoip={true}` to opt in, or supply your own endpoint.
 
 Zero-dependency `<texspace-address-input>` Custom Element — drop-in replacement for Google Places Autocomplete ($0/mo, 0 API keys, 0 customer PII uploaded). Automatically fills sibling `<input autocomplete="address-level2" | "address-level1" | "postal-code" | "country-name">` fields in any `<form>`:
 

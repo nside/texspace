@@ -192,6 +192,9 @@ export async function handleRequest(request, env, ctx, edgeCacheOverride) {
       requestedLen > 0 &&
       requestedLen <= MAX_CACHEABLE_SLICE_BYTES &&
       key.startsWith("txg/v4/") &&
+      // Publication verifies immutable releases in R2 only. A mirror must
+      // verify the same generation before it can supply these ranges.
+      !key.startsWith("txg/v4/releases/") &&
       key.endsWith(".txg");
 
     if (canHedgeNvme) {

@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+if __package__:
+    from .benchmark_evidence import RECEIPT, check_staged_packs, sha256_file
+else:
+    from benchmark_evidence import RECEIPT, check_staged_packs, sha256_file
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,14 +35,6 @@ def load_dotenv(path: Path) -> None:
             continue
         k, v = line.split("=", 1)
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def compress_zst(src: Path, dst: Path, level: int, force: bool) -> dict:
@@ -178,6 +175,7 @@ def main() -> None:
     manifest = {
         "schema_version": "1",
         "release": release,
+        "benchmark_sha256": sha256_file(ROOT / RECEIPT),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "base_url": f"{public_url}/mobile/{release}",
         "packs": packs_meta,
@@ -189,6 +187,13 @@ def main() -> None:
     if args.no_upload:
         return
 
+    subprocess.run(
+        [sys.executable, "scripts/eval_scorecard.py", "--check", "--require-evidence", "--base-ref", "origin/main"],
+        cwd=ROOT, check=True,
+    )
+
+    check_staged_packs(json.loads(manifest_path.read_text()), release,
+                       {rel: zst_dir / rel for rel in updated_paths})
     endpoint = os.environ["R2_ENDPOINT"]
     bucket = os.environ["R2_BUCKET"]
     env = os.environ.copy()

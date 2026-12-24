@@ -33,6 +33,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .benchmark_evidence import start_run
+else:
+    from benchmark_evidence import start_run
+
 
 def load_dotenv(path: Path = Path(".env")) -> None:
     if not path.is_file():
@@ -816,6 +821,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=15)
     ap.add_argument("--report", type=Path, default=Path("eval/nearby_report.md"))
     args = ap.parse_args()
+    record_success = start_run(args.report, args.txg_db, args.bin, full_suite=args.limit == 15)
 
     comp_list = [p.strip().lower() for p in args.competitors.split(",") if p.strip()]
     cache = NearbyCache(args.cache)
@@ -933,6 +939,7 @@ def main() -> None:
     md = "\n".join(lines) + "\n"
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(md)
+    record_success()
     print(md)
     print(f"Saved report to {args.report}", file=sys.stderr)
 

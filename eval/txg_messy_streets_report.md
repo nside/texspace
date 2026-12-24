@@ -22,7 +22,7 @@
 | Komoot Photon API | Open-source / ES | 88.1% ±1.0 | 88.0% ±1.1 | 84.9% ±1.1 | 62.8% ±2.5 |
 | Nominatim API | Open-source / PG | 68.2% ±4.3 | 68.2% ±4.3 | 66.6% ±4.7 | 55.6% ±3.6 |
 
-*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **26.3 m**, P75 110.1 m, P90 678.2 m, P95 2.37 km; wall 10.3 s (97.5 QPS parallel across all cores).*
+*`texspace` Table 4 spatial distance quantiles (1,000 queries): median **26.3 m**, P75 110.1 m, P90 678.2 m, P95 2.37 km; wall 30.3 s (33.0 QPS parallel across all cores).*
 
 *Note: For additional open-source context, `open-geocode` (`og`, opengeocode.com) separately self-reports Gold-tier MESSY STREETS scores of `100.0%` CRR / `99.1%` GH1 / `93.9%` GH4 / `78.0%` GH6.*
 
@@ -30,7 +30,7 @@
 
 | Geocoder | Gold Low-Div CRR | Gold Low-Div GH6 | Gold High-Div CRR | Gold High-Div GH6 | Silver Low-Div CRR | Silver Low-Div GH6 | Silver High-Div CRR | Silver High-Div GH6 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **texspace (TXG v4)** | **100.0% ±0.0** | **87.0% ±2.4** | **100.0% ±0.0** | **77.4% ±2.5** | **100.0% ±0.0** | **86.6% ±3.1** | **100.0% ±0.0** | **75.1% ±3.3** |
+| **texspace (TXG v4)** | **100.0% ±0.0** | **87.0% ±2.4** | **100.0% ±0.0** | **77.4% ±2.5** | **100.0% ±0.0** | **86.6% ±3.1** | **100.0% ±0.0** | **75.2% ±3.3** |
 | Google Maps API v3 | 100.0% ±0.0 | 90.8% ±1.1 | 100.0% ±0.0 | 84.5% ±1.8 | 100.0% ±0.0 | 89.8% ±1.8 | 100.0% ±0.0 | 81.4% ±1.5 |
 | Komoot Photon API | 94.2% ±1.4 | 70.5% ±3.8 | 81.4% ±1.7 | 54.9% ±2.3 | 94.2% ±1.0 | 72.3% ±3.4 | 80.2% ±2.7 | 50.7% ±2.9 |
 | Nominatim API | 75.9% ±3.1 | 64.4% ±2.6 | 59.3% ±2.4 | 47.5% ±3.3 | 75.8% ±3.1 | 64.4% ±3.0 | 51.3% ±3.2 | 38.9% ±3.2 |
@@ -42,17 +42,17 @@
 |---|---:|
 | Queries evaluated | 10,000 |
 | Candidate Return Rate (CRR) | **100.00%** |
-| Geohash 1 (±2,500 km) | **99.77%** |
+| Geohash 1 (±2,500 km) | **99.76%** |
 | Geohash 4 (±20 km) | **97.07%** |
 | Geohash 6 (±0.6 km) | **81.89%** |
 | Within ≤50 m / ≤250 m / ≤1 km / ≤2.5 km | 60.2% / 83.0% / 91.8% / 95.0% |
 | Median / P75 / P90 / P95 error | 28.5 m / 126.4 m / 675.6 m / 2.52 km |
-| Parallel wall time & throughput | 79.0 s (126.6 QPS across all cores) |
+| Parallel wall time & throughput | 79.6 s (125.7 QPS across all cores) |
 
 ## Reproduction
 
 ```bash
-python3 scripts/bench_messy_streets.py --db data/txg_planet_v4 --threads 0
+python3 scripts/bench_messy_streets.py --db data/txg_planet_v4 --report eval/txg_messy_streets_report.md --threads 0
 ```
 
 ## Citation & Data Attribution
