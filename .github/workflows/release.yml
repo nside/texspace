@@ -353,8 +353,23 @@ jobs:
           cargo build --release -p texspace-ffi --target ${{ matrix.target }}
           python -m pip install --upgrade pip build wheel setuptools
           export TEXSPACE_BUNDLE_LIB="$PWD/target/${{ matrix.target }}/release/${{ matrix.lib }}"
-          python -m build --wheel --no-isolation python --outdir wheelhouse
+          wheel_args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # The Python interpreter's platform tag does not guarantee both native slices.
+            rustup target add x86_64-apple-darwin
+            cargo build --release -p texspace-ffi --target x86_64-apple-darwin
+            lipo -create "$TEXSPACE_BUNDLE_LIB" target/x86_64-apple-darwin/release/libtexspace_ffi.dylib \
+              -output "$RUNNER_TEMP/libtexspace_ffi.dylib"
+            export TEXSPACE_BUNDLE_LIB="$RUNNER_TEMP/libtexspace_ffi.dylib"
+            wheel_args+=(--config-setting=--build-option=--plat-name=macosx_11_0_universal2)
+          fi
+          python -m build --wheel --no-isolation python --outdir wheelhouse "${wheel_args[@]}"
           ls -lh wheelhouse/
+      - name: Check both architectures in the packaged macOS wheel
+        if: runner.os == 'macOS'
+        run: |
+          unzip -p wheelhouse/*-macosx_11_0_universal2.whl '*/_libs/libtexspace_ffi.dylib' > "$RUNNER_TEMP/packaged.dylib"
+          lipo "$RUNNER_TEMP/packaged.dylib" -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: release-python-${{ matrix.target }}
