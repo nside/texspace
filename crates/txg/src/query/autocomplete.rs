@@ -224,6 +224,55 @@ pub fn step_autocomplete(
         return Ok(Step::NeedRanges(missing));
     }
 
+    // Stage 2B-fallback: When viewport-focused autocomplete yields zero local hits in the
+    // focused shard for a specific 3+ char prefix (e.g. typing a town/street outside the
+    // current map viewport), fall back to global `router.txg` `ATTR` routing so out-of-viewport
+    // places still surface in suggestions.
+    let local_focused_empty = matches!(target, TxgTarget::Routed { .. })
+        && ac.focus_pt.is_some()
+        && router_admin_results.len() < limit
+        && street_prefix.len() >= 3
+        && stage1.iter().all(|s1| {
+            s1.matching_attrs.is_empty()
+                && s1.viewport_ents.is_empty()
+                && s1.rgeo_hn_hits.is_empty()
+        });
+    if local_focused_empty {
+        ac.focus_pt = None;
+        ac.focus_fp = None;
+        let global_shards = route_autocomplete_shards(
+            target,
+            &mut ac,
+            &router_admin_results,
+            cache,
+            &mut missing,
+        )?;
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
+        }
+        let mut global_roots: Vec<(String, Arc<ShardRoot>)> =
+            Vec::with_capacity(global_shards.len());
+        for (sp, hint) in &global_shards {
+            if !cache.is_shard_available(sp) {
+                continue;
+            }
+            if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
+                global_roots.push((sp.clone(), root));
+            }
+        }
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
+        }
+        stage1.clear();
+        for (shard_path, root) in global_roots {
+            let s1 = load_autocomplete_shard_stage1(shard_path, root, &ac, cache, &mut missing)?;
+            stage1.push(s1);
+        }
+        if !missing.is_empty() {
+            return Ok(Step::NeedRanges(missing));
+        }
+    }
+
     // Stage 2C: Collect postings -> ENTS blocks across all target shards.
     let (rgeo_results, stage2) = load_autocomplete_entities(stage1, &ac, cache, &mut missing)?;
     if !missing.is_empty() {
@@ -1609,12 +1658,15 @@ fn score_autocomplete_candidates(
                 } else {
                     0.25
                 };
-                let loc_pop = enclosing_locality_pop(
+                let mut loc_pop = enclosing_locality_pop(
                     &s2.macros,
                     locals,
                     e.parent_admins[3],
                     comps.locality.as_deref(),
                 );
+                if e.layer <= LAYER_LOCALITY {
+                    loc_pop = loc_pop.max(e.popularity());
+                }
                 let loc_boost = if focus_pt.is_none() {
                     loc_pop * 1.4
                 } else {
@@ -1628,7 +1680,15 @@ fn score_autocomplete_candidates(
                     } else {
                         0.0
                     };
-                    (0.55, 3.0, adj)
+                    let exact_b = if !is_3letter_iata_pref
+                        && street_prefix.len() >= 4
+                        && ac.prefix_variants.iter().any(|v| v == &en)
+                    {
+                        0.65
+                    } else {
+                        0.0
+                    };
+                    (0.55, 3.0, adj + exact_b)
                 } else {
                     let pref_starts_st = street_prefix
                         .split_whitespace()
@@ -1727,15 +1787,25 @@ fn enclosing_locality_pop(
         .fold(0.0f64, f64::max)
 }
 
+fn is_admin_layer_name(layer: &str) -> bool {
+    matches!(
+        layer,
+        "country" | "region" | "county" | "locality" | "macrohood" | "neighbourhood" | "microhood"
+    )
+}
+
 fn dedupe_txg_hits(results: Vec<TxgHit>, limit: usize) -> Vec<TxgHit> {
     let mut deduped: Vec<TxgHit> = Vec::with_capacity(limit);
     let mut deduped_norms: Vec<String> = Vec::with_capacity(limit);
     for cand in results {
         let cand_norm = normalize_attribute(&cand.name);
+        let cand_admin = is_admin_layer_name(&cand.layer);
         let is_dup = deduped.iter().zip(deduped_norms.iter()).any(|(e, e_norm)| {
             let d = haversine_meters(e.lat, e.lon, cand.lat, cand.lon);
+            let same_class = is_admin_layer_name(&e.layer) == cand_admin;
             (d < 250.0 && e.label.eq_ignore_ascii_case(&cand.label))
                 || (d < 300.0
+                    && same_class
                     && !cand_norm.is_empty()
                     && (e_norm == &cand_norm
                         || strsim::jaro_winkler(e_norm, &cand_norm) >= 0.85))
@@ -1764,4 +1834,47 @@ fn split_street_and_ctx(rest: &[String]) -> (String, Option<String>) {
         }
     }
     (normalize_attribute(&rest.join(" ")), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedupe_preserves_locality_alongside_nearby_namesake_poi() {
+        let poi = TxgHit {
+            label: "SAINT-LOUIS-DU-HA-HA BP, Saint-Louis-du-Ha! Ha!, G0L3S0, Québec".into(),
+            name: "SAINT-LOUIS-DU-HA-HA BP".into(),
+            lat: 47.67065,
+            lon: -68.97653,
+            layer: "landmark".into(),
+            match_level: "landmark".into(),
+            score: 6.5,
+            ..TxgHit::default()
+        };
+        let village = TxgHit {
+            label: "Saint-Louis-du-Ha! Ha!, Québec".into(),
+            name: "Saint-Louis-du-Ha! Ha!".into(),
+            lat: 47.67094,
+            lon: -68.97972,
+            layer: "locality".into(),
+            match_level: "locality".into(),
+            score: 7.1,
+            ..TxgHit::default()
+        };
+        let dup_village = TxgHit {
+            label: "Saint-Louis-du-Ha! Ha!, Canada".into(),
+            name: "Saint-Louis-du-Ha! Ha!".into(),
+            lat: 47.67094,
+            lon: -68.97972,
+            layer: "locality".into(),
+            match_level: "locality".into(),
+            score: 7.0,
+            ..TxgHit::default()
+        };
+        let out = dedupe_txg_hits(vec![village, dup_village, poi], 5);
+        assert_eq!(out.len(), 2, "duplicate locality collapses, nearby POI stays separate: {:?}", out);
+        assert_eq!(out[0].layer, "locality");
+        assert_eq!(out[1].layer, "landmark");
+    }
 }

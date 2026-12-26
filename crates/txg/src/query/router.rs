@@ -1833,17 +1833,32 @@ fn accumulate_routed_spans(
         } else {
             1.0
         };
+        let is_exact_rare_long_phrase = !is_fuzzy_match
+            && sc.len >= 3
+            && shard_cnt <= 8.0
+            && (sc.len == tokens.len()
+                || (rq.clause_break_mask != 0
+                    && sc.start == 0
+                    && sc.len == first_clause_break(rq.clause_break_mask)));
         let base_w = (sc.len as f64).min(2.0) / shard_cnt;
+        let full_phrase_bonus = if is_exact_rare_long_phrase {
+            4.5 / shard_cnt.sqrt()
+        } else {
+            0.0
+        };
         let weight = if is_postal_sub {
             base_w.max(0.55) * subspan_factor
         } else {
-            base_w * subspan_factor
+            base_w * subspan_factor + full_phrase_bonus
         };
         for bit in ss.iter() {
             let bit = bit as usize;
             if bit < n {
                 accum.masks[bit] |= sc.mask;
                 accum.weight[bit] += weight;
+                if is_exact_rare_long_phrase {
+                    accum.has_prom[bit] = true;
+                }
                 if is_postal_sub {
                     accum.has_postal[bit] = true;
                 }
@@ -2895,5 +2910,116 @@ mod tests {
             selected
         );
         assert_eq!(selected[0].0, "shards/ca_qc.txg");
+    }
+
+    #[test]
+    fn exact_long_rare_phrase_beats_piecewise_major_city_prefix_collision() {
+        let mk_shard = |id: &str| ShardCatalogEntry {
+            shard_id: id.to_string(),
+            rel_path: format!("shards/{id}.txg"),
+            min_lat: 0.0,
+            min_lon: 0.0,
+            max_lat: 1.0,
+            max_lon: 1.0,
+            entity_count: 10,
+            address_count: 10,
+            shard_root_end: 64,
+        };
+        let mut ss_qc = ShardSet::empty();
+        ss_qc.insert(0);
+        let mut ss_major = ShardSet::empty();
+        ss_major.insert(1);
+        ss_major.insert(2);
+        let mut ss_all = ShardSet::empty();
+        ss_all.insert(0);
+        ss_all.insert(1);
+        ss_all.insert(2);
+        let attr_block = BlockRef { offset: 128, comp_len: 64, raw_len: 64 };
+        let router = RouterRoot {
+            version: TXG_VERSION,
+            compression: Compression::None,
+            shards: vec![mk_shard("ca_qc"), mk_shard("af_east"), mk_shard("us_mo")],
+            attr_fences: vec![StrFence {
+                first_key: "du".into(),
+                block: attr_block,
+            }],
+            admin_fences: Vec::new(),
+            hot_place_fences: Vec::new(),
+            trigram_fences: Vec::new(),
+            postal_prefixes: Vec::new(),
+            top_admins: vec![
+                RouterAdminRow {
+                    name_norm: "st louis".into(),
+                    display_name: "Saint-Louis".into(),
+                    shard_idx: 1,
+                    layer: LAYER_LOCALITY,
+                    pop_q8: 230,
+                    lat: 0.5,
+                    lon: 0.5,
+                },
+                RouterAdminRow {
+                    name_norm: "st louis".into(),
+                    display_name: "St. Louis".into(),
+                    shard_idx: 2,
+                    layer: LAYER_LOCALITY,
+                    pop_q8: 235,
+                    lat: 0.5,
+                    lon: 0.5,
+                },
+            ],
+        };
+        let mut block_map: AttrBlockMap = HashMap::new();
+        block_map.insert(
+            attr_block.offset,
+            Arc::new(vec![
+                AttrShardRow {
+                    attr_norm: "du".into(),
+                    shard_mask: 0,
+                    shard_set: ss_all.clone(),
+                    top_shards: Vec::new(),
+                },
+                AttrShardRow {
+                    attr_norm: "ha".into(),
+                    shard_mask: 0,
+                    shard_set: ss_all.clone(),
+                    top_shards: Vec::new(),
+                },
+                AttrShardRow {
+                    attr_norm: "st louis".into(),
+                    shard_mask: 0,
+                    shard_set: ss_major,
+                    top_shards: vec![(2, 235), (1, 230)],
+                },
+                AttrShardRow {
+                    attr_norm: "st louis du ha ha".into(),
+                    shard_mask: 0,
+                    shard_set: ss_qc,
+                    top_shards: vec![(0, 140)],
+                },
+            ]),
+        );
+        let admin_block_map: AdminBlockMap = HashMap::new();
+        let tokens: Vec<String> = ["st", "louis", "du", "ha", "ha"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let spans = build_query_spans(&tokens, 0, 0, 0);
+        let rq = RouterQuery {
+            router_path: "router.txg",
+            router: &router,
+            tokens: &tokens,
+            spans: &spans,
+            clause_break_mask: 0,
+            focus_pt: None,
+        };
+        let mut accum = RoutingAccum::new(3);
+        accumulate_routed_spans(&rq, 0b11111, &block_map, &admin_block_map, &mut accum);
+        let selected = select_final_shards(&router, &tokens, None, false, &accum);
+        assert_eq!(
+            selected.first().map(|s| s.0.as_str()),
+            Some("shards/ca_qc.txg"),
+            "exact 5-token full-query match must outrank piecewise major-city prefix + fragment collisions: {:?}",
+            selected
+        );
     }
 }
