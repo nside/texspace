@@ -221,7 +221,7 @@ Pre-warms `router.txg` root — and, when `(lat, lon)` are provided, the enclosi
 
 #### `geo.warm(items, options?) -> Promise<WarmResponse>`
 Non-blocking background pre-warmer using a short-lived sibling `TxgClient` sharing the transport cache. Automatically yields to interactive user queries and respects `navigator.connection.saveData`.
-- `items`: array of query strings or `{ type: "search" | "reverse" | "timezone" | "prefetch", ... }`
+- `items`: array of query strings or `{ type: "search" | "verify" | "autocomplete" | "reverse" | "timezone" | "layer" | "enrich" | "nearby" | "prefetch", ... }`
 - `options`: `{ signal?: AbortSignal, delayMs?: number, respectSaveData?: boolean }`
 
 #### `geo.cacheStats() -> CacheStats` / `geo.free() -> void`

@@ -238,7 +238,7 @@
 <h4 id="geowarmitems-options---promisewarmresponse"><code>geo.warm(items, options?) -&gt; Promise&lt;WarmResponse&gt;</code><a class="heading-anchor" href="#geowarmitems-options---promisewarmresponse" aria-label="Link to geo.warm(items, options?) -&gt; Promise&lt;WarmResponse&gt;">#</a></h4>
 <p>Non-blocking background pre-warmer using a short-lived sibling <code>TxgClient</code> sharing the transport cache. Automatically yields to interactive user queries and respects <code>navigator.connection.saveData</code>.</p>
 <ul>
-<li><code>items</code>: array of query strings or <code>{ type: &quot;search&quot; | &quot;reverse&quot; | &quot;timezone&quot; | &quot;prefetch&quot;, ... }</code></li>
+<li><code>items</code>: array of query strings or <code>{ type: &quot;search&quot; | &quot;verify&quot; | &quot;autocomplete&quot; | &quot;reverse&quot; | &quot;timezone&quot; | &quot;layer&quot; | &quot;enrich&quot; | &quot;nearby&quot; | &quot;prefetch&quot;, ... }</code></li>
 <li><code>options</code>: <code>{ signal?: AbortSignal, delayMs?: number, respectSaveData?: boolean }</code></li>
 </ul>
 <h4 id="geocachestats---cachestats--geofree---void"><code>geo.cacheStats() -&gt; CacheStats</code> / <code>geo.free() -&gt; void</code><a class="heading-anchor" href="#geocachestats---cachestats--geofree---void" aria-label="Link to geo.cacheStats() -&gt; CacheStats / geo.free() -&gt; void">#</a></h4>

@@ -104,9 +104,9 @@ You can start testing `geo.lookupLayer()` and `geo.enrich()` right away with the
 
 | Layer Path | Coverage | File Size |
 |---|---|---:|
-| `layers/us_states.txg` | All 50 US states, District of Columbia & Puerto Rico | `283 KB` |
-| `layers/world_countries.txg` | 172 world country boundaries | `2.74 MB` |
-| `tz.txg` | All 444 IANA timezones with full Daylight Saving Time rules | `4.6 MB` |
+| `layers/us_states.txg` | All 50 US states, District of Columbia & Puerto Rico | `290 KB` (`283 KiB`) |
+| `layers/world_countries.txg` | 172 world country boundaries | `2.8 MB` |
+| `tz.txg` | All 444 IANA timezones with full Daylight Saving Time rules | `4.8 MB` |
 
 ### CLI Equivalent
 

@@ -1,6 +1,6 @@
 ---
 title: Offline Mobile & Air-Gapped Apps
-description: Ship fast, private rooftop geocoding inside iOS Swift, Android Kotlin, or air-gapped web apps using compact downloadable metro packs (5–35 MB) with zero internet required.
+description: Ship fast, private rooftop geocoding inside iOS Swift, Android Kotlin, or air-gapped web apps using compact downloadable metro packs (4.2–54.9 MB) with zero internet required.
 eyebrow: Use Case · Mobile & Field Operations
 section: use-cases
 order: 7
@@ -16,12 +16,12 @@ demo_label: Open 100% Offline Geocoder Prototype
 
 Delivery drivers in underground garages, field technicians in rural areas, aviation/maritime crews, and offline-first travel apps can't depend on a reliable cellular connection just to look up a street address or reverse-geocode a GPS pin.
 
-`texspace` packages full rooftop-level geocoding into compact downloadable city and metro packs (**5–35 MB** each) plus a worldwide base gazetteer (**31.7 MB** covering every country, 53k+ cities, and 17k+ airports). Native **iOS (Swift)** and **Android (Kotlin)** SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run **100% air-gapped** from a single `949 KB` city bundle.
+`texspace` packages full rooftop-level geocoding into compact downloadable city and metro packs (**4.2–54.9 MB** each) plus a worldwide base gazetteer (**20.5 MB** covering every country, 53k+ cities, and 17k+ airports). Native **iOS (Swift)** and **Android (Kotlin)** SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run **100% air-gapped** from a single `949 KB` city bundle.
 
 ## What this solves
 
 - **Works with zero signal:** Forward search, autocomplete, reverse geocoding, and verification run in `1–5 ms` completely offline on device.
-- **Tiny download & memory footprint:** Download only the city or metro the user actually visits (for example `sf_city` at `5.2 MB`, `seattle` at `10.5 MB`, `nyc_metro` at `25.5 MB`) — peak dirty RAM stays around `~10 MB`.
+- **Tiny download & memory footprint:** Download only the city or metro the user actually visits (for example `sf_city` at `4.2 MB`, `seattle` at `10.0 MB`, `nyc_metro` at `24.5 MB`) — peak dirty RAM stays around `~10 MB`.
 - **Automatic GPS pack selection:** Pass the user's current `(lat, lon)` to automatically pick and download the covering metro pack.
 - **Custom region extraction:** Build an offline pack for any custom bounding box anywhere on Earth with a single CLI command.
 
@@ -44,12 +44,12 @@ texspace pull --mobile world_base,sf_city,london --out data/mobile
 
 | Pack ID | Compressed Download | Rooftop Addresses | Coverage |
 |---|---:|---:|---|
-| `world_base` | `31.7 MB` | *(global gazetteer)* | All countries, regions, 53k+ cities, 17,957 airports & landmarks |
-| `sf_city` | `5.2 MB` | `244,989` | San Francisco City |
-| `austin` | `9.4 MB` | `306,671` | Austin Metro |
-| `seattle` | `10.5 MB` | `362,101` | Seattle & Puget Sound |
-| `nyc_metro` | `25.5 MB` | `707,284` | New York City Metro |
-| `sf_bay` | `27.7 MB` | `775,648` | San Francisco Bay Area |
+| `world_base` | `20.5 MB` | *(global gazetteer)* | All countries, regions, 53k+ cities, 17,957 airports & landmarks |
+| `sf_city` | `4.2 MB` | `244,720` | San Francisco City |
+| `austin` | `9.0 MB` | `306,692` | Austin Metro |
+| `seattle` | `10.0 MB` | `362,119` | Seattle & Puget Sound |
+| `nyc_metro` | `24.5 MB` | `735,335` | New York City Metro |
+| `sf_bay` | `26.0 MB` | `775,690` | San Francisco Bay Area |
 
 ## Native iOS (Swift) & Android (Kotlin)
 

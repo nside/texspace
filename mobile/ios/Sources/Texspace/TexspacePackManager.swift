@@ -88,8 +88,8 @@ public enum SmartCoverage: String, Codable, Sendable {
 /// Policy configuring geo-constrained smart pack resolution, auto-upgrades, and LRU storage caps.
 public struct SmartDownloadPolicy: Sendable {
     public var strategy: PackSelectionStrategy
-    /// Also ensure `world_base.db` (31.7 MB) is installed for worldwide city/airport fallback.
-    /// Set to `false` for hyper-local single-city apps (e.g., 5.2 MB total for San Francisco City).
+    /// Also ensure `world_base.db` (20.5 MB) is installed for worldwide city/airport fallback.
+    /// Set to `false` for hyper-local single-city apps (e.g., 4.2 MB total for San Francisco City).
     public var includeWorldBase: Bool
     /// Maximum distance (km) outside a metro bounding box to still auto-select that bordering metro.
     public var borderMarginKm: Double

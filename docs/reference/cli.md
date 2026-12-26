@@ -124,16 +124,16 @@ texspace pack-mobile world-base --from data/global -o world_base.db
 
 | Command | Example |
 |---|---|
-| `texspace query` | `texspace query --db data/global "2750 Middlefield Rd, Palo Alto, CA 94306" --profile delivery --compact` |
-| `texspace structured` | `texspace structured --db data/global --housenumber 4865 --street "Mission St" --postalcode 94112` |
-| `texspace reverse` | `texspace reverse --db data/global --lat 37.72047 --lon -122.43765 --limit 3` |
-| `texspace autocomplete` | `texspace autocomplete --db data/global "4865 Miss" --focus-lat 37.72 --focus-lon -122.44` |
-| `texspace nearby` | `texspace nearby --db data/global "hospitals within 3km of SFO"` |
-| `texspace geoip` | `texspace geoip --db data/global 8.8.8.8 2606:4700:4700::1111 --json` |
-| `texspace timezone` | `texspace timezone --db data/global --lat 37.7749 --lon -122.4194 --json` |
-| `texspace batch` | `texspace batch --db data/global --input in.csv --output out.csv --threads 0` |
-| `texspace serve` | `texspace serve --db data/global --port 4000 --osm-sync minute` |
-| `texspace mcp` | `texspace mcp --db data/global` |
+| `texspace query` | `texspace query --db /var/lib/texspace "2750 Middlefield Rd, Palo Alto, CA 94306" --profile delivery --compact` |
+| `texspace structured` | `texspace structured --db /var/lib/texspace --housenumber 4865 --street "Mission St" --postalcode 94112` |
+| `texspace reverse` | `texspace reverse --db /var/lib/texspace --lat 37.72047 --lon -122.43765 --limit 3` |
+| `texspace autocomplete` | `texspace autocomplete --db /var/lib/texspace "4865 Miss" --focus-lat 37.72 --focus-lon -122.44` |
+| `texspace nearby` | `texspace nearby --db /var/lib/texspace "hospitals within 3km of SFO"` |
+| `texspace geoip` | `texspace geoip --db /var/lib/texspace 8.8.8.8 2606:4700:4700::1111 --json` |
+| `texspace timezone` | `texspace timezone --db /var/lib/texspace --lat 37.7749 --lon -122.4194 --json` |
+| `texspace batch` | `texspace batch --db /var/lib/texspace --input in.csv --output out.csv --threads 0` |
+| `texspace serve` | `texspace serve --db /var/lib/texspace --port 4000 --osm-sync minute` |
+| `texspace mcp` | `texspace mcp --db /var/lib/texspace` |
 | `texspace build*` | `build`, `build-router`, `build-parcels`, `build-buildings`, `build-overlay`, `build-geoip`, `build-tz` |
 
 ## Related References

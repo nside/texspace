@@ -235,7 +235,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>MIT code + permanent DB storage allowed (OSMF Geocoding Guideline):</strong> Host all 18 GB statically on R2 (<code>~$0.27/mo</code>, <code>$0</code> egress) or self-host <code>texspace serve</code> on a <code>$15&ndash;$30/mo</code> NVMe VPS (<code>19&ndash;36 ms</code> p50).
+            <strong>MIT code + permanent DB storage allowed (OSMF Geocoding Guideline):</strong> Host all 18 GB statically on R2 (<code>~$0.27/mo</code>, <code>$0</code> egress) or self-host <code>texspace serve</code> on a <code>$15&ndash;$30/mo</code> NVMe VPS (<code>22&ndash;31 ms</code> p50 Deflate, sub-10 ms LZ4).
           </div>
         </div>
 
@@ -337,10 +337,10 @@
             <a class="home-uc-main" href="/docs/offline-mobile">
               <span class="home-uc-tag">Mobile &amp; Air-Gapped Field Ops</span>
               <h3>Offline Mobile Apps (iOS Swift, Android Kotlin &amp; 949 KB Offline Web Pack)</h3>
-              <p>51 pre-built city/metro packs (<code>3.5&ndash;57 MB</code> compressed, ~10 MB dirty RAM) for delivery, aviation, and offline apps &mdash; or test 85,142 San Francisco rooftops in airplane mode right in your browser.</p>
+              <p>51 pre-built city/metro packs (<code>4.2&ndash;54.9 MB</code> compressed, ~10 MB dirty RAM) for delivery, aviation, and offline apps &mdash; or test 85,142 San Francisco rooftops in airplane mode right in your browser.</p>
             </a>
             <div class="home-uc-foot">
-              <span class="home-uc-replaces">51 metro packs + 31.7 MB world base</span>
+              <span class="home-uc-replaces">50 metro packs + 20.5 MB world base</span>
               <a class="home-uc-proto" href="/offline">Open /offline &nearr;</a>
             </div>
           </div>
@@ -653,7 +653,7 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
           <div>
             <h3>Offline mobile packs (iOS Swift &amp; Android Kotlin)</h3>
             <p>
-              51 pre-built city/metro offline packs (<code>3.5&ndash;57 MB</code> zstd) plus a <code>31.7 MB</code> global base gazetteer. Native <code>XCFramework</code> and Android JNI libraries include pure-Rust zstd unpacking and GPS-based pack selection with no on-device router rebuild.
+              50 pre-built city/metro offline packs (<code>4.2&ndash;54.9 MB</code> zstd) plus a <code>20.5 MB</code> global base gazetteer (51 packs total). Native <code>XCFramework</code> and Android JNI libraries include pure-Rust zstd unpacking and GPS-based pack selection with no on-device router rebuild.
             </p>
           </div>
           <div class="mobile-row-right">

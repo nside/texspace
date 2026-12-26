@@ -245,7 +245,7 @@
         </div>
 
         <div class="bm-note">
-          <strong>Latency fairness note:</strong> In the table above, <code>texspace</code> ran via local NVMe <code>mmap</code> (<code>0 ms</code> network RTT), while commercial providers were measured over HTTPS (~30&ndash;100 ms network RTT included). On Deflate <code>mmap</code>, <code>p50</code> is 3&ndash;10&times; faster (<code>14&ndash;36 ms</code>), while <code>p95</code> tails (<code>217&ndash;429 ms</code>) can exceed Google/HERE (<code>122&ndash;266 ms</code>) on multi-shard fuzzy queries unless repacked with LZ4 (sub-10 ms <code>p50</code>). In browser HTTP-Range mode, cold WAN queries take <code>~489 ms&ndash;1.3 s</code> (320&ndash;687 ms edge-warm, <code>&lt;50 ms</code> browser-cached, <code>&lt;5 ms</code> offline <code>.txw</code>).
+          <strong>Latency fairness note:</strong> In the table above, <code>texspace</code> ran via local NVMe <code>mmap</code> (<code>0 ms</code> network RTT), while commercial providers were measured over HTTPS (~30&ndash;100 ms network RTT included). On Deflate <code>mmap</code>, <code>p50</code> is 3&ndash;10&times; faster (<code>14&ndash;31 ms</code>), while <code>p95</code> tails (<code>217&ndash;429 ms</code>) can exceed Google/HERE (<code>122&ndash;266 ms</code>) on multi-shard fuzzy queries unless repacked with LZ4 (sub-10 ms <code>p50</code>). In browser HTTP-Range mode, cold WAN queries take <code>~489 ms&ndash;1.3 s</code> (320&ndash;687 ms edge-warm, <code>&lt;50 ms</code> browser-cached, <code>&lt;5 ms</code> offline <code>.txw</code>).
         </div>
       </div>
     </section>

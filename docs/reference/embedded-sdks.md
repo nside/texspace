@@ -115,7 +115,7 @@ SELECT
   g.unit,
   g.apn
 FROM (
-  SELECT id, texspace_geocode('data/global', address) AS g
+  SELECT id, texspace_geocode('data/txg_planet_v4', address) AS g
   FROM read_csv('customers.csv')
 );
 ```
@@ -124,7 +124,7 @@ FROM (
 
 | SQL Function | Returns | Description |
 |---|---|---|
-| `texspace_geocode(db_path, text)` | `STRUCT(label, lat, lon, layer, match_level, confidence, housenumber, unit, postcode, apn)` | Vectorized forward geocoding |
+| `texspace_geocode(db_path, text)` | `STRUCT(label, lat, lon, match_level, confidence, housenumber, unit, apn)` | Vectorized forward geocoding |
 | `texspace_geocode_json(db_path, text)` | `VARCHAR` (JSON) | Full compact JSON geocoding payload |
 | `texspace_reverse(db_path, lat, lon)` | `VARCHAR` (JSON) | 4-tier offline reverse geocoding |
 | `texspace_geoip(db_path, ip)` | `VARCHAR` (JSON) | Offline IPv4/IPv6 + ASN lookup |
@@ -143,7 +143,7 @@ See [`duckdb/README.md`](../../duckdb/README.md) for Python DuckDB integration a
 
 ## 5. Offline Mobile SDKs — iOS Swift & Android Kotlin (`mobile/`)
 
-51 pre-built offline packs (`world_base` `31.7 MB` zstd + 50 global metros `3.5–57 MB` each) hosted at `https://shards.texspace.dev/mobile/latest.json`, running in `~10 MB` dirty RAM (`~25 MB` RSS) with zero `router.db` rebuild on device (`multi_pack` mode).
+51 pre-built offline packs (`world_base` `20.5 MB` zstd + 50 global metros `4.2–54.9 MB` each) hosted at `https://shards.texspace.dev/mobile/latest.json`, running in `~10 MB` dirty RAM (`~25 MB` RSS) with zero `router.db` rebuild on device (`multi_pack` mode).
 
 - **iOS (`mobile/ios/`):** Swift Package / `XCFramework` wrapping `libtexspace_ffi` with `ensureEngine(forLat:lon:)` geo-aware pack download & pure-Rust zstd extraction.
 - **Android (`mobile/android/`):** Kotlin + JNI bindings with identical multi-pack & GPS auto-selection APIs.

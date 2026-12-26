@@ -573,7 +573,7 @@ export class Texspace {
  * 100% offline, zero-network city-pack geocoder backed by `.txw` / `.txw.zst` bundles.
  */
 export class TexspaceOffline {
-  /** Load a compressed `.txw.zst` city pack (e.g. `sf_city.txw.zst`, `951 KB`) into browser/Node memory. */
+  /** Load a compressed `.txw.zst` city pack (e.g. `sf_city.txw.zst`, `949 KB`) into browser/Node memory. */
   static fromZstdUrl(url: string, options?: Pick<OpenOptions, "fetch" | "wasm">): Promise<TexspaceOffline>;
   static fromZstdBytes(bytes: Uint8Array, options?: Pick<OpenOptions, "wasm">): Promise<TexspaceOffline>;
 

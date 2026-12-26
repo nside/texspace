@@ -125,14 +125,14 @@ SELECT
   g.unit,
   g.apn
 FROM (
-  SELECT id, address, texspace_geocode(&#x27;data/global&#x27;, address) AS g
+  SELECT id, address, texspace_geocode(&#x27;data/txg_planet_v4&#x27;, address) AS g
   FROM read_csv(&#x27;customers.csv&#x27;)
 );</code></pre></div>
 <p>All 6 built-in SQL functions (<code>texspace_geocode</code>, <code>texspace_geocode_json</code>, <code>texspace_reverse</code>, <code>texspace_geoip</code>, <code>texspace_timezone</code>, <code>texspace_version</code>) cache open index handles automatically across queries.</p>
 <h2 id="option-3-python--cli-bulk-processing">Option 3: Python &amp; CLI Bulk Processing<a class="heading-anchor" href="#option-3-python--cli-bulk-processing" aria-label="Link to Option 3: Python &amp; CLI Bulk Processing">#</a></h2>
 <div class="docs-tabs"><div class="docs-tab-bar" role="tablist"><button type="button" class="docs-tab-btn active" role="tab" aria-selected="true">Python</button><button type="button" class="docs-tab-btn" role="tab" aria-selected="false">CLI (Multi-Threaded CSV)</button><button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Self-Hosted REST API (`/v1/batch`)</button></div><div class="docs-tab-panel" role="tabpanel"><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">python</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>from texspace import TexspaceEngine
 
-with TexspaceEngine(&quot;data/global&quot;) as geo:
+with TexspaceEngine(&quot;data/txg_planet_v4&quot;) as geo:
     for row in customer_rows:
         hit = geo.search(row[&quot;address&quot;], limit=1)[&quot;results&quot;]
         if hit:

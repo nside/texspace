@@ -1,6 +1,6 @@
 # `texspace` — JavaScript / TypeScript SDK
 
-Open-source global geocoding from **18 GB** of static TXG v4 files (`518 KiB` brotli WASM): fuzzy typo-tolerant search across **529.8M rooftops** and **102.8M entities**, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
+Open-source global geocoding from **18 GB** of static TXG v4 files (`541 KiB` brotli WASM): fuzzy typo-tolerant search across **529.8M rooftops** and **102.8M entities**, address verification, autocomplete, reverse geocoding, IANA timezones, **custom polygon spatial joins (`TXGL`)**, **private overlays (`TXGO` / `mountGeoJSON`)**, and **relational nearby search** in **Browsers, Cloudflare Workers, Node.js 18+, Deno, and Bun** — with **zero runtime dependencies and zero backend servers**.
 
 Powered by pure-Rust WebAssembly (`texspace-wasm`) querying immutable `.txg` archives (`router.txg` + 128 Hilbert-clustered `shards/*.txg` + `tz.txg` + custom `TXGL`/`TXGO` files) via HTTP `206 Partial Content` Range requests.
 
@@ -28,7 +28,7 @@ const hits = await geo.search("4865 Mision St, San Francisco, CA 94112");
 console.log(hits.results[0].label, hits.results[0].apn, hits.range_stats);
 
 // Address verification & deliverability grading
-const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+const ver = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
 console.log(ver.status, ver.formatted_lines, ver.corrections, ver.conflicting_tokens);
 
 // Checkout autocomplete with UTF-8 highlight spans

@@ -241,8 +241,8 @@ Measured across all 128 planet shards (**`529.8M` rooftops**, **`102.8M` entitie
 | **Browser / Edge WASM + CDN `.txg` v4** | `18 GB` on R2/S3 (`541 KiB` br WASM) | `0 MB` | HTTP 206 Range · `376 KiB` router boot · `1` warm RTT Hilbert `RGEO` reverse (`2.6 m` med) |
 | **Local `mmap` `.txg` v4 (Deflate)** | `18 GB` | `~128 MB–4 GB` | `~22 ms` p50 search across global holdouts · `2.6 m` reverse median · zero DB servers |
 | **Local `mmap` `.txg` v4 (LZ4 repack)** | `~22 GB` | `~128 MB–4 GB` | Sub-10 ms p50 search · multi-hundred QPS batch · instant warm reverse |
-| **Single Region `.txg` v4 (e.g. `us_ca`)** | `~360 MB` | `~64 MB` | Single-file standalone geocoder on a laptop or small VPS |
-| **Offline Mobile (`world_base` + metro)** | `16–236 MB` (`4–58 MB` zstd) | `~25 MB` RSS | 51 pre-built metro packs (iOS Swift / Android Kotlin) |
+| **Single Region `.txg` v4 (e.g. `us_ca`)** | `~350 MB` | `~64 MB` | Single-file standalone geocoder on a laptop or small VPS |
+| **Offline Mobile (`world_base` + metro)** | `14–280 MB` (`4.2–54.9 MB` zstd) | `~25 MB` RSS | 51 pre-built packs: `20.5 MB` `world_base` + 50 metros (iOS Swift / Android Kotlin) |
 
 `texspace serve` exposes Pelias-compatible GeoJSON (`/v1/search`, `/v1/search/structured`, `/v1/verify`, `/v1/reverse`, `/v1/autocomplete`, `/v1/nearby`, `/v1/batch`, `/v1/timezone`), `?format=compact`, OpenAPI 3.1 (`/openapi.json`), `/llms.txt`, an embedded MapLibre demo at `/`, and `SIGHUP` + file-watch zero-downtime reloads.
 

@@ -72,7 +72,7 @@ SELECT
   g.unit,
   g.apn
 FROM (
-  SELECT id, address, texspace_geocode('data/global', address) AS g
+  SELECT id, address, texspace_geocode('data/txg_planet_v4', address) AS g
   FROM read_csv('customers.csv')
 );
 ```
@@ -86,7 +86,7 @@ All 6 built-in SQL functions (`texspace_geocode`, `texspace_geocode_json`, `texs
 ```python
 from texspace import TexspaceEngine
 
-with TexspaceEngine("data/global") as geo:
+with TexspaceEngine("data/txg_planet_v4") as geo:
     for row in customer_rows:
         hit = geo.search(row["address"], limit=1)["results"]
         if hit:

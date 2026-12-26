@@ -80,7 +80,7 @@ const res = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
    - For high-volume or SLA-critical production, mirror the immutable 18 GB `txg/v4/` folder (or a single state/country shard) to **Cloudflare R2** (`~$0.27/mo`, **`$0` egress**) with CORS + Range support. Avoid serving heavy browser autocomplete directly from uncached AWS S3 (`$0.09/GB` egress adds up).
 3. **Know when to pick `texspace serve` ($15–$30/mo NVMe VPS):**
    - Pick static `.txg` over R2/CDN for zero-server browser/edge workloads, checkout forms, and zero-PII privacy.
-   - Pick `texspace serve` (`mmap` on local NVMe, optionally `texspace repack-txg --codec lz4` for sub-10 ms p50) for high-volume unfocused autocomplete, backend batch APIs, or consistent `19–36 ms` p50 latency regardless of CDN cache warmth.
+   - Pick `texspace serve` (`mmap` on local NVMe, optionally `texspace repack-txg --codec lz4` for sub-10 ms p50) for high-volume unfocused autocomplete, backend batch APIs, or consistent `22–31 ms` p50 latency regardless of CDN cache warmth.
 4. **Trust calibration & conflict fields:**
    - Always inspect `deliverable`, `status`, `confidence`, and `conflictingTokens` / `conflicting_tokens` before printing shipping labels.
    - `texspace` abstains cleanly (`0.0%` hallucination FPR) instead of inventing rooftops for non-existent streets.

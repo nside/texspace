@@ -175,7 +175,7 @@ USE_CASE_CARDS = [
         "demo_label": "Prototype: /offline",
         "tag": "Mobile & Field Operations",
         "title": "Offline Mobile & Air-Gapped Apps",
-        "desc": "Ship 5–35 MB downloadable metro packs inside iOS Swift, Android Kotlin, or 100% air-gapped web apps with zero internet required.",
+        "desc": "Ship 4.2–54.9 MB downloadable metro packs inside iOS Swift, Android Kotlin, or 100% air-gapped web apps with zero internet required.",
         "replaces": "Online-only mobile location SDKs",
         "wide": True,
     },

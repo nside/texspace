@@ -60,7 +60,7 @@
         "name": "What does texspace actually cost to host in production?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "texspace is MIT-licensed and $0 per request. Hosting the 18 GB static global archive on Cloudflare R2 costs about $0.27/month with $0 egress. For high-volume unfocused autocomplete or 19-36 ms p50 latency, self-hosting texspace serve on a $15-$30/month NVMe VPS handles tens of millions of monthly sessions with $0 marginal cost."
+          "text": "texspace is MIT-licensed and $0 per request. Hosting the 18 GB static global archive on Cloudflare R2 costs about $0.27/month with $0 egress. For high-volume unfocused autocomplete or 22-31 ms p50 latency (sub-10 ms LZ4), self-hosting texspace serve on a $15-$30/month NVMe VPS handles tens of millions of monthly sessions with $0 marginal cost."
         }
       }
     ]
@@ -219,7 +219,7 @@
               <div class="tier-price mono">$15&ndash;$30<span>/ mo</span></div>
               <p class="tier-sub">Run one pure-Rust binary on a single NVMe VPS inside your VPC. Best for unfocused autocomplete &amp; high volume.</p>
               <ul class="tier-list">
-                <li><span class="tier-check">&#10003;</span><span><strong>19&ndash;36 ms p50</strong> forward, reverse &amp; autocomplete</span></li>
+                <li><span class="tier-check">&#10003;</span><span><strong>22&ndash;31 ms p50</strong> (sub-10 ms LZ4) forward, reverse &amp; autocomplete</span></li>
                 <li><span class="tier-check">&#10003;</span><span>Handles <strong>10M&ndash;50M+ requests/mo</strong> on 4&ndash;16 GB RAM</span></li>
                 <li><span class="tier-check">&#10003;</span><span>Zero Postgres, Elasticsearch, or <code>libpostal</code></span></li>
               </ul>
@@ -237,7 +237,7 @@
               <p class="tier-sub">No &ldquo;Contact Sales&rdquo; gate, no seat fees, no rate limits, and no ToS forbidding you from caching your own data.</p>
               <ul class="tier-list">
                 <li><span class="tier-check">&#10003;</span><span>Mirror static shards to your own S3, R2, GCS, or air-gapped VPC</span></li>
-                <li><span class="tier-check">&#10003;</span><span>Offline <code>.txw.zst</code> city packs for iOS/Android (0 network)</span></li>
+                <li><span class="tier-check">&#10003;</span><span>Offline city &amp; metro packs for Web (<code>.txw.zst</code>) &amp; iOS/Android (0 network)</span></li>
                 <li><span class="tier-check">&#10003;</span><span>MIT code + OSMF Collective Database geocoding rights</span></li>
               </ul>
             </div>
@@ -412,7 +412,7 @@
           <div class="honest-card">
             <h3>Heavy unfocused or lowest latency: <code>texspace serve</code></h3>
             <p>
-              Drop the 18 GB shards on one $15&ndash;$30/mo NVMe VPS for <strong>19&ndash;36 ms p50</strong> across global unfocused search, batch enrichment, and tens of millions of monthly sessions at $0 marginal cost.
+              Drop the 18 GB shards on one $15&ndash;$30/mo NVMe VPS for <strong>22&ndash;31 ms p50 (sub-10 ms LZ4)</strong> across global unfocused search, batch enrichment, and tens of millions of monthly sessions at $0 marginal cost.
             </p>
           </div>
         </div>
