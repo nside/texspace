@@ -7,8 +7,8 @@ use texspace_text::normalize_attribute;
 use texspace_txg::query::{LAYER_LOCALITY, LAYER_STREET};
 use texspace_txg::{
     Compression, MemoryRangeSource, ShardInputAddr, ShardInputAttr, ShardInputEntity, TxgCache,
-    TxgQueryOptions, TxgTarget, TxgVerifyResponse, run_sync, step_autocomplete, step_verify,
-    write_shard_txg,
+    TxgQueryOptions, TxgTarget, TxgVerifyResponse, run_sync, step_autocomplete, step_search,
+    step_verify, write_shard_txg,
 };
 
 fn rect(a: f64, b: f64) -> Geometry<f64> {
@@ -219,4 +219,122 @@ fn bracketing_rooftops_keep_interpolated_precision() {
     assert_eq!(hit.precision, "interpolated");
     assert_eq!(hit.components.housenumber.as_deref(), Some("999"));
     assert!(hit.deliverable && hit.verified);
+}
+
+#[test]
+fn bare_street_address_finds_exact_rooftop_past_cluster_cap_without_self_anchor_bias() {
+    // 16 spatially separated (>10 km apart) towns share the same street name; only town #15
+    // (well past the 12-cluster evaluation cap) has an exact rooftop for house number 974.
+    let mut entities = Vec::new();
+    let mut addrs = Vec::new();
+    let mut postings = Vec::new();
+    let mut union_cells = Vec::new();
+    for i in 0..16i64 {
+        let lat = 45.0 + (i as f64) * 0.15;
+        let lon = -73.0 + (i as f64) * 0.15;
+        let loc_id = 100 + i;
+        let st_id = 200 + i;
+        entities.push(ShardInputEntity {
+            orig_entity_id: loc_id,
+            layer: LAYER_LOCALITY,
+            source: 5,
+            popularity: 0.6,
+            lat,
+            lon,
+            name: format!("Town{i}"),
+            geometry: Some(Geometry::Polygon(Polygon::new(
+                LineString::from(vec![
+                    (lon - 0.04, lat - 0.04),
+                    (lon + 0.04, lat - 0.04),
+                    (lon + 0.04, lat + 0.04),
+                    (lon - 0.04, lat + 0.04),
+                    (lon - 0.04, lat - 0.04),
+                ]),
+                vec![],
+            ))),
+        });
+        entities.push(ShardInputEntity {
+            orig_entity_id: st_id,
+            layer: LAYER_STREET,
+            source: 1,
+            popularity: 0.75,
+            lat,
+            lon,
+            name: "Rue Beauchemin".into(),
+            geometry: Some(Geometry::LineString(LineString::from(vec![
+                (lon - 0.002, lat),
+                (lon + 0.002, lat),
+            ]))),
+        });
+        let fp = cover_point(lat, lon, 1500.0, 2);
+        for &c in fp.cells() {
+            union_cells.push(c);
+            postings.push((c, st_id));
+        }
+        if i == 15 {
+            addrs.push(ShardInputAddr {
+                orig_street_id: st_id,
+                housenumber: "974".into(),
+                lat,
+                lon,
+                postcode: "G8K2V9".into(),
+                is_parcel: false,
+                is_range_anchor: false,
+                apn: String::new(),
+                to_hn: 0,
+            });
+        } else {
+            addrs.push(ShardInputAddr {
+                orig_street_id: st_id,
+                housenumber: "10".into(),
+                lat,
+                lon,
+                postcode: String::new(),
+                is_parcel: false,
+                is_range_anchor: false,
+                apn: String::new(),
+                to_hn: 0,
+            });
+        }
+    }
+    let attr_fp = texspace_spatial::S2Footprint::from_raw_cells(union_cells);
+    let attrs = vec![ShardInputAttr {
+        norm: normalize_attribute("Rue Beauchemin"),
+        idf: 9.5,
+        footprint: attr_fp,
+        postings,
+    }];
+
+    static NEXT_BARE: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "texspace-bare-rooftop-{}-{}.txg",
+        std::process::id(),
+        NEXT_BARE.fetch_add(1, Ordering::Relaxed),
+    ));
+    write_shard_txg(&path, "qc", entities, attrs, addrs, Compression::Deflate).unwrap();
+    let mut source = MemoryRangeSource::default();
+    source.insert("qc.txg", std::fs::read(&path).unwrap());
+    std::fs::remove_file(path).unwrap();
+    let target = TxgTarget::SingleShard {
+        shard_path: "qc.txg".into(),
+    };
+
+    let resp = run_sync(&mut TxgCache::new(), &source, |cache| {
+        step_search(
+            &target,
+            cache,
+            "974 rue beauchemin",
+            &TxgQueryOptions {
+                limit: 5,
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    let top = resp.results.first().expect("rooftop match");
+    assert_eq!(top.match_level, "rooftop");
+    assert_eq!(
+        top.components.as_ref().and_then(|c| c.locality.as_deref()),
+        Some("Town15")
+    );
 }

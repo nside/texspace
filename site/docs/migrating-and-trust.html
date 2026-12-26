@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/migrating-and-trust" data-search-index="/assets/docs-search-index.json?v=5">
+<body data-docs-url="/docs/migrating-and-trust" data-search-index="/assets/docs-search-index.json?v=6">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.3</span>
+          <span class="brand-ver mono">v0.9.4</span>
         </a>
       </div>
 
@@ -112,11 +112,11 @@ map.addControl(
   }),
   &quot;top-left&quot;
 );</code></pre></div></div><div class="docs-tab-panel" role="tabpanel" hidden><p><code>texspace serve</code> implements the <strong>Pelias GeoJSON v1 contract</strong> (<code>/v1/search</code>, <code>/v1/search/structured</code>, <code>/v1/autocomplete</code>, <code>/v1/reverse</code>), so existing Pelias clients switch by changing a single base URL:</p>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># 1. Pull regional or planet shards (~15 min vs. 18–48 hr Elasticsearch build)
-texspace pull planet --with-all -o /var/lib/texspace
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># 1. Pull regional or planet TXG v4 shards (~17.9 GB total vs. 18–48 hr Elasticsearch build)
+texspace pull planet --with-geoip -o /var/lib/texspace
 
-# 2. Start single-binary server (4–16 GB RAM vs. 64–128 GB Elasticsearch cluster)
-texspace serve --db /var/lib/texspace --port 4000 --osm-sync minute
+# 2. Start single-binary zero-SQLite mmap server (4–16 GB RAM vs. 64–128 GB Elasticsearch cluster)
+texspace serve --db /var/lib/texspace --port 4000
 
 # 3. Point existing Pelias client at your new base URL
 curl &quot;http://localhost:4000/v1/search?text=10+Downing+Street+London&amp;size=5&quot;
@@ -216,6 +216,6 @@ const res = await geo.enrich(37.43296, -122.1291, {
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=11"></script>
+  <script type="module" src="/assets/docs.js?v=12"></script>
 </body>
 </html>

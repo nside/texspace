@@ -27,7 +27,7 @@ Language models are great at understanding messy user prompts (*"Find hospitals 
 
 ## Setup with Claude Desktop, Cursor, or Windsurf
 
-1. Install the CLI (`cargo install texspace`) and pull a regional shard or the full planet (`texspace pull us_ca --with-geoip --with-tz -o /path/to/texspace_data`).
+1. Install the CLI (`cargo install texspace`) and pull a regional TXG v4 shard or the full planet (`texspace pull us_ca --with-geoip -o /path/to/texspace_data` — includes `tz.txg` automatically).
 2. Add `texspace` to your MCP client configuration:
 
 ```json

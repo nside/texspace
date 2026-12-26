@@ -252,16 +252,21 @@ impl SearchSession {
                     else {
                         if let Some((fla, flo)) = focus_pt {
                             if let Some(sd) = pick_shard_for_point(&router.shards, fla, flo) {
-                                let _ = cache.ensure_shard(
-                                    &sd.rel_path,
-                                    Some(sd.shard_root_end),
-                                    &mut missing,
-                                );
+                                if cache.is_shard_available(&sd.rel_path) {
+                                    let _ = cache.ensure_shard(
+                                        &sd.rel_path,
+                                        Some(sd.shard_root_end),
+                                        &mut missing,
+                                    );
+                                }
                             }
                         }
                         return Ok(Step::NeedRanges(missing));
                     };
                     routed
+                        .into_iter()
+                        .filter(|(sp, _, _, _)| cache.is_shard_available(sp))
+                        .collect()
                 }
             };
             if !missing.is_empty() {

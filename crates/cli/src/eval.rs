@@ -10,10 +10,30 @@ use texspace_spatial::haversine_meters;
 use texspace_txg::{TxgLocalEngine, TxgQueryOptions};
 
 pub fn is_txg_path(p: &Path) -> bool {
-    p.join("router.txg").is_file()
+    if p.join("router.txg").is_file()
         || p.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("txg"))
+    {
+        return true;
+    }
+    if p.is_dir() && !p.join("router.db").is_file() {
+        let shards_dir = p.join("shards");
+        if let Ok(entries) = std::fs::read_dir(&shards_dir) {
+            for e in entries.flatten() {
+                let sp = e.path();
+                if sp.is_file()
+                    && sp
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case("txg"))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 struct EvalHit {

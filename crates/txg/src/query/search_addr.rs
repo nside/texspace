@@ -78,9 +78,13 @@ pub(super) fn emit_intersection_candidates(
         return false;
     }
 
+    let has_real_anchor = ictx.anchor_rank > 0 || ictx.interp.amr_indices.len() > 1;
+    let eff_anchor = has_real_anchor
+        .then_some(ictx.anchor_center)
+        .flatten()
+        .or(sctx.focus_pt);
     let dist_rank = |la: f64, lo: f64, dist_m: f64| -> f64 {
-        let da = ictx
-            .anchor_center
+        let da = eff_anchor
             .map(|(ala, alo)| haversine_meters(la, lo, ala, alo) / 1000.0)
             .unwrap_or(0.0);
         da + dist_m / 200.0
@@ -141,7 +145,11 @@ pub(super) fn emit_intersection_candidates(
         };
         let coverage = (ictx.verified_mask.count_ones() as f64).min(sctx.meaningful_count)
             / sctx.meaningful_count;
-        let anchor_b = anchor_proximity_bonus(ictx.anchor_center, ix_lat, ix_lon, 1.6, 3.0);
+        let anchor_b = if has_real_anchor {
+            anchor_proximity_bonus(ictx.anchor_center, ix_lat, ix_lon, 1.6, 3.0)
+        } else {
+            0.0
+        };
         let pc_adj = postcode_score_adjust(None, comps.postcode.as_deref(), sctx.query_postcodes);
         let pair_dir_and_name = |ai: usize, st: &TxgEntity| -> (f64, f64) {
             let amr = &sctx.amrs[ai];
@@ -405,7 +413,12 @@ fn score_street_segment_cluster(
     street_dir: Option<&'static str>,
     mut segs: Vec<&TxgEntity>,
 ) -> Option<TxgHit> {
-    if let Some((ala, alo)) = ictx.anchor_center {
+    let has_real_anchor = ictx.anchor_rank > 0 || ictx.interp.amr_indices.len() > 1;
+    let eff_anchor = has_real_anchor
+        .then_some(ictx.anchor_center)
+        .flatten()
+        .or(sctx.focus_pt);
+    if let Some((ala, alo)) = eff_anchor {
         segs.sort_by(|a, b| {
             haversine_meters(a.lat, a.lon, ala, alo)
                 .total_cmp(&haversine_meters(b.lat, b.lon, ala, alo))
@@ -455,7 +468,7 @@ fn score_street_segment_cluster(
             &hn_plan.hn_cands,
             &primary_addrs,
             sctx.query_postcodes,
-            ictx.anchor_center,
+            eff_anchor,
             ictx.fine_unit_center,
         )
     } else {
@@ -524,7 +537,7 @@ fn score_street_segment_cluster(
     let mut hit = unpack_house_hit(
         raw_hit,
         active_segs,
-        ictx.anchor_center,
+        eff_anchor,
         ictx.fine_unit_center,
         false,
         allow_snap_interp,
@@ -646,8 +659,11 @@ fn score_street_segment_cluster(
     } else {
         0.0
     };
-    let anchor_bonus =
-        anchor_proximity_bonus(ictx.anchor_center, hit.lat, hit.lon, 1.8, 2.5) - out_of_locality_pen;
+    let anchor_bonus = if has_real_anchor {
+        anchor_proximity_bonus(ictx.anchor_center, hit.lat, hit.lon, 1.8, 2.5) - out_of_locality_pen
+    } else {
+        -out_of_locality_pen
+    };
 
     let (out_layer, out_match_level) = hit.reported_precision();
     let is_out_street = out_match_level == "street";
@@ -862,18 +878,37 @@ pub(super) fn emit_street_address_candidates(
             ) else {
                 continue;
             };
+            let hn_keys: Vec<u64> = hn_plan
+                .hn_cands
+                .iter()
+                .map(|c| crate::codec::hn_sort_key(c))
+                .collect();
+            let cluster_hn_tier = |cluster: &[&TxgEntity]| -> u8 {
+                let mut tier = 0u8;
+                for e in cluster {
+                    if let Some(addrs) = sctx.addr_by_street.get(&(sctx.si, e.hilbert_id)) {
+                        tier = tier.max(1);
+                        if addrs
+                            .iter()
+                            .any(|a| !a.is_range_anchor && hn_keys.contains(&a.hn_key))
+                        {
+                            return 2;
+                        }
+                    }
+                }
+                tier
+            };
+            let has_real_anchor = ictx.anchor_rank > 0 || ictx.interp.amr_indices.len() > 1;
+            let eff_anchor = has_real_anchor
+                .then_some(ictx.anchor_center)
+                .flatten()
+                .or(sctx.focus_pt);
             for (&street_dir, raw_segs) in &buckets {
                 // Spatially cluster same-named street segments (`<= 3.5 km` single-linkage).
                 let mut clusters = cluster_street_segments(raw_segs.clone(), 3_500.0);
                 clusters.sort_by(|ca, cb| {
-                    let ha = ca
-                        .iter()
-                        .any(|e| sctx.addr_by_street.contains_key(&(sctx.si, e.hilbert_id)));
-                    let hb = cb
-                        .iter()
-                        .any(|e| sctx.addr_by_street.contains_key(&(sctx.si, e.hilbert_id)));
-                    hb.cmp(&ha).then_with(|| {
-                        if let Some((ala, alo)) = ictx.anchor_center {
+                    cluster_hn_tier(cb).cmp(&cluster_hn_tier(ca)).then_with(|| {
+                        if let Some((ala, alo)) = eff_anchor {
                             let da = ca
                                 .iter()
                                 .map(|e| haversine_meters(e.lat, e.lon, ala, alo))

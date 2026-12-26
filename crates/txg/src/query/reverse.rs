@@ -74,7 +74,10 @@ pub fn step_reverse(
             let Some(router) = cache.ensure_router(router_path, &mut missing)? else {
                 return Ok(Step::NeedRanges(missing));
             };
-            let picked = pick_shards_for_point(&router.shards, lat, lon, 3);
+            let picked: Vec<_> = pick_shards_for_point(&router.shards, lat, lon, 3)
+                .into_iter()
+                .filter(|sd| cache.is_shard_available(&sd.rel_path))
+                .collect();
             if picked.is_empty() {
                 return Ok(Step::Done(TxgReverseResponse {
                     lat,

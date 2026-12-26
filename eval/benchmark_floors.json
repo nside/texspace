@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "Monotonic zero-regression benchmark floors for texspace (.txg v3). Floors may only be tightened via `python3 scripts/eval_scorecard.py --ratchet`, never relaxed.",
-  "baseline_commit": "d67b437",
+  "baseline_commit": "7d8faf9",
   "metrics": {
     "third_party_global_top1_pct": {
       "label": "Third-Party Global Addresses Top-1",
@@ -77,14 +77,14 @@
       "label": "MESSY STREETS Table 4 GH4",
       "direction": "higher",
       "unit": "%",
-      "floor": 97.3,
+      "floor": 97.4,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t4_gh6_pct": {
       "label": "MESSY STREETS Table 4 GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 82.8,
+      "floor": 82.9,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_gold_low_gh6_pct": {
@@ -98,7 +98,7 @@
       "label": "MESSY STREETS Table 5 Gold High-Div GH6",
       "direction": "higher",
       "unit": "%",
-      "floor": 77.4,
+      "floor": 77.5,
       "report": "txg_messy_streets_report.md"
     },
     "messy_t5_silver_low_gh6_pct": {
@@ -119,7 +119,7 @@
       "label": "MESSY STREETS Full Gold 10k GH4",
       "direction": "higher",
       "unit": "%",
-      "floor": 97.07,
+      "floor": 97.08,
       "report": "txg_messy_streets_report.md"
     },
     "messy_gold_10k_gh6_pct": {

@@ -4,6 +4,20 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.4] - 2026-12-26
+
+### TXG v4 by Default (CLI & Docker)
+
+- `texspace pull` and the official `Dockerfile` now default to cloud-native **TXG v4** archives (`https://shards.texspace.dev/txg/v4/manifest.json`) instead of legacy SQLite `.db.zst` bundles (`--sqlite` retained for explicit opt-in).
+- Single-shard pulls (e.g., `texspace pull us_ca`) skip the 504 MB `router.txg` (~0.35 GB total including `tz.txg` and boundary layers) and auto-open in single-shard zero-SQLite `mmap` mode; multi-shard regional pulls automatically filter missing shards instead of failing on out-of-region queries.
+- `texspace update` auto-detects TXG v4 installs for incremental SHA-256 upgrades, and `query`, `structured`, `reverse`, `autocomplete`, `nearby`, `timezone`, `geoip`, and `repl` now dispatch directly on TXG v4 directories alongside `serve`, `batch`, `mcp`, and `eval`.
+
+### Prefix-Street Latency & Bare-Address Ranking
+
+- Eliminated unnecessary `R_HOT` / Stage 3 transposition & neighbor-fence fan-out on prefix-first streets (`rue`, `via`, `calle`, `rua`, `chemin`, etc.) and small known towns, cutting browser HTTP 206 Range latency by ~5x on multi-word prefix-street queries (`974 rue beauchemin st felicien`: 2,571 ms → 535 ms, 23 ranges) and pruning spurious namesake shards.
+- Fixed unanchored `<housenumber> <street>` address ranking (`974 rue beauchemin`): removed bogus self-anchor proximity bonuses on single-AMR street shards, prioritized exact non-range rooftop clusters ahead of the 12-cluster scoring cap, raised the unfocused segment cap to 48, and skipped speculative `RGEO` tiles once an exact rooftop match is found.
+- Improved MESSY STREETS with zero regressions across all 53 tracked benchmark metrics (4 floors ratcheted upward: Table 4 GH4 `97.3% → 97.4%`, GH6 `82.8% → 82.9%`, Table 5 Gold High-Div GH6 `77.4% → 77.5%`, Full Gold 10k GH4 `97.07% → 97.08%`).
+
 ## [v0.9.3] - 2026-12-24
 
 ### Address and country accuracy

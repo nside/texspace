@@ -8,7 +8,8 @@ use texspace_spatial::haversine_meters;
 use texspace_text::query_parse::*;
 use texspace_text::{
     fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, is_international_postal_token,
-    normalize_attribute, romanize_to_latin_variants, strip_directional_affix,
+    is_unambiguous_street_prefix, normalize_attribute, romanize_to_latin_variants,
+    strip_directional_affix,
 };
 
 use super::cache::TxgCache;
@@ -751,7 +752,7 @@ fn is_obscure_post_comma_admin(
             // 2-letter codes (`"CA"`) span many shards and can accidentally overlap an obscure
             // typo POI in the wrong shard (e.g. `"San Fransisco Airport"` in `us_wa`).
             let first_comma = first_clause_break(rq.clause_break_mask);
-            let corroborated = rq.clause_break_mask != 0
+            let corroborated_by_admin = rq.clause_break_mask != 0
                 && rq.spans.iter().any(|other| {
                     other.start >= first_comma
                         && (other.mask & sc.mask) == 0
@@ -776,6 +777,21 @@ fn is_obscure_post_comma_admin(
                                 && row.shard_set.iter().any(|sid| orow.shard_set.contains(sid))
                         })
                 });
+            // Only a unique 1-shard exact street phrase overlapping `row`'s shard pins the target
+            // shard unambiguously without risking multi-shard typo-POI collisions.
+            let corroborated_by_rare_street = rq.router.shards.len() >= 16
+                && rq.spans.iter().any(|other| {
+                    (other.mask & sc.mask) == 0
+                        && other.len >= 2
+                        && attr_has_street_suffix(&other.raw_norm)
+                        && other.lookups.iter().any(|(olk, _, _, _)| {
+                            lookup_exact_row(rq.router, olk, block_map).is_some_and(|orow| {
+                                orow.shard_set.len() == 1
+                                    && row.shard_set.iter().any(|sid| orow.shard_set.contains(sid))
+                            })
+                        })
+                });
+            let corroborated = corroborated_by_admin || corroborated_by_rare_street;
             (!corroborated, exact_pop)
         }
     }
@@ -1711,11 +1727,16 @@ fn accumulate_routed_spans(
     let mut multi_admin_phrase_mask = 0u64;
     for sc in spans {
         if sc.len == 2
-            && sc
+            && (sc
                 .raw_norm
                 .split_whitespace()
                 .last()
                 .is_some_and(is_bare_street_affix)
+                || sc
+                    .raw_norm
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(is_unambiguous_street_prefix))
             && sc
                 .lookups
                 .iter()
@@ -2791,5 +2812,88 @@ mod tests {
         let selected2 = select_final_shards(&router, &tokens2, None, false, &accum2);
         assert_eq!(selected2.len(), 1, "weak non-prominent namesake must be pruned: {:?}", selected2);
         assert_eq!(selected2[0].0, "shards/us_ca.txg");
+    }
+
+    #[test]
+    fn prefix_street_phrase_downweights_bare_name_and_prunes_namesake_shard() {
+        let mk_shard = |id: &str| ShardCatalogEntry {
+            shard_id: id.to_string(),
+            rel_path: format!("shards/{id}.txg"),
+            min_lat: 0.0,
+            min_lon: 0.0,
+            max_lat: 1.0,
+            max_lon: 1.0,
+            entity_count: 10,
+            address_count: 10,
+            shard_root_end: 64,
+        };
+        let mut ss_qc = ShardSet::empty();
+        ss_qc.insert(0);
+        let mut ss_both = ShardSet::empty();
+        ss_both.insert(0);
+        ss_both.insert(1);
+        let attr_block = BlockRef { offset: 128, comp_len: 64, raw_len: 64 };
+        let router = RouterRoot {
+            version: TXG_VERSION,
+            compression: Compression::None,
+            shards: vec![mk_shard("ca_qc"), mk_shard("fr_east")],
+            attr_fences: vec![StrFence {
+                first_key: "beauchemin".into(),
+                block: attr_block,
+            }],
+            admin_fences: Vec::new(),
+            hot_place_fences: Vec::new(),
+            trigram_fences: Vec::new(),
+            postal_prefixes: Vec::new(),
+            top_admins: Vec::new(),
+        };
+        let mut block_map: AttrBlockMap = HashMap::new();
+        block_map.insert(
+            attr_block.offset,
+            Arc::new(vec![
+                AttrShardRow {
+                    attr_norm: "beauchemin".into(),
+                    shard_mask: 0,
+                    shard_set: ss_both.clone(),
+                    top_shards: Vec::new(),
+                },
+                AttrShardRow {
+                    attr_norm: "rue beauchemin".into(),
+                    shard_mask: 0,
+                    shard_set: ss_qc,
+                    top_shards: Vec::new(),
+                },
+                AttrShardRow {
+                    attr_norm: "saint felicien".into(),
+                    shard_mask: 0,
+                    shard_set: ss_both,
+                    top_shards: Vec::new(),
+                },
+            ]),
+        );
+        let admin_block_map: AdminBlockMap = HashMap::new();
+        let tokens: Vec<String> = ["974", "rue", "beauchemin", "st", "felicien"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let spans = build_query_spans(&tokens, 0, 0, 0);
+        let rq = RouterQuery {
+            router_path: "router.txg",
+            router: &router,
+            tokens: &tokens,
+            spans: &spans,
+            clause_break_mask: 0,
+            focus_pt: None,
+        };
+        let mut accum = RoutingAccum::new(2);
+        accumulate_routed_spans(&rq, 0b11110, &block_map, &admin_block_map, &mut accum);
+        let selected = select_final_shards(&router, &tokens, None, false, &accum);
+        assert_eq!(
+            selected.len(),
+            1,
+            "shard matching full prefix street + town must prune namesake missing the street: {:?}",
+            selected
+        );
+        assert_eq!(selected[0].0, "shards/ca_qc.txg");
     }
 }

@@ -80,11 +80,11 @@ map.addControl(
 `texspace serve` implements the **Pelias GeoJSON v1 contract** (`/v1/search`, `/v1/search/structured`, `/v1/autocomplete`, `/v1/reverse`), so existing Pelias clients switch by changing a single base URL:
 
 ```bash
-# 1. Pull regional or planet shards (~15 min vs. 18–48 hr Elasticsearch build)
-texspace pull planet --with-all -o /var/lib/texspace
+# 1. Pull regional or planet TXG v4 shards (~17.9 GB total vs. 18–48 hr Elasticsearch build)
+texspace pull planet --with-geoip -o /var/lib/texspace
 
-# 2. Start single-binary server (4–16 GB RAM vs. 64–128 GB Elasticsearch cluster)
-texspace serve --db /var/lib/texspace --port 4000 --osm-sync minute
+# 2. Start single-binary zero-SQLite mmap server (4–16 GB RAM vs. 64–128 GB Elasticsearch cluster)
+texspace serve --db /var/lib/texspace --port 4000
 
 # 3. Point existing Pelias client at your new base URL
 curl "http://localhost:4000/v1/search?text=10+Downing+Street+London&size=5"

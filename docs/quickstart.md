@@ -112,8 +112,8 @@ texspace txg --txg https://shards.texspace.dev/txg/v4 --mode nearby \
 ## 4. Self-Hosted Sub-2ms Local API Server
 
 ```bash
-# Pull one region (or `planet --with-all`) and start the REST API
-texspace pull us_ca --with-buildings --with-parcels --with-geoip --with-tz --out data/us_ca
+# Pull one TXG v4 region (~350 MB, includes tz.txg) or `planet` (~17.9 GB) and start the zero-SQLite mmap API
+texspace pull us_ca --with-geoip --out data/us_ca
 texspace serve --db data/us_ca --port 4000
 
 curl "http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&format=compact"

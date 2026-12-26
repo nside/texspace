@@ -97,10 +97,10 @@ with TexspaceEngine("data/global") as geo:
 
 ### CLI (Multi-Threaded CSV)
 ```bash
-# Pull local data once (one state or the full planet)
-texspace pull us_ca --with-buildings --with-parcels --out data/us_ca
+# Pull local TXG v4 data once (one state ~350 MB, or `planet` ~17.9 GB)
+texspace pull us_ca --out data/us_ca
 
-# Geocode an entire CSV across all CPU cores (`--threads 0`)
+# Geocode an entire CSV across all CPU cores (`--threads 0`, zero-SQLite mmap)
 texspace batch \
   --db data/us_ca \
   --input addresses.csv \

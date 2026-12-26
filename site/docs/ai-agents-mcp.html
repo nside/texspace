@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/ai-agents-mcp" data-search-index="/assets/docs-search-index.json?v=5">
+<body data-docs-url="/docs/ai-agents-mcp" data-search-index="/assets/docs-search-index.json?v=6">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.3</span>
+          <span class="brand-ver mono">v0.9.4</span>
         </a>
       </div>
 
@@ -89,7 +89,7 @@
 </ul>
 <h2 id="setup-with-claude-desktop-cursor-or-windsurf">Setup with Claude Desktop, Cursor, or Windsurf<a class="heading-anchor" href="#setup-with-claude-desktop-cursor-or-windsurf" aria-label="Link to Setup with Claude Desktop, Cursor, or Windsurf">#</a></h2>
 <ol>
-<li>Install the CLI (<code>cargo install texspace</code>) and pull a regional shard or the full planet (<code>texspace pull us_ca --with-geoip --with-tz -o /path/to/texspace_data</code>).</li>
+<li>Install the CLI (<code>cargo install texspace</code>) and pull a regional TXG v4 shard or the full planet (<code>texspace pull us_ca --with-geoip -o /path/to/texspace_data</code> — includes <code>tz.txg</code> automatically).</li>
 <li>Add <code>texspace</code> to your MCP client configuration:</li>
 </ol>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>{
@@ -173,6 +173,6 @@
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=11"></script>
+  <script type="module" src="/assets/docs.js?v=12"></script>
 </body>
 </html>

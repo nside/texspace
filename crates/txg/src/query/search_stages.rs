@@ -8,8 +8,8 @@ use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, cover_point, haversine_meters};
 use texspace_text::query_parse::*;
 use texspace_text::{
-    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, name_mentions_airport,
-    normalize_attribute,
+    fuzzy_canonicalize_suffix_subseq, is_bare_street_affix, is_unambiguous_street_prefix,
+    name_mentions_airport, normalize_attribute,
 };
 
 use super::admin::entity_closest_point_and_dist_m;
@@ -149,11 +149,21 @@ pub(super) fn stage_load_attrs_and_macros(
         let macros = cache
             .get_shard_admin_names(sp, root.compression, root.admin_names_block, missing)?
             .unwrap_or_default();
-        shard_macros.push(macros);
+        shard_macros.push(Arc::clone(&macros));
 
         let shard_base_ready = missing.len() == missing_before_shard;
         let mut matched_amrs: Vec<MatchedAmr> = Vec::new();
         if shard_base_ready {
+            let macro_idx = cache.get_or_build_macro_index(&macros);
+            let is_known_macro_admin = |norm: &str| -> bool {
+                macro_idx.exact.get(norm).is_some_and(|idxs| {
+                    idxs.iter().any(|&mi| {
+                        macros
+                            .get(mi)
+                            .is_some_and(|m| m.layer <= LAYER_LOCALITY && m.pop_q8 >= 100)
+                    })
+                })
+            };
             let lookup_row = |key: &str, bmap: &HashMap<u64, Arc<Vec<AttrRow>>>| -> Option<AttrRow> {
                 let f = find_str_fence(&root.attr_fences, key)?;
                 let rows = bmap.get(&f.block.offset)?;
@@ -173,6 +183,7 @@ pub(super) fn stage_load_attrs_and_macros(
 
             let mut exact_covered_mask = 0u64;
             let mut exact_multi_spans: Vec<(usize, u64)> = Vec::new();
+            let mut exact_any_multi_masks: Vec<u64> = Vec::new();
             for sc in spans {
                 if should_skip_attr_span(tokens, sc.start, sc.len, &sc.raw_norm)
                     || should_skip_long_span(tokens, sc.start, sc.len)
@@ -185,8 +196,11 @@ pub(super) fn stage_load_attrs_and_macros(
                     .find_map(|(lk, _, _, _)| lookup_row(lk, &block_map))
                 {
                     exact_covered_mask |= sc.mask;
-                    if sc.len >= 2 && row.entity_count > 4 {
-                        exact_multi_spans.push((sc.len, sc.mask));
+                    if sc.len >= 2 {
+                        exact_any_multi_masks.push(sc.mask);
+                        if row.entity_count > 4 {
+                            exact_multi_spans.push((sc.len, sc.mask));
+                        }
                     }
                 }
             }
@@ -208,7 +222,18 @@ pub(super) fn stage_load_attrs_and_macros(
                     .iter()
                     .find_map(|(lk, _, _, _)| lookup_row(lk, &block_map));
                 let has_uncovered_tok = (sc.mask & !exact_covered_mask) != 0;
+                let starts_with_st_prefix = sc
+                    .raw_norm
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(is_unambiguous_street_prefix);
+                let covered_straddle = !has_uncovered_tok
+                    && exact_any_multi_masks
+                        .iter()
+                        .any(|&mm| (mm & sc.mask) != 0 && (mm & !sc.mask) != 0);
                 let ends_with_st_suffix = sc.len >= 2
+                    && !starts_with_st_prefix
+                    && !covered_straddle
                     && sc
                         .raw_norm
                         .split_whitespace()
@@ -219,7 +244,9 @@ pub(super) fn stage_load_attrs_and_macros(
                     .iter()
                     .any(|&(mlen, mmask)| mlen > sc.len && (sc.mask & mmask) == sc.mask);
                 let obscure_span = !inside_exact_phrase
-                    && exact_row.as_ref().is_some_and(|r| r.entity_count <= 4)
+                    && exact_row.as_ref().is_some_and(|r| {
+                        r.entity_count <= 4 && !is_known_macro_admin(&r.norm)
+                    })
                     && (sc.len == tokens.len() || sc.raw_norm.chars().count() >= 5);
                 if (exact_row.is_none()
                     && (has_uncovered_tok || ends_with_st_suffix || suffix_fixed.is_some()))
@@ -293,15 +320,27 @@ pub(super) fn stage_load_attrs_and_macros(
                         }
                     }
 
-                    let obscure_exact = matched_amrs
-                        .last()
-                        .is_some_and(|m| m.mask == sc.mask && m.row.entity_count <= 4);
+                    let obscure_exact = matched_amrs.last().is_some_and(|m| {
+                        m.mask == sc.mask
+                            && m.row.entity_count <= 4
+                            && !is_known_macro_admin(&m.row.norm)
+                    });
                     let obscure_standalone = sc.len == tokens.len() && obscure_exact;
                     let obscure_multi = sc.len < tokens.len()
                         && obscure_exact
                         && sc.raw_norm.chars().count() >= 5;
                     let has_uncovered_tok = (sc.mask & !exact_covered_mask) != 0;
+                    let starts_with_st_prefix = sc
+                        .raw_norm
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(is_unambiguous_street_prefix);
+                    let straddles_exact_multi = exact_any_multi_masks
+                        .iter()
+                        .any(|&mm| (mm & sc.mask) != 0 && (mm & !sc.mask) != 0);
                     let ends_with_st_suffix = sc.len >= 2
+                        && !starts_with_st_prefix
+                        && !straddles_exact_multi
                         && sc
                             .raw_norm
                             .split_whitespace()
@@ -1951,17 +1990,46 @@ fn prefetch_stage6_blocks(
                 }
             }
         }
-        if interp.focus_area_sr < 2.0e-5 {
+        if interp.focus_area_sr < 5.0e-5 {
+            let mut admin_cells: Vec<u64> = Vec::with_capacity(8);
             if let Some((la, lo)) = interp.focus.approx_center() {
-                for &c in cover_point(la, lo, 2_000.0, 4).cells() {
-                    let cid = CellId(c);
-                    for af in root.find_admin_blocks_for_s2_range(
-                        cid.range_min().0,
-                        cid.range_max().0,
-                        1,
-                    ) {
-                        if prefetched_admin.len() < 2 && prefetched_admin.insert(af.block.offset) {
-                            cache.get_shard_admin_block(sp, root.compression, af.block, missing)?;
+                push_unique_cells(&mut admin_cells, cover_point(la, lo, 2_000.0, 4).cells());
+            }
+            for &c in interp.focus.cells().iter().take(4) {
+                if !admin_cells.contains(&c) {
+                    admin_cells.push(c);
+                }
+            }
+            for &c in &admin_cells {
+                let cid = CellId(c);
+                for af in root.find_admin_blocks_for_s2_range(
+                    cid.range_min().0,
+                    cid.range_max().0,
+                    1,
+                ) {
+                    if prefetched_admin.len() < 3 && prefetched_admin.insert(af.block.offset) {
+                        cache.get_shard_admin_block(sp, root.compression, af.block, missing)?;
+                    }
+                }
+            }
+            for hids in per_amr_hids {
+                if prefetched_admin.len() >= 3 {
+                    break;
+                }
+                for &hid in hids.iter().take(2) {
+                    if prefetched_admin.len() >= 3 {
+                        break;
+                    }
+                    if let Some(ef) = root.find_ent_block_by_id(hid) {
+                        for af in root.find_admin_blocks_for_s2_range(
+                            ef.first_s2_cell,
+                            ef.last_s2_cell,
+                            1,
+                        ) {
+                            if prefetched_admin.len() < 3 && prefetched_admin.insert(af.block.offset)
+                            {
+                                cache.get_shard_admin_block(sp, root.compression, af.block, missing)?;
+                            }
                         }
                     }
                 }
@@ -2340,7 +2408,7 @@ fn load_addr_fences(
 fn probe_rgeo_coincident_aliases(
     roots: &[(String, Arc<ShardRoot>)],
     shard_entities: &[HashMap<u32, TxgEntity>],
-    rgeo_alias_probes: &[(usize, u32, Vec<u64>, bool)],
+    rgeo_alias_probes: &[(usize, u32, Vec<u64>, bool, bool)],
     had_addr_missing: bool,
     addr_by_street: &mut HashMap<(usize, u32), Vec<TxgAddr>>,
     cache: &mut TxgCache,
@@ -2354,10 +2422,19 @@ fn probe_rgeo_coincident_aliases(
             .join(" ")
     };
 
-    for (si, st_hid, adj_keys, has_addrs) in rgeo_alias_probes {
+    for (si, st_hid, adj_keys, has_addrs, is_unanchored) in rgeo_alias_probes {
         let si = *si;
         let st_hid = *st_hid;
         if had_addr_missing && *has_addrs {
+            continue;
+        }
+        if *is_unanchored
+            && addr_by_street.values().any(|addrs| {
+                addrs
+                    .iter()
+                    .any(|a| !a.is_range_anchor && adj_keys.contains(&a.hn_key))
+            })
+        {
             continue;
         }
         let (sp, root) = &roots[si];
@@ -2566,7 +2643,7 @@ pub(super) fn stage_load_addrs_and_locals(
             addr_lookups.push((si, hid, k));
         }
     };
-    let mut rgeo_alias_probes: Vec<(usize, u32, Vec<u64>, bool)> = Vec::new();
+    let mut rgeo_alias_probes: Vec<(usize, u32, Vec<u64>, bool, bool)> = Vec::new();
     let mut seen_rgeo_probe: HashSet<(usize, u32)> = HashSet::new();
     let mut intersection_streets: BTreeSet<(usize, u32)> = BTreeSet::new();
     let mut postcode_snap_streets: BTreeSet<(usize, u32)> = BTreeSet::new();
@@ -2637,7 +2714,13 @@ pub(super) fn stage_load_addrs_and_locals(
                 }
                 continue;
             }
-            let (anchor, _, _) = compute_interp_anchor(interp, per_amr_hids, amrs, ent_map, true);
+            let (anchor, _, anchor_rank) =
+                compute_interp_anchor(interp, per_amr_hids, amrs, ent_map, true);
+            let is_bare_unanchored = anchor_rank == 0 && interp.amr_indices.len() <= 1;
+            let eff_anchor = (!is_bare_unanchored)
+                .then_some(anchor)
+                .flatten()
+                .or(focus_pt);
             for (&amr_idx, hids) in interp.amr_indices.iter().zip(per_amr_hids.iter()) {
                 let amr = &amrs[amr_idx];
                 let has_leading_hn = unmapped_hns.iter().any(|(idx, lh)| {
@@ -2680,7 +2763,7 @@ pub(super) fn stage_load_addrs_and_locals(
                             si,
                             hids,
                             ent_map,
-                            anchor,
+                            eff_anchor,
                             &mut postcode_snap_streets,
                         );
                     }
@@ -2691,7 +2774,7 @@ pub(super) fn stage_load_addrs_and_locals(
                     .filter_map(|hid| ent_map.get(hid))
                     .filter(|e| e.layer == LAYER_STREET)
                     .collect();
-                if let Some((ala, alo)) = anchor {
+                if let Some((ala, alo)) = eff_anchor {
                     all_street_segs.sort_by(|a, b| {
                         haversine_meters(a.lat, a.lon, ala, alo)
                             .total_cmp(&haversine_meters(b.lat, b.lon, ala, alo))
@@ -2705,10 +2788,17 @@ pub(super) fn stage_load_addrs_and_locals(
                             st.hilbert_id,
                             adj_hn_keys.clone(),
                             (st.flags & ENT_FLAG_HAS_ADDRS) != 0,
+                            is_bare_unanchored,
                         ));
                     }
                 }
-                let seg_cap = if interp_idx < 2 { 24 } else { 16 };
+                let seg_cap = if interp_idx == 0 && is_bare_unanchored && focus_pt.is_none() {
+                    48
+                } else if interp_idx < 2 {
+                    24
+                } else {
+                    16
+                };
                 for (seg_idx, st) in all_street_segs
                     .into_iter()
                     .filter(|e| (e.flags & ENT_FLAG_HAS_ADDRS) != 0)

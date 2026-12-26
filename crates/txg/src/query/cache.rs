@@ -217,6 +217,7 @@ fn admin_names_to_macros(entries: Vec<AdminNameEntry>) -> Vec<TxgAdmin> {
 pub struct TxgCache {
     #[cfg(not(target_arch = "wasm32"))]
     shared: Option<Arc<SharedBlockCache>>,
+    available_shards: Option<Arc<std::collections::HashSet<String>>>,
     raw_ranges: HashMap<BlockKey, Vec<u8>>,
     routers: HashMap<String, (RouterHeader, Arc<RouterRoot>)>,
     shards: HashMap<String, (ShardHeader, Arc<ShardRoot>)>,
@@ -269,10 +270,25 @@ impl TxgCache {
         c
     }
 
+    /// Restrict routed shard probes to a known set of locally installed relative paths
+    /// (e.g. `{"shards/us_ca.txg", "shards/us_ny.txg"}`) so regional pulls never fail on missing shards.
+    pub fn set_available_shards(&mut self, shards: Arc<std::collections::HashSet<String>>) {
+        self.available_shards = Some(shards);
+    }
+
+    #[inline]
+    pub(crate) fn is_shard_available(&self, rel_path: &str) -> bool {
+        match &self.available_shards {
+            Some(set) => set.contains(rel_path),
+            None => true,
+        }
+    }
+
     pub fn with_capacity(max_decoded_blocks: usize) -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             shared: None,
+            available_shards: None,
             raw_ranges: HashMap::new(),
             routers: HashMap::new(),
             shards: HashMap::new(),

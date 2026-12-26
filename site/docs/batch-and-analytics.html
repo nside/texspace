@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=5">
+<body data-docs-url="/docs/batch-and-analytics" data-search-index="/assets/docs-search-index.json?v=6">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.3</span>
+          <span class="brand-ver mono">v0.9.4</span>
         </a>
       </div>
 
@@ -138,10 +138,10 @@ with TexspaceEngine(&quot;data/global&quot;) as geo:
         if hit:
             row[&quot;lat&quot;] = hit[0][&quot;lat&quot;]
             row[&quot;lon&quot;] = hit[0][&quot;lon&quot;]
-            row[&quot;confidence&quot;] = hit[0][&quot;confidence&quot;]</code></pre></div></div><div class="docs-tab-panel" role="tabpanel" hidden><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull local data once (one state or the full planet)
-texspace pull us_ca --with-buildings --with-parcels --out data/us_ca
+            row[&quot;confidence&quot;] = hit[0][&quot;confidence&quot;]</code></pre></div></div><div class="docs-tab-panel" role="tabpanel" hidden><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull local TXG v4 data once (one state ~350 MB, or `planet` ~17.9 GB)
+texspace pull us_ca --out data/us_ca
 
-# Geocode an entire CSV across all CPU cores (`--threads 0`)
+# Geocode an entire CSV across all CPU cores (`--threads 0`, zero-SQLite mmap)
 texspace batch \
   --db data/us_ca \
   --input addresses.csv \
@@ -208,6 +208,6 @@ texspace batch \
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=11"></script>
+  <script type="module" src="/assets/docs.js?v=12"></script>
 </body>
 </html>

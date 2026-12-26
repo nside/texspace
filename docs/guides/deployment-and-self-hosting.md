@@ -27,13 +27,16 @@ All serverless data — the global planet archive, IANA timezones, custom territ
 ### Packing Your Own Files
 
 ```bash
-# Convert downloaded SQLite shards into static HTTP-Range files
-texspace pack-txg --from data/global --out data/txg_v2 --jobs 8
-texspace pack-tz-txg --from data/global/tz.db --out data/txg_v2/tz.txg
+# Pull pre-built TXG v4 static HTTP-Range files directly from the official mirror (~17.9 GB full planet)
+texspace pull planet --out data/txg_v4
+
+# Or pack your own TXG v4 files from local SQLite shards:
+# texspace pack-txg --from data/global --out data/txg_v4 --jobs 8
+# texspace pack-tz-txg --from data/global/tz.db --out data/txg_v4/tz.txg
 
 # Pack custom territory boundaries and private store catalogs
-texspace pack-layer -i zones.geojson --name delivery_zones -o data/txg_v2/layers/delivery_zones.txg
-texspace pack-overlay -i stores.csv --name stores -o data/txg_v2/overlays/stores.txg
+texspace pack-layer -i zones.geojson --name delivery_zones -o data/txg_v4/layers/delivery_zones.txg
+texspace pack-overlay -i stores.csv --name stores -o data/txg_v4/overlays/stores.txg
 ```
 
 ### Required Bucket CORS & Cache Headers
@@ -124,12 +127,11 @@ See [`examples/cloudflare-worker/`](../../examples/cloudflare-worker/) for a com
 
 ### Hardware Sizing
 
-| Coverage Scope | Min RAM | Disk (raw / compressed) | Recommended Machine |
+| Coverage Scope | Min RAM | Disk (TXG v4) | Recommended Machine |
 |---|---:|---:|---|
-| Single state / metro (`us_ca`, `gb_lon`) | 256 MB | 0.2–1.0 GB | Any laptop or $4 VPS |
-| Continent (`us` or `eu`) | 2 GB | 25–35 GB | 4 vCPU NVMe VPS |
-| Full planet (128 regions) | 4 GB (16 GB rec.) | 66.5 GB / 23.1 GB | 8 vCPU / 16 GB NVMe |
-| Full planet + buildings, parcels, GeoIP & TZ (`--with-all`) | 4 GB (16 GB rec.) | 291 GB / 86.4 GB | 8 vCPU / 16–32 GB NVMe |
+| Single state / metro (`us_ca`, `gb_lon`) | 256 MB | 0.1–0.4 GB | Any laptop or $4 VPS |
+| Continent (`us` or `eu`) | 2 GB | 5.3–6.8 GB | 4 vCPU NVMe VPS |
+| Full planet (128 shards + `router.txg` + `tz.txg` + layers) | 4 GB (16 GB rec.) | **17.9 GB** | 8 vCPU / 16 GB NVMe |
 
 ### Running with Docker or systemd
 
@@ -163,16 +165,16 @@ WantedBy=multi-user.target
 ```
 <!-- /tabs -->
 
-### Zero-Downtime Monthly Upgrades & Live OSM Updates
+### Zero-Downtime Upgrades
 
 ```bash
-# Preview and apply incremental SHA-256 upgrades without downtime
+# Preview and apply incremental SHA-256 TXG v4 upgrades without re-downloading unchanged shards
 texspace update --db /var/lib/texspace --check
-texspace update --db /var/lib/texspace --prune-delta
-systemctl reload texspace
+texspace update --db /var/lib/texspace
+systemctl restart texspace
 ```
 
-Passing `--osm-sync minute` (or `hour` / `day`) continuously streams official OpenStreetMap updates and hot-reloads active readers with zero dropped requests.
+*(If running legacy `--sqlite` shards, `texspace serve --osm-sync minute` also supports live OpenStreetMap diff hot-reloads via `systemctl reload texspace`.)*
 
 ---
 

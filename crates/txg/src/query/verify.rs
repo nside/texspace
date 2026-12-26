@@ -130,7 +130,9 @@ pub fn step_prefetch(
                     range_stats: cache.take_query_stats(),
                 }));
             };
-            let Some(sd) = pick_shard_for_point(&router.shards, la, lo) else {
+            let Some(sd) = pick_shard_for_point(&router.shards, la, lo)
+                .filter(|sd| cache.is_shard_available(&sd.rel_path))
+            else {
                 return Ok(Step::Done(TxgPrefetchResponse {
                     router_loaded: true,
                     shard_id: None,

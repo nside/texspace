@@ -201,6 +201,9 @@ pub fn step_autocomplete(
     // Stage 2A: Load shard roots for all target shards in one batch.
     let mut loaded_roots: Vec<(String, Arc<ShardRoot>)> = Vec::with_capacity(target_shards.len());
     for (sp, hint) in &target_shards {
+        if !cache.is_shard_available(sp) {
+            continue;
+        }
         if let Some(root) = cache.ensure_shard(sp, *hint, &mut missing)? {
             loaded_roots.push((sp.clone(), root));
         }

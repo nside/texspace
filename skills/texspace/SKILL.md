@@ -33,7 +33,7 @@ Use `texspace` whenever a project needs global address search, checkout autocomp
 | **Store locator / private sites (zero backend)** | `geo.mountGeoJSON(fc)` or `texspace pack-overlay` (`TXGO`) | `geo.nearby("within 5km of 4865 Mission St, SF")` |
 | **Territory / boundary PIP & timezones (zero PostGIS)** | `geo.enrich(lat, lon, { layers: [...] })` or `texspace pack-layer` (`TXGL`) | `await geo.timezone(lat, lon)` · `await geo.lookupLayer("layers/us_states.txg", lat, lon)` |
 | **100% offline browser / iOS / Android** | `TexspaceOffline.fromUrl(".../sf_city.txw.zst")` / Swift XCFramework / Kotlin JNI | `sf.search(...)`, `sf.autocomplete(...)`, `sf.reverse(...)` (0 network) |
-| **Self-hosted sub-35ms API / batch / MCP / DuckDB** | `cargo install texspace` | `texspace pull --dest ./txg && texspace serve --db ./txg --port 8080` |
+| **Self-hosted sub-35ms API / batch / MCP / DuckDB** | `cargo install texspace` | `texspace pull us_ca --out ./txg && texspace serve --db ./txg --port 8080` |
 | **Embedded Rust** | `cargo add texspace-txg` | `TxgLocalEngine::open("./txg")` (zero-syscall NVMe `mmap`) |
 
 ---

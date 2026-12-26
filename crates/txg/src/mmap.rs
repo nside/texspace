@@ -271,17 +271,20 @@ pub struct TxgLocalEngine {
     target: TxgTarget,
     source: Arc<MmapRangeSource>,
     shared: Arc<SharedBlockCache>,
+    available_shards: Option<Arc<std::collections::HashSet<String>>>,
     overlay_paths: Arc<Vec<String>>,
     tz_path: Option<String>,
 }
 
 impl TxgLocalEngine {
-    /// Open a local TXG directory (`router.txg` + `shards/*.txg`) or standalone single `.txg` file.
+    /// Open a local TXG directory (`router.txg` + `shards/*.txg`, or a single `shards/<id>.txg`)
+    /// or a standalone single `.txg` file.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let p = path.as_ref();
         if !p.exists() {
             bail!("TXG path does not exist: {}", p.display());
         }
+        let mut available_shards: Option<Arc<std::collections::HashSet<String>>> = None;
         let (base_dir, target) = if p.is_file() {
             let fname = p
                 .file_name()
@@ -289,6 +292,10 @@ impl TxgLocalEngine {
                 .unwrap_or_default();
             let dir = p.parent().unwrap_or(Path::new(".")).to_path_buf();
             let tgt = if fname == "router.txg" {
+                let local_shards = scan_local_txg_shards(&dir);
+                if !local_shards.is_empty() {
+                    available_shards = Some(Arc::new(local_shards.into_iter().collect()));
+                }
                 TxgTarget::Routed {
                     router_path: fname,
                 }
@@ -298,15 +305,27 @@ impl TxgLocalEngine {
             (dir, tgt)
         } else {
             let router = p.join("router.txg");
-            if !router.exists() {
+            let mut local_shards = scan_local_txg_shards(p);
+            if router.is_file() {
+                if !local_shards.is_empty() {
+                    available_shards = Some(Arc::new(local_shards.into_iter().collect()));
+                }
+                (
+                    p.to_path_buf(),
+                    TxgTarget::Routed {
+                        router_path: "router.txg".to_string(),
+                    },
+                )
+            } else if local_shards.len() == 1 {
+                (
+                    p.to_path_buf(),
+                    TxgTarget::SingleShard {
+                        shard_path: local_shards.pop().unwrap(),
+                    },
+                )
+            } else {
                 bail!("TXG directory {} missing router.txg", p.display());
             }
-            (
-                p.to_path_buf(),
-                TxgTarget::Routed {
-                    router_path: "router.txg".to_string(),
-                },
-            )
         };
         let tz_path = base_dir
             .join("tz.txg")
@@ -316,6 +335,7 @@ impl TxgLocalEngine {
             target,
             source: Arc::new(MmapRangeSource::new(base_dir)),
             shared: Arc::new(SharedBlockCache::new()),
+            available_shards,
             overlay_paths: Arc::new(Vec::new()),
             tz_path,
         })
@@ -351,6 +371,9 @@ impl TxgLocalEngine {
 
     pub fn make_cache(&self) -> TxgCache {
         let mut c = TxgCache::with_shared(Arc::clone(&self.shared));
+        if let Some(ref set) = self.available_shards {
+            c.set_available_shards(Arc::clone(set));
+        }
         for p in self.overlay_paths.iter() {
             c.add_overlay_path(p.clone());
         }
@@ -378,7 +401,11 @@ impl TxgLocalEngine {
                         None => Ok(crate::query::Step::NeedRanges(m)),
                     }
                 })?;
-                Ok((r.shards.len(), r.version))
+                let count = match &self.available_shards {
+                    Some(set) => r.shards.iter().filter(|s| set.contains(&s.rel_path)).count(),
+                    None => r.shards.len(),
+                };
+                Ok((count, r.version))
             }
             TxgTarget::SingleShard { shard_path } => {
                 let s = run_sync(&mut cache, self.source.as_ref(), |c| {
@@ -458,4 +485,29 @@ impl TxgLocalEngine {
             step_timezone(tz_path, c, lat, lon, ts)
         })
     }
+}
+
+fn scan_local_txg_shards(dir: &Path) -> Vec<String> {
+    let shards_dir = dir.join("shards");
+    let Ok(entries) = std::fs::read_dir(&shards_dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            if p.is_file()
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("txg"))
+            {
+                let name = p.file_name()?.to_string_lossy().into_owned();
+                Some(format!("shards/{name}"))
+            } else {
+                None
+            }
+        })
+        .collect();
+    out.sort();
+    out
 }

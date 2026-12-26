@@ -121,7 +121,7 @@ If the user requires 100% offline/VPC operation with zero external HTTP calls, i
 
 ```bash
 cargo install texspace
-texspace pull --region us_ca --dest ./txg-data
+texspace pull us_ca --out ./txg-data
 # Register stdio MCP command: texspace mcp --db ./txg-data
 ```
 

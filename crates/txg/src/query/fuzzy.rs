@@ -141,7 +141,8 @@ pub(super) fn early_transposition_variants(key: &str) -> Vec<String> {
     if chars.len() < 5 {
         return Vec::new();
     }
-    // Check first word length so we don't transpose across spaces (`"san ..."` -> `"nsa ..."`).
+    // Check first word length so we don't transpose across spaces (`"san ..."` -> `"nsa ..."`),
+    // and never transpose a valid leading street affix (`"rue beauchemin"` -> `"ure beauchemin"`).
     // Allow 3-4 char leading words in >= 8-char multi-word phrases (`"asn francisco"`, `"enw york"`,
     // `"ols angeles"`) because swaps (0,1) and (1,2) stay strictly inside the first word.
     let first_word_len = chars
@@ -150,6 +151,12 @@ pub(super) fn early_transposition_variants(key: &str) -> Vec<String> {
         .unwrap_or(chars.len());
     if first_word_len < 3 || (first_word_len < 5 && chars.len() < 8) {
         return Vec::new();
+    }
+    if first_word_len < chars.len() {
+        let first_word: String = chars[..first_word_len].iter().collect();
+        if is_bare_street_affix(&first_word) {
+            return Vec::new();
+        }
     }
     let mut out = Vec::with_capacity(2);
     // Swap chars (0, 1) — handles `"lnodon"` -> `"london"`
@@ -176,19 +183,35 @@ fn split_trailing_street_suffix(s: &str) -> (&str, Option<&str>) {
     (s, None)
 }
 
-/// Return adjacent alphabetical neighbor fences (`±1` sharing the 1st char, `±2` sharing the
-/// 2-char prefix, `±3` sharing the 3-char prefix) — catches typos that cross dense alphabetical
-/// block boundaries (e.g. `"mision st"` vs `"mission st"` across 600+ `"mission *"` entries).
+/// Return adjacent alphabetical neighbor fences (`±1` sharing the 1st char / leading prefix word,
+/// `±2` sharing the 2-char distinctive prefix, `±3..4` sharing the 3-char distinctive prefix) —
+/// catches typos that cross dense alphabetical block boundaries (e.g. `"mision st"` vs `"mission st"`
+/// across 600+ `"mission *"` entries) without fanning out across unrelated `"rue a..z"` / `"st a..z"` blocks.
 pub(super) fn find_neighbor_str_fences<'a>(fences: &'a [StrFence], key: &str) -> Vec<&'a StrFence> {
     if fences.is_empty() || key.is_empty() {
         return Vec::new();
     }
-    let chars: Vec<char> = key.chars().take(3).collect();
+    let chars: Vec<char> = key.chars().take(8).collect();
     let Some(&first_ch) = chars.first() else {
         return Vec::new();
     };
-    let prefix2: Option<String> = (chars.len() >= 2).then(|| chars[..2].iter().collect());
-    let prefix3: Option<String> = (chars.len() >= 3).then(|| chars[..3].iter().collect());
+    // When `key` begins with a bare street affix word (`"rue ..."`, `"st ..."`, `"via ..."`),
+    // anchor `±2..4` prefix checks past the space into the distinctive second word so dense
+    // prefix blocks never fan out across unrelated `"rue a..z"` / `"st a..z"` entries, while
+    // keeping `±1` on `first_ch` so typos in short leading words still cross 1 block boundary.
+    let short_sp = chars.iter().position(|&c| c == ' ').filter(|&sp| {
+        if sp == 0 || sp > 4 {
+            return false;
+        }
+        let first_word: String = chars[..sp].iter().collect();
+        is_bare_street_affix(&first_word)
+    });
+    let (p2_len, p3_len) = match short_sp {
+        Some(sp) => (sp + 2, sp + 3),
+        None => (2, 3),
+    };
+    let prefix2: Option<String> = (chars.len() >= p2_len).then(|| chars[..p2_len].iter().collect());
+    let prefix3: Option<String> = (chars.len() >= p3_len).then(|| chars[..p3_len].iter().collect());
     let pos = fences.partition_point(|f| f.first_key.as_str() <= key);
     let cur = pos.saturating_sub(1);
     let mut out = Vec::with_capacity(6);
@@ -462,5 +485,42 @@ mod tests {
         assert_eq!(damerau_levenshtein_bounded("東京都", "東京府", 1), Some(1));
         assert_eq!(damerau_levenshtein_bounded("москва", "мсоква", 1), Some(1));
         assert_eq!(damerau_levenshtein_bounded("東京都", "大阪市", 2), None);
+    }
+
+    #[test]
+    fn prefix_street_affixes_skip_transpositions_and_scope_neighbor_fences() {
+        // Leading street affixes (`rue`, `via`, `calle`) must not emit nonsense first-word swaps.
+        assert!(early_transposition_variants("rue beauchemin").is_empty());
+        assert!(early_transposition_variants("via roma").is_empty());
+        assert!(early_transposition_variants("calle mayor").is_empty());
+        // Legitimate leading-word typo still generates transposition probes.
+        assert!(early_transposition_variants("asn francisco").contains(&"san francisco".to_string()));
+
+        // Multi-word short prefix (`"rue "`) must anchor ±2..4 fences past the space into the
+        // distinctive second word instead of pulling unrelated `"rue a..z"` blocks.
+        let mk = |k: &str, off: u64| StrFence {
+            first_key: k.to_string(),
+            block: BlockRef { offset: off, comp_len: 10, raw_len: 10 },
+        };
+        let fences = vec![
+            mk("rue addison", 1),
+            mk("rue alfreda", 2),
+            mk("rue angu sud", 3),
+            mk("rue arthur leblanc", 4),
+            mk("rue balsa st", 5),
+            mk("rue beaudry arthur", 6),
+            mk("rue bellevue nord", 7),
+            mk("rue bibiane nantel", 8),
+            mk("rue boissonnault", 9),
+        ];
+        let neighbors: Vec<&str> = find_neighbor_str_fences(&fences, "rue beauchemin")
+            .into_iter()
+            .map(|f| f.first_key.as_str())
+            .collect();
+        assert!(!neighbors.contains(&"rue addison"));
+        assert!(!neighbors.contains(&"rue alfreda"));
+        assert!(!neighbors.contains(&"rue bibiane nantel"));
+        assert!(!neighbors.contains(&"rue boissonnault"));
+        assert!(neighbors.contains(&"rue beaudry arthur"));
     }
 }

@@ -14,7 +14,7 @@ use batch::run_batch;
 use format_out::{
     check_audit_invariants, parse_bbox, parse_env_bool, print_audit, print_search_response,
 };
-use pull::{cmd_pull, cmd_update};
+use pull::{cmd_pull, cmd_pull_txg, cmd_update, DEFAULT_MANIFEST_URL, DEFAULT_TXG_MANIFEST_URL};
 use pull_mobile::{cmd_pull_mobile, parse_lat_lon_arg};
 
 use std::io::{self, BufRead, Write};
@@ -440,6 +440,8 @@ async fn main() -> Result<()> {
         Commands::Pull {
             target,
             out,
+            txg: _txg,
+            sqlite,
             mobile,
             near,
             compact_geo,
@@ -476,11 +478,9 @@ async fn main() -> Result<()> {
                     jobs,
                     force,
                 )?;
-            } else {
+            } else if sqlite {
                 let target_str = target.as_deref().unwrap_or("us_ca");
-                let manifest_url = manifest
-                    .as_deref()
-                    .unwrap_or("https://shards.texspace.dev/latest.json");
+                let manifest_url = manifest.as_deref().unwrap_or(DEFAULT_MANIFEST_URL);
                 cmd_pull(
                     target_str,
                     &out,
@@ -488,6 +488,21 @@ async fn main() -> Result<()> {
                     with_parcels || with_all,
                     with_geoip || with_all,
                     with_tz || with_all,
+                    list,
+                    manifest_url,
+                    jobs,
+                    force,
+                )?;
+            } else {
+                let target_str = target.as_deref().unwrap_or("us_ca");
+                let manifest_url = manifest.as_deref().unwrap_or(DEFAULT_TXG_MANIFEST_URL);
+                cmd_pull_txg(
+                    target_str,
+                    &out,
+                    with_buildings,
+                    with_parcels,
+                    with_geoip || with_all,
+                    dry_run,
                     list,
                     manifest_url,
                     jobs,
@@ -833,30 +848,74 @@ async fn main() -> Result<()> {
             focus_lon,
             bbox,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            let opts = QueryOptions {
-                limit,
-                focus_point: focus_lat.zip(focus_lon),
-                boundary_rect: parse_bbox(bbox.as_deref())?,
-                explain,
-                profile: RankingProfile::from_str(&profile)?,
-                ..QueryOptions::default()
-            };
-            let resp = engine.query(&text, &opts)?;
-            if compact {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_compact_search_json(&resp))?
-                );
-            } else if pelias {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
-                );
-            } else if json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
+            if eval::is_txg_path(&db) {
+                let t0 = Instant::now();
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                let opts = texspace_txg::TxgQueryOptions {
+                    limit,
+                    focus_lat,
+                    focus_lon,
+                };
+                let resp = engine.search(&text, &opts)?;
+                if json || compact || pelias {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    println!(
+                        "Query: \"{}\" ({:.2} ms | TXG v4 mmap | rtts={} ranges={} cache_hits={} bytes={:.1} KB)",
+                        text,
+                        t0.elapsed().as_secs_f64() * 1000.0,
+                        resp.range_stats.rtt_rounds,
+                        resp.range_stats.range_requests,
+                        resp.range_stats.cache_hits,
+                        resp.range_stats.bytes_fetched as f64 / 1024.0,
+                    );
+                    if resp.results.is_empty() {
+                        println!("  (no results)");
+                    }
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}/{}]  ({:.5}, {:.5})  score={:.2} conf={:.2}",
+                            i + 1,
+                            r.label,
+                            r.layer,
+                            r.match_level,
+                            r.lat,
+                            r.lon,
+                            r.score,
+                            r.confidence,
+                        );
+                    }
+                }
             } else {
-                print_search_response(&resp);
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                let opts = QueryOptions {
+                    limit,
+                    focus_point: focus_lat.zip(focus_lon),
+                    boundary_rect: parse_bbox(bbox.as_deref())?,
+                    explain,
+                    profile: RankingProfile::from_str(&profile)?,
+                    ..QueryOptions::default()
+                };
+                let resp = engine.query(&text, &opts)?;
+                if compact {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_compact_search_json(&resp))?
+                    );
+                } else if pelias {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
+                    );
+                } else if json {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    print_search_response(&resp);
+                }
             }
         }
 
@@ -878,52 +937,99 @@ async fn main() -> Result<()> {
             json,
             pelias,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            let req = StructuredQuery {
-                address,
-                housenumber,
-                street,
-                unit,
-                locality,
-                region,
-                postalcode,
-                apn,
-                profile: RankingProfile::from_str(&profile)?,
-                limit,
-                explain,
-                ..StructuredQuery::default()
-            };
-            let resp = engine.structured(&req)?;
-            if compact {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_compact_structured_json(&resp))?
-                );
-            } else if pelias {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_pelias_structured_geojson(&resp))?
-                );
-            } else if json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
-            } else {
-                println!(
-                    "Structured: \"{}\" ({:.2} ms | field_conflicts={:?})",
-                    resp.canonical_query, resp.timings.total_ms, resp.field_conflicts
-                );
-                for (i, r) in resp.results.iter().enumerate() {
+            if eval::is_txg_path(&db) {
+                let t0 = Instant::now();
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                let sq = texspace_txg::TxgStructuredQuery {
+                    housenumber,
+                    street: street.or(address),
+                    unit,
+                    locality,
+                    region,
+                    postcode: postalcode,
+                    ..texspace_txg::TxgStructuredQuery::default()
+                };
+                let _ = apn;
+                let opts = texspace_txg::TxgQueryOptions {
+                    limit,
+                    ..texspace_txg::TxgQueryOptions::default()
+                };
+                let resp = engine.structured(&sq, &opts)?;
+                if json || compact || pelias {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
                     println!(
-                        "  {}. {} [{}/{} | level={}] ({:.5}, {:.5}) score={:.2} conf={:.2}",
-                        i + 1,
-                        r.label,
-                        r.source.as_str(),
-                        r.layer.as_str(),
-                        r.match_level,
-                        r.lat,
-                        r.lon,
-                        r.score,
-                        r.confidence
+                        "Structured: \"{}\" ({:.2} ms | TXG v4 mmap)",
+                        resp.composed_query,
+                        t0.elapsed().as_secs_f64() * 1000.0,
                     );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}/{}] ({:.5}, {:.5}) score={:.2} conf={:.2} conflicts={:?}",
+                            i + 1,
+                            r.hit.label,
+                            r.hit.layer,
+                            r.hit.match_level,
+                            r.hit.lat,
+                            r.hit.lon,
+                            r.hit.score,
+                            r.hit.confidence,
+                            r.field_conflicts
+                        );
+                    }
+                }
+            } else {
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                let req = StructuredQuery {
+                    address,
+                    housenumber,
+                    street,
+                    unit,
+                    locality,
+                    region,
+                    postalcode,
+                    apn,
+                    profile: RankingProfile::from_str(&profile)?,
+                    limit,
+                    explain,
+                    ..StructuredQuery::default()
+                };
+                let resp = engine.structured(&req)?;
+                if compact {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_compact_structured_json(&resp))?
+                    );
+                } else if pelias {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_pelias_structured_geojson(&resp))?
+                    );
+                } else if json {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    println!(
+                        "Structured: \"{}\" ({:.2} ms | field_conflicts={:?})",
+                        resp.canonical_query, resp.timings.total_ms, resp.field_conflicts
+                    );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}/{} | level={}] ({:.5}, {:.5}) score={:.2} conf={:.2}",
+                            i + 1,
+                            r.label,
+                            r.source.as_str(),
+                            r.layer.as_str(),
+                            r.match_level,
+                            r.lat,
+                            r.lon,
+                            r.score,
+                            r.confidence
+                        );
+                    }
                 }
             }
         }
@@ -943,66 +1049,119 @@ async fn main() -> Result<()> {
             json,
             pelias,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            let mut req = if let Some(raw_q) = query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                parse_relational_query(raw_q).with_context(|| {
-                    format!("could not parse relational query '{raw_q}' (e.g. 'hospitals within 2km of SFO' or '200m north of Market and Castro, SF')")
-                })?
-            } else {
-                NearbyQuery::default()
-            };
-            if let Some(w) = what {
-                req.what = Some(w);
-            }
-            if let Some(a) = anchor {
-                req.anchor_query = Some(a);
-            }
-            if let Some(pt) = lat.zip(lon) {
-                req.anchor_point = Some(pt);
-            }
-            if let Some(r) = radius_m {
-                req.radius_m = r;
-            }
-            if let Some(d) = direction {
-                req.direction = Some(CardinalDirection::from_str(&d)?);
-            }
-            req.limit = limit;
-
-            let resp = engine.nearby(&req)?;
-            if compact {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_compact_nearby_json(&resp))?
-                );
-            } else if pelias {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_pelias_nearby_geojson(&resp))?
-                );
-            } else if json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
-            } else {
-                if let Some(anc) = &resp.anchor {
-                    println!(
-                        "Nearby what={:?} anchor=\"{}\" ({:.5}, {:.5}) r={:.0}m dir={:?} [{:.2} ms]",
-                        resp.what, anc.label, anc.lat, anc.lon, resp.radius_m, resp.direction, resp.total_ms
-                    );
+            if eval::is_txg_path(&db) {
+                let t0 = Instant::now();
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                let q_text = match (&query, &what, &anchor) {
+                    (Some(q), _, _) if !q.trim().is_empty() => Some(q.clone()),
+                    (_, Some(w), Some(a)) => Some(format!("{w} near {a}")),
+                    (_, _, Some(a)) => Some(a.clone()),
+                    _ => None,
+                };
+                let req = texspace_txg::TxgNearbyRequest {
+                    query: q_text,
+                    category: what,
+                    lat,
+                    lon,
+                    radius_m: radius_m.unwrap_or(2000.0),
+                    limit,
+                    include_planet: true,
+                    include_overlays: true,
+                    focus_lat: None,
+                    focus_lon: None,
+                    direction,
+                };
+                let resp = engine.nearby(&req)?;
+                if json || compact || pelias {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
                 } else {
-                    println!("Nearby: anchor not found ({:.2} ms)", resp.total_ms);
-                }
-                for (i, r) in resp.results.iter().enumerate() {
                     println!(
-                        "  {}. {} [{}/{} | {}]  ({:.5}, {:.5})  dist={:.0}m ({})",
-                        i + 1,
-                        r.label,
-                        r.source.as_str(),
-                        r.layer.as_str(),
-                        r.match_level,
-                        r.lat,
-                        r.lon,
-                        r.distance_m,
-                        r.compass
+                        "Nearby filter={:?} anchor={:?} r={:.0}m dir={:?} ({:.2} ms | TXG v4 mmap)",
+                        resp.filter,
+                        resp.anchor_label,
+                        resp.radius_m,
+                        resp.direction,
+                        t0.elapsed().as_secs_f64() * 1000.0
                     );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}]  ({:.5}, {:.5})  dist={:.0}m ({:.0}°)",
+                            i + 1,
+                            r.label,
+                            r.layer,
+                            r.lat,
+                            r.lon,
+                            r.distance_m,
+                            r.bearing_deg
+                        );
+                    }
+                }
+            } else {
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                let mut req = if let Some(raw_q) = query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    parse_relational_query(raw_q).with_context(|| {
+                        format!("could not parse relational query '{raw_q}' (e.g. 'hospitals within 2km of SFO' or '200m north of Market and Castro, SF')")
+                    })?
+                } else {
+                    NearbyQuery::default()
+                };
+                if let Some(w) = what {
+                    req.what = Some(w);
+                }
+                if let Some(a) = anchor {
+                    req.anchor_query = Some(a);
+                }
+                if let Some(pt) = lat.zip(lon) {
+                    req.anchor_point = Some(pt);
+                }
+                if let Some(r) = radius_m {
+                    req.radius_m = r;
+                }
+                if let Some(d) = direction {
+                    req.direction = Some(CardinalDirection::from_str(&d)?);
+                }
+                req.limit = limit;
+
+                let resp = engine.nearby(&req)?;
+                if compact {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_compact_nearby_json(&resp))?
+                    );
+                } else if pelias {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_pelias_nearby_geojson(&resp))?
+                    );
+                } else if json {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    if let Some(anc) = &resp.anchor {
+                        println!(
+                            "Nearby what={:?} anchor=\"{}\" ({:.5}, {:.5}) r={:.0}m dir={:?} [{:.2} ms]",
+                            resp.what, anc.label, anc.lat, anc.lon, resp.radius_m, resp.direction, resp.total_ms
+                        );
+                    } else {
+                        println!("Nearby: anchor not found ({:.2} ms)", resp.total_ms);
+                    }
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}/{} | {}]  ({:.5}, {:.5})  dist={:.0}m ({})",
+                            i + 1,
+                            r.label,
+                            r.source.as_str(),
+                            r.layer.as_str(),
+                            r.match_level,
+                            r.lat,
+                            r.lon,
+                            r.distance_m,
+                            r.compass
+                        );
+                    }
                 }
             }
         }
@@ -1018,48 +1177,81 @@ async fn main() -> Result<()> {
             json,
             pelias,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            let opts = ReverseOptions {
-                limit,
-                max_radius_m: radius_m,
-            };
-            let resp = engine.reverse(lat, lon, &opts)?;
-            if compact {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_compact_reverse_json(&resp))?
-                );
-            } else if pelias {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_pelias_reverse_geojson(&resp))?
-                );
-            } else if json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
-            } else {
-                println!(
-                    "Reverse ({:.5}, {:.5}) [{:.2} ms | shards={:?}]",
-                    resp.lat, resp.lon, resp.total_ms, resp.routed_shards
-                );
-                for (i, r) in resp.results.iter().enumerate() {
-                    let apn = r
-                        .apn
-                        .as_deref()
-                        .map(|a| format!(" apn={a}"))
-                        .unwrap_or_default();
+            if eval::is_txg_path(&db) {
+                let t0 = Instant::now();
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                let resp = engine.reverse(lat, lon, limit)?;
+                if json || compact || pelias {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
                     println!(
-                        "  {}. {} [{}/{}: {}]  ({:.5}, {:.5})  dist={:.1}m conf={:.2}{}",
-                        i + 1,
-                        r.label,
-                        r.source.as_str(),
-                        r.layer.as_str(),
-                        r.match_type,
-                        r.lat,
-                        r.lon,
-                        r.distance_m,
-                        r.confidence,
-                        apn
+                        "Reverse ({:.5}, {:.5}) [{:.2} ms | TXG v4 mmap]",
+                        resp.lat,
+                        resp.lon,
+                        t0.elapsed().as_secs_f64() * 1000.0
                     );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}: {}]  ({:.5}, {:.5})  dist={:.1}m conf={:.2}",
+                            i + 1,
+                            r.label,
+                            r.layer,
+                            r.match_level,
+                            r.lat,
+                            r.lon,
+                            r.distance_m,
+                            r.confidence,
+                        );
+                    }
+                }
+            } else {
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                let opts = ReverseOptions {
+                    limit,
+                    max_radius_m: radius_m,
+                };
+                let resp = engine.reverse(lat, lon, &opts)?;
+                if compact {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_compact_reverse_json(&resp))?
+                    );
+                } else if pelias {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_pelias_reverse_geojson(&resp))?
+                    );
+                } else if json {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    println!(
+                        "Reverse ({:.5}, {:.5}) [{:.2} ms | shards={:?}]",
+                        resp.lat, resp.lon, resp.total_ms, resp.routed_shards
+                    );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        let apn = r
+                            .apn
+                            .as_deref()
+                            .map(|a| format!(" apn={a}"))
+                            .unwrap_or_default();
+                        println!(
+                            "  {}. {} [{}/{}: {}]  ({:.5}, {:.5})  dist={:.1}m conf={:.2}{}",
+                            i + 1,
+                            r.label,
+                            r.source.as_str(),
+                            r.layer.as_str(),
+                            r.match_type,
+                            r.lat,
+                            r.lon,
+                            r.distance_m,
+                            r.confidence,
+                            apn
+                        );
+                    }
                 }
             }
         }
@@ -1076,28 +1268,65 @@ async fn main() -> Result<()> {
             focus_lon,
             bbox,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            let opts = QueryOptions {
-                limit,
-                focus_point: focus_lat.zip(focus_lon),
-                boundary_rect: parse_bbox(bbox.as_deref())?,
-                ..QueryOptions::default()
-            };
-            let resp = engine.autocomplete(&text, &opts)?;
-            if compact {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_compact_search_json(&resp))?
-                );
-            } else if pelias {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
-                );
-            } else if json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
+            if eval::is_txg_path(&db) {
+                let t0 = Instant::now();
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                let opts = texspace_txg::TxgQueryOptions {
+                    limit,
+                    focus_lat,
+                    focus_lon,
+                };
+                let resp = engine.autocomplete(&text, &opts)?;
+                if json || compact || pelias {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    println!(
+                        "Autocomplete: \"{}\" ({:.2} ms | TXG v4 mmap)",
+                        text,
+                        t0.elapsed().as_secs_f64() * 1000.0
+                    );
+                    for (i, r) in resp.results.iter().enumerate() {
+                        println!(
+                            "  {}. {} [{}/{}]  ({:.5}, {:.5})  score={:.2} conf={:.2}",
+                            i + 1,
+                            r.label,
+                            r.layer,
+                            r.match_level,
+                            r.lat,
+                            r.lon,
+                            r.score,
+                            r.confidence,
+                        );
+                    }
+                }
             } else {
-                print_search_response(&resp);
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                let opts = QueryOptions {
+                    limit,
+                    focus_point: focus_lat.zip(focus_lon),
+                    boundary_rect: parse_bbox(bbox.as_deref())?,
+                    ..QueryOptions::default()
+                };
+                let resp = engine.autocomplete(&text, &opts)?;
+                if compact {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_compact_search_json(&resp))?
+                    );
+                } else if pelias {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_pelias_geojson(&resp))?
+                    );
+                } else if json {
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                } else {
+                    print_search_response(&resp);
+                }
             }
         }
 
@@ -1107,32 +1336,86 @@ async fn main() -> Result<()> {
             limit,
             explain,
         } => {
-            let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
-            println!(
-                "texspace REPL (db={}). Enter a query or Ctrl-D to quit.",
-                db.display()
-            );
-            let stdin = io::stdin();
-            let mut stdout = io::stdout();
-            loop {
-                print!("\ntexspace> ");
-                stdout.flush()?;
-                let mut line = String::new();
-                if stdin.lock().read_line(&mut line)? == 0 {
-                    break;
+            if eval::is_txg_path(&db) {
+                let ov_strs: Vec<String> = overlays
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                let engine = texspace_txg::TxgLocalEngine::open(&db)?.with_overlays(ov_strs);
+                println!(
+                    "texspace REPL (TXG v4 mmap: {}). Enter a query or Ctrl-D to quit.",
+                    db.display()
+                );
+                let stdin = io::stdin();
+                let mut stdout = io::stdout();
+                let mut cache = engine.make_cache();
+                loop {
+                    print!("\ntexspace> ");
+                    stdout.flush()?;
+                    let mut line = String::new();
+                    if stdin.lock().read_line(&mut line)? == 0 {
+                        break;
+                    }
+                    let q = line.trim();
+                    if q.is_empty() {
+                        continue;
+                    }
+                    let t0 = Instant::now();
+                    let opts = texspace_txg::TxgQueryOptions {
+                        limit,
+                        ..texspace_txg::TxgQueryOptions::default()
+                    };
+                    match engine.search_with_cache(&mut cache, q, &opts) {
+                        Ok(resp) => {
+                            println!(
+                                "Query: \"{}\" ({:.2} ms)",
+                                q,
+                                t0.elapsed().as_secs_f64() * 1000.0
+                            );
+                            for (i, r) in resp.results.iter().enumerate() {
+                                println!(
+                                    "  {}. {} [{}/{}]  ({:.5}, {:.5})  conf={:.2}",
+                                    i + 1,
+                                    r.label,
+                                    r.layer,
+                                    r.match_level,
+                                    r.lat,
+                                    r.lon,
+                                    r.confidence
+                                );
+                            }
+                        }
+                        Err(e) => eprintln!("Error: {e:#}"),
+                    }
                 }
-                let q = line.trim();
-                if q.is_empty() {
-                    continue;
-                }
-                let opts = QueryOptions {
-                    limit,
-                    explain,
-                    ..QueryOptions::default()
-                };
-                match engine.query(q, &opts) {
-                    Ok(resp) => print_search_response(&resp),
-                    Err(e) => eprintln!("Error: {e:#}"),
+            } else {
+                let engine = TexspaceEngine::open_with_overlays(&db, &overlays)?;
+                println!(
+                    "texspace REPL (db={}). Enter a query or Ctrl-D to quit.",
+                    db.display()
+                );
+                let stdin = io::stdin();
+                let mut stdout = io::stdout();
+                loop {
+                    print!("\ntexspace> ");
+                    stdout.flush()?;
+                    let mut line = String::new();
+                    if stdin.lock().read_line(&mut line)? == 0 {
+                        break;
+                    }
+                    let q = line.trim();
+                    if q.is_empty() {
+                        continue;
+                    }
+                    let opts = QueryOptions {
+                        limit,
+                        explain,
+                        ..QueryOptions::default()
+                    };
+                    match engine.query(q, &opts) {
+                        Ok(resp) => print_search_response(&resp),
+                        Err(e) => eprintln!("Error: {e:#}"),
+                    }
                 }
             }
         }
@@ -1198,6 +1481,7 @@ async fn main() -> Result<()> {
                 bail!("provide at least one IP address as an argument or via stdin");
             }
             let engine_opt = match (&db, &geoip) {
+                (Some(db_path), _) if eval::is_txg_path(db_path) => None,
                 (Some(db_path), Some(gp)) => {
                     let mut e = TexspaceEngine::open(db_path)?;
                     e.attach_geoip(gp)?;
@@ -1207,9 +1491,19 @@ async fn main() -> Result<()> {
                 (None, _) => None,
             };
             let standalone_reader = if engine_opt.is_none() {
-                let gp = geoip.ok_or_else(|| {
-                    anyhow::anyhow!("pass --geoip <path/to/geoip.db> or --db <index_dir>")
-                })?;
+                let gp = geoip
+                    .or_else(|| {
+                        db.as_ref().map(|d| {
+                            if d.is_dir() {
+                                d.join("geoip.db")
+                            } else {
+                                d.parent().unwrap_or(d).join("geoip.db")
+                            }
+                        })
+                    })
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("pass --geoip <path/to/geoip.db> or --db <index_dir>")
+                    })?;
                 Some(GeoIpReader::open(&gp)?)
             } else {
                 None
@@ -1289,37 +1583,70 @@ async fn main() -> Result<()> {
             timestamp,
             json: as_json,
         } => {
-            let res = match (&db, &tz) {
-                (Some(db_path), Some(tp)) => {
-                    let mut e = TexspaceEngine::open(db_path)?;
-                    e.attach_timezone(tp)?;
-                    e.timezone(lat, lon, timestamp)?
+            let txg_tz = tz
+                .as_ref()
+                .filter(|p| eval::is_txg_path(p))
+                .cloned()
+                .or_else(|| {
+                    db.as_ref()
+                        .filter(|d| eval::is_txg_path(d) || d.join("tz.txg").is_file())
+                        .map(|d| if d.is_dir() { d.join("tz.txg") } else { d.clone() })
+                        .filter(|p| p.is_file())
+                });
+            if let Some(tz_txg_path) = txg_tz {
+                let t0 = Instant::now();
+                let engine = texspace_txg::TxgLocalEngine::open(
+                    db.as_deref().unwrap_or(&tz_txg_path),
+                )?
+                .with_tz_path(Some(tz_txg_path.to_string_lossy().into_owned()));
+                let res = engine.timezone(lat, lon, timestamp)?;
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else {
+                    let dst_lbl = if res.is_dst { "DST" } else { "STD" };
+                    println!(
+                        "{} ({}, UTC{}, {})  local={}  [{:.3} ms]",
+                        res.tzid,
+                        res.abbreviation,
+                        res.utc_offset,
+                        dst_lbl,
+                        res.local_time,
+                        t0.elapsed().as_secs_f64() * 1000.0
+                    );
                 }
-                (Some(db_path), None) => {
-                    let e = TexspaceEngine::open(db_path)?;
-                    e.timezone(lat, lon, timestamp)?
-                }
-                (None, Some(tp)) => {
-                    let r = TimezoneReader::open(tp)?;
-                    r.lookup(lat, lon, timestamp)?
-                }
-                (None, None) => {
-                    bail!("pass --tz <path/to/tz.db> or --db <index_dir>")
-                }
-            };
-            if as_json {
-                println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
-                let dst_lbl = if res.is_dst { "DST" } else { "STD" };
-                println!(
-                    "{} ({}, UTC{}, {})  local={}  [{:.3} ms]",
-                    res.tzid,
-                    res.abbreviation,
-                    res.utc_offset,
-                    dst_lbl,
-                    res.local_time,
-                    res.total_ms
-                );
+                let res = match (&db, &tz) {
+                    (Some(db_path), Some(tp)) => {
+                        let mut e = TexspaceEngine::open(db_path)?;
+                        e.attach_timezone(tp)?;
+                        e.timezone(lat, lon, timestamp)?
+                    }
+                    (Some(db_path), None) => {
+                        let e = TexspaceEngine::open(db_path)?;
+                        e.timezone(lat, lon, timestamp)?
+                    }
+                    (None, Some(tp)) => {
+                        let r = TimezoneReader::open(tp)?;
+                        r.lookup(lat, lon, timestamp)?
+                    }
+                    (None, None) => {
+                        bail!("pass --tz <path/to/tz.db|tz.txg> or --db <index_dir>")
+                    }
+                };
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else {
+                    let dst_lbl = if res.is_dst { "DST" } else { "STD" };
+                    println!(
+                        "{} ({}, UTC{}, {})  local={}  [{:.3} ms]",
+                        res.tzid,
+                        res.abbreviation,
+                        res.utc_offset,
+                        dst_lbl,
+                        res.local_time,
+                        res.total_ms
+                    );
+                }
             }
         }
 

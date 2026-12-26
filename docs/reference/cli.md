@@ -112,10 +112,10 @@ texspace pack-mobile world-base --from data/global -o world_base.db
 
 | Command | Purpose |
 |---|---|
-| `texspace pull --list` | List all available server shard presets (`us_ca`, `us`, `eu`, `apac`, `americas`, `planet`) and download sizes. |
-| `texspace pull <TARGET> -o <DIR> [--with-buildings] [--with-parcels] [--with-geoip] [--with-tz] [--with-all]` | Download pre-built SQLite shards & optional sidecars from Cloudflare R2 CDN. |
+| `texspace pull --list` | List all available TXG v4 shard presets (`us_ca`, `us_ny`, `ca`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`) and download sizes. |
+| `texspace pull <TARGET> -o <DIR> [--with-geoip] [--dry-run] [--sqlite]` | Download pre-built TXG v4 shards + `tz.txg` + boundary layers from Cloudflare R2 CDN (pass `--sqlite` for legacy `.db` shards). |
 | `texspace pull --mobile <PACKS\|--near lat,lon> -o <DIR>` | Download compact mobile offline packs (`world_base`, `sf_city`, `london`, etc.). |
-| `texspace update --db <DIR> [--check] [--prune-delta]` | Incremental SHA-256 diff upgrade + atomic shard swap. |
+| `texspace update --db <DIR> [--check]` | Incremental SHA-256 diff upgrade + atomic shard swap (supports both TXG v4 and legacy SQLite directories). |
 | `texspace sync-osm --db <DIR> --source minute\|hour\|day [--watch]` | Live OpenStreetMap `.osc.gz` replication into `<db>/osm_delta.db`. |
 | `texspace apply-osc --db <DIR> diff1.osc.gz ...` | Apply local `.osc` / `.osc.gz` changefiles offline. |
 | `texspace audit --db <DIR> [--check]` | Verify shard integrity, entity counts, and data-hygiene assertions. |

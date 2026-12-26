@@ -10,7 +10,7 @@ import initWasm, {
   TxgClient,
   encodeSpatialJson,
   parseDirectLocationJson,
-} from "./wasm/texspace_wasm.js?v=36";
+} from "./wasm/texspace_wasm.js?v=37";
 
 let wasmInitPromise = null;
 

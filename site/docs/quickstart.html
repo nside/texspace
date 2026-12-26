@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/quickstart" data-search-index="/assets/docs-search-index.json?v=5">
+<body data-docs-url="/docs/quickstart" data-search-index="/assets/docs-search-index.json?v=6">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.3</span>
+          <span class="brand-ver mono">v0.9.4</span>
         </a>
       </div>
 
@@ -152,8 +152,8 @@ texspace txg --txg https://shards.texspace.dev/txg/v4 --mode enrich \
 texspace txg --txg https://shards.texspace.dev/txg/v4 --mode nearby \
   &quot;stations within 2km of 10 Downing Street, London&quot; --limit 5</code></pre></div>
 <h2 id="4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server<a class="heading-anchor" href="#4-self-hosted-sub-2ms-local-api-server" aria-label="Link to 4. Self-Hosted Sub-2ms Local API Server">#</a></h2>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull one region (or `planet --with-all`) and start the REST API
-texspace pull us_ca --with-buildings --with-parcels --with-geoip --with-tz --out data/us_ca
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull one TXG v4 region (~350 MB, includes tz.txg) or `planet` (~17.9 GB) and start the zero-SQLite mmap API
+texspace pull us_ca --with-geoip --out data/us_ca
 texspace serve --db data/us_ca --port 4000
 
 curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&amp;format=compact&quot;</code></pre></div>
@@ -212,6 +212,6 @@ curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&a
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=11"></script>
+  <script type="module" src="/assets/docs.js?v=12"></script>
 </body>
 </html>

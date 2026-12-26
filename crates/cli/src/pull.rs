@@ -39,11 +39,52 @@ struct PullManifest {
 }
 
 pub(crate) const DEFAULT_MANIFEST_URL: &str = "https://shards.texspace.dev/latest.json";
+pub(crate) const DEFAULT_TXG_MANIFEST_URL: &str = "https://shards.texspace.dev/txg/v4/manifest.json";
 const LOCAL_STATE_FILENAME: &str = ".texspace-manifest.json";
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct TxgArtifact {
+    path: String,
+    bytes: u64,
+    #[serde(default)]
+    sha256: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct TxgShardEntry {
+    id: String,
+    path: String,
+    bytes: u64,
+    #[serde(default)]
+    sha256: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct TxgManifest {
+    #[serde(default)]
+    format: String,
+    #[serde(default)]
+    release: Option<String>,
+    #[serde(default)]
+    prefix: String,
+    #[serde(default)]
+    base_url: String,
+    router: TxgArtifact,
+    shards: Vec<TxgShardEntry>,
+    #[serde(default)]
+    sidecars: Vec<TxgArtifact>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    total_bytes: u64,
+    #[serde(default)]
+    presets: std::collections::BTreeMap<String, Vec<String>>,
+}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct LocalPullState {
     schema_version: u32,
+    #[serde(default)]
+    format: String,
     release: String,
     manifest_url: String,
     #[serde(default)]
@@ -57,8 +98,8 @@ struct LocalPullState {
     with_geoip: bool,
     #[serde(default)]
     with_tz: bool,
-    /// Relative artifact key (e.g. `"router.db"`, `"geoip.db"`, `"shards/us_ca/core.db"`)
-    /// -> verified remote compressed `.zst` SHA-256 hex digest.
+    /// Relative artifact key (e.g. `"router.txg"`, `"shards/us_ca.txg"`, `"router.db"`, `"geoip.db"`)
+    /// -> verified remote SHA-256 hex digest.
     #[serde(default)]
     files: std::collections::BTreeMap<String, String>,
 }
@@ -111,6 +152,7 @@ fn infer_local_pull_state(dir: &std::path::Path, manifest_url: &str) -> Result<L
     }
     Ok(LocalPullState {
         schema_version: 1,
+        format: "sqlite".to_string(),
         release: String::new(),
         manifest_url: manifest_url.to_string(),
         preset: None,
@@ -123,15 +165,15 @@ fn infer_local_pull_state(dir: &std::path::Path, manifest_url: &str) -> Result<L
     })
 }
 
-fn fetch_pull_manifest(manifest_url: &str) -> Result<(PullManifest, String)> {
-    let raw = if let Some(local) = manifest_url.strip_prefix("file://") {
-        std::fs::read(local).with_context(|| format!("reading local manifest {local}"))?
+fn read_manifest_bytes(manifest_url: &str) -> Result<Vec<u8>> {
+    if let Some(local) = manifest_url.strip_prefix("file://") {
+        std::fs::read(local).with_context(|| format!("reading local manifest {local}"))
     } else if !manifest_url.starts_with("http://") && !manifest_url.starts_with("https://") {
         std::fs::read(manifest_url)
-            .with_context(|| format!("reading local manifest {manifest_url}"))?
+            .with_context(|| format!("reading local manifest {manifest_url}"))
     } else {
         let manifest_out = std::process::Command::new("curl")
-            .args(["-fsSL", manifest_url])
+            .args(["-fsSL", "--compressed", manifest_url])
             .output()
             .context("failed to run `curl` (install curl to use `texspace pull` / `update`)")?;
         anyhow::ensure!(
@@ -140,8 +182,12 @@ fn fetch_pull_manifest(manifest_url: &str) -> Result<(PullManifest, String)> {
             manifest_url,
             String::from_utf8_lossy(&manifest_out.stderr).trim()
         );
-        manifest_out.stdout
-    };
+        Ok(manifest_out.stdout)
+    }
+}
+
+fn fetch_pull_manifest(manifest_url: &str) -> Result<(PullManifest, String)> {
+    let raw = read_manifest_bytes(manifest_url)?;
     let manifest: PullManifest =
         serde_json::from_slice(&raw).context("parsing remote manifest.json")?;
     let base_url = manifest
@@ -155,6 +201,717 @@ fn fetch_pull_manifest(manifest_url: &str) -> Result<(PullManifest, String)> {
                 .unwrap_or_else(|| manifest_url.to_string())
         });
     Ok((manifest, base_url))
+}
+
+fn fetch_txg_manifest(manifest_url: &str) -> Result<(TxgManifest, String)> {
+    let raw = read_manifest_bytes(manifest_url)?;
+    let manifest: TxgManifest =
+        serde_json::from_slice(&raw).context("parsing TXG v4 manifest.json")?;
+    let base_url = if !manifest.base_url.trim().is_empty() {
+        manifest.base_url.trim_end_matches('/').to_string()
+    } else {
+        manifest_url
+            .rsplit_once('/')
+            .map(|(prefix, _)| prefix.trim_end_matches('/').to_string())
+            .unwrap_or_else(|| manifest_url.to_string())
+    };
+    Ok((manifest, base_url))
+}
+
+fn txg_effective_release(manifest: &TxgManifest) -> String {
+    if let Some(ref rel) = manifest.release {
+        if !rel.trim().is_empty() {
+            return rel.trim().to_string();
+        }
+    }
+    let fmt = if manifest.format.is_empty() {
+        "txg-v4"
+    } else {
+        manifest.format.as_str()
+    };
+    if manifest.router.sha256.len() >= 12 {
+        format!("{fmt}@{}", &manifest.router.sha256[..12])
+    } else if !manifest.prefix.is_empty() {
+        manifest.prefix.clone()
+    } else {
+        fmt.to_string()
+    }
+}
+
+fn txg_presets_for_manifest(
+    manifest: &TxgManifest,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    if !manifest.presets.is_empty() {
+        return manifest.presets.clone();
+    }
+    let all_ids: Vec<String> = {
+        let mut v: Vec<String> = manifest.shards.iter().map(|s| s.id.clone()).collect();
+        v.sort();
+        v
+    };
+    let present: std::collections::HashSet<&str> = all_ids.iter().map(String::as_str).collect();
+    let keep = |ids: &[&str]| -> Vec<String> {
+        ids.iter()
+            .copied()
+            .filter(|id| present.contains(*id))
+            .map(str::to_string)
+            .collect()
+    };
+    let by_prefix = |prefixes: &[&str]| -> Vec<String> {
+        all_ids
+            .iter()
+            .filter(|id| prefixes.iter().any(|p| id.starts_with(p)))
+            .cloned()
+            .collect()
+    };
+
+    let mut presets = std::collections::BTreeMap::new();
+    for single in ["us_ca", "us_hi", "us_ny"] {
+        if present.contains(single) {
+            presets.insert(single.to_string(), vec![single.to_string()]);
+        }
+    }
+    let ca = by_prefix(&["ca_"]);
+    if !ca.is_empty() {
+        presets.insert("ca".to_string(), ca);
+    }
+    let gb = by_prefix(&["gb_"]);
+    if !gb.is_empty() {
+        presets.insert("gb".to_string(), gb);
+    }
+    let us = by_prefix(&["us_"]);
+    if !us.is_empty() {
+        presets.insert("us".to_string(), us);
+    }
+    let eu = keep(&[
+        "at_at", "be_lu", "ch_li", "cz_sk_hu", "de_be", "de_bw", "de_by", "de_central",
+        "de_north", "de_nw", "dk_fi_is", "es_pt", "eu_balkans", "eu_baltics", "eu_east",
+        "fr_center", "fr_east", "fr_idf", "fr_north", "fr_south", "fr_west", "gb_eng_n",
+        "gb_eng_w", "gb_lon", "gb_nir", "gb_sct", "ie_ie", "it_it", "nl_nl", "pl_pl",
+        "ru_east", "ru_west", "se_no",
+    ]);
+    if !eu.is_empty() {
+        presets.insert("eu".to_string(), eu);
+    }
+    let apac = keep(&[
+        "asia_central", "asia_pk_ir", "au_nsw", "au_qld", "au_vic", "au_west", "cn_east",
+        "cn_north", "cn_south", "cn_west", "in_east", "in_north", "in_south", "jp_chubu",
+        "jp_kansai", "jp_kanto", "jp_north", "jp_west", "kr_kr", "nz_nz", "sea_id_ph",
+        "sea_th_vn", "sg_my", "tw_hk_mo",
+    ]);
+    if !apac.is_empty() {
+        presets.insert("apac".to_string(), apac);
+    }
+    let mut americas = keep(&[
+        "ar_uy_cl", "br_other", "br_se", "co_pe_ec", "latam_central", "mx_mx",
+    ]);
+    americas.extend(by_prefix(&["ca_", "us_"]));
+    americas.sort();
+    americas.dedup();
+    if !americas.is_empty() {
+        presets.insert("americas".to_string(), americas);
+    }
+    if !all_ids.is_empty() {
+        presets.insert("planet".to_string(), all_ids);
+    }
+    presets
+}
+
+fn download_txg_artifact(
+    base_url: &str,
+    dest: &std::path::Path,
+    art: &TxgArtifact,
+) -> Result<()> {
+    if let Some(p) = dest.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    let tmp = dest.with_extension("txg.part");
+    let url = format!("{base_url}/{}", art.path);
+
+    if let Some(local_src) = url.strip_prefix("file://") {
+        std::fs::copy(local_src, &tmp)
+            .with_context(|| format!("copying local TXG artifact {local_src}"))?;
+    } else if !url.starts_with("http://") && !url.starts_with("https://") {
+        std::fs::copy(&url, &tmp)
+            .with_context(|| format!("copying local TXG artifact {url}"))?;
+    } else {
+        let fetch_url = if !art.sha256.is_empty() && !url.contains('?') {
+            let tag: String = art.sha256.chars().take(12).collect();
+            format!("{url}?v={tag}")
+        } else {
+            url.clone()
+        };
+        let st = std::process::Command::new("curl")
+            .args(["-fsSL", "--retry", "3", "-o"])
+            .arg(&tmp)
+            .arg(&fetch_url)
+            .status()
+            .with_context(|| format!("downloading {fetch_url}"))?;
+        anyhow::ensure!(st.success(), "curl failed for {fetch_url}");
+    }
+
+    if let Err(e) = verify_sha256(&tmp, &art.sha256) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    std::fs::rename(&tmp, dest)?;
+    Ok(())
+}
+
+fn pull_geoip_sidecar(out_dir: &std::path::Path, force: bool) -> Result<Option<(String, String)>> {
+    let (sql_manifest, sql_base) = fetch_pull_manifest(DEFAULT_MANIFEST_URL)
+        .context("fetching geoip.db metadata from official mirror")?;
+    let Some(geoip_art) = sql_manifest.geoip.as_ref() else {
+        eprintln!("warning: remote manifest does not include geoip.db");
+        return Ok(None);
+    };
+    let dest = out_dir.join("geoip.db");
+    if !force && dest.metadata().map(|m| m.len()).ok() == Some(geoip_art.raw_bytes) {
+        println!(
+            "  [cached] {:<28} ({:.1} MB)",
+            "geoip.db",
+            geoip_art.raw_bytes as f64 / 1e6
+        );
+        return Ok(Some(("geoip.db".to_string(), geoip_art.sha256.clone())));
+    }
+    ensure_zstd_available()?;
+    download_and_install_artifact(&sql_base, "geoip.db", &dest, geoip_art)?;
+    println!(
+        "  [ok] {:<28} ({:.1} MB -> {:.1} MB)",
+        "geoip.db",
+        geoip_art.compressed_bytes as f64 / 1e6,
+        geoip_art.raw_bytes as f64 / 1e6
+    );
+    Ok(Some(("geoip.db".to_string(), geoip_art.sha256.clone())))
+}
+
+fn infer_local_txg_state(dir: &std::path::Path, manifest_url: &str) -> Result<LocalPullState> {
+    let mut shards = Vec::new();
+    let shards_dir = dir.join("shards");
+    if shards_dir.is_dir() {
+        let mut entries: Vec<_> = std::fs::read_dir(&shards_dir)?
+            .filter_map(|e| e.ok())
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("txg"))
+            {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    shards.push(stem.to_string());
+                }
+            }
+        }
+    }
+    Ok(LocalPullState {
+        schema_version: 1,
+        format: "txg-v4".to_string(),
+        release: String::new(),
+        manifest_url: manifest_url.to_string(),
+        preset: None,
+        shards,
+        with_buildings: false,
+        with_parcels: false,
+        with_geoip: dir.join("geoip.db").exists(),
+        with_tz: dir.join("tz.txg").exists(),
+        files: std::collections::BTreeMap::new(),
+    })
+}
+
+fn is_local_txg_install(dir: &std::path::Path, state: Option<&LocalPullState>) -> bool {
+    if let Some(st) = state {
+        if st.format == "txg-v4" || st.manifest_url.contains("/txg/") {
+            return true;
+        }
+    }
+    if dir.join("router.txg").is_file() {
+        return true;
+    }
+    if !dir.join("router.db").is_file() {
+        let shards_dir = dir.join("shards");
+        if let Ok(entries) = std::fs::read_dir(&shards_dir) {
+            for e in entries.flatten() {
+                if e.path()
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("txg"))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+struct PlannedTxgArtifact {
+    rel_key: String,
+    dest: PathBuf,
+    art: TxgArtifact,
+    reason: &'static str,
+}
+
+fn plan_txg_updates(
+    dir: &std::path::Path,
+    state: &LocalPullState,
+    selected_shards: &[String],
+    include_router: bool,
+    manifest: &TxgManifest,
+    force: bool,
+) -> (Vec<PlannedTxgArtifact>, Vec<(String, String)>) {
+    let shard_map: std::collections::HashMap<&str, &TxgShardEntry> = manifest
+        .shards
+        .iter()
+        .map(|s| (s.id.as_str(), s))
+        .collect();
+    let mut desired: Vec<TxgArtifact> = Vec::new();
+    if include_router {
+        desired.push(manifest.router.clone());
+    }
+    for sc in &manifest.sidecars {
+        desired.push(sc.clone());
+    }
+    for sid in selected_shards {
+        if let Some(se) = shard_map.get(sid.as_str()) {
+            desired.push(TxgArtifact {
+                path: se.path.clone(),
+                bytes: se.bytes,
+                sha256: se.sha256.clone(),
+            });
+        }
+    }
+
+    let mut to_download = Vec::new();
+    let mut up_to_date = Vec::new();
+    for art in desired {
+        let rel_key = art.path.clone();
+        let dest = dir.join(&rel_key);
+        let local_size = dest.metadata().map(|m| m.len()).ok();
+        let recorded_sha = state.files.get(&rel_key).map(String::as_str);
+        if !force {
+            match (local_size, recorded_sha) {
+                (Some(sz), Some(sha)) if sz == art.bytes && sha == art.sha256 => {
+                    up_to_date.push((rel_key, art.sha256.clone()));
+                    continue;
+                }
+                (Some(sz), None) if state.release.is_empty() && sz == art.bytes => {
+                    up_to_date.push((rel_key, art.sha256.clone()));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let reason = if force {
+            "forced"
+        } else if local_size.is_none() {
+            "new"
+        } else if recorded_sha.is_some_and(|sha| sha != art.sha256) {
+            "changed"
+        } else {
+            "size-mismatch"
+        };
+        to_download.push(PlannedTxgArtifact {
+            rel_key,
+            dest,
+            art,
+            reason,
+        });
+    }
+    (to_download, up_to_date)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cmd_pull_txg(
+    target: &str,
+    out_dir: &std::path::Path,
+    with_buildings: bool,
+    with_parcels: bool,
+    with_geoip: bool,
+    dry_run: bool,
+    list_only: bool,
+    manifest_url: &str,
+    jobs: usize,
+    force: bool,
+) -> Result<()> {
+    let t0 = Instant::now();
+    let (manifest, base_url) = fetch_txg_manifest(manifest_url)?;
+    let presets = txg_presets_for_manifest(&manifest);
+    let shard_map: std::collections::HashMap<&str, &TxgShardEntry> = manifest
+        .shards
+        .iter()
+        .map(|s| (s.id.as_str(), s))
+        .collect();
+    let release_label = txg_effective_release(&manifest);
+    let sidecars_bytes: u64 = manifest.sidecars.iter().map(|s| s.bytes).sum();
+
+    if list_only {
+        println!(
+            "texspace TXG v4 ({} | {} shards, zero-SQLite mmap & HTTP-Range ready)\nMirror: {}\n",
+            release_label,
+            manifest.shards.len(),
+            base_url
+        );
+        println!(
+            "{:<12} {:>6} {:>14} {:>26}",
+            "Preset", "Shards", "Download Size", "Notes"
+        );
+        println!("{}", "-".repeat(64));
+        for (name, sids) in &presets {
+            let shard_bytes: u64 = sids
+                .iter()
+                .filter_map(|s| shard_map.get(s.as_str()))
+                .map(|e| e.bytes)
+                .sum();
+            let needs_router = sids.len() > 1;
+            let total = shard_bytes
+                + sidecars_bytes
+                + if needs_router { manifest.router.bytes } else { 0 };
+            let note = if needs_router {
+                "shards + router.txg + tz"
+            } else {
+                "single shard + tz (no router)"
+            };
+            println!(
+                "{:<12} {:>6} {:>11.2} GB   {}",
+                name,
+                sids.len(),
+                total as f64 / 1e9,
+                note
+            );
+        }
+        println!(
+            "\nIncluded sidecars ({:.1} MB total): {}",
+            sidecars_bytes as f64 / 1e6,
+            manifest
+                .sidecars
+                .iter()
+                .map(|s| s.path.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        println!("Optional --with-geoip: also pulls offline geoip.db (~60 MB) for IP geolocation/focus.");
+        println!("Legacy SQLite shards: pass `--sqlite` if you specifically need `.db` files.");
+        return Ok(());
+    }
+
+    if with_buildings || with_parcels {
+        eprintln!(
+            "note: TXG v4 shards already embed building-snapped rooftops and ranged parcel data; --with-buildings/--with-parcels are only needed with --sqlite"
+        );
+    }
+
+    let pieces: Vec<&str> = target
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let single_preset = if pieces.len() == 1 && presets.contains_key(pieces[0]) {
+        Some(pieces[0].to_string())
+    } else {
+        None
+    };
+    let mut selected: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for piece in pieces {
+        if let Some(preset) = presets.get(piece) {
+            for sid in preset {
+                if seen.insert(sid.clone()) {
+                    selected.push(sid.clone());
+                }
+            }
+        } else if shard_map.contains_key(piece) {
+            if seen.insert(piece.to_string()) {
+                selected.push(piece.to_string());
+            }
+        } else {
+            bail!(
+                "unknown preset or shard `{piece}` — run `texspace pull --list` to inspect available targets"
+            );
+        }
+    }
+    anyhow::ensure!(!selected.is_empty(), "no shards selected");
+
+    let existing_state = load_local_pull_state(out_dir)?.unwrap_or_else(|| LocalPullState {
+        schema_version: 1,
+        format: "txg-v4".to_string(),
+        release: String::new(),
+        manifest_url: manifest_url.to_string(),
+        preset: single_preset.clone(),
+        shards: Vec::new(),
+        with_buildings: false,
+        with_parcels: false,
+        with_geoip: false,
+        with_tz: true,
+        files: std::collections::BTreeMap::new(),
+    });
+
+    let mut merged_shards = existing_state.shards.clone();
+    for sid in &selected {
+        if !merged_shards.contains(sid) {
+            merged_shards.push(sid.clone());
+        }
+    }
+    merged_shards.sort();
+
+    let include_router = merged_shards.len() > 1 || out_dir.join("router.txg").is_file();
+    let (to_download, up_to_date) = plan_txg_updates(
+        out_dir,
+        &existing_state,
+        &selected,
+        include_router,
+        &manifest,
+        force,
+    );
+
+    let total_bytes: u64 = to_download.iter().map(|p| p.art.bytes).sum();
+    println!(
+        "Pulling texspace TXG v4 ({} | {} shard(s): {} file(s) to download [{:.2} GB], {} cached) -> {}",
+        release_label,
+        selected.len(),
+        to_download.len(),
+        total_bytes as f64 / 1e9,
+        up_to_date.len(),
+        out_dir.display()
+    );
+
+    if dry_run {
+        for plan in &to_download {
+            println!(
+                "  [{:<13}] {:<28} ({:.1} MB)",
+                plan.reason,
+                plan.rel_key,
+                plan.art.bytes as f64 / 1e6
+            );
+        }
+        if with_geoip {
+            println!("  [sidecar      ] {:<28} (~60 MB zstd -> geoip.db)", "geoip.db");
+        }
+        return Ok(());
+    }
+
+    let mut next_state = LocalPullState {
+        schema_version: 1,
+        format: "txg-v4".to_string(),
+        release: release_label.clone(),
+        manifest_url: manifest_url.to_string(),
+        preset: single_preset.or(existing_state.preset),
+        shards: merged_shards,
+        with_buildings: false,
+        with_parcels: false,
+        with_geoip: existing_state.with_geoip || with_geoip,
+        with_tz: true,
+        files: existing_state.files,
+    };
+    for (rel_key, sha) in &up_to_date {
+        next_state.files.insert(rel_key.clone(), sha.clone());
+    }
+    let state_lock = std::sync::Mutex::new(next_state);
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.clamp(1, 16))
+        .build()?;
+    let results: Vec<Result<()>> = pool.install(|| {
+        to_download
+            .par_iter()
+            .map(|plan| {
+                download_txg_artifact(&base_url, &plan.dest, &plan.art)?;
+                {
+                    let mut st = state_lock.lock().unwrap();
+                    st.files
+                        .insert(plan.rel_key.clone(), plan.art.sha256.clone());
+                    let _ = save_local_pull_state(out_dir, &st);
+                }
+                println!(
+                    "  [ok] {:<28} ({:.1} MB)",
+                    plan.rel_key,
+                    plan.art.bytes as f64 / 1e6
+                );
+                Ok(())
+            })
+            .collect()
+    });
+    for r in results {
+        r?;
+    }
+
+    let mut final_state = state_lock.into_inner().unwrap();
+    if with_geoip {
+        if let Some((k, sha)) = pull_geoip_sidecar(out_dir, force)? {
+            final_state.files.insert(k, sha);
+        }
+    }
+    save_local_pull_state(out_dir, &final_state)?;
+
+    println!(
+        "\nReady in {:.1}s! Query or serve directly via zero-SQLite mmap:\n  texspace serve --db {}\n  texspace update --db {}",
+        t0.elapsed().as_secs_f64(),
+        out_dir.display(),
+        out_dir.display()
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_update_txg(
+    db_dir: &std::path::Path,
+    check_only: bool,
+    with_geoip: bool,
+    manifest_override: Option<&str>,
+    jobs: usize,
+    force: bool,
+) -> Result<()> {
+    let t0 = Instant::now();
+    let mut state = match load_local_pull_state(db_dir)? {
+        Some(s) => s,
+        None => infer_local_txg_state(
+            db_dir,
+            manifest_override.unwrap_or(DEFAULT_TXG_MANIFEST_URL),
+        )?,
+    };
+    let manifest_url = manifest_override
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if state.manifest_url.is_empty() {
+                DEFAULT_TXG_MANIFEST_URL.to_string()
+            } else {
+                state.manifest_url.clone()
+            }
+        });
+    let (manifest, base_url) = fetch_txg_manifest(&manifest_url)?;
+    let presets = txg_presets_for_manifest(&manifest);
+    let valid_ids: std::collections::HashSet<&str> =
+        manifest.shards.iter().map(|s| s.id.as_str()).collect();
+    let release_label = txg_effective_release(&manifest);
+
+    let mut selected: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(ref preset_name) = state.preset {
+        if let Some(preset_sids) = presets.get(preset_name) {
+            for sid in preset_sids {
+                if seen.insert(sid.clone()) {
+                    selected.push(sid.clone());
+                }
+            }
+        }
+    }
+    for sid in &state.shards {
+        if valid_ids.contains(sid.as_str()) && seen.insert(sid.clone()) {
+            selected.push(sid.clone());
+        }
+    }
+    selected.sort();
+    anyhow::ensure!(
+        !selected.is_empty(),
+        "no TXG shards found in `{}` — run `texspace pull <preset> --out {}` first",
+        db_dir.display(),
+        db_dir.display()
+    );
+
+    let include_router = selected.len() > 1 || db_dir.join("router.txg").is_file();
+    let (to_download, up_to_date) =
+        plan_txg_updates(db_dir, &state, &selected, include_router, &manifest, force);
+
+    let prev_release = if state.release.is_empty() {
+        "untracked".to_string()
+    } else {
+        state.release.clone()
+    };
+    let dl_bytes: u64 = to_download.iter().map(|p| p.art.bytes).sum();
+    println!(
+        "texspace update (TXG v4): {} ({} -> {}) | {} to update ({:.2} GB), {} up-to-date",
+        db_dir.display(),
+        prev_release,
+        release_label,
+        to_download.len(),
+        dl_bytes as f64 / 1e9,
+        up_to_date.len()
+    );
+
+    if check_only {
+        for p in &to_download {
+            println!(
+                "  [{:<13}] {:<28} ({:.1} MB)",
+                p.reason,
+                p.rel_key,
+                p.art.bytes as f64 / 1e6
+            );
+        }
+        if to_download.is_empty() {
+            println!("Already up-to-date!");
+        }
+        return Ok(());
+    }
+
+    let eff_geoip = state.with_geoip || with_geoip;
+    state.format = "txg-v4".to_string();
+    state.manifest_url = manifest_url;
+    state.shards = selected;
+    state.with_geoip = eff_geoip;
+    state.with_tz = true;
+    for (rel_key, sha) in up_to_date {
+        state.files.insert(rel_key, sha);
+    }
+
+    if to_download.is_empty() {
+        state.release = release_label;
+        if eff_geoip && (!db_dir.join("geoip.db").exists() || force) {
+            if let Some((k, sha)) = pull_geoip_sidecar(db_dir, force)? {
+                state.files.insert(k, sha);
+            }
+        }
+        save_local_pull_state(db_dir, &state)?;
+        println!("Already up-to-date ({:.2}s).", t0.elapsed().as_secs_f64());
+        return Ok(());
+    }
+
+    let state_lock = std::sync::Mutex::new(state);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.clamp(1, 16))
+        .build()?;
+    let results: Vec<Result<()>> = pool.install(|| {
+        to_download
+            .par_iter()
+            .map(|plan| {
+                download_txg_artifact(&base_url, &plan.dest, &plan.art)?;
+                {
+                    let mut st = state_lock.lock().unwrap();
+                    st.files
+                        .insert(plan.rel_key.clone(), plan.art.sha256.clone());
+                    let _ = save_local_pull_state(db_dir, &st);
+                }
+                println!(
+                    "  [updated:{:<7}] {:<28} ({:.1} MB)",
+                    plan.reason,
+                    plan.rel_key,
+                    plan.art.bytes as f64 / 1e6
+                );
+                Ok(())
+            })
+            .collect()
+    });
+    for r in results {
+        r?;
+    }
+
+    let mut final_state = state_lock.into_inner().unwrap();
+    final_state.release = release_label.clone();
+    if eff_geoip && (!db_dir.join("geoip.db").exists() || force) {
+        if let Some((k, sha)) = pull_geoip_sidecar(db_dir, force)? {
+            final_state.files.insert(k, sha);
+        }
+    }
+    save_local_pull_state(db_dir, &final_state)?;
+
+    println!(
+        "\nUpdated {} TXG v4 file(s) to {} in {:.1}s!",
+        to_download.len(),
+        release_label,
+        t0.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
 
 pub(crate) fn ensure_zstd_available() -> Result<()> {
@@ -523,6 +1280,7 @@ pub(crate) fn cmd_pull(
 
     let existing_state = load_local_pull_state(out_dir)?.unwrap_or_else(|| LocalPullState {
         schema_version: 1,
+        format: "sqlite".to_string(),
         release: String::new(),
         manifest_url: manifest_url.to_string(),
         preset: single_preset.clone(),
@@ -569,6 +1327,7 @@ pub(crate) fn cmd_pull(
 
     let mut next_state = LocalPullState {
         schema_version: 1,
+        format: "sqlite".to_string(),
         release: manifest.release.clone(),
         manifest_url: manifest_url.to_string(),
         preset: single_preset.or(existing_state.preset),
@@ -649,7 +1408,12 @@ pub(crate) fn cmd_update(
         db_dir.display()
     );
 
-    let mut state = match load_local_pull_state(db_dir)? {
+    let loaded_state = load_local_pull_state(db_dir)?;
+    if is_local_txg_install(db_dir, loaded_state.as_ref()) {
+        return cmd_update_txg(db_dir, check_only, with_geoip, manifest_override, jobs, force);
+    }
+
+    let mut state = match loaded_state {
         Some(s) => s,
         None => {
             let inferred = infer_local_pull_state(
@@ -1032,6 +1796,112 @@ mod pull_tests {
         let st3 = load_local_pull_state(&out_dir).unwrap().unwrap();
         assert_eq!(st3.release, "v2026.12");
         assert_eq!(st3.files.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn txg_pull_single_shard_upgrade_to_multi_and_incremental_update() {
+        let base = std::env::temp_dir().join(format!(
+            "texspace_txg_pull_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let mirror = base.join("mirror");
+        let out_dir = base.join("installed");
+        std::fs::create_dir_all(mirror.join("shards")).unwrap();
+        std::fs::create_dir_all(mirror.join("layers")).unwrap();
+
+        let write_blob = |rel: &str, bytes: &[u8]| -> (u64, String) {
+            let p = mirror.join(rel);
+            std::fs::write(&p, bytes).unwrap();
+            let out = std::process::Command::new("shasum")
+                .args(["-a", "256"])
+                .arg(&p)
+                .output()
+                .or_else(|_| std::process::Command::new("sha256sum").arg(&p).output())
+                .unwrap();
+            assert!(out.status.success());
+            let sha = String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_string();
+            (bytes.len() as u64, sha)
+        };
+
+        let (r_len, r_sha) = write_blob("router.txg", b"TXGR-router-v1");
+        let (ca_len, ca_sha) = write_blob("shards/us_ca.txg", b"TXGS-us_ca-v1");
+        let (ny_len, ny_sha) = write_blob("shards/us_ny.txg", b"TXGS-us_ny-v1");
+        let (tz_len, tz_sha) = write_blob("tz.txg", b"TXGT-tz-v1");
+
+        let m_path = base.join("manifest.json");
+        let make_manifest = |ca: (u64, &str), ny: (u64, &str)| {
+            serde_json::json!({
+                "format": "txg-v4",
+                "prefix": "txg/v4",
+                "base_url": format!("file://{}", mirror.display()),
+                "router": { "path": "router.txg", "bytes": r_len, "sha256": r_sha },
+                "shards": [
+                    { "id": "us_ca", "path": "shards/us_ca.txg", "bytes": ca.0, "sha256": ca.1 },
+                    { "id": "us_ny", "path": "shards/us_ny.txg", "bytes": ny.0, "sha256": ny.1 }
+                ],
+                "sidecars": [
+                    { "path": "tz.txg", "bytes": tz_len, "sha256": tz_sha }
+                ]
+            })
+        };
+        std::fs::write(
+            &m_path,
+            serde_json::to_vec_pretty(&make_manifest((ca_len, &ca_sha), (ny_len, &ny_sha)))
+                .unwrap(),
+        )
+        .unwrap();
+        let m_url = format!("file://{}", m_path.display());
+
+        // 1. Single-shard pull (`us_ca`): skips router.txg, pulls shards/us_ca.txg + tz.txg!
+        cmd_pull_txg("us_ca", &out_dir, false, false, false, false, false, &m_url, 2, false)
+            .unwrap();
+        assert!(out_dir.join("shards/us_ca.txg").is_file());
+        assert!(out_dir.join("tz.txg").is_file());
+        assert!(
+            !out_dir.join("router.txg").exists(),
+            "single-shard TXG pull should skip 500MB router.txg"
+        );
+        let st1 = load_local_pull_state(&out_dir).unwrap().unwrap();
+        assert_eq!(st1.format, "txg-v4");
+        assert_eq!(st1.shards, vec!["us_ca"]);
+
+        // 2. Adding a second shard (`us_ny`) automatically pulls router.txg as well!
+        cmd_pull_txg("us_ny", &out_dir, false, false, false, false, false, &m_url, 2, false)
+            .unwrap();
+        assert!(out_dir.join("shards/us_ny.txg").is_file());
+        assert!(out_dir.join("router.txg").is_file());
+        let st2 = load_local_pull_state(&out_dir).unwrap().unwrap();
+        assert_eq!(st2.shards, vec!["us_ca", "us_ny"]);
+
+        // 3. Update ONLY `us_ny` upstream -> `cmd_update` detects TXG v4 and replaces ONLY us_ny!
+        let (ny2_len, ny2_sha) = write_blob("shards/us_ny.txg", b"TXGS-us_ny-v2-updated");
+        std::fs::write(
+            &m_path,
+            serde_json::to_vec_pretty(&make_manifest((ca_len, &ca_sha), (ny2_len, &ny2_sha)))
+                .unwrap(),
+        )
+        .unwrap();
+        let ca_mtime_before = std::fs::metadata(out_dir.join("shards/us_ca.txg"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        cmd_update(&out_dir, false, false, false, false, false, false, None, 2, false).unwrap();
+        let ca_mtime_after = std::fs::metadata(out_dir.join("shards/us_ca.txg"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(ca_mtime_before, ca_mtime_after, "unchanged TXG shard must not be re-downloaded");
+        assert_eq!(
+            std::fs::read(out_dir.join("shards/us_ny.txg")).unwrap(),
+            b"TXGS-us_ny-v2-updated"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }

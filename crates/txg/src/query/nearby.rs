@@ -839,6 +839,7 @@ fn collect_planet_nearby_hits(
             if let Some(router) = cache.ensure_router(router_path, missing)? {
                 find_shards_for_radius(&router.shards, fctx.anchor_lat, fctx.anchor_lon, fctx.radius_m)
                     .into_iter()
+                    .filter(|s| cache.is_shard_available(&s.rel_path))
                     .map(|s| (s.rel_path.clone(), Some(s.shard_root_end)))
                     .collect()
             } else {

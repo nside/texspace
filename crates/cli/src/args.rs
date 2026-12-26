@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "texspace",
     version,
-    about = "TEXSPACE spatial location search engine (Rust + S2 + SQLite + MCP)"
+    about = "TEXSPACE serverless spatial location search engine (Rust + S2 + TXG v4 + MCP)"
 )]
 pub(crate) struct Cli {
     #[command(subcommand)]
@@ -410,18 +410,26 @@ pub(crate) enum Commands {
         poi_out: Option<PathBuf>,
     },
 
-    /// Download pre-built regional/planet SQLite shards or ultra-compact mobile packs from Cloudflare R2 CDN.
+    /// Download pre-built regional/planet TXG v4 shards (default), legacy SQLite shards (`--sqlite`), or compact mobile packs (`--mobile`) from Cloudflare R2 CDN.
     Pull {
-        /// Preset (`us_ca`, `us_ny`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`),
+        /// Preset (`us_ca`, `us_ny`, `us_hi`, `ca`, `gb`, `us`, `eu`, `apac`, `americas`, `planet`),
         /// comma-separated shard IDs (e.g. `us_ca,gb_lon,jp_kanto`), or with `--mobile`:
         /// comma-separated mobile pack IDs (e.g. `world_base,sf_bay,london` or `all`)
         target: Option<String>,
 
-        /// Output index directory (writes `<out>/shards/<id>/core.db` + `router.db`, or `<out>/<pack>.db` with `--mobile`)
+        /// Output index directory (writes `<out>/shards/<id>.txg` + `router.txg` + `tz.txg` by default, SQLite with `--sqlite`, or `<out>/<pack>.db` with `--mobile`)
         #[arg(long, short = 'o', default_value = "data/texspace")]
         out: PathBuf,
 
-        /// Download ultra-compact mobile offline packs (`world_base` + city/metro packs) instead of full server shards
+        /// Download cloud-native TXG v4 archives (default; flag retained for explicitness/scripts)
+        #[arg(long, conflicts_with_all = ["sqlite", "mobile"])]
+        txg: bool,
+
+        /// Download legacy SQLite shards (`core.db` + `router.db`) instead of TXG v4 archives
+        #[arg(long, conflicts_with_all = ["txg", "mobile"])]
+        sqlite: bool,
+
+        /// Download ultra-compact mobile offline packs (`world_base` + city/metro packs) instead of TXG v4 shards
         #[arg(long)]
         mobile: bool,
 

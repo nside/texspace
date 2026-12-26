@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/hosting-and-deployment" data-search-index="/assets/docs-search-index.json?v=5">
+<body data-docs-url="/docs/hosting-and-deployment" data-search-index="/assets/docs-search-index.json?v=6">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -35,7 +35,7 @@
         <a href="/" class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">texspace</span>
-          <span class="brand-ver mono">v0.9.3</span>
+          <span class="brand-ver mono">v0.9.4</span>
         </a>
       </div>
 
@@ -84,13 +84,16 @@
 <h2 id="1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)<a class="heading-anchor" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy" aria-label="Link to 1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)">#</a></h2>
 <p>All serverless data — the global planet archive, IANA timezones, custom territory layers (<code>pack-layer</code>), and private store catalogs (<code>pack-overlay</code>) — is just immutable static files served over standard HTTP Range requests.</p>
 <h3 id="packing-your-own-files">Packing Your Own Files<a class="heading-anchor" href="#packing-your-own-files" aria-label="Link to Packing Your Own Files">#</a></h3>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Convert downloaded SQLite shards into static HTTP-Range files
-texspace pack-txg --from data/global --out data/txg_v2 --jobs 8
-texspace pack-tz-txg --from data/global/tz.db --out data/txg_v2/tz.txg
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull pre-built TXG v4 static HTTP-Range files directly from the official mirror (~17.9 GB full planet)
+texspace pull planet --out data/txg_v4
+
+# Or pack your own TXG v4 files from local SQLite shards:
+# texspace pack-txg --from data/global --out data/txg_v4 --jobs 8
+# texspace pack-tz-txg --from data/global/tz.db --out data/txg_v4/tz.txg
 
 # Pack custom territory boundaries and private store catalogs
-texspace pack-layer -i zones.geojson --name delivery_zones -o data/txg_v2/layers/delivery_zones.txg
-texspace pack-overlay -i stores.csv --name stores -o data/txg_v2/overlays/stores.txg</code></pre></div>
+texspace pack-layer -i zones.geojson --name delivery_zones -o data/txg_v4/layers/delivery_zones.txg
+texspace pack-overlay -i stores.csv --name stores -o data/txg_v4/overlays/stores.txg</code></pre></div>
 <h3 id="required-bucket-cors--cache-headers">Required Bucket CORS &amp; Cache Headers<a class="heading-anchor" href="#required-bucket-cors--cache-headers" aria-label="Link to Required Bucket CORS &amp; Cache Headers">#</a></h3>
 <p>Browsers need <code>Range</code> in <code>AllowedHeaders</code> and <code>Content-Range</code>, <code>Content-Length</code>, <code>Accept-Ranges</code> in <code>ExposeHeaders</code>:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">json</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>[
@@ -159,7 +162,7 @@ export default {
 <hr />
 <h2 id="3-dedicated-self-hosted-server-texspace-serve">3. Dedicated Self-Hosted Server (<code>texspace serve</code>)<a class="heading-anchor" href="#3-dedicated-self-hosted-server-texspace-serve" aria-label="Link to 3. Dedicated Self-Hosted Server (texspace serve)">#</a></h2>
 <h3 id="hardware-sizing">Hardware Sizing<a class="heading-anchor" href="#hardware-sizing" aria-label="Link to Hardware Sizing">#</a></h3>
-<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Coverage Scope</th><th style="text-align:right">Min RAM</th><th style="text-align:right">Disk (raw / compressed)</th><th>Recommended Machine</th></tr></thead><tbody><tr><td>Single state / metro (<code>us_ca</code>, <code>gb_lon</code>)</td><td style="text-align:right">256 MB</td><td style="text-align:right">0.2–1.0 GB</td><td>Any laptop or $4 VPS</td></tr><tr><td>Continent (<code>us</code> or <code>eu</code>)</td><td style="text-align:right">2 GB</td><td style="text-align:right">25–35 GB</td><td>4 vCPU NVMe VPS</td></tr><tr><td>Full planet (128 regions)</td><td style="text-align:right">4 GB (16 GB rec.)</td><td style="text-align:right">66.5 GB / 23.1 GB</td><td>8 vCPU / 16 GB NVMe</td></tr><tr><td>Full planet + buildings, parcels, GeoIP &amp; TZ (<code>--with-all</code>)</td><td style="text-align:right">4 GB (16 GB rec.)</td><td style="text-align:right">291 GB / 86.4 GB</td><td>8 vCPU / 16–32 GB NVMe</td></tr></tbody></table></div>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Coverage Scope</th><th style="text-align:right">Min RAM</th><th style="text-align:right">Disk (TXG v4)</th><th>Recommended Machine</th></tr></thead><tbody><tr><td>Single state / metro (<code>us_ca</code>, <code>gb_lon</code>)</td><td style="text-align:right">256 MB</td><td style="text-align:right">0.1–0.4 GB</td><td>Any laptop or $4 VPS</td></tr><tr><td>Continent (<code>us</code> or <code>eu</code>)</td><td style="text-align:right">2 GB</td><td style="text-align:right">5.3–6.8 GB</td><td>4 vCPU NVMe VPS</td></tr><tr><td>Full planet (128 shards + <code>router.txg</code> + <code>tz.txg</code> + layers)</td><td style="text-align:right">4 GB (16 GB rec.)</td><td style="text-align:right"><strong>17.9 GB</strong></td><td>8 vCPU / 16 GB NVMe</td></tr></tbody></table></div>
 <h3 id="running-with-docker-or-systemd">Running with Docker or systemd<a class="heading-anchor" href="#running-with-docker-or-systemd" aria-label="Link to Running with Docker or systemd">#</a></h3>
 <div class="docs-tabs"><div class="docs-tab-bar" role="tablist"><button type="button" class="docs-tab-btn active" role="tab" aria-selected="true">Docker</button><button type="button" class="docs-tab-btn" role="tab" aria-selected="false">Linux systemd</button></div><div class="docs-tab-panel" role="tabpanel"><div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>docker run -d \
   --name texspace \
@@ -180,12 +183,12 @@ LimitNOFILE=65535
 
 [Install]
 WantedBy=multi-user.target</code></pre></div></div></div>
-<h3 id="zero-downtime-monthly-upgrades--live-osm-updates">Zero-Downtime Monthly Upgrades &amp; Live OSM Updates<a class="heading-anchor" href="#zero-downtime-monthly-upgrades--live-osm-updates" aria-label="Link to Zero-Downtime Monthly Upgrades &amp; Live OSM Updates">#</a></h3>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Preview and apply incremental SHA-256 upgrades without downtime
+<h3 id="zero-downtime-upgrades">Zero-Downtime Upgrades<a class="heading-anchor" href="#zero-downtime-upgrades" aria-label="Link to Zero-Downtime Upgrades">#</a></h3>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Preview and apply incremental SHA-256 TXG v4 upgrades without re-downloading unchanged shards
 texspace update --db /var/lib/texspace --check
-texspace update --db /var/lib/texspace --prune-delta
-systemctl reload texspace</code></pre></div>
-<p>Passing <code>--osm-sync minute</code> (or <code>hour</code> / <code>day</code>) continuously streams official OpenStreetMap updates and hot-reloads active readers with zero dropped requests.</p>
+texspace update --db /var/lib/texspace
+systemctl restart texspace</code></pre></div>
+<p><em>(If running legacy <code>--sqlite</code> shards, <code>texspace serve --osm-sync minute</code> also supports live OpenStreetMap diff hot-reloads via <code>systemctl reload texspace</code>.)</em></p>
 <hr />
 <h2 id="4-troubleshooting">4. Troubleshooting<a class="heading-anchor" href="#4-troubleshooting" aria-label="Link to 4. Troubleshooting">#</a></h2>
 <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr></thead><tbody><tr><td>Browser <code>TypeError: Failed to fetch</code> on a custom bucket</td><td>Missing <code>Range</code> CORS header</td><td>Add <code>Range</code> to <code>AllowedHeaders</code> and <code>Content-Range</code> to <code>ExposeHeaders</code> in your bucket CORS settings.</td></tr><tr><td><code>HTTP Range ... returned short body</code></td><td>Static host ignores <code>Range:</code> or re-compresses <code>.txg</code> with gzip</td><td>Serve <code>.txg</code> as raw <code>application/octet-stream</code> with <code>Accept-Ranges: bytes</code> and no gzip <code>Content-Encoding</code>.</td></tr><tr><td>First browser query feels slow (300–500 ms)</td><td>Cold router + region boot</td><td>Call <code>geo.prefetch(lat, lon)</code> on page mount, or enable <code>geoip=&quot;auto&quot;</code> on <code>&lt;texspace-address-input&gt;</code>.</td></tr><tr><td><code>&lt;texspace-address-input&gt;</code> isn&#x27;t autofilling sibling fields</td><td>Inputs outside <code>&lt;form&gt;</code> or missing tokens</td><td>Place inputs in the same <code>&lt;form&gt;</code> and add standard <code>autocomplete=&quot;address-level2&quot;</code> or <code>data-texspace=&quot;city&quot;</code>.</td></tr></tbody></table></div>
@@ -193,7 +196,7 @@ systemctl reload texspace</code></pre></div>
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)</a></li><li><a class="docs-toc-link depth-3" href="#packing-your-own-files">Packing Your Own Files</a></li><li><a class="docs-toc-link depth-3" href="#required-bucket-cors--cache-headers">Required Bucket CORS &amp; Cache Headers</a></li><li><a class="docs-toc-link depth-3" href="#built-in-client-caching--pre-warming">Built-In Client Caching &amp; Pre-Warming</a></li><li><a class="docs-toc-link" href="#2-cloudflare-workers-zero-egress-r2-binding">2. Cloudflare Workers (Zero-Egress R2 Binding)</a></li><li><a class="docs-toc-link" href="#3-dedicated-self-hosted-server-texspace-serve">3. Dedicated Self-Hosted Server (texspace serve)</a></li><li><a class="docs-toc-link depth-3" href="#hardware-sizing">Hardware Sizing</a></li><li><a class="docs-toc-link depth-3" href="#running-with-docker-or-systemd">Running with Docker or systemd</a></li><li><a class="docs-toc-link depth-3" href="#zero-downtime-monthly-upgrades--live-osm-updates">Zero-Downtime Monthly Upgrades &amp; Live OSM Updates</a></li><li><a class="docs-toc-link" href="#4-troubleshooting">4. Troubleshooting</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/deployment-and-self-hosting.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)</a></li><li><a class="docs-toc-link depth-3" href="#packing-your-own-files">Packing Your Own Files</a></li><li><a class="docs-toc-link depth-3" href="#required-bucket-cors--cache-headers">Required Bucket CORS &amp; Cache Headers</a></li><li><a class="docs-toc-link depth-3" href="#built-in-client-caching--pre-warming">Built-In Client Caching &amp; Pre-Warming</a></li><li><a class="docs-toc-link" href="#2-cloudflare-workers-zero-egress-r2-binding">2. Cloudflare Workers (Zero-Egress R2 Binding)</a></li><li><a class="docs-toc-link" href="#3-dedicated-self-hosted-server-texspace-serve">3. Dedicated Self-Hosted Server (texspace serve)</a></li><li><a class="docs-toc-link depth-3" href="#hardware-sizing">Hardware Sizing</a></li><li><a class="docs-toc-link depth-3" href="#running-with-docker-or-systemd">Running with Docker or systemd</a></li><li><a class="docs-toc-link depth-3" href="#zero-downtime-upgrades">Zero-Downtime Upgrades</a></li><li><a class="docs-toc-link" href="#4-troubleshooting">4. Troubleshooting</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/guides/deployment-and-self-hosting.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">
@@ -235,6 +238,6 @@ systemctl reload texspace</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=11"></script>
+  <script type="module" src="/assets/docs.js?v=12"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 extension:
   name: texspace
   description: Offline sub-2ms global geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookup directly in SQL
-  version: 0.9.3
+  version: 0.9.4
   language: Rust + C
   build: custom
   license: MIT
@@ -11,11 +11,11 @@ extension:
 
 repo:
   github: nside/texspace
-  ref: v0.9.3
+  ref: v0.9.4
 
 docs:
   hello_world: |
-    -- Download a regional or global index once: `texspace pull us_ca --with-all --out data/us_ca`
+    -- Download a regional or global TXG v4 index once: `texspace pull us_ca --with-geoip --out data/us_ca`
     SELECT texspace_geocode('data/us_ca', '4865 Mission St, San Francisco, CA 94112');
     SELECT texspace_reverse('data/us_ca', 37.72047, -122.43765);
     SELECT texspace_geoip('data/us_ca', '8.8.8.8');
@@ -34,4 +34,4 @@ docs:
     - `texspace_version()` -> extension and engine version string
 
     Build command (CI / DuckDB Community Extensions):
-    `python3 duckdb/build.py --platform <platform> --version v0.9.3`
+    `python3 duckdb/build.py --platform <platform> --version v0.9.4`
