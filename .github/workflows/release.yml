@@ -302,7 +302,7 @@ jobs:
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
       - name: Build Browser WASM web bundle
         run: |
-          wasm-pack build crates/wasm --target web --profile wasm --no-opt --out-dir "../../texspace-wasm-${{ github.ref_name }}"
+          wasm-pack build crates/wasm --target web --release --no-opt --out-dir "../../texspace-wasm-${{ github.ref_name }}"
           rm -f "texspace-wasm-${{ github.ref_name }}/.gitignore"
           mkdir -p js/wasm
           cp -f "texspace-wasm-${{ github.ref_name }}"/texspace_wasm* js/wasm/
