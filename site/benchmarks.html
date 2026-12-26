@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Benchmarks &amp; Accuracy Scorecard (8 Suites vs. Google, ArcGIS, HERE, Mapbox) — texspace</title>
-  <meta name="description" content="Reproducible blind geocoding benchmarks comparing texspace (.txg v4, $0/req) against Google Maps, ArcGIS, HERE, Mapbox, Pelias, and Photon across 8 suites: 96.8% civic holdout, 99.5% global blind, 88.4% non-address, 82.8% MESSY STREETS, 100% local focus." />
+  <meta name="description" content="Reproducible blind geocoding benchmarks comparing texspace (.txg v4, $0/req) against Google Maps, ArcGIS, HERE, Mapbox, Pelias, and Photon across 8 suites: 96.8% civic holdout, 99.5% global blind, 88.4% non-address, 82.9% MESSY STREETS, 100% local focus." />
   <meta name="keywords" content="geocoder benchmark, google maps geocoding accuracy comparison, mapbox vs google geocoding benchmark, messy streets geocoder benchmark, open source geocoder accuracy, texspace benchmarks" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
@@ -14,7 +14,7 @@
   <meta property="og:site_name" content="texspace" />
   <meta property="og:url" content="https://texspace.dev/benchmarks" />
   <meta property="og:title" content="texspace Benchmarks — 8 Reproducible Suites vs. Google, ArcGIS, HERE &amp; Mapbox" />
-  <meta property="og:description" content="96.8% Top-1 blind civic holdout (vs. Google 93.6%, p=0.0013**), 99.5% global blind (0.0% FPR), 88.4% non-address solo #1, 82.8% GH6 MESSY STREETS. Zero servers, $0/req." />
+  <meta property="og:description" content="96.8% Top-1 blind civic holdout (vs. Google 93.9%, p=0.0023**), 99.5% global blind (0.0% FPR), 88.4% non-address solo #1, 82.9% GH6 MESSY STREETS. Zero servers, $0/req." />
   <meta property="og:image" content="https://texspace.dev/assets/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -118,7 +118,7 @@
           <div class="bm-kpi">
             <div class="bm-kpi-val mono">96.8%</div>
             <div class="bm-kpi-lbl">3rd-Party Civic Holdout</div>
-            <div class="bm-kpi-sub">vs. ArcGIS 95.0%, Google 93.6% (p=0.0013**)</div>
+            <div class="bm-kpi-sub">vs. ArcGIS 95.0%, Google 93.9% (p=0.0023**)</div>
           </div>
           <div class="bm-kpi">
             <div class="bm-kpi-val mono">99.5%</div>
@@ -131,7 +131,7 @@
             <div class="bm-kpi-sub">POIs, airports &amp; intersections vs. Google 85.3%</div>
           </div>
           <div class="bm-kpi">
-            <div class="bm-kpi-val mono">82.8%</div>
+            <div class="bm-kpi-val mono">82.9%</div>
             <div class="bm-kpi-lbl">MESSY STREETS GH6</div>
             <div class="bm-kpi-sub">#1 open source &middot; ahead of Mapbox 81.0%</div>
           </div>
@@ -173,7 +173,7 @@
                   <td class="num"><strong>14.0 m</strong></td>
                   <td class="num"><div class="bar-cell"><strong>45.5%</strong><span class="bar"><i style="width:91.0%"></i></span></div></td>
                   <td class="num"><strong>0.024</strong></td>
-                  <td class="num"><strong>35.6 ms</strong> <span class="muted">(local mmap)</span></td>
+                  <td class="num"><strong>22.1 ms</strong> <span class="muted">(local mmap)</span></td>
                   <td class="num muted">baseline (0% miss)</td>
                 </tr>
                 <tr>
@@ -183,18 +183,18 @@
                   <td class="num">12.0 m</td>
                   <td class="num"><div class="bar-cell">47.7%<span class="bar dim"><i style="width:95.4%"></i></span></div></td>
                   <td class="num">0.040</td>
-                  <td class="num">269.2 ms</td>
+                  <td class="num">338.5 ms</td>
                   <td class="num hi-text">+1.8 pp (p=0.057)</td>
                 </tr>
                 <tr>
                   <td>Google Maps <span class="muted">($5/1k geo)</span></td>
-                  <td class="num"><div class="bar-cell">93.6%<span class="bar dim"><i style="width:93.6%"></i></span></div></td>
-                  <td class="num">93.9%</td>
-                  <td class="num">20.9 m</td>
-                  <td class="num"><div class="bar-cell">30.0%<span class="bar dim"><i style="width:60.0%"></i></span></div></td>
-                  <td class="num">0.078</td>
-                  <td class="num">170.7 ms</td>
-                  <td class="num hi-text">+3.2 pp (p=0.0013**)</td>
+                  <td class="num"><div class="bar-cell">93.9%<span class="bar dim"><i style="width:93.9%"></i></span></div></td>
+                  <td class="num">94.1%</td>
+                  <td class="num">20.4 m</td>
+                  <td class="num"><div class="bar-cell">30.7%<span class="bar dim"><i style="width:61.4%"></i></span></div></td>
+                  <td class="num">0.080</td>
+                  <td class="num">174.6 ms</td>
+                  <td class="num hi-text">+2.9 pp (p=0.0023**)</td>
                 </tr>
                 <tr>
                   <td>HERE v7 <span class="muted">($0.83/1k)</span></td>
@@ -203,18 +203,18 @@
                   <td class="num">14.6 m</td>
                   <td class="num"><div class="bar-cell">43.0%<span class="bar dim"><i style="width:86.0%"></i></span></div></td>
                   <td class="num">0.050</td>
-                  <td class="num">173.3 ms</td>
+                  <td class="num">170.3 ms</td>
                   <td class="num hi-text">+5.9 pp</td>
                 </tr>
                 <tr>
                   <td>Mapbox v6 <span class="muted">($0.75&ndash;$5/1k)</span></td>
-                  <td class="num"><div class="bar-cell">87.5%<span class="bar dim"><i style="width:87.5%"></i></span></div></td>
-                  <td class="num">90.0%</td>
-                  <td class="num">19.6 m</td>
+                  <td class="num"><div class="bar-cell">87.0%<span class="bar dim"><i style="width:87.0%"></i></span></div></td>
+                  <td class="num">89.5%</td>
+                  <td class="num">19.5 m</td>
                   <td class="num"><div class="bar-cell">37.5%<span class="bar dim"><i style="width:75.0%"></i></span></div></td>
-                  <td class="num">0.262</td>
-                  <td class="num">206.0 ms</td>
-                  <td class="num hi-text">+9.3 pp</td>
+                  <td class="num">0.254</td>
+                  <td class="num">196.1 ms</td>
+                  <td class="num hi-text">+9.8 pp</td>
                 </tr>
                 <tr>
                   <td>Pelias / Geocode Earth <span class="muted">($0.50/1k)</span></td>
@@ -223,24 +223,24 @@
                   <td class="num">23.4 m</td>
                   <td class="num"><div class="bar-cell">35.0%<span class="bar dim"><i style="width:70.0%"></i></span></div></td>
                   <td class="num">0.143</td>
-                  <td class="num">258.2 ms</td>
+                  <td class="num">238.8 ms</td>
                   <td class="num hi-text">+20.2 pp</td>
                 </tr>
                 <tr>
                   <td>Photon <span class="muted">(OSM / OpenSearch)</span></td>
                   <td class="num"><div class="bar-cell">63.2%<span class="bar dim"><i style="width:63.2%"></i></span></div></td>
-                  <td class="num">66.6%</td>
-                  <td class="num">27.1 m</td>
-                  <td class="num"><div class="bar-cell">22.5%<span class="bar dim"><i style="width:45.0%"></i></span></div></td>
+                  <td class="num">66.8%</td>
+                  <td class="num">26.1 m</td>
+                  <td class="num"><div class="bar-cell">23.0%<span class="bar dim"><i style="width:46.0%"></i></span></div></td>
                   <td class="num muted">&mdash;</td>
-                  <td class="num">813.5 ms</td>
+                  <td class="num">640.1 ms</td>
                   <td class="num hi-text">+33.6 pp</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="table-foot">
-            <strong>Exact McNemar tests vs. texspace TXG v4 (<code>426/440</code>, <code>0</code> misses, <code>0.972</code> MRR):</strong> ArcGIS <code>p = 0.057</code>, Google <code>p = 0.0013**</code>, HERE <code>p = 8.7e-7</code>, Mapbox <code>p = 5.9e-11</code>.
+            <strong>Exact McNemar tests vs. texspace TXG v4 (<code>426/440</code>, <code>0</code> misses, <code>0.972</code> MRR):</strong> ArcGIS <code>p = 0.057</code>, Google <code>p = 0.0023**</code>, HERE <code>p = 8.7e-7</code>, Mapbox <code>p = 1.6e-11</code>.
           </div>
         </div>
 
@@ -287,7 +287,7 @@
                 </tr>
                 <tr>
                   <td><strong>MESSY STREETS Gold</strong><span class="suite-sub">1,000 web strings, GH6 &plusmn;0.6 km</span></td>
-                  <td class="num hi-text"><strong>82.8%</strong> <span class="muted">(97.3% GH4)</span></td>
+                  <td class="num hi-text"><strong>82.9%</strong> <span class="muted">(97.4% GH4)</span></td>
                   <td class="num">88.3%</td>
                   <td class="num">85.3%</td>
                   <td class="num">85.1%</td>
@@ -352,7 +352,7 @@
             </table>
           </div>
           <div class="table-foot">
-            <strong>Additional verified invariants:</strong> <code>100.0%</code> IANA timezone edge cases (<code>34/34</code>) and <code>zoneinfo</code> winter+summer DST parity (<code>228/228</code>); <code>100.0%</code> <code>world_countries</code> (<code>109/109</code>) and <code>us_states</code> (<code>27/27</code>) static polygon joins; <code>100.0%</code> private <code>TXGO</code> overlay nearby recall (<code>40/40</code>, 0 order/radius violations) and relational <code>&lt;cat&gt; in &lt;place&gt;</code> (<code>6/6</code>); <code>100.0%</code> DOT street intersections, <code>97.5%</code> IATA airports, <code>92.5%</code> airport names, <code>88.4%</code> civic POIs &amp; <code>100.0%</code> neighborhoods on Non-Address Holdout; <code>81.9%</code> GH6 / <code>97.1%</code> GH4 across all 10,000 Gold MESSY STREETS web addresses (~80 qps local batch).
+            <strong>Additional verified invariants:</strong> <code>100.0%</code> IANA timezone edge cases (<code>34/34</code>) and <code>zoneinfo</code> winter+summer DST parity (<code>228/228</code>); <code>100.0%</code> <code>world_countries</code> (<code>109/109</code>) and <code>us_states</code> (<code>27/27</code>) static polygon joins; <code>100.0%</code> private <code>TXGO</code> overlay nearby recall (<code>40/40</code>, 0 order/radius violations) and relational <code>&lt;cat&gt; in &lt;place&gt;</code> (<code>6/6</code>); <code>100.0%</code> DOT street intersections, <code>97.5%</code> IATA airports, <code>92.5%</code> airport names, <code>88.4%</code> civic POIs &amp; <code>100.0%</code> neighborhoods on Non-Address Holdout; <code>81.9%</code> GH6 / <code>97.1%</code> GH4 across all 10,000 Gold MESSY STREETS web addresses (~121 QPS local parallel batch).
           </div>
         </div>
       </div>
@@ -370,8 +370,8 @@
           <div class="tradeoff-card">
             <div class="tradeoff-head pro mono">Where texspace works well</div>
             <ul class="tradeoff-list">
-              <li><strong>Civic, delivery &amp; non-address geocoding:</strong> Leads our 9-country blind rooftop holdout at <code>96.8%</code> Top-1 (statistically beating Google Maps at <code>93.6%</code>, <code>p = 0.0013**</code>), leads Global Blind Holdout at <code>99.5%</code>, and stands solo #1 on Non-Address Holdout at <code>88.4%</code> (+3.1 pp over Google <code>85.3%</code>) with <code>0.0%</code> unmatchable FPR.</li>
-              <li><strong>Messy web strings &amp; conflicting inputs:</strong> Leads all open-source geocoders and beats Mapbox (<code>81.0%</code>) on MESSY STREETS Gold at <code>82.8%</code> GH6 / <code>97.3%</code> GH4 and resolves wrong-city inputs explicitly via <code>conflicting_tokens</code>.</li>
+              <li><strong>Civic, delivery &amp; non-address geocoding:</strong> Leads our 9-country blind rooftop holdout at <code>96.8%</code> Top-1 (statistically beating Google Maps at <code>93.9%</code>, <code>p = 0.0023**</code>), leads Global Blind Holdout at <code>99.5%</code>, and stands solo #1 on Non-Address Holdout at <code>88.4%</code> (+3.1 pp over Google <code>85.3%</code>) with <code>0.0%</code> unmatchable FPR.</li>
+              <li><strong>Messy web strings &amp; conflicting inputs:</strong> Leads all open-source geocoders and beats Mapbox (<code>81.0%</code>) on MESSY STREETS Gold at <code>82.9%</code> GH6 / <code>97.4%</code> GH4 and resolves wrong-city inputs explicitly via <code>conflicting_tokens</code>.</li>
               <li><strong>Viewport focus, autocomplete, nearby &amp; reverse:</strong> <code>100.0%</code> Top-1 on Viewport-Focused Local (<code>84/84</code>), #1 focused autocomplete (<code>96.5% / 98.2%</code>), #1 unfocused 12-char (<code>70.2%</code>), #1 nearby Recall@15 (<code>62.7%</code>), 1 warm RTT reverse (<code>2.6 m</code> median).</li>
               <li><strong>Zero servers &amp; predictable hosting:</strong> 18 GB of static <code>.txg</code> v4 files on R2/S3 or a single <code>$15&ndash;$30/mo</code> NVMe VPS instead of 64&ndash;128 GB database clusters.</li>
             </ul>
@@ -380,7 +380,7 @@
             <div class="tradeoff-head con mono">Where commercial APIs still lead</div>
             <ul class="tradeoff-list">
               <li><strong>Long-tail commercial storefronts:</strong> On our <code>na_commercial_venues</code> slice, <code>texspace</code> reaches <code>44.7%</code> vs. Google <code>57.9%</code> and HERE <code>47.4%</code>. Open data lacks proprietary restaurant/business directories, user reviews, phone numbers, and live hours.</li>
-              <li><strong>Severely mangled web crawls (MESSY STREETS):</strong> At <code>82.8%</code> GH6, <code>texspace</code> leads all open-source engines and beats Mapbox (<code>81.0%</code>), while Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>) retain a 2&ndash;5 pp edge on extreme scrape corruption.</li>
+              <li><strong>Severely mangled web crawls (MESSY STREETS):</strong> At <code>82.9%</code> GH6, <code>texspace</code> leads all open-source engines and beats Mapbox (<code>81.0%</code>), while Google (<code>88.3%</code>), ArcGIS (<code>85.3%</code>), and HERE (<code>85.1%</code>) retain a 2&ndash;5 pp edge on extreme scrape corruption.</li>
               <li><strong>Regional rooftop gaps:</strong> Rooftop density follows upstream OSM, Overture, and open civic registries &mdash; dense in North America, Western Europe, Australia, Brazil, and Taiwan; sparser where no open address registry exists (custom <code>TXGO</code> overlays can fill local gaps).</li>
             </ul>
           </div>

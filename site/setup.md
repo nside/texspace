@@ -148,15 +148,15 @@ Only run this step if you are inside an application repository and the user want
 
 ## Step 4 — Verify end-to-end (non-interactive)
 
-Run this 1-second check against the live zero-auth MCP server to confirm tool discovery and spatial-first conflict rescue (`"4865 Mission St Apt 4B 94112 Oakland"` → San Francisco, `conflicting_tokens: ["oakland"]`):
+Run this 1-second check against the live zero-auth MCP server to confirm tool discovery and spatial-first conflict rescue (`"4865 Mission St Apt 4B 94112 Sacramento"` → San Francisco, `conflicting_tokens: ["sacramento"]`):
 
 ```bash
 curl -fsS -X POST https://texspace.dev/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"geocode_verify","arguments":{"query":"4865 Mission St Apt 4B 94112 Oakland"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"geocode_verify","arguments":{"query":"4865 Mission St Apt 4B 94112 Sacramento"}}}'
 ```
 
-Expected: JSON-RPC result containing `"deliverable": true`, `"city": "San Francisco"`, `"postcode": "94112"`, and `"conflicting_tokens": ["oakland"]`.
+Expected: JSON-RPC result containing `"deliverable": true`, `"locality": "San Francisco"`, `"postcode": "94112"`, `"unit": "Apt 4B"`, `"apn": "6272-015B"`, and `"conflicting_tokens": ["sacramento"]`.
 
 Once verified, report cleanly to the user:
 - Installed `texspace` skill (`skills/texspace/SKILL.md`)

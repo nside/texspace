@@ -49,7 +49,7 @@ curl "https://api.texspace.dev/v1/search?text=2750+Middlefield+Rd+Palo+Alto+CA&s
 ```bash
 curl -X POST https://api.texspace.dev/v1/verify \
   -H "Content-Type: application/json" \
-  -d '{"query":"4865 Mission St Apt 4B 94112 Oakland"}'
+  -d '{"query":"4865 Mission St Apt 4B 94112 Sacramento"}'
 ```
 
 ### Parallel Batch Geocoding (`POST /v1/batch`)

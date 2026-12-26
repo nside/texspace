@@ -36,8 +36,8 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "13"
-SEARCH_INDEX_VER = "6"
+JS_DOCS_VER = "14"
+SEARCH_INDEX_VER = "7"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -290,7 +290,7 @@ def render_sandbox(kind: str) -> str:
   <p class="sb-desc">Type an address (or click a sample) to test real autocomplete, automatic sibling form autofill, unit extraction, and deliverability verification running locally in WebAssembly.</p>
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-checkout="2750 Middlefield Rd, Palo Alto, CA">2750 Middlefield Rd, Palo Alto</button>
-    <button type="button" class="sb-chip" data-sb-checkout="4865 Mission St Apt 4B 94112 Oakland">Wrong city test (Oakland vs 94112)</button>
+    <button type="button" class="sb-chip" data-sb-checkout="4865 Mission St Apt 4B 94112 Sacramento">Wrong city test (Sacramento vs 94112)</button>
     <button type="button" class="sb-chip" data-sb-checkout="10 Downing Street, London">10 Downing Street, London</button>
   </div>
   <div class="sb-checkout-grid">
@@ -385,7 +385,7 @@ def render_sandbox(kind: str) -> str:
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-search="4865 Mision St, San Francisco, CA 94112" data-sb-mode="search">Typo: 4865 Mision St</button>
     <button type="button" class="sb-chip" data-sb-search="10 Dwoning Street, London" data-sb-mode="search">Transposition: 10 Dwoning St</button>
-    <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Oakland" data-sb-mode="verify">Verify wrong city (Oakland)</button>
+    <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Sacramento" data-sb-mode="verify">Verify wrong city (Sacramento)</button>
     <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete">Autocomplete: 2750 Mid</button>
   </div>
   <div class="sb-row">

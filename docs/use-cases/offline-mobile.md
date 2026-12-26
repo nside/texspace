@@ -16,7 +16,7 @@ demo_label: Open 100% Offline Geocoder Prototype
 
 Delivery drivers in underground garages, field technicians in rural areas, aviation/maritime crews, and offline-first travel apps can't depend on a reliable cellular connection just to look up a street address or reverse-geocode a GPS pin.
 
-`texspace` packages full rooftop-level geocoding into compact downloadable city and metro packs (**5–35 MB** each) plus a worldwide base gazetteer (**31.7 MB** covering every country, 53k+ cities, and 17k+ airports). Native **iOS (Swift)** and **Android (Kotlin)** SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run **100% air-gapped** from a single `951 KB` city bundle.
+`texspace` packages full rooftop-level geocoding into compact downloadable city and metro packs (**5–35 MB** each) plus a worldwide base gazetteer (**31.7 MB** covering every country, 53k+ cities, and 17k+ airports). Native **iOS (Swift)** and **Android (Kotlin)** SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run **100% air-gapped** from a single `949 KB` city bundle.
 
 ## What this solves
 
@@ -61,7 +61,7 @@ Both `mobile/ios/` (Swift Package / `XCFramework`) and `mobile/android/` (Kotlin
 
 ## Air-Gapped Web Apps & PWAs (`TexspaceOffline`)
 
-For field tablets or strict air-gapped web apps that must make **zero network requests after initial load**, bundle a compact city pack (e.g. `sf_city.txw.zst`, `951 KB`) and load it directly in browser memory:
+For field tablets or strict air-gapped web apps that must make **zero network requests after initial load**, bundle a compact city pack (e.g. `sf_city.txw.zst`, `949 KB`) and load it directly in browser memory:
 
 ```ts
 import { TexspaceOffline } from "texspace";

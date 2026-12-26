@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/quickstart" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/quickstart" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -92,7 +92,7 @@ const search = await geo.search(&quot;10 Downing Street, London, SW1A 2AA&quot;)
 console.log(search.results[0].label, search.results[0].lat, search.results[0].lon);
 
 // 2. Verify deliverability &amp; detect city/ZIP mismatches
-const verify = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Oakland&quot;);
+const verify = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Sacramento&quot;);
 console.log(verify.deliverable, verify.status, verify.formatted_lines, verify.conflicting_tokens);
 
 // 3. Checkout autocomplete with highlight offsets
@@ -151,7 +151,7 @@ texspace txg --txg https://shards.texspace.dev/txg/v4 --mode enrich \
 # Plain-English nearby search
 texspace txg --txg https://shards.texspace.dev/txg/v4 --mode nearby \
   &quot;stations within 2km of 10 Downing Street, London&quot; --limit 5</code></pre></div>
-<h2 id="4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server<a class="heading-anchor" href="#4-self-hosted-sub-2ms-local-api-server" aria-label="Link to 4. Self-Hosted Sub-2ms Local API Server">#</a></h2>
+<h2 id="4-self-hosted-local-api-server-mmap-txg-v4">4. Self-Hosted Local API Server (<code>mmap</code> TXG v4)<a class="heading-anchor" href="#4-self-hosted-local-api-server-mmap-txg-v4" aria-label="Link to 4. Self-Hosted Local API Server (mmap TXG v4)">#</a></h2>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code># Pull one TXG v4 region (~350 MB, includes tz.txg) or `planet` (~17.9 GB) and start the zero-SQLite mmap API
 texspace pull us_ca --with-geoip --out data/us_ca
 texspace serve --db data/us_ca --port 4000
@@ -170,7 +170,7 @@ curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&a
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-javascript--typescript-browser-workers-node-18-deno-bun">1. JavaScript / TypeScript (Browser, Workers, Node 18+, Deno, Bun)</a></li><li><a class="docs-toc-link" href="#2-drop-in-checkout-form-html-or-react">2. Drop-In Checkout Form (HTML or React)</a></li><li><a class="docs-toc-link" href="#3-command-line-zero-local-download">3. Command Line (Zero Local Download)</a></li><li><a class="docs-toc-link" href="#4-self-hosted-sub-2ms-local-api-server">4. Self-Hosted Sub-2ms Local API Server</a></li><li><a class="docs-toc-link" href="#public-hosted-data--live-endpoints">Public Hosted Data &amp; Live Endpoints</a></li><li><a class="docs-toc-link" href="#next-steps">Next Steps</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/quickstart.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-javascript--typescript-browser-workers-node-18-deno-bun">1. JavaScript / TypeScript (Browser, Workers, Node 18+, Deno, Bun)</a></li><li><a class="docs-toc-link" href="#2-drop-in-checkout-form-html-or-react">2. Drop-In Checkout Form (HTML or React)</a></li><li><a class="docs-toc-link" href="#3-command-line-zero-local-download">3. Command Line (Zero Local Download)</a></li><li><a class="docs-toc-link" href="#4-self-hosted-local-api-server-mmap-txg-v4">4. Self-Hosted Local API Server (mmap TXG v4)</a></li><li><a class="docs-toc-link" href="#public-hosted-data--live-endpoints">Public Hosted Data &amp; Live Endpoints</a></li><li><a class="docs-toc-link" href="#next-steps">Next Steps</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/quickstart.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">
@@ -212,6 +212,6 @@ curl &quot;http://127.0.0.1:4000/v1/search?text=2750+Middlefield+Rd,+Palo+Alto&a
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

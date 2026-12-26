@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>texspace — Serverless Global Geocoding From 18 GB of Static Files</title>
-  <meta name="description" content="Spatial-first TEXSPACE geocoder in Rust and WebAssembly. Intersect S2 footprints across 529.8M global rooftops from static .txg v4 files over HTTP Range or local mmap — 96.8% Top-1 on 440 blind global civic addresses, 88.4% Top-1 solo #1 on Non-Address Holdout, 82.8% GH6 on MESSY STREETS, 100% Viewport Local Focus, MIT license, $0 per request." />
+  <meta name="description" content="Spatial-first TEXSPACE geocoder in Rust and WebAssembly. Intersect S2 footprints across 529.8M global rooftops from static .txg v4 files over HTTP Range or local mmap — 96.8% Top-1 on 440 blind global civic addresses, 88.4% Top-1 solo #1 on Non-Address Holdout, 82.9% GH6 on MESSY STREETS, 100% Viewport Local Focus, MIT license, $0 per request." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0a0c0f" />
   <link rel="canonical" href="https://texspace.dev/" />
@@ -66,7 +66,7 @@
             <div class="hero-eyebrow mono">Open-source Rust + WASM &middot; 529.8M rooftops &middot; Zero API keys &middot; MIT</div>
             <h1>Serverless global geocoding from 18&nbsp;GB of static files.</h1>
             <p class="lead">
-              Drop-in global address search, autocomplete, verification, and reverse geocoding across 529.8M rooftops &mdash; beating Google Maps on independent blind benchmarks (96.8% vs. 93.6%) with zero servers, zero API keys, and $0 per request. Runs in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB.
+              Drop-in global address search, autocomplete, verification, and reverse geocoding across 529.8M rooftops &mdash; beating Google Maps on independent blind benchmarks (96.8% vs. 93.9%) with zero servers, zero API keys, and $0 per request. Runs in the browser, at the edge, offline on mobile, or locally in Rust, JS, Python, and DuckDB.
             </p>
 
             <div class="cmd-bar mono">
@@ -77,7 +77,7 @@
 
             <div class="hero-subline mono">
               <span><code>npm install texspace</code> &middot; <code>cargo install texspace</code></span>
-              <span>525 KiB brotli WASM</span>
+              <span>541 KiB brotli WASM</span>
               <a href="/setup" target="_blank" rel="noopener">Agent /setup &nearr;</a>
               <a href="/benchmarks">Read the evals &rarr;</a>
             </div>
@@ -132,12 +132,12 @@
           <div class="fact-cell">
             <div class="fact-val mono">96.8% <span class="fact-unit">Top-1</span></div>
             <div class="fact-label">Blind 9-country address holdout</div>
-            <div class="fact-note">Pure-TEXSPACE .txg v4 on 440 civic addresses vs. ArcGIS 95.0%, Google 93.6% (p=0.0013**), HERE 90.9%, Mapbox 87.5%, Pelias 76.6%.</div>
+            <div class="fact-note">Pure-TEXSPACE .txg v4 on 440 civic addresses vs. ArcGIS 95.0%, Google 93.9% (p=0.0023**), HERE 90.9%, Mapbox 87.0%, Pelias 76.6%.</div>
           </div>
           <div class="fact-cell">
-            <div class="fact-val mono">82.8% <span class="fact-unit">GH6</span></div>
+            <div class="fact-val mono">82.9% <span class="fact-unit">GH6</span></div>
             <div class="fact-label">#1 open-source on MESSY STREETS</div>
-            <div class="fact-note">1,000 verbatim web addresses (97.3% GH4, 26.3 m med) &mdash; ahead of Mapbox (81.0%), open-geocode (78.0%), OpenCage (68.2%), Pelias (67.8%), Nominatim (55.6%).</div>
+            <div class="fact-note">1,000 verbatim web addresses (97.4% GH4, 26.3 m med) &mdash; ahead of Mapbox (81.0%), open-geocode (78.0%), OpenCage (68.2%), Pelias (67.8%), Nominatim (55.6%).</div>
           </div>
           <div class="fact-cell">
             <div class="fact-val mono">88.4% <span class="fact-unit">Top-1</span></div>
@@ -186,10 +186,10 @@
                 <tr class="row-hi">
                   <td><strong>3rd-Party Global Civic</strong><span class="suite-sub">440 civic rooftops, 9 countries</span></td>
                   <td class="num hi-text"><strong>96.8%</strong></td>
-                  <td class="num">93.6%</td>
+                  <td class="num">93.9%</td>
                   <td class="num">95.0%</td>
                   <td class="num">90.9%</td>
-                  <td class="num">87.5%</td>
+                  <td class="num">87.0%</td>
                 </tr>
                 <tr>
                   <td><strong>Global Blind Holdout</strong><span class="suite-sub">440 mixed / unmatchable FPR</span></td>
@@ -217,7 +217,7 @@
                 </tr>
                 <tr>
                   <td><strong>MESSY STREETS Gold</strong><span class="suite-sub">1,000 web strings, GH6</span></td>
-                  <td class="num hi-text"><strong>82.8%</strong> <span class="muted">(#1 OSS)</span></td>
+                  <td class="num hi-text"><strong>82.9%</strong> <span class="muted">(#1 OSS)</span></td>
                   <td class="num">88.3%</td>
                   <td class="num">85.3%</td>
                   <td class="num">85.1%</td>
@@ -324,11 +324,11 @@
           <div class="home-uc-card">
             <a class="home-uc-main" href="/docs/ai-agents-mcp">
               <span class="home-uc-tag">Tool Use &amp; MCP</span>
-              <h3>Local MCP Tools for Coding &amp; Agents</h3>
-              <p>9 read-only stdio MCP tools (search, structured, reverse, nearby, batch, GeoIP, timezone) with explicit conflict tokens and calibrated confidence.</p>
+              <h3>Zero-Auth &amp; Local MCP Tools for AI Agents</h3>
+              <p>10 read-only MCP tools (search, verify, structured, reverse, autocomplete, nearby, batch, GeoIP, timezone, index_info) &mdash; hosted zero-auth at <code>texspace.dev/mcp</code> or local stdio.</p>
             </a>
             <div class="home-uc-foot">
-              <span class="home-uc-replaces">Runs directly on local mmap .txg</span>
+              <span class="home-uc-replaces">Hosted /mcp or local mmap .txg</span>
               <a class="home-uc-proto" href="/agents">Open /agents &nearr;</a>
             </div>
           </div>
@@ -366,14 +366,14 @@
             <div class="arch-mode-tag mono">01 &middot; S2 Hilbert Spatial Join</div>
             <h3>Physical co-location before scoring</h3>
             <p>
-              Tokens map to 64-bit S2 Hilbert cell coverings. Intersecting street &cap; postcode collapses Earth to one block and immediately exposes wrong cities like <code>4865 Mission St 94112 Oakland</code> (<code>conflicting_tokens: [&quot;oakland&quot;]</code>).
+              Tokens map to 64-bit S2 Hilbert cell coverings. Intersecting street &cap; postcode collapses Earth to one block and immediately exposes wrong cities like <code>4865 Mission St 94112 Sacramento</code> (<code>conflicting_tokens: [&quot;sacramento&quot;]</code>).
             </p>
           </div>
           <div class="arch-mode">
             <div class="arch-mode-tag mono">02 &middot; Zero-Server HTTP 206 Range or Local mmap</div>
             <h3>18 GB static files vs. 128 GB database clusters</h3>
             <p>
-              Query directly from Cloudflare R2 / S3 inside a <strong>525 KiB brotli WASM</strong> client (0 servers, 0 PII uploaded) or memory-map the same shards locally with one Rust binary (<code>19&ndash;36 ms</code> p50, <code>0</code> Postgres/Elasticsearch).
+              Query directly from Cloudflare R2 / S3 inside a <strong>541 KiB brotli WASM</strong> client (0 servers, 0 PII uploaded) or memory-map the same shards locally with one Rust binary (<code>~22 ms</code> p50 Deflate, sub-10 ms LZ4, <code>0</code> Postgres/Elasticsearch).
             </p>
           </div>
         </div>
@@ -423,7 +423,7 @@
 <span class="tok-k">const</span> geo = <span class="tok-k">await</span> Texspace.<span class="tok-f">open</span>(<span class="tok-s">'https://shards.texspace.dev/txg/v4'</span>);
 
 <span class="tok-k">const</span> uk  = <span class="tok-k">await</span> geo.<span class="tok-f">search</span>(<span class="tok-s">'10 Downing Street, London, SW1A 2AA'</span>);
-<span class="tok-k">const</span> ver = <span class="tok-k">await</span> geo.<span class="tok-f">verify</span>(<span class="tok-s">'4865 Mission St Apt 4B 94112 Oakland'</span>);
+<span class="tok-k">const</span> ver = <span class="tok-k">await</span> geo.<span class="tok-f">verify</span>(<span class="tok-s">'4865 Mission St Apt 4B 94112 Sacramento'</span>);
 <span class="tok-k">const</span> ac  = <span class="tok-k">await</span> geo.<span class="tok-f">autocomplete</span>(<span class="tok-s">'4865 Miss'</span>, { focus: [37.72, -122.44] });
 <span class="tok-k">const</span> rev = <span class="tok-k">await</span> geo.<span class="tok-f">reverse</span>(37.7485, -122.5020);
 <span class="tok-c">// CLI (0 local download): texspace txg --txg https://shards.texspace.dev/txg/v4 "10 Downing St, London"</span></pre>
@@ -481,12 +481,13 @@ map.<span class="tok-f">addControl</span>(
 <pre id="code-cli" class="mono"><span class="tok-c"># Query remote static .txg v4 archive directly (zero local download)</span>
 texspace txg --txg https://shards.texspace.dev/txg/v4 <span class="tok-s">"10 Downing Street, London, SW1A 2AA"</span>
 
-<span class="tok-c"># Or run locally on memory-mapped .txg v4 archives (serve, batch, mcp, eval)</span>
-texspace batch --db data/txg_planet_v4 --input addresses.csv --output geocoded.csv --threads 0
-texspace serve --db data/txg_planet_v4 --port 4000
+<span class="tok-c"># Pull one state (~350 MB) or full planet (18 GB TXG v4) for local NVMe mmap</span>
+texspace pull us_ca -o data/us_ca
+texspace serve --db data/us_ca --port 4000
+texspace batch --db data/us_ca --input addresses.csv --output geocoded.csv --threads 0
 
-<span class="tok-c"># Repack for local NVMe speed (LZ4) &amp; pack custom GeoJSON polygon layers</span>
-texspace repack-txg -i data/txg_planet_v4 -o data/txg_planet_v4_lz4 --codec lz4
+<span class="tok-c"># Repack for maximum NVMe speed (LZ4) &amp; pack custom GeoJSON polygon layers</span>
+texspace repack-txg -i data/us_ca -o data/us_ca_lz4 --codec lz4
 texspace pack-layer -i zones.geojson --name delivery_zones -o delivery_zones.txg</pre>
           </div>
 
@@ -507,7 +508,7 @@ curl <span class="tok-s">"https://api.texspace.dev/v1/timezone?location=37.7749,
 
           <div id="pane-wasm" class="code-pane">
             <button class="copy-btn" data-copy="#code-wasm">Copy</button>
-<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (525 KiB brotli WASM + 949 KB SF city pack)</span>
+<pre id="code-wasm" class="mono"><span class="tok-c">// 100% offline browser geocoding (541 KiB brotli WASM + 949 KB SF city pack)</span>
 <span class="tok-k">import</span> init, { TexspaceWasm } <span class="tok-k">from</span> <span class="tok-s">'./wasm/texspace_wasm.js'</span>;
 
 <span class="tok-k">await</span> <span class="tok-f">init</span>();
@@ -526,7 +527,7 @@ console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122
 
 <span class="tok-k">SELECT</span> id, addr, g.label, g.lat, g.lon, g.match_level, g.confidence
 <span class="tok-k">FROM</span> (
-  <span class="tok-k">SELECT</span> id, addr, <span class="tok-f">texspace_geocode</span>(<span class="tok-s">'data/txg_planet'</span>, addr) <span class="tok-k">AS</span> g
+  <span class="tok-k">SELECT</span> id, addr, <span class="tok-f">texspace_geocode</span>(<span class="tok-s">'data/txg_planet_v4'</span>, addr) <span class="tok-k">AS</span> g
   <span class="tok-k">FROM</span> <span class="tok-f">read_csv</span>(<span class="tok-s">'customers.csv'</span>)
 );
 
@@ -539,7 +540,7 @@ console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122
 <pre id="code-rust" class="mono"><span class="tok-k">use</span> texspace_txg::{TxgLocalEngine, TxgQueryOptions};
 
 <span class="tok-k">fn</span> <span class="tok-f">main</span>() -&gt; anyhow::Result&lt;()&gt; {
-    <span class="tok-k">let</span> geo = TxgLocalEngine::open(<span class="tok-s">"data/txg_planet"</span>)?;
+    <span class="tok-k">let</span> geo = TxgLocalEngine::open(<span class="tok-s">"data/txg_planet_v4"</span>)?;
     <span class="tok-k">let</span> hit = geo.search(<span class="tok-s">"10 Downing Street, London"</span>, &amp;TxgQueryOptions::default())?;
     <span class="tok-k">let</span> rev = geo.reverse(51.5034, -0.1276, 1)?;
     <span class="tok-k">let</span> tz  = geo.timezone(37.7749, -122.4194, None)?;
@@ -553,7 +554,7 @@ console.log(JSON.parse(geo.<span class="tok-f">reverseJson</span>(37.72047, -122
 <pre id="code-python" class="mono"><span class="tok-k">from</span> texspace <span class="tok-k">import</span> TexspaceEngine
 
 <span class="tok-c"># Memory-mapped local .txg archive directory (Deflate or LZ4)</span>
-<span class="tok-k">with</span> TexspaceEngine(<span class="tok-s">"data/txg_planet"</span>) <span class="tok-k">as</span> geo:
+<span class="tok-k">with</span> TexspaceEngine(<span class="tok-s">"data/txg_planet_v4"</span>) <span class="tok-k">as</span> geo:
     print(geo.search(<span class="tok-s">"10 Downing Street, London"</span>))
     print(geo.reverse(51.5034, -0.1276))
     print(geo.timezone(37.7749, -122.4194))</pre>
@@ -585,17 +586,17 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
 
           <div id="pane-mcp" class="code-pane">
             <button class="copy-btn" data-copy="#code-mcp">Copy</button>
-<pre id="code-mcp" class="mono">{
+<pre id="code-mcp" class="mono"><span class="tok-c">// Hosted zero-auth Streamable HTTP MCP (or local stdio: texspace mcp --db /var/lib/texspace)</span>
+{
   <span class="tok-s">"mcpServers"</span>: {
     <span class="tok-s">"texspace"</span>: {
-      <span class="tok-s">"command"</span>: <span class="tok-s">"texspace"</span>,
-      <span class="tok-s">"args"</span>: [<span class="tok-s">"mcp"</span>, <span class="tok-s">"--db"</span>, <span class="tok-s">"/var/lib/texspace/txg_planet"</span>]
+      <span class="tok-s">"type"</span>: <span class="tok-s">"http"</span>,
+      <span class="tok-s">"url"</span>: <span class="tok-s">"https://texspace.dev/mcp"</span>
     }
   }
 }
-<span class="tok-c">// Memory-mapped local .txg archive directory — zero DB server required.</span>
-<span class="tok-c">// 9 tools: geocode_search, geocode_structured, geocode_reverse, geocode_autocomplete,</span>
-<span class="tok-c">// geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info</span></pre>
+<span class="tok-c">// 10 tools: geocode_search, geocode_verify, geocode_structured, geocode_reverse,</span>
+<span class="tok-c">// geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, index_info</span></pre>
           </div>
         </div>
       </div>
@@ -702,6 +703,6 @@ engine.use { geo -&gt; geo.search(<span class="tok-s">"221B Baker St, London"</s
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="./assets/shards-data.js?v=9"></script>
   <script src="./assets/world-dots.js"></script>
-  <script src="./assets/app.js?v=41"></script>
+  <script src="./assets/app.js?v=42"></script>
 </body>
 </html>

@@ -54,17 +54,20 @@ let enriched = run_sync(&mut cache, &source, |c| {
 })?;
 ```
 
-### B. Local Sub-2ms SQLite mmap Engine (`texspace-engine`)
+### B. Local Memory-Mapped `.txg` v4 Engine (`texspace-txg::TxgLocalEngine`)
+
+For zero-SQLite local NVMe deployments (same `18 GB` `.txg` v4 directory pulled via `texspace pull`):
 
 ```rust
-use texspace_engine::{QueryOptions, ReverseOptions, TexspaceEngine};
+use texspace_txg::{TxgLocalEngine, TxgQueryOptions};
 
-let engine = TexspaceEngine::open("data/global")?;
-let res = engine.query("10 Downing Street, London, SW1A 2AA", &QueryOptions::default())?;
-let rev = engine.reverse(37.72047, -122.43765, &ReverseOptions::default())?;
-let ip  = engine.geoip("8.8.8.8")?;
+let engine = TxgLocalEngine::open("data/txg_planet_v4")?;
+let res = engine.search("10 Downing Street, London, SW1A 2AA", &TxgQueryOptions::default())?;
+let rev = engine.reverse(37.72047, -122.43765, 3)?;
 let tz  = engine.timezone(37.7749, -122.4194, None)?;
 ```
+
+*(Legacy SQLite shard directories created with `texspace pull --sqlite` are also supported via `texspace_engine::TexspaceEngine::open("data/global")`.)*
 
 ---
 

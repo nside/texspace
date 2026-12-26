@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/offline-mobile" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/offline-mobile" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -79,7 +79,7 @@
         <h1>Offline Mobile &amp; Air-Gapped Apps</h1>
 <div class="docs-hero-bar"><a class="docs-proto-btn" href="/offline"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open 100% Offline Geocoder Prototype</span><span aria-hidden="true">&nearr;</span></a><div class="docs-replaces"><strong>Replaces</strong> <span>Online-only mobile geocoding SDKs</span></div></div>
 <p>Delivery drivers in underground garages, field technicians in rural areas, aviation/maritime crews, and offline-first travel apps can&#x27;t depend on a reliable cellular connection just to look up a street address or reverse-geocode a GPS pin.</p>
-<p><code>texspace</code> packages full rooftop-level geocoding into compact downloadable city and metro packs (<strong>5–35 MB</strong> each) plus a worldwide base gazetteer (<strong>31.7 MB</strong> covering every country, 53k+ cities, and 17k+ airports). Native <strong>iOS (Swift)</strong> and <strong>Android (Kotlin)</strong> SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run <strong>100% air-gapped</strong> from a single <code>951 KB</code> city bundle.</p>
+<p><code>texspace</code> packages full rooftop-level geocoding into compact downloadable city and metro packs (<strong>5–35 MB</strong> each) plus a worldwide base gazetteer (<strong>31.7 MB</strong> covering every country, 53k+ cities, and 17k+ airports). Native <strong>iOS (Swift)</strong> and <strong>Android (Kotlin)</strong> SDKs mount downloaded packs directly from device storage in ~10 MB of RAM — and web apps can even run <strong>100% air-gapped</strong> from a single <code>949 KB</code> city bundle.</p>
 <h2 id="what-this-solves">What this solves<a class="heading-anchor" href="#what-this-solves" aria-label="Link to What this solves">#</a></h2>
 <ul>
 <li><strong>Works with zero signal:</strong> Forward search, autocomplete, reverse geocoding, and verification run in <code>1–5 ms</code> completely offline on device.</li>
@@ -107,7 +107,7 @@ texspace pull --mobile world_base,sf_city,london --out data/mobile</code></pre><
 <li>See <a href="https://github.com/nside/texspace/blob/main/mobile/README.md" target="_blank" rel="noopener"><code>mobile/README.md</code></a> for the full 51-pack catalog, Xcode/Swift Package setup, and Gradle/Kotlin integration.</li>
 </ul>
 <h2 id="air-gapped-web-apps--pwas-texspaceoffline">Air-Gapped Web Apps &amp; PWAs (<code>TexspaceOffline</code>)<a class="heading-anchor" href="#air-gapped-web-apps--pwas-texspaceoffline" aria-label="Link to Air-Gapped Web Apps &amp; PWAs (TexspaceOffline)">#</a></h2>
-<p>For field tablets or strict air-gapped web apps that must make <strong>zero network requests after initial load</strong>, bundle a compact city pack (e.g. <code>sf_city.txw.zst</code>, <code>951 KB</code>) and load it directly in browser memory:</p>
+<p>For field tablets or strict air-gapped web apps that must make <strong>zero network requests after initial load</strong>, bundle a compact city pack (e.g. <code>sf_city.txw.zst</code>, <code>949 KB</code>) and load it directly in browser memory:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">ts</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>import { TexspaceOffline } from &quot;texspace&quot;;
 
 const sf = await TexspaceOffline.fromZstdUrl(&quot;/packs/sf_city.txw.zst&quot;);
@@ -176,6 +176,6 @@ sf.free();</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

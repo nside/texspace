@@ -6,7 +6,7 @@ const SAMPLE_BATCH = [
   "10 Downing Street, London, SW1A 2AA",
   "350 5th Ave Apt 4B, New York, NY 10118",
   "4865 Mission St, San Francisco, CA 94112",
-  "4865 Mission St 94112 Oakland",
+  "4865 Mission St 94112 Sacramento",
   "1600 Pennsylvania Ave NW, Washington, DC 20500",
   "Friedrichstraße 43, 10117 Berlin",
   "99 Rue de Rivoli, 75001 Paris",
@@ -17,7 +17,7 @@ const SAMPLE_BATCH = [
   "290 Bremner Blvd, Toronto",
   "SFO",
   "LHR",
-  "9999 Zyxqwk Blvd, San Francisco, CA 94112",
+  "99999 Qzxwvut Pkwy, Nonexistentia",
 ];
 
 const esc = (s) =>

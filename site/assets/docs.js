@@ -392,21 +392,21 @@ async function initSandboxes() {
           try {
             const geo = await getClient();
             const ver = await geo.verify(sample);
-            const top = ver.top_result || {};
-            const comp = top.components || {};
+            const comp = ver.components || {};
             const form = document.getElementById("sb-checkout-form");
             if (form) {
               const setVal = (name, val) => {
                 const el = form.querySelector(`[name="${name}"]`);
                 if (el) el.value = val || "";
               };
-              setVal("address2", ver.unit || "");
+              setVal("address2", comp.unit || "");
               setVal("city", comp.locality || "");
               setVal("state", comp.region || "");
-              setVal("zip", comp.postcode || top.postcode || "");
+              setVal("zip", comp.postcode || "");
               setVal("country", comp.country || "");
             }
-            metaEl.textContent = `${ver.deliverable ? "Deliverable" : "Needs review"} · ${ver.status} · ${fmtStats(ver)}`;
+            const conflicts = ver.conflicting_tokens?.length ? ` · conflicts: ${ver.conflicting_tokens.join(", ")}` : "";
+            metaEl.textContent = `${ver.deliverable ? "Deliverable" : "Needs review"} · ${ver.status}${conflicts} · ${fmtStats(ver)}`;
             outEl.textContent = JSON.stringify(ver, null, 2);
           } catch (err) {
             metaEl.textContent = "Error";

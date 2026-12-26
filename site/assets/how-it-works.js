@@ -134,9 +134,9 @@ function fakeS2Hex(basePrefix, order, d) {
 // ---------------------------------------------------------------------------
 const S2_SCENARIOS = {
   sf_conflict: {
-    label: "4865 Mission St 94112 Oakland",
+    label: "4865 Mission St 94112 Sacramento",
     s2Prefix: "8085",
-    regionNote: "SF Peninsula (left) · Bay · East Bay / Oakland (right)",
+    regionNote: "San Francisco (left) · Central Valley / Sacramento (right)",
     tokens: [
       {
         id: "mission",
@@ -156,8 +156,8 @@ const S2_SCENARIOS = {
         boxes: [[0.14, 0.54, 0.36, 0.73]],
       },
       {
-        id: "oakland",
-        label: 'city="oakland"',
+        id: "sacramento",
+        label: 'city="sacramento"',
         colorKey: "rose",
         defaultOn: true,
         boxes: [[0.62, 0.14, 0.92, 0.47]],
@@ -802,21 +802,21 @@ function initSnapDemo() {
 // ---------------------------------------------------------------------------
 const TRACES = {
   conflict: {
-    query: "4865 Mission St Apt 4B 94112 Oakland",
+    query: "4865 Mission St Apt 4B 94112 Sacramento",
     parseBadge: "Misrouted",
     parseSteps: [
-      "<strong>1. Blind CRF tagging:</strong> Locks labels before checking Earth &rarr; <code>house=4865</code>, <code>road=Mission St</code>, <code>postcode=94112</code>, <code>city=Oakland</code>.",
-      "<strong>2. Filtered DB query:</strong> Restricts search to <code>city='Oakland'</code> (where <code>94112</code> and <code>4865 Mission St</code> do not exist).",
-      "<strong>3. Cascading fallback:</strong> Drops postcode or house number and falls back to an Oakland centroid or unrelated street.",
+      "<strong>1. Blind CRF tagging:</strong> Locks labels before checking Earth &rarr; <code>house=4865</code>, <code>road=Mission St</code>, <code>postcode=94112</code>, <code>city=Sacramento</code>.",
+      "<strong>2. Filtered DB query:</strong> Restricts search to <code>city='Sacramento'</code> (where <code>94112</code> and <code>4865 Mission St</code> do not exist).",
+      "<strong>3. Cascading fallback:</strong> Drops postcode or house number and falls back to a Sacramento centroid or unrelated street.",
     ],
-    parseVerdict: "<strong>Result:</strong> Wrong city (~15 km error) or empty miss — never flags why the address broke.",
-    texBadge: "Rescued · 2.1 m",
+    parseVerdict: "<strong>Result:</strong> Wrong city (~140 km error) or empty miss — never flags why the address broke.",
+    texBadge: "Rescued · Parcel APN",
     texSteps: [
-      "<strong>1. Span S2 lookup (no tagger):</strong> Extracts <code>#4865</code> + <code>Apt 4B</code>; fetches S2 CellUnions for <code>mission st</code>, <code>94112</code>, and <code>oakland</code>.",
-      "<strong>2. Galloping S2 DFS:</strong> <code>S2(mission st) &cap; S2(94112)</code> hits 1 San Francisco block; <code>S2(94112) &cap; S2(oakland) = &empty;</code> (pruned instantly).",
+      "<strong>1. Span S2 lookup (no tagger):</strong> Extracts <code>#4865</code> + <code>Apt 4B</code>; fetches S2 CellUnions for <code>mission st</code>, <code>94112</code>, and <code>sacramento</code>.",
+      "<strong>2. Galloping S2 DFS:</strong> <code>S2(mission st) &cap; S2(94112)</code> hits 1 San Francisco block; <code>S2(94112) &cap; S2(sacramento) = &empty;</code> (pruned instantly).",
       "<strong>3. Parcel resolution:</strong> Maximal co-located clique snaps to SF cadastral parcel <code>6272-015B</code> and tags the disjoint token.",
     ],
-    texVerdict: "<strong>Result:</strong> <code>4865 Mission St Apt 4B, San Francisco, CA 94112</code> &middot; <code>conflicting_tokens: [&quot;oakland&quot;]</code>",
+    texVerdict: "<strong>Result:</strong> <code>4865 Mission St Apt 4B, San Francisco, CA 94112</code> &middot; <code>conflicting_tokens: [&quot;sacramento&quot;]</code>",
   },
   swap: {
     query: "Washington St, Lincoln",
@@ -836,21 +836,21 @@ const TRACES = {
     texVerdict: "<strong>Result:</strong> Identical spatial candidates whether typed <code>Washington St, Lincoln</code> or <code>Lincoln Washington St</code>.",
   },
   fake: {
-    query: "99999 Zzyzx Phantom Blvd, Atlantis",
+    query: "99999 Qzxwvut Pkwy, Nonexistentia",
     parseBadge: "Hallucination Risk",
     parseSteps: [
-      "<strong>1. Plausible-looking tags:</strong> Parser happily labels <code>house=99999</code>, <code>road=Zzyzx Phantom Blvd</code>, <code>city=Atlantis</code>.",
-      "<strong>2. Fuzzy partial fallback:</strong> Full-text engines match a stray token (<code>Blvd</code> or <code>Atlantis</code> resort/town) and silently return a high-looking score.",
+      "<strong>1. Plausible-looking tags:</strong> Parser happily labels <code>house=99999</code>, <code>road=Qzxwvut Pkwy</code>, <code>city=Nonexistentia</code>.",
+      "<strong>2. Fuzzy partial fallback:</strong> Full-text engines match a stray token or suffix (<code>Pkwy</code>) and silently return an unrelated road with high confidence.",
       "<strong>3. False confidence:</strong> Commercial benchmarks show up to <strong>30% hallucination FPR</strong> on gibberish &amp; fake streets.",
     ],
     parseVerdict: "<strong>Result:</strong> Downstream shipping label prints a real lat/lon for a street that does not exist.",
     texBadge: "0.0% FPR · Honest Abstain",
     texSteps: [
-      "<strong>1. Exact + bounded fuzzy lookup:</strong> <code>zzyzx phantom blvd</code> yields zero exact or bounded Damerau-Levenshtein street matches.",
-      "<strong>2. S2 intersection collapses:</strong> No surviving street+house spatial clique overlaps <code>atlantis</code>; street-level evidence is zero.",
-      "<strong>3. Calibrated abstention:</strong> Depth-3 GBDT + Platt calibration (<strong>0.008 ECE</strong>) refuses to emit a fake rooftop.",
+      "<strong>1. Exact + bounded fuzzy lookup:</strong> <code>qzxwvut pkwy</code> and <code>nonexistentia</code> yield zero exact or bounded Damerau-Levenshtein matches.",
+      "<strong>2. S2 intersection collapses:</strong> Zero surviving spatial cliques exist across all 128 global shards.",
+      "<strong>3. Calibrated abstention:</strong> Returns <code>count: 0</code> in search and <code>status: &quot;unverified&quot;</code>, <code>deliverable: false</code>, <code>confidence: 0.0</code> in verify (<strong>0.008 ECE</strong>).",
     ],
-    texVerdict: "<strong>Result:</strong> Clean abstention / non-deliverable flag (<strong>0.0% hallucination FPR</strong> across 30/30 unmatchable blind queries).",
+    texVerdict: "<strong>Result:</strong> Clean abstention (<code>0 results</code>, <strong>0.0% hallucination FPR</strong> across 30/30 unmatchable blind queries).",
   },
 };
 

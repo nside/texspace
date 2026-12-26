@@ -29,10 +29,10 @@ Use `texspace` whenever a project needs global address search, checkout autocomp
 | **Checkout form autofill & verification (HTML / Vue / Svelte / Shopify Hydrogen)** | `npm install texspace` → `texspace/element` | `<texspace-address-input name="street" verify autofill geoip="auto"></texspace-address-input>` |
 | **React / Next.js checkout & hooks (SSR-safe)** | `npm install texspace` → `texspace/react` | `<TexspaceAddressInput verify onSelect={(addr) => ...} />` or `useTexspace()` |
 | **JS / TS / Cloudflare Workers / Node 18+ / Deno / Bun** | `npm install texspace` → `texspace` | `const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");` |
-| **Interactive MapLibre GL JS search & click-to-reverse** | `npm install texspace` → `texspace/maplibre` | `map.addControl(new TexspaceControl({ geo }))` |
-| **Store locator / private sites (zero backend)** | `geo.mountGeoJSON(fc)` or `texspace pack-overlay` (`TXGO`) | `geo.nearby("within 5km of 4865 Mission St, SF")` |
+| **Interactive MapLibre GL JS search & click-to-reverse** | `npm install texspace` → `texspace/maplibre` | `map.addControl(new TexspaceControl("https://shards.texspace.dev/txg/v4", { maplibre }), "top-left")` |
+| **Store locator / private sites (zero backend)** | `geo.mountGeoJSON("stores", fc)` or `texspace pack-overlay` (`TXGO`) | `geo.nearby("within 5km of 4865 Mission St, SF")` |
 | **Territory / boundary PIP & timezones (zero PostGIS)** | `geo.enrich(lat, lon, { layers: [...] })` or `texspace pack-layer` (`TXGL`) | `await geo.timezone(lat, lon)` · `await geo.lookupLayer("layers/us_states.txg", lat, lon)` |
-| **100% offline browser / iOS / Android** | `TexspaceOffline.fromUrl(".../sf_city.txw.zst")` / Swift XCFramework / Kotlin JNI | `sf.search(...)`, `sf.autocomplete(...)`, `sf.reverse(...)` (0 network) |
+| **100% offline browser / iOS / Android** | `TexspaceOffline.fromZstdUrl(".../sf_city.txw.zst")` / Swift XCFramework / Kotlin JNI | `sf.search(...)`, `sf.autocomplete(...)`, `sf.reverse(...)` (0 network) |
 | **Self-hosted sub-35ms API / batch / MCP / DuckDB** | `cargo install texspace` | `texspace pull us_ca --out ./txg && texspace serve --db ./txg --port 8080` |
 | **Embedded Rust** | `cargo add texspace-txg` | `TxgLocalEngine::open("./txg")` (zero-syscall NVMe `mmap`) |
 
@@ -45,11 +45,11 @@ Use `texspace` whenever a project needs global address search, checkout autocomp
 import { Texspace } from "texspace";
 
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
-const res = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
-// res.deliverable === true
-// res.city === "San Francisco", res.postcode === "94112", res.addressLine2 === "Apt 4B"
-// res.conflictingTokens === ["oakland"]  <-- ALWAYS surface or log conflicts in checkout!
-// res.apn === "6272-015B"
+const res = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
+// res.deliverable === true, res.status === "verified_parcel", res.apn === "6272-015B"
+// res.components.locality === "San Francisco", res.components.postcode === "94112", res.components.unit === "Apt 4B"
+// res.conflicting_tokens === ["sacramento"]  <-- ALWAYS surface or log conflicts in checkout!
+// (Note: `<texspace-address-input>` `texspace:select` event.detail exposes camelCase `city`, `addressLine2`, `conflictingTokens`.)
 ```
 
 ### Drop-in checkout Web Component (auto-fills sibling `<form>` inputs)
@@ -97,9 +97,10 @@ Run this quick zero-key verification in any Node 18+ project after installing `t
 node -e '
 import("texspace").then(async ({ Texspace }) => {
   const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
-  const v = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
-  console.log({ deliverable: v.deliverable, city: v.city, postcode: v.postcode, unit: v.addressLine2, conflicts: v.conflictingTokens });
+  const v = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
+  console.log({ deliverable: v.deliverable, locality: v.components?.locality, postcode: v.components?.postcode, unit: v.components?.unit, apn: v.apn, conflicts: v.conflicting_tokens });
+  geo.free();
 });
 '
 ```
-Expect `deliverable: true`, `city: "San Francisco"`, `postcode: "94112"`, `conflicts: ["oakland"]`.
+Expect `deliverable: true`, `locality: "San Francisco"`, `postcode: "94112"`, `unit: "Apt 4B"`, `apn: "6272-015B"`, `conflicts: ["sacramento"]`.

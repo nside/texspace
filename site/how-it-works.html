@@ -392,7 +392,7 @@
         <div class="s2-stage-card">
           <div class="s2-top-bar">
             <div class="s2-scenario-pills" role="group" aria-label="Choose query scenario">
-              <button type="button" class="trace-pill active" data-s2-scenario="sf_conflict">4865 Mission St 94112 Oakland</button>
+              <button type="button" class="trace-pill active" data-s2-scenario="sf_conflict">4865 Mission St 94112 Sacramento</button>
               <button type="button" class="trace-pill" data-s2-scenario="lincoln_swap">Washington St, Lincoln</button>
               <button type="button" class="trace-pill" data-s2-scenario="baker_london">221B Baker St NW1 London</button>
             </div>
@@ -405,7 +405,7 @@
 
           <div class="viz-bar">
             <span id="hilbert-meta" class="viz-metric is-blue mono">S2 Level 14 &middot; Street Spatial Join (8&times;8 = 64 cells) &middot; ~560 m</span>
-            <span id="s2-region-note" class="mono" style="font-size:11.5px;color:var(--fg-muted);">SF Peninsula (left) &middot; Bay &middot; East Bay / Oakland (right)</span>
+            <span id="s2-region-note" class="mono" style="font-size:11.5px;color:var(--fg-muted);">San Francisco (left) &middot; Central Valley / Sacramento (right)</span>
           </div>
 
           <div class="s2-split">
@@ -568,9 +568,9 @@
 
         <div class="trace-pills" role="group" aria-label="Compare parse-first vs TEXSPACE on real edge cases">
           <span class="trace-pill-lbl mono">Inspect query:</span>
-          <button type="button" class="trace-pill active" data-trace="conflict">Wrong City (4865 Mission St 94112 Oakland)</button>
+          <button type="button" class="trace-pill active" data-trace="conflict">Wrong City (4865 Mission St 94112 Sacramento)</button>
           <button type="button" class="trace-pill" data-trace="swap">Ambiguous Swap (Washington St, Lincoln)</button>
-          <button type="button" class="trace-pill" data-trace="fake">Fake Street (99999 Zzyzx Phantom Blvd)</button>
+          <button type="button" class="trace-pill" data-trace="fake">Fake Street (99999 Qzxwvut Pkwy, Nonexistentia)</button>
         </div>
 
         <div class="cmp-trace-grid" id="trace-compare"></div>
@@ -583,13 +583,13 @@
               Every S2 cell ID is a 64-bit integer along the Hilbert curve, so any cell represents a contiguous range <code>[min_id, max_id]</code>. Checking whether two regions overlap on Earth requires <strong>zero polygon geometry math</strong> &mdash; it is a linear galloping merge over sorted <code>u64</code> arrays.
             </p>
             <p style="margin-bottom:0;">
-              DFS walks non-overlapping contiguous query spans (<code>1..=5</code> tokens) while intersecting their S2 CellUnions. The instant an intersection hits empty (<code>&empty;</code>), the entire branch prunes &mdash; collapsing ambiguous names like <code>&quot;Springfield&quot;</code> or <code>&quot;Mission&quot;</code> to a single city block in RAM before any rooftop lookup fires.
+              DFS walks non-overlapping contiguous query spans (<code>1..=8</code> tokens) while intersecting their S2 CellUnions. The instant an intersection hits empty (<code>&empty;</code>), the entire branch prunes &mdash; collapsing ambiguous names like <code>&quot;Springfield&quot;</code> or <code>&quot;Mission&quot;</code> to a single city block in RAM before any rooftop lookup fires.
             </p>
           </div>
 
           <div class="algo-card">
             <h3>Galloping S2 DFS pseudocode</h3>
-            <pre class="algo-code mono">spans = contiguous_ngrams(tokens, 1..=5)      // no CRF tagger
+            <pre class="algo-code mono">spans = contiguous_ngrams(tokens, 1..=8)      // no CRF tagger
 for span in spans:
   span.cells = lookup_s2_union(span.text)     // sorted u64 Hilbert IDs
 
@@ -672,7 +672,7 @@ function dfs(mask, running_cells, clique):
             <div class="range-tag mono">Step 3 &middot; Browser WASM or Local NVMe mmap</div>
             <h3>Same files everywhere, zero databases</h3>
             <p>
-              Run the exact same <code>.txg</code> v4 files inside a <strong>525 KiB brotli WebAssembly</strong> binary in browsers and Cloudflare Workers, or memory-map them directly from NVMe in <code>texspace serve</code>, CLI, Python, DuckDB, and iOS/Android FFI (&le;129 FDs total).
+              Run the exact same <code>.txg</code> v4 files inside a <strong>541 KiB brotli WebAssembly</strong> binary in browsers and Cloudflare Workers, or memory-map them directly from NVMe in <code>texspace serve</code>, CLI, Python, DuckDB, and iOS/Android FFI (&le;129 FDs total).
             </p>
             <div class="range-wire mono">Browser: $0/req &middot; Local mmap: 19&ndash;36 ms p50 (sub-10 ms LZ4)</div>
           </div>
@@ -843,6 +843,6 @@ function dfs(mask, running_cells, clique):
   </footer>
 
   <script src="./assets/theme.js?v=1"></script>
-  <script type="module" src="./assets/how-it-works.js?v=3"></script>
+  <script type="module" src="./assets/how-it-works.js?v=4"></script>
 </body>
 </html>

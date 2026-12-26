@@ -49,7 +49,7 @@ Examples:
 texspace txg --txg https://shards.texspace.dev/txg/v4 "4865 Mision St, San Francisco, CA 94112"
 
 # Address verification
-texspace txg --txg https://shards.texspace.dev/txg/v4 --mode verify "4865 Mission St Apt 4B 94112 Oakland"
+texspace txg --txg https://shards.texspace.dev/txg/v4 --mode verify "4865 Mission St Apt 4B 94112 Sacramento"
 
 # Parallel enrichment (reverse + timezone + custom polygon layers)
 texspace txg --txg https://shards.texspace.dev/txg/v4 --mode enrich \

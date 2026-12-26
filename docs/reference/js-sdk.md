@@ -240,7 +240,7 @@ Returns `{ cached_blocks, total_bytes_fetched, total_range_requests, total_cache
 
 ## `TexspaceOffline` (100% Offline `.txw.zst` City Packs)
 
-For air-gapped or zero-network browser apps (e.g. `sf_city.txw.zst`, `951 KB`):
+For air-gapped or zero-network browser apps (e.g. `sf_city.txw.zst`, `949 KB`):
 
 ```ts
 import { TexspaceOffline } from "texspace";

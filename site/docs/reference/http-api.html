@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/reference/http-api" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/reference/http-api" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -91,7 +91,7 @@ curl &quot;https://api.texspace.dev/v1/search?text=2750+Middlefield+Rd+Palo+Alto
 <h3 id="address-verification-post-v1verify">Address Verification (<code>POST /v1/verify</code>)<a class="heading-anchor" href="#address-verification-post-v1verify" aria-label="Link to Address Verification (POST /v1/verify)">#</a></h3>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl -X POST https://api.texspace.dev/v1/verify \
   -H &quot;Content-Type: application/json&quot; \
-  -d &#x27;{&quot;query&quot;:&quot;4865 Mission St Apt 4B 94112 Oakland&quot;}&#x27;</code></pre></div>
+  -d &#x27;{&quot;query&quot;:&quot;4865 Mission St Apt 4B 94112 Sacramento&quot;}&#x27;</code></pre></div>
 <h3 id="parallel-batch-geocoding-post-v1batch">Parallel Batch Geocoding (<code>POST /v1/batch</code>)<a class="heading-anchor" href="#parallel-batch-geocoding-post-v1batch" aria-label="Link to Parallel Batch Geocoding (POST /v1/batch)">#</a></h3>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">bash</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>curl -X POST https://api.texspace.dev/v1/batch \
   -H &quot;Content-Type: application/json&quot; \
@@ -170,6 +170,6 @@ curl &quot;https://api.texspace.dev/v1/timezone?lat=37.7749&amp;lon=-122.4194&qu
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

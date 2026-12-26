@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/reference/embedded" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/reference/embedded" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -115,14 +115,15 @@ let enriched = run_sync(&amp;mut cache, &amp;source, |c| {
         ..Default::default()
     })
 })?;</code></pre></div>
-<h3 id="b-local-sub-2ms-sqlite-mmap-engine-texspace-engine">B. Local Sub-2ms SQLite mmap Engine (<code>texspace-engine</code>)<a class="heading-anchor" href="#b-local-sub-2ms-sqlite-mmap-engine-texspace-engine" aria-label="Link to B. Local Sub-2ms SQLite mmap Engine (texspace-engine)">#</a></h3>
-<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">rust</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>use texspace_engine::{QueryOptions, ReverseOptions, TexspaceEngine};
+<h3 id="b-local-memory-mapped-txg-v4-engine-texspace-txgtxglocalengine">B. Local Memory-Mapped <code>.txg</code> v4 Engine (<code>texspace-txg::TxgLocalEngine</code>)<a class="heading-anchor" href="#b-local-memory-mapped-txg-v4-engine-texspace-txgtxglocalengine" aria-label="Link to B. Local Memory-Mapped .txg v4 Engine (texspace-txg::TxgLocalEngine)">#</a></h3>
+<p>For zero-SQLite local NVMe deployments (same <code>18 GB</code> <code>.txg</code> v4 directory pulled via <code>texspace pull</code>):</p>
+<div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">rust</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>use texspace_txg::{TxgLocalEngine, TxgQueryOptions};
 
-let engine = TexspaceEngine::open(&quot;data/global&quot;)?;
-let res = engine.query(&quot;10 Downing Street, London, SW1A 2AA&quot;, &amp;QueryOptions::default())?;
-let rev = engine.reverse(37.72047, -122.43765, &amp;ReverseOptions::default())?;
-let ip  = engine.geoip(&quot;8.8.8.8&quot;)?;
+let engine = TxgLocalEngine::open(&quot;data/txg_planet_v4&quot;)?;
+let res = engine.search(&quot;10 Downing Street, London, SW1A 2AA&quot;, &amp;TxgQueryOptions::default())?;
+let rev = engine.reverse(37.72047, -122.43765, 3)?;
 let tz  = engine.timezone(37.7749, -122.4194, None)?;</code></pre></div>
+<p><em>(Legacy SQLite shard directories created with <code>texspace pull --sqlite</code> are also supported via <code>texspace_engine::TexspaceEngine::open(&quot;data/global&quot;)</code>.)</em></p>
 <hr />
 <h2 id="2-python-python">2. Python (<code>python/</code>)<a class="heading-anchor" href="#2-python-python" aria-label="Link to 2. Python (python/)">#</a></h2>
 <p>Zero Python runtime dependencies — uses standard-library <code>ctypes</code> against bundled <code>libtexspace_ffi</code>:</p>
@@ -178,7 +179,7 @@ FROM (
       </article>
     </main>
 
-    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-rust-crates">1. Rust Crates</a></li><li><a class="docs-toc-link depth-3" href="#a-serverless-sans-io-http-range-texspace-txg">A. Serverless Sans-I/O HTTP-Range (texspace-txg)</a></li><li><a class="docs-toc-link depth-3" href="#b-local-sub-2ms-sqlite-mmap-engine-texspace-engine">B. Local Sub-2ms SQLite mmap Engine (texspace-engine)</a></li><li><a class="docs-toc-link" href="#2-python-python">2. Python (python/)</a></li><li><a class="docs-toc-link" href="#3-duckdb-native-sql-extension-duckdb">3. DuckDB Native SQL Extension (duckdb/)</a></li><li><a class="docs-toc-link depth-3" href="#all-6-duckdb-sql-functions">All 6 DuckDB SQL Functions</a></li><li><a class="docs-toc-link" href="#4-c-abi-cratesffi-includetexspaceh">4. C ABI (crates/ffi, include/texspace.h)</a></li><li><a class="docs-toc-link" href="#5-offline-mobile-sdks--ios-swift--android-kotlin-mobile">5. Offline Mobile SDKs — iOS Swift &amp; Android Kotlin (mobile/)</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/reference/embedded-sdks.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
+    <aside class="docs-toc-col" aria-label="On this page"><div class="docs-toc-title">On this page</div><ul class="docs-toc-list" id="docs-toc"><li><a class="docs-toc-link" href="#1-rust-crates">1. Rust Crates</a></li><li><a class="docs-toc-link depth-3" href="#a-serverless-sans-io-http-range-texspace-txg">A. Serverless Sans-I/O HTTP-Range (texspace-txg)</a></li><li><a class="docs-toc-link depth-3" href="#b-local-memory-mapped-txg-v4-engine-texspace-txgtxglocalengine">B. Local Memory-Mapped .txg v4 Engine (texspace-txg::TxgLocalEngine)</a></li><li><a class="docs-toc-link" href="#2-python-python">2. Python (python/)</a></li><li><a class="docs-toc-link" href="#3-duckdb-native-sql-extension-duckdb">3. DuckDB Native SQL Extension (duckdb/)</a></li><li><a class="docs-toc-link depth-3" href="#all-6-duckdb-sql-functions">All 6 DuckDB SQL Functions</a></li><li><a class="docs-toc-link" href="#4-c-abi-cratesffi-includetexspaceh">4. C ABI (crates/ffi, include/texspace.h)</a></li><li><a class="docs-toc-link" href="#5-offline-mobile-sdks--ios-swift--android-kotlin-mobile">5. Offline Mobile SDKs — iOS Swift &amp; Android Kotlin (mobile/)</a></li></ul><div class="docs-toc-meta"><a href="https://github.com/nside/texspace/blob/main/docs/reference/embedded-sdks.md" target="_blank" rel="noopener">View source on GitHub &nearr;</a><a href="/checkout">Checkout Prototype &nearr;</a><a href="/locator">Store Locator Prototype &nearr;</a><a href="/enrich">Territory Enrich Prototype &nearr;</a><a href="/batch">Private Batch CSV &nearr;</a><a href="/agents">AI Agents / MCP Prototype &nearr;</a><a href="/offline">100% Offline Prototype &nearr;</a><a href="/demo">Interactive Map Demo &nearr;</a></div></aside>
   </div>
 
   <footer class="site-footer">
@@ -220,6 +221,6 @@ FROM (
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

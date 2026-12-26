@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/hosting-and-deployment" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/hosting-and-deployment" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -78,8 +78,8 @@
         <div class="docs-eyebrow">Guide · Production Operations</div>
         <h1>Hosting, Caching &amp; Self-Hosting</h1>
 <div class="docs-hero-bar"><a class="docs-proto-btn" href="https://nside.github.io/texspace/" target="_blank" rel="noopener"><span class="docs-proto-dot" aria-hidden="true"></span><span>Open Zero-Server Static Prototype</span><span aria-hidden="true">&nearr;</span></a></div>
-<p>You can start shipping immediately against the free public CDN (<code>https://shards.texspace.dev/txg/v4</code>) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:</p>
-<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Deployment Model</th><th>Infrastructure Needed</th><th>Typical Latency</th><th style="text-align:right">Monthly Cost</th><th>Best For</th></tr></thead><tbody><tr><td><strong>1. Static Storage / CDN</strong></td><td>S3, Cloudflare R2, GCS, or GitHub Pages</td><td><code>40–150 ms</code> warm</td><td style="text-align:right"><strong>~$0–$2/mo</strong></td><td>Checkout forms, MapLibre maps, store locators, client-side CSV</td></tr><tr><td><strong>2. Edge API (Cloudflare Workers)</strong></td><td>Worker + R2 bucket binding</td><td><code>15–60 ms</code></td><td style="text-align:right"><strong>~$5/mo</strong></td><td>Zero-egress global REST geocoding API at the edge</td></tr><tr><td><strong>3. Self-Hosted Server (<code>texspace serve</code>)</strong></td><td>Single NVMe VPS (4–16 GB RAM)</td><td><strong><code>1–24 ms</code> p50</strong></td><td style="text-align:right"><strong>~$10–$35/mo</strong></td><td>High-throughput <code>/v1/batch</code>, offline GeoIP, AI MCP agents, strict VPCs</td></tr></tbody></table></div>
+<p>You can start shipping immediately against the free public CDN (<code>https://shards.texspace.dev/txg/v4</code>) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or low-latency local NVMe APIs, choose the hosting model that fits your team:</p>
+<div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Deployment Model</th><th>Infrastructure Needed</th><th>Typical Latency</th><th style="text-align:right">Monthly Cost</th><th>Best For</th></tr></thead><tbody><tr><td><strong>1. Static Storage / CDN</strong></td><td>S3, Cloudflare R2, GCS, or GitHub Pages</td><td><code>40–150 ms</code> warm</td><td style="text-align:right"><strong>~$0–$2/mo</strong></td><td>Checkout forms, MapLibre maps, store locators, client-side CSV</td></tr><tr><td><strong>2. Edge API (Cloudflare Workers)</strong></td><td>Worker + R2 bucket binding</td><td><code>15–60 ms</code></td><td style="text-align:right"><strong>~$5/mo</strong></td><td>Zero-egress global REST geocoding API at the edge</td></tr><tr><td><strong>3. Self-Hosted Server (<code>texspace serve</code>)</strong></td><td>Single NVMe VPS (4–16 GB RAM)</td><td><strong><code>~22 ms</code> p50</strong> <em>(LZ4 &lt;10 ms)</em></td><td style="text-align:right"><strong>~$10–$35/mo</strong></td><td>High-throughput <code>/v1/batch</code>, offline GeoIP, AI MCP agents, strict VPCs</td></tr></tbody></table></div>
 <hr />
 <h2 id="1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy">1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)<a class="heading-anchor" href="#1-self-hosting-static-files-s3-cloudflare-r2-gcs-caddy" aria-label="Link to 1. Self-Hosting Static Files (S3, Cloudflare R2, GCS, Caddy)">#</a></h2>
 <p>All serverless data — the global planet archive, IANA timezones, custom territory layers (<code>pack-layer</code>), and private store catalogs (<code>pack-overlay</code>) — is just immutable static files served over standard HTTP Range requests.</p>
@@ -175,7 +175,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000 --osm-sync minute
+ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3
@@ -238,6 +238,6 @@ systemctl restart texspace</code></pre></div>
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

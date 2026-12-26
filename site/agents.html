@@ -36,7 +36,7 @@
         "operatingSystem": "macOS, Linux, Windows, Web",
         "license": "https://opensource.org/licenses/MIT",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "description": "Local pure-Rust Model Context Protocol (MCP) geocoding server exposing 9 tools for Claude Desktop, Cursor, and Windsurf, plus ?format=compact JSON endpoints cutting LLM context overhead by ~70%."
+        "description": "Zero-auth hosted Streamable HTTP MCP endpoint (https://texspace.dev/mcp) and local pure-Rust Model Context Protocol (MCP) geocoding server exposing 10 tools for Claude Desktop, Cursor, and Windsurf, plus ?format=compact JSON endpoints cutting LLM context overhead by ~70%."
       },
       {
         "@type": "FAQPage",
@@ -46,7 +46,7 @@
             "name": "How does texspace prevent AI agents from hallucinating coordinates?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "texspace exposes 9 local MCP tools (geocode_search, geocode_verify, geocode_nearby, geocode_reverse, geocode_geoip, geocode_timezone, and more) returning explicit match_level, confidence, deliverable, and conflicting_tokens fields so the LLM knows when to trust a coordinate or ask the user for clarification."
+              "text": "texspace exposes 10 MCP tools (geocode_search, geocode_verify, geocode_structured, geocode_reverse, geocode_autocomplete, geocode_nearby, geocode_batch, geocode_geoip, geocode_timezone, and index_info) returning explicit match_level, confidence, deliverable, and conflicting_tokens fields so the LLM knows when to trust a coordinate or ask the user for clarification."
             }
           },
           {
@@ -220,7 +220,7 @@
       <button type="button" class="sc-card active" data-sc="verify_conflict">
         <span class="sc-tool">geocode_verify</span>
         <span class="sc-title">Catch Bad Shipping Address</span>
-        <span class="sc-prompt">&ldquo;Verify 4865 Mission St Apt 4B 94112 Oakland before printing a label.&rdquo;</span>
+        <span class="sc-prompt">&ldquo;Verify 4865 Mission St Apt 4B 94112 Sacramento before printing a label.&rdquo;</span>
       </button>
       <button type="button" class="sc-card" data-sc="nearby_sfo">
         <span class="sc-tool">geocode_nearby</span>
@@ -251,7 +251,7 @@
             <option value="geocode_geoip">geocode_geoip</option>
             <option value="geocode_timezone">geocode_timezone</option>
           </select>
-          <input id="ag-arg" class="ag-input" type="text" value="4865 Mission St Apt 4B 94112 Oakland" aria-label="Tool query argument" />
+          <input id="ag-arg" class="ag-input" type="text" value="4865 Mission St Apt 4B 94112 Sacramento" aria-label="Tool query argument" />
           <button type="button" id="ag-run" class="btn btn-primary btn-sm">Execute Tool</button>
         </div>
 
@@ -293,11 +293,13 @@
           <pre class="ag-pre"><code>{
   "mcpServers": {
     "texspace": {
-      "command": "texspace",
-      "args": ["mcp", "--db", "/path/to/texspace_data"]
+      "type": "http",
+      "url": "https://texspace.dev/mcp"
     }
   }
-}</code></pre>
+}
+// Or run 100% locally over stdio:
+// "command": "texspace", "args": ["mcp", "--db", "/path/to/texspace_data"]</code></pre>
         </div>
         <div>
           <h2>Or give coding agents our full docs index</h2>
@@ -349,7 +351,7 @@ https://texspace.dev/openapi.json    # OpenAPI 3.1 machine-readable schema</code
     const API = "https://api.texspace.dev";
 
     const SCENARIOS = {
-      verify_conflict: { tool: "geocode_verify", arg: "4865 Mission St Apt 4B 94112 Oakland" },
+      verify_conflict: { tool: "geocode_verify", arg: "4865 Mission St Apt 4B 94112 Sacramento" },
       nearby_sfo:      { tool: "geocode_nearby", arg: "hospitals within 4km of SFO" },
       search_typo:     { tool: "geocode_search", arg: "10 Dwoning Street, Lnodon" },
       geoip_tz:        { tool: "geocode_geoip",  arg: "8.8.8.8" },

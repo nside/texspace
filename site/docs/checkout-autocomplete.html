@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/checkout-autocomplete" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/checkout-autocomplete" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -150,7 +150,7 @@ export function ShippingForm() {
   <p class="sb-desc">Type an address (or click a sample) to test real autocomplete, automatic sibling form autofill, unit extraction, and deliverability verification running locally in WebAssembly.</p>
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-checkout="2750 Middlefield Rd, Palo Alto, CA">2750 Middlefield Rd, Palo Alto</button>
-    <button type="button" class="sb-chip" data-sb-checkout="4865 Mission St Apt 4B 94112 Oakland">Wrong city test (Oakland vs 94112)</button>
+    <button type="button" class="sb-chip" data-sb-checkout="4865 Mission St Apt 4B 94112 Sacramento">Wrong city test (Sacramento vs 94112)</button>
     <button type="button" class="sb-chip" data-sb-checkout="10 Downing Street, London">10 Downing Street, London</button>
   </div>
   <div class="sb-checkout-grid">
@@ -211,10 +211,10 @@ export function ShippingForm() {
 <p>Customize colors, borders, radius, and typography with standard CSS custom properties:</p>
 <div class="docs-code-block"><div class="docs-code-bar"><span class="docs-code-lang">css</span><button type="button" class="docs-copy-btn">Copy</button></div><pre><code>texspace-address-input {
   --tx-bg: #ffffff;
-  --tx-surface: #f8fafc;
+  --tx-bg-hover: #f8fafc;
   --tx-border: #d0d7de;
   --tx-border-focus: #2563eb;
-  --tx-text: #0f172a;
+  --tx-fg: #0f172a;
   --tx-muted: #64748b;
   --tx-accent: #2563eb;
   --tx-radius: 8px;
@@ -273,6 +273,6 @@ export function ShippingForm() {
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

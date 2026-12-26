@@ -262,7 +262,7 @@
       placeholder: 'Address, ZIP, region, YUL, lat,lng, DMS, s2:, h3:, z/x/y, WKT (0 API calls)...',
       samples: [
         { label: '10 Downing St, UK', val: '10 Downing Street, London, SW1A 2AA' },
-        { label: 'Wrong City Proof', val: '4865 Mission St Apt 4B 94112 Oakland' },
+        { label: 'Wrong City Proof', val: '4865 Mission St Apt 4B 94112 Sacramento' },
         { label: 'California', val: 'California' },
         { label: 'S2 Cell', val: 's2:80858014' },
         { label: 'H3 Hex', val: '8928308280fffff' },
@@ -313,7 +313,7 @@
       placeholder: 'Address to verify, standardize & grade deliverability...',
       samples: [
         { label: 'Philly Tower', val: '1735 Market Street, 52nd Floor Philadelphia PA 19103' },
-        { label: 'Conflicting City', val: '4865 Mission St 94112 Oakland' },
+        { label: 'Conflicting City', val: '4865 Mission St 94112 Sacramento' },
         { label: 'Munich DE', val: 'Marienplatz 8, 80331 München' },
       ],
       buildUrl: (v) => `/v1/verify?text=${encodeURIComponent(v)}`,

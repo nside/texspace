@@ -18,7 +18,7 @@ Real-world address inputs are messy. Users mistype street names (`4865 Mision St
 
 - **Automatic typo correction:** Recovers dropped letters, extra letters, wrong letters, and swapped adjacent letters across both street names and global cities/states — with zero performance penalty on cleanly spelled addresses.
 - **Apartment & unit extraction:** Pulls out `Apt 4B`, `Suite 250`, `#12`, `Floor 10`, and international CJK floor/unit markers cleanly into `components.unit` without breaking street matching.
-- **Wrong-city conflict detection:** If a user enters `"4865 Mission St Apt 4B 94112 Oakland"`, `texspace` resolves the exact San Francisco parcel matching `4865 Mission St` + `94112` and flags `conflicting_tokens: ["oakland"]` and `corrections: ["corrected_city"]`.
+- **Wrong-city conflict detection:** If a user enters `"4865 Mission St Apt 4B 94112 Sacramento"`, `texspace` resolves the exact San Francisco parcel matching `4865 Mission St` + `94112` and flags `conflicting_tokens: ["sacramento"]` and `corrections: ["extracted_unit", "ignored_conflicting_tokens", "corrected_city"]`.
 - **Cross-street intersections:** Queries like `"Market St & 4th St, San Francisco"` or `"Broadway & W 42nd St, New York"` snap to the exact corner (`match_level: "intersection"`).
 - **International & non-Latin addresses:** Works across 128 global regions including CJK (`114臺北市內湖區瑞光路192號10樓`), German street compounds (`Friedrichstraße 43, Berlin`), UK/Canadian/Dutch fine postcodes (`SW1A 2AA`, `H3B 2Y5`), and automatic romanization.
 
@@ -29,15 +29,15 @@ import { Texspace } from "texspace";
 
 const geo = await Texspace.open("https://shards.texspace.dev/txg/v4");
 
-const ver = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+const ver = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
 console.log({
   verified:           ver.verified,           // true
   deliverable:        ver.deliverable,        // true
   status:             ver.status,             // "verified_parcel"
   apn:                ver.apn,                // "6272-015B"
-  formatted_lines:    ver.formatted_lines,    // ["4865 Mission Street Apt 4B", "San Francisco, CA 94112"]
-  corrections:        ver.corrections,        // ["corrected_city"]
-  conflicting_tokens: ver.conflicting_tokens, // ["oakland"]
+  formatted_lines:    ver.formatted_lines,    // ["4865 Mission Street Apt 4B", "San Francisco, California, 94112", "United States"]
+  corrections:        ver.corrections,        // ["extracted_unit", "ignored_conflicting_tokens", "corrected_city"]
+  conflicting_tokens: ver.conflicting_tokens, // ["sacramento"]
 });
 ```
 

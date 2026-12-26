@@ -6,7 +6,7 @@
  *
  * Endpoints:
  *   GET /v1/search?text=10+Downing+Street,+London
- *   GET /v1/verify?text=4865+Mission+St+Apt+4B+94112+Oakland
+ *   GET /v1/verify?text=4865+Mission+St+Apt+4B+94112+Sacramento
  *   GET /v1/autocomplete?text=4865+Miss&focus.point.lat=37.72&focus.point.lon=-122.44
  *   GET /v1/reverse?point.lat=37.7485&point.lon=-122.5020
  */

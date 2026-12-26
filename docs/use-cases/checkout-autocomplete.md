@@ -142,10 +142,10 @@ Customize colors, borders, radius, and typography with standard CSS custom prope
 ```css
 texspace-address-input {
   --tx-bg: #ffffff;
-  --tx-surface: #f8fafc;
+  --tx-bg-hover: #f8fafc;
   --tx-border: #d0d7de;
   --tx-border-focus: #2563eb;
-  --tx-text: #0f172a;
+  --tx-fg: #0f172a;
   --tx-muted: #64748b;
   --tx-accent: #2563eb;
   --tx-radius: 8px;

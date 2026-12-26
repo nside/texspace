@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=6">
+<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=7">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -84,7 +84,7 @@
 <ul>
 <li><strong>Automatic typo correction:</strong> Recovers dropped letters, extra letters, wrong letters, and swapped adjacent letters across both street names and global cities/states — with zero performance penalty on cleanly spelled addresses.</li>
 <li><strong>Apartment &amp; unit extraction:</strong> Pulls out <code>Apt 4B</code>, <code>Suite 250</code>, <code>#12</code>, <code>Floor 10</code>, and international CJK floor/unit markers cleanly into <code>components.unit</code> without breaking street matching.</li>
-<li><strong>Wrong-city conflict detection:</strong> If a user enters <code>&quot;4865 Mission St Apt 4B 94112 Oakland&quot;</code>, <code>texspace</code> resolves the exact San Francisco parcel matching <code>4865 Mission St</code> + <code>94112</code> and flags <code>conflicting_tokens: [&quot;oakland&quot;]</code> and <code>corrections: [&quot;corrected_city&quot;]</code>.</li>
+<li><strong>Wrong-city conflict detection:</strong> If a user enters <code>&quot;4865 Mission St Apt 4B 94112 Sacramento&quot;</code>, <code>texspace</code> resolves the exact San Francisco parcel matching <code>4865 Mission St</code> + <code>94112</code> and flags <code>conflicting_tokens: [&quot;sacramento&quot;]</code> and <code>corrections: [&quot;extracted_unit&quot;, &quot;ignored_conflicting_tokens&quot;, &quot;corrected_city&quot;]</code>.</li>
 <li><strong>Cross-street intersections:</strong> Queries like <code>&quot;Market St &amp; 4th St, San Francisco&quot;</code> or <code>&quot;Broadway &amp; W 42nd St, New York&quot;</code> snap to the exact corner (<code>match_level: &quot;intersection&quot;</code>).</li>
 <li><strong>International &amp; non-Latin addresses:</strong> Works across 128 global regions including CJK (<code>114臺北市內湖區瑞光路192號10樓</code>), German street compounds (<code>Friedrichstraße 43, Berlin</code>), UK/Canadian/Dutch fine postcodes (<code>SW1A 2AA</code>, <code>H3B 2Y5</code>), and automatic romanization.</li>
 </ul>
@@ -93,15 +93,15 @@
 
 const geo = await Texspace.open(&quot;https://shards.texspace.dev/txg/v4&quot;);
 
-const ver = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Oakland&quot;);
+const ver = await geo.verify(&quot;4865 Mission St Apt 4B 94112 Sacramento&quot;);
 console.log({
   verified:           ver.verified,           // true
   deliverable:        ver.deliverable,        // true
   status:             ver.status,             // &quot;verified_parcel&quot;
   apn:                ver.apn,                // &quot;6272-015B&quot;
-  formatted_lines:    ver.formatted_lines,    // [&quot;4865 Mission Street Apt 4B&quot;, &quot;San Francisco, CA 94112&quot;]
-  corrections:        ver.corrections,        // [&quot;corrected_city&quot;]
-  conflicting_tokens: ver.conflicting_tokens, // [&quot;oakland&quot;]
+  formatted_lines:    ver.formatted_lines,    // [&quot;4865 Mission Street Apt 4B&quot;, &quot;San Francisco, California, 94112&quot;, &quot;United States&quot;]
+  corrections:        ver.corrections,        // [&quot;extracted_unit&quot;, &quot;ignored_conflicting_tokens&quot;, &quot;corrected_city&quot;]
+  conflicting_tokens: ver.conflicting_tokens, // [&quot;sacramento&quot;]
 });</code></pre></div>
 <h3 id="understanding-verification-statuses">Understanding Verification Statuses<a class="heading-anchor" href="#understanding-verification-statuses" aria-label="Link to Understanding Verification Statuses">#</a></h3>
 <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th><code>status</code></th><th style="text-align:right"><code>deliverable</code></th><th>Meaning</th><th>Recommended UI Action</th></tr></thead><tbody><tr><td><code>verified_parcel</code></td><td style="text-align:right"><code>true</code></td><td>Matched an exact cadastral parcel (includes <code>apn</code> where available)</td><td>Accept automatically</td></tr><tr><td><code>verified_rooftop</code></td><td style="text-align:right"><code>true</code></td><td>Matched an exact rooftop address point</td><td>Accept automatically</td></tr><tr><td><code>verified_interpolated</code></td><td style="text-align:right"><code>true</code></td><td>Interpolated along the street segment between real neighbor numbers</td><td>Accept automatically (show subtle confirmation if <code>conflicting_tokens</code> is non-empty)</td></tr><tr><td><code>street_only</code></td><td style="text-align:right"><code>false</code></td><td>Street matched, but house number was missing or could not be verified</td><td>Prompt user to confirm house number</td></tr><tr><td><code>postcode_only</code></td><td style="text-align:right"><code>false</code></td><td>Only postal code matched</td><td>Prompt user for street address</td></tr><tr><td><code>locality_only</code></td><td style="text-align:right"><code>false</code></td><td>Only city or region matched</td><td>Prompt user for full address</td></tr><tr><td><code>unverified</code></td><td style="text-align:right"><code>false</code></td><td>No confident match found</td><td>Ask user to check input or pick from <code>alternatives</code></td></tr></tbody></table></div>
@@ -114,7 +114,7 @@ console.log({
   <div class="sb-chips">
     <button type="button" class="sb-chip" data-sb-search="4865 Mision St, San Francisco, CA 94112" data-sb-mode="search">Typo: 4865 Mision St</button>
     <button type="button" class="sb-chip" data-sb-search="10 Dwoning Street, London" data-sb-mode="search">Transposition: 10 Dwoning St</button>
-    <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Oakland" data-sb-mode="verify">Verify wrong city (Oakland)</button>
+    <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Sacramento" data-sb-mode="verify">Verify wrong city (Sacramento)</button>
     <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete">Autocomplete: 2750 Mid</button>
   </div>
   <div class="sb-row">
@@ -191,6 +191,6 @@ console.log(res.results[0].field_matches, res.results[0].field_conflicts);</code
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=13"></script>
+  <script type="module" src="/assets/docs.js?v=14"></script>
 </body>
 </html>

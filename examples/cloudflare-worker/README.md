@@ -22,7 +22,7 @@ npx wrangler deploy
 
 ```bash
 curl "https://<your-worker>.workers.dev/v1/search?text=10+Downing+Street,+London,+SW1A+2AA"
-curl "https://<your-worker>.workers.dev/v1/verify?text=4865+Mission+St+Apt+4B+94112+Oakland"
+curl "https://<your-worker>.workers.dev/v1/verify?text=4865+Mission+St+Apt+4B+94112+Sacramento"
 curl "https://<your-worker>.workers.dev/v1/autocomplete?text=4865+Miss&focus.point.lat=37.72&focus.point.lon=-122.44"
 curl "https://<your-worker>.workers.dev/v1/reverse?point.lat=37.7485&point.lon=-122.5020"
 ```

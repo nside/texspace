@@ -31,7 +31,7 @@ const search = await geo.search("10 Downing Street, London, SW1A 2AA");
 console.log(search.results[0].label, search.results[0].lat, search.results[0].lon);
 
 // 2. Verify deliverability & detect city/ZIP mismatches
-const verify = await geo.verify("4865 Mission St Apt 4B 94112 Oakland");
+const verify = await geo.verify("4865 Mission St Apt 4B 94112 Sacramento");
 console.log(verify.deliverable, verify.status, verify.formatted_lines, verify.conflicting_tokens);
 
 // 3. Checkout autocomplete with highlight offsets
@@ -109,7 +109,7 @@ texspace txg --txg https://shards.texspace.dev/txg/v4 --mode nearby \
   "stations within 2km of 10 Downing Street, London" --limit 5
 ```
 
-## 4. Self-Hosted Sub-2ms Local API Server
+## 4. Self-Hosted Local API Server (`mmap` TXG v4)
 
 ```bash
 # Pull one TXG v4 region (~350 MB, includes tz.txg) or `planet` (~17.9 GB) and start the zero-SQLite mmap API

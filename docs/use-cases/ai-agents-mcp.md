@@ -25,7 +25,24 @@ Language models are great at understanding messy user prompts (*"Find hospitals 
 - **Self-checking address quality:** Explicit `match_level`, `unmatched_tokens`, and `conflicting_tokens` let agents detect bad addresses (like a mismatched city and ZIP) and ask the user to confirm.
 - **Automatic tool & API discovery:** Self-hosted servers expose `/llms.txt` and `/openapi.json` out of the box for autonomous agent integration.
 
-## Setup with Claude Desktop, Cursor, or Windsurf
+## Setup with Claude Code, Codex, Cursor, Windsurf, or Claude Desktop
+
+### Option 1: Hosted Zero-Auth Streamable HTTP MCP (Fastest — Zero Install)
+
+Connect directly to `https://texspace.dev/mcp` (zero OAuth, zero API keys), or tell your coding agent to fetch [texspace.dev/setup](https://texspace.dev/setup):
+
+```json
+{
+  "mcpServers": {
+    "texspace": {
+      "type": "http",
+      "url": "https://texspace.dev/mcp"
+    }
+  }
+}
+```
+
+### Option 2: 100% Local / Air-Gapped Stdio MCP
 
 1. Install the CLI (`cargo install texspace`) and pull a regional TXG v4 shard or the full planet (`texspace pull us_ca --with-geoip -o /path/to/texspace_data` — includes `tz.txg` automatically).
 2. Add `texspace` to your MCP client configuration:
@@ -43,13 +60,14 @@ Language models are great at understanding messy user prompts (*"Find hospitals 
 
 You can also mount private overlay databases (for example, your company's stores or customer sites) by passing `--overlay /path/to/depots.db` in `args`.
 
-## All 9 Built-In MCP Tools
+## All 10 Built-In MCP Tools
 
 Every tool is read-only and returns compact, structured JSON:
 
 | Tool Name | When the Agent Calls It | Key Arguments |
 |---|---|---|
 | `geocode_search` | Freeform addresses, landmarks, intersections, parcel APNs, typos | `query`, `limit`, `profile`, `focus_lat`, `focus_lon` |
+| `geocode_verify` | Address standardization, deliverability grading, unit extraction & conflict detection | `query`, `focus_lat`, `focus_lon` |
 | `geocode_structured` | Fielded forms where city, street, and ZIP are already split | `housenumber`, `street`, `unit`, `locality`, `region`, `postalcode`, `apn` |
 | `geocode_reverse` | Turning `(lat, lon)` into a human-readable street address or landmark | `lat`, `lon`, `limit`, `radius_m` |
 | `geocode_autocomplete` | Completing partial address prefixes | `prefix`, `limit`, `focus_lat`, `focus_lon` |

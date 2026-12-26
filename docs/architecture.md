@@ -18,7 +18,7 @@ Traditional open-source geocoders (`libpostal` / Pelias / Nominatim) follow a **
 1. Run an NLP tagger to guess `{housenumber, street, city, state, postcode}`.
 2. Issue structured queries against Elasticsearch or PostgreSQL using those guessed labels.
 
-When a user enters a swapped field, an ambiguous city/street collision (`"Washington St, Lincoln"`), a wrong city alongside a valid ZIP (`"4865 Mission St Apt 4B 94112 Oakland"`), or messy scraped web text, an early tagging mistake cascades into a complete miss or false city fallback.
+When a user enters a swapped field, an ambiguous city/street collision (`"Washington St, Lincoln"`), a wrong city alongside a valid ZIP (`"4865 Mission St Apt 4B 94112 Sacramento"`), or messy scraped web text, an early tagging mistake cascades into a complete miss or false city fallback.
 
 `texspace` implements **TEXSPACE** (*Robust Location Search from Text Queries*, Sengar et al., ACMGIS '07): **intersect spatial footprints first, classify fields second**:
 
@@ -38,7 +38,7 @@ raw query
        score coverage, compactness, directional/postcode/admin concordance, focus proximity -> calibrated confidence
 ```
 
-Because `"4865 Mission St"`, `"94112"`, and `"San Francisco"` share an S2 spatial intersection while `"Oakland"` does not overlap `"94112"`, the engine cleanly pins the exact parcel `6272-015B` and reports `conflicting_tokens: ["oakland"]` — without relying on fragile regex grammar rules.
+Because `"4865 Mission St"`, `"94112"`, and `"San Francisco"` share an S2 spatial intersection while `"Sacramento"` does not overlap `"94112"`, the engine cleanly pins the exact parcel `6272-015B` and reports `conflicting_tokens: ["sacramento"]` — without relying on fragile regex grammar rules.
 
 ---
 
@@ -97,10 +97,10 @@ Evaluated on the strictly independent **440-query, 9-country, 5-continent Third-
 
 | Engine | Mode | Top-1 Pass | Top-3 Pass | Median Error | Misses | Latency (p50) | Cost / 1M |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`texspace` (`.txg` v4, 18 GB)** | **0 servers / HTTP 206 or mmap** | **96.8%** | **97.7%** | **14.0 m** | **0.0%** | **35.6 ms** *(Deflate mmap; LZ4 sub-10 ms; 0-server HTTP 206 CDN)* | **$0** |
-| ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 269.2 ms | $40–$500 |
-| Google Maps | Paid API | 93.6% | 93.9% | 20.9 m | 0.0% | 170.7 ms | $5,000 |
-| HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 173.3 ms | $830 |
-| Mapbox v6 | Paid API | 87.5% | 90.0% | 19.6 m | 0.0% | 206.0 ms | $750–$5,000 |
-| Pelias / Geocode Earth | Paid / Self-hosted | 76.6% | 77.0% | 23.4 m | 0.2% | 258.2 ms | $500–$1,000 |
-| Photon | Self-hosted | 63.2% | 66.6% | 27.1 m | 24.8% | 813.5 ms | Free |
+| **`texspace` (`.txg` v4, 18 GB)** | **0 servers / HTTP 206 or mmap** | **96.8%** | **97.7%** | **14.0 m** | **0.0%** | **22.1 ms** *(Deflate mmap; LZ4 sub-10 ms; 0-server HTTP 206 CDN)* | **$0** |
+| ArcGIS | Paid API | 95.0% | 96.8% | 12.0 m | 0.0% | 338.5 ms | $40–$500 |
+| Google Maps | Paid API | 93.9% | 94.1% | 20.4 m | 0.0% | 174.6 ms | $5,000 |
+| HERE v7 | Paid API | 90.9% | 91.1% | 14.6 m | 0.0% | 170.3 ms | $830 |
+| Mapbox v6 | Paid API | 87.0% | 89.5% | 19.5 m | 0.0% | 196.1 ms | $750–$5,000 |
+| Pelias / Geocode Earth | Paid / Self-hosted | 76.6% | 77.0% | 23.4 m | 0.2% | 238.8 ms | $500–$1,000 |
+| Photon | Self-hosted | 63.2% | 66.8% | 26.1 m | 24.8% | 640.1 ms | Free |

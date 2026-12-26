@@ -10,13 +10,13 @@ demo_label: Open Zero-Server Static Prototype
 
 # Hosting, Caching & Self-Hosting
 
-You can start shipping immediately against the free public CDN (`https://shards.texspace.dev/txg/v4`) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or sub-2ms backend API latency, choose the hosting model that fits your team:
+You can start shipping immediately against the free public CDN (`https://shards.texspace.dev/txg/v4`) with zero infrastructure to manage. When you need full data ownership, private VPC isolation, custom territories, or low-latency local NVMe APIs, choose the hosting model that fits your team:
 
 | Deployment Model | Infrastructure Needed | Typical Latency | Monthly Cost | Best For |
 |---|---|---|---:|---|
 | **1. Static Storage / CDN** | S3, Cloudflare R2, GCS, or GitHub Pages | `40–150 ms` warm | **~$0–$2/mo** | Checkout forms, MapLibre maps, store locators, client-side CSV |
 | **2. Edge API (Cloudflare Workers)** | Worker + R2 bucket binding | `15–60 ms` | **~$5/mo** | Zero-egress global REST geocoding API at the edge |
-| **3. Self-Hosted Server (`texspace serve`)** | Single NVMe VPS (4–16 GB RAM) | **`1–24 ms` p50** | **~$10–$35/mo** | High-throughput `/v1/batch`, offline GeoIP, AI MCP agents, strict VPCs |
+| **3. Self-Hosted Server (`texspace serve`)** | Single NVMe VPS (4–16 GB RAM) | **`~22 ms` p50** *(LZ4 <10 ms)* | **~$10–$35/mo** | High-throughput `/v1/batch`, offline GeoIP, AI MCP agents, strict VPCs |
 
 ---
 
@@ -154,7 +154,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000 --osm-sync minute
+ExecStart=/usr/local/bin/texspace serve --db /var/lib/texspace --host 127.0.0.1 --port 4000
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3
