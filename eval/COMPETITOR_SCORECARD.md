@@ -1,6 +1,6 @@
 # Texspace Unified Competitor Evaluation Scorecard
 
-- **Updated:** 2026-12-27 20:29 UTC
+- **Updated:** 2026-12-27 21:19 UTC
 - **Engines tracked:** `texspace` (`.txg` v4 static/mmap), `google`, `arcgis`, `here`, `mapbox`, `pelias`, `photon` (+ 12 published MESSY STREETS baselines)
 - **Cost:** `texspace` = `$0` self-hosted / static CDN vs `$40–$5,000 / 1M` commercial APIs
 
@@ -8,7 +8,7 @@
 
 | Benchmark / Metric | **texspace (.txg v4)** | Google Maps | ArcGIS World | HERE v7 | Mapbox v6 | Pelias (Geocode.earth) | Photon (OSM) | Report |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| **Third-Party Global Addresses** (440, Top-1) | 96.8% | 93.6% | 95.0% | 90.9% | 87.5% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
+| **Third-Party Global Addresses** (440, Top-1) | 96.8% | 93.9% | 95.0% | 90.9% | 87.0% | 76.6% | 63.2% | [third_party_global_holdout_report.md](third_party_global_holdout_report.md) |
 | **Global Blind Holdout** (440 mixed, Top-1) | 99.5% | 92.5% | 91.6% | 84.3% | 85.9% | 58.2% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | ↳ Global Blind Unmatchable FPR (↓) | 0.0% | 0.0% | 30.0% | 0.0% | 6.7% | 0.0% | — | [global_blind_holdout_report.md](global_blind_holdout_report.md) |
 | **MESSY STREETS Gold** (1,000 web, GH6 ±0.6km) | 82.9% | 88.3% | 85.3% | 85.1% | 81.0% | 67.8% | 62.8% | [txg_messy_streets_report.md](txg_messy_streets_report.md) |
@@ -48,13 +48,13 @@
 - **Curated edge-case TZID accuracy (`tz.txg` TXG v2):** 100.0% (34/34)
 - **SQLite vs TXG v2 exact TZID parity (all 114 pts):** 100.0% (114/114)
 - **Python `zoneinfo` UTC/DST offset exact match (winter + summer):** 100.0% (228/228)
-- **SQLite `tz.db` internal latency p50 / p95:** 0.052 ms / 0.080 ms
-- **TXG `tz.txg` cold CLI latency p50 / p95:** 6.2 ms / 8.6 ms
+- **SQLite `tz.db` internal latency p50 / p95:** 0.050 ms / 0.080 ms
+- **TXG `tz.txg` cold CLI latency p50 / p95:** 6.1 ms / 9.7 ms
 - **`world_countries.txg` exact country match:** 100.0% (109/109)
 - **`us_states.txg` exact US state/DC match:** 100.0% (27/27)
 - **Open-ocean zero false polygon match:** 100.0% (5/5)
 - **Spatial grid encodings (S2 + H3 + Geohash + Plus Code):** 100.0% (114/114)
-- **Combined `enrich` cold CLI latency p50 / p95:** 19.8 ms / 37.3 ms
+- **Combined `enrich` cold CLI latency p50 / p95:** 19.8 ms / 38.8 ms
 
 ## Re-run Scorecard & Regression Gate
 

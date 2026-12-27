@@ -4,6 +4,21 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v1.0.0] - 2026-12-27
+
+### General Availability (`1.0.0`)
+
+- **SemVer `1.0.0` GA stability commitment:** Stable `TXG v4` (`TXGR\x04` / `TXGS\x04` + sidecars `TXGZ`, `TXGL`, `TXGO`) binary archive format and immutable content-addressed CDN release manifests across all 128 global shards (`529.8M` rooftops, `102.8M` entities), zero-dependency `texspace` JS/TS SDK + pure-Rust Browser WASM, zero-SQLite `TxgLocalEngine` `mmap` server (Pelias `/v1/*` + `/v1/verify` + `/v1/timezone` + `/v1/geoip`), Streamable-HTTP & stdio MCP, C FFI, Python, DuckDB, and 51 mobile offline packs.
+
+### Metro, Territory & Official IATA Metro Routing (`crates/text`, `crates/txg`)
+
+- Added context-gated shorthand and official IATA metro area code resolution (`nyc`, `sf`, `dc`, `hk`, `cdmx`, `hcmc`, `uae`, `tyo`, `lon`, `par`, `sel`, `osa`, `rio`, `sao`, `bue`, `mil`, `rom`, `sto`, `mow`, `bjs`, `jkt`, `yul`/`ymq`, `yyz`/`yto`, `yvr`, `chi`, `was`, `dfw`, `iah`/`hou`, `ord`, `lax`, `sfo`) with monolithic `"* City"` ranking, `MACRO_POLY` boundary polygons, and canonical IATA hub protection.
+- Shared and pinned `MacroAdminIndex` across worker threads in `SharedBlockCache` and switched `texspace batch` to a pooled `TxgCache` per chunk.
+
+### 70-Metric / 12-Suite Monotonic Zero-Regression Benchmark Gate (`eval/`, `scripts/`)
+
+- Added 4 public/curated benchmark suites — **Popular Place Shorthands** (`95.9%` overall, `100.0%` IATA hub guard), **GeoCorpora** (`2,864` tweet mentions, `57.5%` Acc@161km, `99.5%` CRR), **ACL 2018 Toponym Corpora** (`GeoVirus` `66.4%`, `TR-News` `53.2%`, `LGL` `50.2%`, `WikToR` `17.4%` context-free), and **Pelias Portable Acceptance** (`60.8%` search) — expanding `eval/benchmark_floors.json` from 53 to 70 deterministic CI-gated floors across 12 suites.
+
 ## [v0.9.5] - 2026-12-27
 
 ### Multi-Word Exact Phrase Routing & Autocomplete Ranking (`crates/txg`)

@@ -1005,13 +1005,15 @@ fn prefetch_fuzzy_router_blocks(
     Ok(missing.is_empty())
 }
 
+type ShardAdminBestMap = BTreeMap<usize, (u8, u8, Option<(f64, f64)>)>;
+
 fn collect_admin_tiebreak_rows(
     router: &RouterRoot,
     admin_block_map: &AdminBlockMap,
     matched_key: &str,
     ss: &ShardSet,
     inline_top_shards: &[(u16, u8)],
-    best_by_shard: &mut BTreeMap<usize, (u8, u8, Option<(f64, f64)>)>,
+    best_by_shard: &mut ShardAdminBestMap,
 ) {
     let n = router.shards.len();
     let mut upsert = |r: &RouterAdminRow| {
@@ -1050,7 +1052,7 @@ fn collect_admin_tiebreak_rows(
 
 fn apply_admin_tiebreak_from_map(
     router: &RouterRoot,
-    best_by_shard: BTreeMap<usize, (u8, u8, Option<(f64, f64)>)>,
+    best_by_shard: ShardAdminBestMap,
     is_standalone_span: bool,
     shard_cnt: f64,
     subspan_factor: f64,
@@ -1902,7 +1904,7 @@ fn accumulate_routed_spans(
             sc.len == 1 && (sc.mask & multi_admin_phrase_mask) == sc.mask;
         let mut best_w_by_shard: HashMap<usize, f64> = HashMap::new();
         let mut union_shards = ShardSet::default();
-        let mut best_by_shard: BTreeMap<usize, (u8, u8, Option<(f64, f64)>)> = BTreeMap::new();
+        let mut best_by_shard: ShardAdminBestMap = BTreeMap::new();
         let mut any_non_fuzzy_subspan = false;
         let mut max_subspan_factor = 0.0f64;
 

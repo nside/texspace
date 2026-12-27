@@ -1,6 +1,6 @@
 # GeoCorpora Third-Party Toponym Resolution Report
 
-- **Updated:** 2026-12-27 20:24 UTC
+- **Updated:** 2026-12-27 21:19 UTC
 - **Dataset:** Penn State GeoVISTA GeoCorpora (`geocorpora_1544784178012.tsv`, MIT, Wallgrün et al. IJGIS 2018)
 - **TXG Archive:** `data/txg_planet_v4.previous-20261223-1050`
 - **Evaluation mode:** Verbatim isolated surface strings via `texspace batch --limit 1 --compact` (1227 unique strings in 3.5s)

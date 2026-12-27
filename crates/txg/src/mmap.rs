@@ -155,12 +155,14 @@ struct CacheBucket {
     blocks: HashMap<SharedBlockKey, SharedDecodedBlock>,
 }
 
+type CachedMacroIndex = (Arc<Vec<TxgAdmin>>, Arc<MacroAdminIndex>);
+
 /// Process-wide concurrent `Arc<T>` decoded-block cache sharded into 16 `RwLock` buckets
 /// so 16+ worker threads share decoded roots, admins, and leaf blocks with near-zero contention.
 pub struct SharedBlockCache {
     routers: RwLock<HashMap<String, (RouterHeader, Arc<RouterRoot>)>>,
     shards: RwLock<HashMap<String, (ShardHeader, Arc<ShardRoot>)>>,
-    macro_indices: RwLock<HashMap<usize, (Arc<Vec<TxgAdmin>>, Arc<MacroAdminIndex>)>>,
+    macro_indices: RwLock<HashMap<usize, CachedMacroIndex>>,
     buckets: [RwLock<CacheBucket>; NUM_CACHE_SHARDS],
     max_per_bucket: usize,
 }

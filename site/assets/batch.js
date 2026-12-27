@@ -3,11 +3,11 @@
  * Powered by pure-Rust WebAssembly + HTTP 206 Partial Content against static TXG v4 + tz.txg.
  */
 
-import { createRangeTransport } from "../sdk/index.js?v=40";
+import { createRangeTransport } from "../sdk/index.js?v=41";
 
 const TXG_BASE = "https://shards.texspace.dev/txg/v4";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=40", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=40", import.meta.url).href;
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=41", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=41", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,"10 Downing Street, London, SW1A 2AA"

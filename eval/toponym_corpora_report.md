@@ -1,9 +1,9 @@
 # ACL 2018 Toponym Resolution Corpora Report (`LGL`, `GeoVirus`, `TR-News`, `WikToR`)
 
-- **Updated:** 2026-12-27 20:24 UTC
+- **Updated:** 2026-12-27 21:19 UTC
 - **Source:** Gritta et al. (`milangritta/Pragmatic-Guide-to-Geoparsing-Evaluation`, ACL 2018)
 - **TXG Archive:** `data/txg_planet_v4.previous-20261223-1050`
-- **Evaluation mode:** Isolated context-free gazetteer lookup (no article prose context) via `texspace batch --limit 1 --compact` (3575 unique toponyms in 12.2s)
+- **Evaluation mode:** Isolated context-free gazetteer lookup (no article prose context) via `texspace batch --limit 1 --compact` (3575 unique toponyms in 11.9s)
 
 ## 1. Per-Corpus Toponym Resolution
 

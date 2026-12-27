@@ -1612,7 +1612,7 @@ fn repair_rgeo_street_parents(streets: &mut [RgeoStreet]) {
     }
     let mut parents: Vec<[u32; 5]> = streets.iter().map(|s| s.parent_admins).collect();
     repair_block_parents(&mut parents);
-    for (s, p) in streets.iter_mut().zip(parents.into_iter()) {
+    for (s, p) in streets.iter_mut().zip(parents) {
         s.parent_admins = p;
     }
 }

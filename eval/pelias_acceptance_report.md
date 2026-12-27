@@ -1,9 +1,9 @@
 # Pelias Acceptance-Tests Portable Benchmark Report
 
-- **Updated:** 2026-12-27 20:25 UTC
+- **Updated:** 2026-12-27 21:19 UTC
 - **Source:** `pelias/acceptance-tests` (MIT, engine-agnostic subset excluding Pelias-only `boundary.gid`, `sources`, `layers`, `boundary.country`, `boundary.rect.*`, `boundary.circle.*`, `categories`, `ids`)
 - **TXG Archive:** `data/txg_planet_v4.previous-20261223-1050`
-- **Cases evaluated:** 570 (7.3s)
+- **Cases evaluated:** 570 (6.8s)
 
 ## 1. Summary
 

@@ -28,6 +28,7 @@ mod types;
 mod verify;
 
 pub use autocomplete::step_autocomplete;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use cache::MacroAdminIndex;
 pub use cache::{TxgCache, run_sync};
 pub use nearby::{TxgNearbyHit, TxgNearbyRequest, TxgNearbyResponse, step_nearby};

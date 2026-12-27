@@ -379,9 +379,7 @@ impl SearchSession {
             &qctx,
             roots,
             shard_plans,
-            attr_stage,
-            ent_stage,
-            &addr_stage,
+            (attr_stage, ent_stage, &addr_stage),
             cache,
             &mut missing,
         )?;
@@ -500,12 +498,11 @@ fn load_search_macro_polys(
     qctx: &SearchQueryCtx<'_>,
     roots: &[(String, Arc<ShardRoot>)],
     shard_plans: &[ShardInterpPlan],
-    attr_stage: &AttrMacroStage,
-    ent_stage: &EntityStage,
-    addr_stage: &AddrAndLocalStage,
+    stages: (&AttrMacroStage, &EntityStage, &AddrAndLocalStage),
     cache: &mut TxgCache,
     missing: &mut Vec<RangeReq>,
 ) -> Result<BarePlaceMacroPolys> {
+    let (attr_stage, ent_stage, addr_stage) = stages;
     let (trimmed, tokens, unit_mask) = (qctx.trimmed, qctx.tokens, qctx.unit_mask);
     let mut macro_poly_by_idx: HashMap<(usize, u32), TxgAdmin> = HashMap::new();
     let mut bare_place_admins: Vec<Vec<BarePlaceAdmin>> = vec![Vec::new(); roots.len()];
