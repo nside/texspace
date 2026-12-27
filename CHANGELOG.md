@@ -4,6 +4,21 @@ All notable changes to `texspace` are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.5] - 2026-12-27
+
+### Multi-Word Exact Phrase Routing & Autocomplete Ranking (`crates/txg`)
+
+- Boosted exact 3+ token rare full-query / pre-comma phrases in `router.rs` so piecewise major-city prefix + fragment collisions never starve small multi-word localities (e.g., `Saint-Louis-du-Ha! Ha!`).
+- Credited admin entities with their own popularity in autocomplete `loc_boost`, added an unfocused exact-match bonus, restricted `<300 m` fuzzy deduplication to the same entity class so nearby POIs cannot erase their town, and fell back to global router `ATTR` when focused autocomplete yields zero local hits.
+
+### Bounded HTTP 206 Range Concurrency (`js/`)
+
+- Added a configurable per-transport concurrency limiter (`maxConcurrent = 16` by default, `Infinity` disables) inside `httpRangeTransport` (`js/index.js`, `js/index.d.ts`), preventing Node.js 22 `undici` `ETIMEDOUT` socket bursts and Worker outbound-connection exhaustion on wide multi-shard fanouts.
+
+### Mobile Catalog, SDK & Prototype Polish
+
+- Synced all 51 mobile offline pack sizes and rooftop counts with `https://shards.texspace.dev/mobile/latest.json` (`TexspacePackManager.swift`, `mobile/README.md`, `docs/`), aligned DuckDB `texspace_geocode` struct docs, hardened browser batch CSV quoting and unquoted overflow-column preservation, fixed `/demo`, `/enrich`, `/offline`, and `/docs` interactive sandboxes, and updated `texspace-mcp-http` server metadata to `0.9.5`.
+
 ## [v0.9.4] - 2026-12-26
 
 ### TXG v4 by Default (CLI & Docker)

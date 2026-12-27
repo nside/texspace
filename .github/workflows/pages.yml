@@ -52,8 +52,8 @@ jobs:
 
           for rel, old, new in [
               ("_site/sdk/maplibre.js", 'from "./index.js"', 'from "./index.js?v=39"'),
-              ("_site/sdk/index.js", 'from "./wasm/texspace_wasm.js"', 'from "./wasm/texspace_wasm.js?v=38"'),
-              ("_site/sdk/wasm/texspace_wasm.js", "'texspace_wasm_bg.wasm'", "'texspace_wasm_bg.wasm?v=38'"),
+              ("_site/sdk/index.js", 'from "./wasm/texspace_wasm.js"', 'from "./wasm/texspace_wasm.js?v=39"'),
+              ("_site/sdk/wasm/texspace_wasm.js", "'texspace_wasm_bg.wasm'", "'texspace_wasm_bg.wasm?v=39'"),
           ]:
               path = Path(rel)
               txt = path.read_text(encoding="utf-8")

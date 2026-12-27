@@ -57,7 +57,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.shards) {
-        badge.textContent = `v${d.version || '0.9.4'} · MIT · ${d.shards} shards`;
+        badge.textContent = `v${d.version || '0.9.5'} · MIT · ${d.shards} shards`;
       }
     } catch {
       // Keep default badge
@@ -491,8 +491,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=38', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=38', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=39', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=39', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;

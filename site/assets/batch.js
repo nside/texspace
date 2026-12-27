@@ -6,8 +6,8 @@
 import { createRangeTransport } from "../sdk/index.js?v=39";
 
 const TXG_BASE = "https://shards.texspace.dev/txg/v4";
-const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=38", import.meta.url).href;
-const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=38", import.meta.url).href;
+const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=39", import.meta.url).href;
+const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=39", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
 10 Downing Street,"10 Downing Street, London, SW1A 2AA"
