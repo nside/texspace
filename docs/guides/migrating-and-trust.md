@@ -14,11 +14,11 @@ Choosing a geocoder isn't only a technical decision — engineering leads, secur
 
 ## Side-by-Side Comparison
 
-Accuracy numbers below come from our strictly independent **440-query, 9-country, 5-continent Third-Party Global Civic Holdout** and unified 8-suite benchmark ([scorecard & scripts](../../eval/COMPETITOR_SCORECARD.md), zero records sampled from Overture, OSM, or OpenAddresses).
+Accuracy numbers below come from our strictly independent **440-query, 9-country, 5-continent Third-Party Global Civic Holdout** and unified 12-suite benchmark (70 regression-gated metrics; [scorecard & scripts](../../eval/COMPETITOR_SCORECARD.md), zero records sampled from Overture, OSM, or OpenAddresses).
 
 | Dimension | `texspace` (Static `.txg` v4) | `texspace` (Local `mmap`) | Google Maps / Places | HERE v7 | Mapbox v6 | Pelias / Geocode Earth | Nominatim |
 |---|---|---|---|---|---|---|---|
-| **Holdout Top-1 Accuracy** | **96.8%** (`14.0 m` p50) | **96.8%** (`14.0 m` p50) | 93.9% (`20.4 m`) | 90.9% (`14.6 m`) | 87.0% (`19.5 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
+| **Holdout Top-1 Accuracy** | **96.8%** (`14.0 m` p50) | **96.8%** (`14.0 m` p50) | 93.6% (`20.9 m`) | 90.9% (`14.6 m`) | 87.5% (`19.6 m`) | 76.6% (`23.4 m`) | — *(55.6% GH6 Messy)* |
 | **Non-Address Holdout (319)** | **88.4%** (`0.0%` FPR) | **88.4%** (`0.0%` FPR) | 85.3% (`0.0%` FPR) | 66.8% (`27.5%`) | 33.2% (`22.5%`) | 60.2% (`47.5%`) | — |
 | **Viewport Local Focus (84)** | **100.0%** Top-1 | **100.0%** Top-1 | 65.5% Top-1 | 86.9% Top-1 | 60.7% Top-1 | 39.3% Top-1 | — |
 | **Reverse Geocoding (120 pts)** | **100.0%** (`2.6 m` med) | **100.0%** (`2.6 m` med) | 100.0% (`10.0 m`) | 100.0% (`4.6 m`) | 99.2% (`10.3 m`) | 99.2% (`2.6 m`) | — |
@@ -32,6 +32,8 @@ Accuracy numbers below come from our strictly independent **440-query, 9-country
 | **Permanent Coordinate Storage** | **Yes** *(MIT + OSMF Guideline)* | **Yes** *(MIT + OSMF Guideline)* | Restricted (§3.2.3(a)) | Restricted (enterprise) | Paid Permanent tier only | Yes | Yes |
 | **Customer PII Sent to 3rd Party** | **None** *(anonymous Range reads)* | **None** *(inside your VPC)* | Every request logged | Every request logged | Every request logged | None *(self-hosted)* | None *(self-hosted)* |
 | **Custom Polygons & Private Sites** | **Built-in** (`enrich`, `mountGeoJSON`) | **Built-in** (`pack-layer`, `pack-overlay`) | No *(separate stack)* | No *(separate stack)* | No *(separate stack)* | No | No |
+
+See [texspace.dev/benchmarks](https://texspace.dev/benchmarks) for Suites 9–12: **Popular Place Shorthands & Metro Codes** (`95.9%`, `100%` IATA hub guard), **GeoCorpora** (`57.5%` Acc@161 km across 2,864 tweets), **ACL 2018 Toponym Corpora** (`GeoVirus` `66.4%`, `TR-News` `53.2%`, `LGL` `50.2%`, `WikToR` `17.4%` context-free), and **Pelias Portable Acceptance** (`51.8%` overall, `60.8%` search).
 
 ## 3-Minute Migration Recipes
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "Monotonic zero-regression benchmark floors for texspace (.txg v3). Floors may only be tightened via `python3 scripts/eval_scorecard.py --ratchet`, never relaxed.",
-  "baseline_commit": "7d8faf9",
+  "baseline_commit": "704e043",
   "metrics": {
     "third_party_global_top1_pct": {
       "label": "Third-Party Global Addresses Top-1",
@@ -119,7 +119,7 @@
       "label": "MESSY STREETS Full Gold 10k GH4",
       "direction": "higher",
       "unit": "%",
-      "floor": 97.08,
+      "floor": 97.11,
       "report": "txg_messy_streets_report.md"
     },
     "messy_gold_10k_gh6_pct": {
@@ -373,6 +373,125 @@
       "unit": "%",
       "floor": 100.0,
       "report": "enrich_sidecars_report.md"
+    },
+    "popular_places_overall_pct": {
+      "label": "Popular Places Overall Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 95.9,
+      "report": "popular_places_report.md"
+    },
+    "popular_shorthand_search_pct": {
+      "label": "Popular Places Shorthand Search Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 97.3,
+      "report": "popular_places_report.md"
+    },
+    "popular_world_metros_pct": {
+      "label": "Popular Places World Metros Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.8,
+      "report": "popular_places_report.md"
+    },
+    "popular_abbrev_context_pct": {
+      "label": "Popular Places Abbreviated Context Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 92.9,
+      "report": "popular_places_report.md"
+    },
+    "popular_shorthand_autocomplete_pct": {
+      "label": "Popular Places Shorthand Autocomplete Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 93.8,
+      "report": "popular_places_report.md"
+    },
+    "popular_iata_hub_guard_pct": {
+      "label": "Popular Places IATA Hub Guard Top-1",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 100.0,
+      "report": "popular_places_report.md"
+    },
+    "geocorpora_all_acc161_pct": {
+      "label": "GeoCorpora All Mentions Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 57.5,
+      "report": "geocorpora_report.md"
+    },
+    "geocorpora_all_acc25_pct": {
+      "label": "GeoCorpora All Mentions Acc@25km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 35.2,
+      "report": "geocorpora_report.md"
+    },
+    "geocorpora_noncanonical_acc161_pct": {
+      "label": "GeoCorpora Non-Canonical Mentions Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 45.5,
+      "report": "geocorpora_report.md"
+    },
+    "geocorpora_abbrev_le4_acc161_pct": {
+      "label": "GeoCorpora <=4-char Abbrevs Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 33.3,
+      "report": "geocorpora_report.md"
+    },
+    "toponym_lgl_acc161_pct": {
+      "label": "Toponym Corpora LGL Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 50.2,
+      "report": "toponym_corpora_report.md"
+    },
+    "toponym_geovirus_acc161_pct": {
+      "label": "Toponym Corpora GeoVirus Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 66.4,
+      "report": "toponym_corpora_report.md"
+    },
+    "toponym_trnews_acc161_pct": {
+      "label": "Toponym Corpora TR-News Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 53.2,
+      "report": "toponym_corpora_report.md"
+    },
+    "toponym_wiktor_acc161_pct": {
+      "label": "Toponym Corpora WikToR Acc@161km",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 17.4,
+      "report": "toponym_corpora_report.md"
+    },
+    "pelias_portable_overall_pct": {
+      "label": "Pelias Acceptance Portable Overall Pass",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 51.8,
+      "report": "pelias_acceptance_report.md"
+    },
+    "pelias_abbrev_admin_pct": {
+      "label": "Pelias Acceptance Abbrev & Admin Pass",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 34.3,
+      "report": "pelias_acceptance_report.md"
+    },
+    "pelias_autocomplete_pct": {
+      "label": "Pelias Acceptance Autocomplete Pass",
+      "direction": "higher",
+      "unit": "%",
+      "floor": 28.0,
+      "report": "pelias_acceptance_report.md"
     }
   }
 }

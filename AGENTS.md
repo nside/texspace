@@ -7,7 +7,7 @@ description: Mandatory engineering rules for texspace, including zero-regression
 ## 1. Zero Benchmark Regressions (Hard Release Gate)
 
 - **Never push, deploy, upload shards, publish crates, or cut a release if ANY tracked benchmark metric regresses** relative to `eval/benchmark_floors.json`.
-- Tracked suites (53 deterministic metrics across 8 suites in `eval/benchmark_floors.json`):
+- Tracked suites (70 deterministic metrics across 12 suites in `eval/benchmark_floors.json`):
   1. Third-Party Global Addresses (`eval/third_party_global_holdout_report.md`)
   2. Global Blind Holdout + Unmatchable FPR + Calibration (`eval/global_blind_holdout_report.md`)
   3. MESSY STREETS Table 4, Table 5, and Full Gold 10k (`eval/txg_messy_streets_report.md`)
@@ -16,6 +16,10 @@ description: Mandatory engineering rules for texspace, including zero-regression
   6. Nearby & Directional Search + Private `TXGO` Overlay (`eval/nearby_report.md`)
   7. Viewport-Focused Local Geocoding (`eval/local_focus_report.md`)
   8. Offline Sidecars & Serverless `enrich` (`eval/enrich_sidecars_report.md`)
+  9. Popular Place Shorthands, Metro Codes & Abbreviated Context (`eval/popular_places_report.md`)
+  10. GeoCorpora Colloquial & Abbreviated Toponym Resolution (`eval/geocorpora_report.md`)
+  11. ACL 2018 Toponym Resolution Corpora: LGL, GeoVirus, TR-News, WikToR (`eval/toponym_corpora_report.md`)
+  12. Pelias Acceptance-Tests Portable Suite (`eval/pelias_acceptance_report.md`)
 - Before pushing or deploying any change to engine, text, spatial, index, archive (`txg`), ingest, or shard-packing code:
   1. Re-run all affected benchmark suites against the rebuilt binary/shards so `eval/*.md` reflects the exact code being shipped.
   2. Regenerate the scorecard and enforce the gate:

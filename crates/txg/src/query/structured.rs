@@ -188,7 +188,10 @@ pub fn step_structured(
 
             if let Some(ref loc) = q_loc {
                 if let Some(got) = comps.and_then(|c| c.locality.as_deref()).map(normalize_attribute) {
-                    if got == *loc || got.contains(loc.as_str()) || loc.contains(got.as_str()) {
+                    let code_match = texspace_text::metro_code_component_names(loc)
+                        .iter()
+                        .any(|exp| got == *exp || got.contains(*exp));
+                    if got == *loc || got.contains(loc.as_str()) || loc.contains(got.as_str()) || code_match {
                         adj += 1.2;
                         matches.push("locality".to_string());
                     } else {
@@ -200,7 +203,10 @@ pub fn step_structured(
 
             if let Some(ref reg) = q_reg {
                 if let Some(got) = comps.and_then(|c| c.region.as_deref()).map(normalize_attribute) {
-                    if got == *reg || got.contains(reg.as_str()) || reg.len() == 2 {
+                    let code_match = texspace_text::metro_code_component_names(reg)
+                        .iter()
+                        .any(|exp| got == *exp || got.contains(*exp));
+                    if got == *reg || got.contains(reg.as_str()) || reg.len() == 2 || code_match {
                         adj += 0.6;
                         matches.push("region".to_string());
                     } else {
@@ -235,7 +241,10 @@ pub fn step_structured(
 
             if let Some(ref co) = q_co {
                 if let Some(got) = comps.and_then(|c| c.country.as_deref()).map(normalize_attribute) {
-                    if got == *co || got.contains(co.as_str()) || co.len() == 2 {
+                    let code_match = texspace_text::metro_code_component_names(co)
+                        .iter()
+                        .any(|exp| got == *exp || got.contains(*exp));
+                    if got == *co || got.contains(co.as_str()) || co.len() == 2 || code_match {
                         adj += 0.5;
                         matches.push("country".to_string());
                     } else {

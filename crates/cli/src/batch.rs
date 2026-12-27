@@ -320,10 +320,28 @@ fn run_batch_txg(cfg: BatchTxgConfig) -> Result<()> {
             out_row
         };
 
+        let cache_pool: std::sync::Mutex<Vec<TxgCache>> = std::sync::Mutex::new(Vec::new());
+        let checkout_cache = || -> TxgCache {
+            cache_pool
+                .lock()
+                .ok()
+                .and_then(|mut g| g.pop())
+                .unwrap_or_else(|| engine.make_cache())
+        };
+        let checkin_cache = |c: TxgCache| {
+            if let Ok(mut g) = cache_pool.lock() {
+                g.push(c);
+            }
+        };
         let out_rows: Vec<Vec<String>> = match &pool {
             Some(tp) => tp.install(|| {
-                rows.par_iter()
-                    .map_init(|| engine.make_cache(), |c, rec| geocode_one(c, rec))
+                rows.par_chunks(8)
+                    .flat_map_iter(|chunk| {
+                        let mut c = checkout_cache();
+                        let v: Vec<_> = chunk.iter().map(|rec| geocode_one(&mut c, rec)).collect();
+                        checkin_cache(c);
+                        v
+                    })
                     .collect()
             }),
             None => {
@@ -363,6 +381,7 @@ fn run_batch_txg(cfg: BatchTxgConfig) -> Result<()> {
                 qps * 60.0
             );
         }
+        std::mem::forget((pool, cache_pool, engine));
         return Ok(());
     }
 
@@ -411,11 +430,29 @@ fn run_batch_txg(cfg: BatchTxgConfig) -> Result<()> {
         Ok(val)
     };
 
+    let cache_pool: std::sync::Mutex<Vec<TxgCache>> = std::sync::Mutex::new(Vec::new());
+    let checkout_cache = || -> TxgCache {
+        cache_pool
+            .lock()
+            .ok()
+            .and_then(|mut g| g.pop())
+            .unwrap_or_else(|| engine.make_cache())
+    };
+    let checkin_cache = |c: TxgCache| {
+        if let Ok(mut g) = cache_pool.lock() {
+            g.push(c);
+        }
+    };
     let out_vals: Vec<Result<serde_json::Value>> = match &pool {
         Some(tp) => tp.install(|| {
             lines_in
-                .par_iter()
-                .map_init(|| engine.make_cache(), |c, item| eval_one(c, item))
+                .par_chunks(8)
+                .flat_map_iter(|chunk| {
+                    let mut c = checkout_cache();
+                    let v: Vec<_> = chunk.iter().map(|item| eval_one(&mut c, item)).collect();
+                    checkin_cache(c);
+                    v
+                })
                 .collect()
         }),
         None => {
@@ -443,6 +480,7 @@ fn run_batch_txg(cfg: BatchTxgConfig) -> Result<()> {
             qps * 60.0
         );
     }
+    std::mem::forget((pool, cache_pool, engine));
     Ok(())
 }
 

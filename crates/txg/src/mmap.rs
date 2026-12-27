@@ -18,10 +18,10 @@ use crate::format::{
     TxgAddr, TxgAdmin, TxgEntity,
 };
 use crate::query::{
-    RangeReq, TxgCache, TxgNearbyRequest, TxgNearbyResponse, TxgQueryOptions, TxgReverseResponse,
-    TxgSearchResponse, TxgStructuredQuery, TxgStructuredResponse, TxgTarget, TxgVerifyResponse,
-    run_sync, search_sync, step_autocomplete, step_nearby, step_reverse, step_structured,
-    step_verify,
+    MacroAdminIndex, RangeReq, TxgCache, TxgNearbyRequest, TxgNearbyResponse, TxgQueryOptions,
+    TxgReverseResponse, TxgSearchResponse, TxgStructuredQuery, TxgStructuredResponse, TxgTarget,
+    TxgVerifyResponse, run_sync, search_sync, step_autocomplete, step_nearby, step_reverse,
+    step_structured, step_verify,
 };
 use crate::tz::{TxgTimezoneResponse, step_timezone};
 use crate::v4::{PoiTokRow, RgeoTile, TrigramRow};
@@ -160,6 +160,7 @@ struct CacheBucket {
 pub struct SharedBlockCache {
     routers: RwLock<HashMap<String, (RouterHeader, Arc<RouterRoot>)>>,
     shards: RwLock<HashMap<String, (ShardHeader, Arc<ShardRoot>)>>,
+    macro_indices: RwLock<HashMap<usize, (Arc<Vec<TxgAdmin>>, Arc<MacroAdminIndex>)>>,
     buckets: [RwLock<CacheBucket>; NUM_CACHE_SHARDS],
     max_per_bucket: usize,
 }
@@ -180,8 +181,27 @@ impl SharedBlockCache {
         Self {
             routers: RwLock::new(HashMap::new()),
             shards: RwLock::new(HashMap::new()),
+            macro_indices: RwLock::new(HashMap::new()),
             buckets: std::array::from_fn(|_| RwLock::new(CacheBucket::default())),
             max_per_bucket,
+        }
+    }
+
+    pub(crate) fn get_macro_index(&self, ptr_key: usize) -> Option<Arc<MacroAdminIndex>> {
+        self.macro_indices
+            .read()
+            .ok()
+            .and_then(|g| g.get(&ptr_key).map(|(_, idx)| Arc::clone(idx)))
+    }
+
+    pub(crate) fn put_macro_index(
+        &self,
+        ptr_key: usize,
+        macros: Arc<Vec<TxgAdmin>>,
+        idx: Arc<MacroAdminIndex>,
+    ) {
+        if let Ok(mut g) = self.macro_indices.write() {
+            g.entry(ptr_key).or_insert((macros, idx));
         }
     }
 

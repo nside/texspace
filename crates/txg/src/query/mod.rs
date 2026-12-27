@@ -28,6 +28,7 @@ mod types;
 mod verify;
 
 pub use autocomplete::step_autocomplete;
+pub(crate) use cache::MacroAdminIndex;
 pub use cache::{TxgCache, run_sync};
 pub use nearby::{TxgNearbyHit, TxgNearbyRequest, TxgNearbyResponse, step_nearby};
 pub use rank::set_dump_rank_features;

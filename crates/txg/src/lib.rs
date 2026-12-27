@@ -1521,4 +1521,537 @@ mod tests {
         assert_eq!(resp.results[0].name, "Museo Nacional Reina Sofia");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn metro_codes_iata_gate_and_monolithic_city_ranking() {
+        let dir = std::env::temp_dir().join(format!(
+            "txg_metro_code_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shards")).unwrap();
+
+        // Shard 0: us_ny (New York locality, NYC storefront, "city" venue, 350 5th Ave)
+        let ny_lat = 40.7484;
+        let ny_lon = -73.9857;
+        let ny_fp = texspace_spatial::cover_point(ny_lat, ny_lon, 15_000.0, 4);
+        let us_ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_LOCALITY,
+                source: 5,
+                popularity: 0.943,
+                lat: ny_lat,
+                lon: ny_lon,
+                name: "New York".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 5,
+                layer: query::LAYER_REGION,
+                source: 5,
+                popularity: 0.961,
+                lat: 42.9538,
+                lon: -75.5268,
+                name: "New York".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_VENUE,
+                source: 2,
+                popularity: 0.50,
+                lat: ny_lat - 0.015,
+                lon: ny_lon - 0.004,
+                name: "Nyc".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 3,
+                layer: query::LAYER_VENUE,
+                source: 2,
+                popularity: 0.544,
+                lat: ny_lat - 0.04,
+                lon: ny_lon + 0.01,
+                name: "Urban Market".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 4,
+                layer: query::LAYER_STREET,
+                source: 1,
+                popularity: 0.70,
+                lat: ny_lat,
+                lon: ny_lon,
+                name: "5th Avenue".into(),
+                geometry: None,
+            },
+        ];
+        let us_attrs = vec![
+            ShardInputAttr {
+                norm: "new york".into(),
+                idf: 5.0,
+                footprint: ny_fp.clone(),
+                postings: vec![(ny_fp.cells()[0], 1), (ny_fp.cells()[0], 5)],
+            },
+            ShardInputAttr {
+                norm: "new york city".into(),
+                idf: 7.5,
+                footprint: ny_fp.clone(),
+                postings: vec![(ny_fp.cells()[0], 1)],
+            },
+            ShardInputAttr {
+                norm: "nyc".into(),
+                idf: 13.5,
+                footprint: ny_fp.clone(),
+                postings: vec![(ny_fp.cells()[0], 2)],
+            },
+            ShardInputAttr {
+                norm: "city".into(),
+                idf: 8.5,
+                footprint: ny_fp.clone(),
+                postings: vec![(ny_fp.cells()[0], 3)],
+            },
+            ShardInputAttr {
+                norm: "5th ave".into(),
+                idf: 6.5,
+                footprint: ny_fp.clone(),
+                postings: vec![(ny_fp.cells()[0], 4)],
+            },
+        ];
+        let us_addrs = vec![ShardInputAddr {
+            orig_street_id: 4,
+            housenumber: "350".into(),
+            lat: ny_lat,
+            lon: ny_lon,
+            postcode: "10118".into(),
+            apn: String::new(),
+            is_parcel: false,
+            is_range_anchor: false,
+            to_hn: 0,
+        }];
+        let us_st = write_shard_txg(
+            &dir.join("shards/us_ny.txg"),
+            "us_ny",
+            us_ents,
+            us_attrs,
+            us_addrs,
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Shard 1: ae_gulf (United Arab Emirates country under "uae")
+        let ae_lat = 24.4539;
+        let ae_lon = 54.3773;
+        let ae_fp = texspace_spatial::cover_point(ae_lat, ae_lon, 50_000.0, 4);
+        let ae_ents = vec![ShardInputEntity {
+            orig_entity_id: 1,
+            layer: query::LAYER_COUNTRY,
+            source: 5,
+            popularity: 0.877,
+            lat: ae_lat,
+            lon: ae_lon,
+            name: "United Arab Emirates".into(),
+            geometry: None,
+        }];
+        let ae_attrs = vec![
+            ShardInputAttr {
+                norm: "uae".into(),
+                idf: 7.0,
+                footprint: ae_fp.clone(),
+                postings: vec![(ae_fp.cells()[0], 1)],
+            },
+            ShardInputAttr {
+                norm: "united arab emirates".into(),
+                idf: 7.0,
+                footprint: ae_fp.clone(),
+                postings: vec![(ae_fp.cells()[0], 1)],
+            },
+        ];
+        let ae_st = write_shard_txg(
+            &dir.join("shards/ae_gulf.txg"),
+            "ae_gulf",
+            ae_ents,
+            ae_attrs,
+            Vec::new(),
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Shard 2: sea_id_ph (non-canonical "UAE airport" campus)
+        let id_lat = -6.12;
+        let id_lon = 106.66;
+        let id_fp = texspace_spatial::cover_point(id_lat, id_lon, 10_000.0, 4);
+        let id_ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_CAMPUS,
+                source: 5, // non-canonical (not SOURCE_CANONICAL=3)
+                popularity: 0.557,
+                lat: id_lat,
+                lon: id_lon,
+                name: "UAE airport".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_CAMPUS,
+                source: 3, // SOURCE_CANONICAL, non-airport name "Mount Aue" under typo "uae airport"
+                popularity: 0.719,
+                lat: -5.8,
+                lon: 144.6,
+                name: "Mount Aue".into(),
+                geometry: None,
+            },
+        ];
+        let id_attrs = vec![ShardInputAttr {
+            norm: "uae airport".into(),
+            idf: 13.0,
+            footprint: id_fp.clone(),
+            postings: vec![(id_fp.cells()[0], 1), (id_fp.cells()[0], 2)],
+        }];
+        let id_st = write_shard_txg(
+            &dir.join("shards/sea_id_ph.txg"),
+            "sea_id_ph",
+            id_ents,
+            id_attrs,
+            Vec::new(),
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Shard 3: gb_lon (canonical Heathrow Airport + London NYC storefront)
+        let gb_lat = 51.4700;
+        let gb_lon = -0.4543;
+        let gb_fp = texspace_spatial::cover_point(gb_lat, gb_lon, 15_000.0, 4);
+        let gb_ents = vec![
+            ShardInputEntity {
+                orig_entity_id: 1,
+                layer: query::LAYER_CAMPUS,
+                source: 3, // SOURCE_CANONICAL
+                popularity: 0.90,
+                lat: gb_lat,
+                lon: gb_lon,
+                name: "London Heathrow Airport".into(),
+                geometry: None,
+            },
+            ShardInputEntity {
+                orig_entity_id: 2,
+                layer: query::LAYER_VENUE,
+                source: 2,
+                popularity: 0.55,
+                lat: 51.535,
+                lon: -0.225,
+                name: "NYC London".into(),
+                geometry: None,
+            },
+        ];
+        let gb_attrs = vec![
+            ShardInputAttr {
+                norm: "lhr airport".into(),
+                idf: 11.0,
+                footprint: gb_fp.clone(),
+                postings: vec![(gb_fp.cells()[0], 1)],
+            },
+            ShardInputAttr {
+                norm: "nyc london".into(),
+                idf: 11.0,
+                footprint: gb_fp.clone(),
+                postings: vec![(gb_fp.cells()[0], 2)],
+            },
+        ];
+        let gb_st = write_shard_txg(
+            &dir.join("shards/gb_lon.txg"),
+            "gb_lon",
+            gb_ents,
+            gb_attrs,
+            Vec::new(),
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        // Shard 4: asia_pk (competing high-pop city under "lhr")
+        let pk_lat = 31.5204;
+        let pk_lon = 74.3587;
+        let pk_fp = texspace_spatial::cover_point(pk_lat, pk_lon, 20_000.0, 4);
+        let pk_ents = vec![ShardInputEntity {
+            orig_entity_id: 1,
+            layer: query::LAYER_LOCALITY,
+            source: 5,
+            popularity: 0.90,
+            lat: pk_lat,
+            lon: pk_lon,
+            name: "Lahore".into(),
+            geometry: None,
+        }];
+        let pk_attrs = vec![ShardInputAttr {
+            norm: "lhr".into(),
+            idf: 8.5,
+            footprint: pk_fp.clone(),
+            postings: vec![(pk_fp.cells()[0], 1)],
+        }];
+        let pk_st = write_shard_txg(
+            &dir.join("shards/asia_pk.txg"),
+            "asia_pk",
+            pk_ents,
+            pk_attrs,
+            Vec::new(),
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        let catalog = vec![
+            ShardCatalogEntry {
+                shard_id: "us_ny".into(),
+                rel_path: "shards/us_ny.txg".into(),
+                min_lat: 40.0,
+                min_lon: -75.0,
+                max_lat: 42.0,
+                max_lon: -72.0,
+                entity_count: us_st.entity_count,
+                address_count: us_st.address_count,
+                shard_root_end: us_st.root_end_offset,
+            },
+            ShardCatalogEntry {
+                shard_id: "ae_gulf".into(),
+                rel_path: "shards/ae_gulf.txg".into(),
+                min_lat: 22.0,
+                min_lon: 51.0,
+                max_lat: 26.5,
+                max_lon: 56.5,
+                entity_count: ae_st.entity_count,
+                address_count: ae_st.address_count,
+                shard_root_end: ae_st.root_end_offset,
+            },
+            ShardCatalogEntry {
+                shard_id: "sea_id_ph".into(),
+                rel_path: "shards/sea_id_ph.txg".into(),
+                min_lat: -8.0,
+                min_lon: 105.0,
+                max_lat: -5.0,
+                max_lon: 109.0,
+                entity_count: id_st.entity_count,
+                address_count: id_st.address_count,
+                shard_root_end: id_st.root_end_offset,
+            },
+            ShardCatalogEntry {
+                shard_id: "gb_lon".into(),
+                rel_path: "shards/gb_lon.txg".into(),
+                min_lat: 50.0,
+                min_lon: -2.0,
+                max_lat: 53.0,
+                max_lon: 1.0,
+                entity_count: gb_st.entity_count,
+                address_count: gb_st.address_count,
+                shard_root_end: gb_st.root_end_offset,
+            },
+            ShardCatalogEntry {
+                shard_id: "asia_pk".into(),
+                rel_path: "shards/asia_pk.txg".into(),
+                min_lat: 30.0,
+                min_lon: 72.0,
+                max_lat: 33.0,
+                max_lon: 76.0,
+                entity_count: pk_st.entity_count,
+                address_count: pk_st.address_count,
+                shard_root_end: pk_st.root_end_offset,
+            },
+        ];
+        let router_attrs = vec![
+            AttrShardRow {
+                attr_norm: "5th ave".into(),
+                shard_mask: 1 << 0,
+                shard_set: ShardSet::from_mask(1 << 0),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "city".into(),
+                shard_mask: 1 << 0,
+                shard_set: ShardSet::from_mask(1 << 0),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "lhr".into(),
+                shard_mask: 1 << 4,
+                shard_set: ShardSet::from_mask(1 << 4),
+                top_shards: vec![(4, 230)],
+            },
+            AttrShardRow {
+                attr_norm: "lhr airport".into(),
+                shard_mask: 1 << 3,
+                shard_set: ShardSet::from_mask(1 << 3),
+                top_shards: vec![(3, 230)],
+            },
+            AttrShardRow {
+                attr_norm: "new york".into(),
+                shard_mask: 1 << 0,
+                shard_set: ShardSet::from_mask(1 << 0),
+                top_shards: vec![(0, 240)],
+            },
+            AttrShardRow {
+                attr_norm: "new york city".into(),
+                shard_mask: 1 << 0,
+                shard_set: ShardSet::from_mask(1 << 0),
+                top_shards: vec![(0, 240)],
+            },
+            AttrShardRow {
+                attr_norm: "nyc".into(),
+                shard_mask: 1 << 0,
+                shard_set: ShardSet::from_mask(1 << 0),
+                top_shards: Vec::new(),
+            },
+            AttrShardRow {
+                attr_norm: "uae".into(),
+                shard_mask: 1 << 1,
+                shard_set: ShardSet::from_mask(1 << 1),
+                top_shards: vec![(1, 223)],
+            },
+            AttrShardRow {
+                attr_norm: "uae airport".into(),
+                shard_mask: 1 << 2,
+                shard_set: ShardSet::from_mask(1 << 2),
+                top_shards: vec![(2, 183)],
+            },
+            AttrShardRow {
+                attr_norm: "united arab emirates".into(),
+                shard_mask: 1 << 1,
+                shard_set: ShardSet::from_mask(1 << 1),
+                top_shards: vec![(1, 223)],
+            },
+        ];
+        let router_admins = vec![
+            RouterAdminRow {
+                name_norm: "new york".into(),
+                display_name: "New York".into(),
+                layer: query::LAYER_REGION,
+                pop_q8: 245,
+                shard_idx: 0,
+                lat: 42.9538,
+                lon: -75.5268,
+            },
+            RouterAdminRow {
+                name_norm: "new york".into(),
+                display_name: "New York".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 240,
+                shard_idx: 0,
+                lat: ny_lat,
+                lon: ny_lon,
+            },
+            RouterAdminRow {
+                name_norm: "new york city".into(),
+                display_name: "New York".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 240,
+                shard_idx: 0,
+                lat: ny_lat,
+                lon: ny_lon,
+            },
+            RouterAdminRow {
+                name_norm: "uae".into(),
+                display_name: "United Arab Emirates".into(),
+                layer: query::LAYER_COUNTRY,
+                pop_q8: 223,
+                shard_idx: 1,
+                lat: ae_lat,
+                lon: ae_lon,
+            },
+            RouterAdminRow {
+                name_norm: "lahore".into(),
+                display_name: "Lahore".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 230,
+                shard_idx: 4,
+                lat: pk_lat,
+                lon: pk_lon,
+            },
+            RouterAdminRow {
+                name_norm: "lhr".into(),
+                display_name: "Lahore".into(),
+                layer: query::LAYER_LOCALITY,
+                pop_q8: 230,
+                shard_idx: 4,
+                lat: pk_lat,
+                lon: pk_lon,
+            },
+            RouterAdminRow {
+                name_norm: "london heathrow airport".into(),
+                display_name: "London Heathrow Airport".into(),
+                layer: query::LAYER_CAMPUS,
+                pop_q8: 230,
+                shard_idx: 3,
+                lat: gb_lat,
+                lon: gb_lon,
+            },
+        ];
+        write_router_txg(
+            &dir.join("router.txg"),
+            catalog,
+            router_attrs,
+            router_admins,
+            Compression::Deflate,
+        )
+        .unwrap();
+
+        let eng = TxgLocalEngine::open(&dir).unwrap();
+        let lon_focus = TxgQueryOptions {
+            limit: 5,
+            focus_lat: Some(51.5074),
+            focus_lon: Some(-0.1278),
+        };
+
+        // 1. "nyc" search (unfocused + London-focused) -> New York [locality]
+        let s_nyc = eng.search("nyc", &TxgQueryOptions::default()).unwrap();
+        assert_eq!(s_nyc.results[0].name, "New York");
+        assert_eq!(s_nyc.results[0].layer, "locality");
+        let s_nyc_foc = eng.search("nyc", &lon_focus).unwrap();
+        assert_eq!(s_nyc_foc.results[0].name, "New York");
+        assert_eq!(s_nyc_foc.results[0].layer, "locality");
+
+        // 2. "nyc" autocomplete (unfocused + London-focused + single-shard) -> New York [locality]
+        let ac_nyc = eng.autocomplete("nyc", &TxgQueryOptions::default()).unwrap();
+        assert_eq!(ac_nyc.results[0].name, "New York");
+        assert_eq!(ac_nyc.results[0].layer, "locality");
+        let ac_nyc_foc = eng.autocomplete("nyc", &lon_focus).unwrap();
+        assert_eq!(ac_nyc_foc.results[0].name, "New York");
+        assert_eq!(ac_nyc_foc.results[0].layer, "locality");
+        let src = FileRangeSource::new(&dir);
+        let mut cache = TxgCache::default();
+        let ac_single = run_sync(&mut cache, &src, |c| {
+            step_autocomplete(
+                &TxgTarget::SingleShard {
+                    shard_path: "shards/us_ny.txg".into(),
+                },
+                c,
+                "nyc",
+                &TxgQueryOptions::default(),
+            )
+        })
+        .unwrap();
+        assert_eq!(ac_single.results[0].name, "New York");
+
+        // 3. "New York City" -> monolithic New York [locality] beats piecewise "city" venue
+        let s_nycity = eng.search("New York City", &TxgQueryOptions::default()).unwrap();
+        assert_eq!(s_nycity.results[0].name, "New York");
+        assert_eq!(s_nycity.results[0].layer, "locality");
+
+        // 4. "350 5th Ave, NYC" autocomplete -> 350 5th Avenue [address]
+        let ac_addr = eng
+            .autocomplete("350 5th Ave, NYC", &TxgQueryOptions::default())
+            .unwrap();
+        assert!(!ac_addr.results.is_empty(), "expected autocomplete hits for '350 5th Ave, NYC'");
+        assert!(ac_addr.results[0].name.contains("5th Avenue"));
+
+        // 5. "uae" -> United Arab Emirates [country] beats non-canonical "UAE airport"
+        let s_uae = eng.search("uae", &TxgQueryOptions::default()).unwrap();
+        assert_eq!(s_uae.results[0].name, "United Arab Emirates");
+        assert_eq!(s_uae.results[0].layer, "country");
+
+        // 6. "lhr" -> canonical London Heathrow Airport [campus] beats Lahore city shard
+        let s_lhr = eng.search("lhr", &TxgQueryOptions::default()).unwrap();
+        assert_eq!(s_lhr.results[0].name, "London Heathrow Airport");
+        assert_eq!(s_lhr.results[0].layer, "campus");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

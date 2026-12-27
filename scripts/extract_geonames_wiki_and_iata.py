@@ -133,9 +133,10 @@ def main() -> None:
             extras = extra_alts.get(gid, [])
 
             if gid in city_ids:
-                if extras:
+                add_list = list(dict.fromkeys(iatas + extras))
+                if add_list:
                     merged = cols[3]
-                    add_str = ",".join(dict.fromkeys(extras))
+                    add_str = ",".join(add_list)
                     cols[3] = f"{merged},{add_str}" if merged else add_str
                 # Store global multilingual notoriety count in column 15 (16th tab field)
                 row = cols[:15] + [str(notoriety)]

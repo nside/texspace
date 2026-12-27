@@ -7,12 +7,12 @@
 
 | Engine | Queries | Anchor Pass | Radius Invariant | Category Precision | Third-Party Recall@15 | Centroid-Polluted Cases | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **sqlite** | 18 | 100.0% (12/12) | 100.0% (247/247) | 93.5% (231/247) | 42.2% (86/204) | 0/18 | 27.3 |
-| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 98.9% (267/270) | 62.7% (128/204) | 0/18 | 64.2 |
-| **arcgis** | 18 | given GT | 100.0% (270/270) | 100.0% (270/270) | 24.5% (50/204) | 0/18 | 942.1 |
-| **here** | 18 | given GT | 100.0% (242/242) | 98.8% (239/242) | 27.9% (57/204) | 3/18 | 191.6 |
-| **mapbox** | 18 | given GT | 95.8% (23/24) | 100.0% (24/24) | 2.9% (6/204) | 0/18 | 88.0 |
-| **pelias** | 18 | given GT | 84.3% (188/223) | 100.0% (223/223) | 33.3% (68/204) | 0/18 | 285.8 |
+| **sqlite** | 18 | 100.0% (12/12) | 100.0% (247/247) | 93.5% (231/247) | 42.2% (86/204) | 0/18 | 26.4 |
+| **txg_v2** | 18 | 100.0% (12/12) | 100.0% (270/270) | 98.9% (267/270) | 62.7% (128/204) | 0/18 | 68.8 |
+| **arcgis** | 18 | given GT | 100.0% (270/270) | 100.0% (270/270) | 24.5% (50/204) | 0/18 | 154.1 |
+| **here** | 18 | given GT | 100.0% (242/242) | 98.8% (239/242) | 27.9% (57/204) | 3/18 | 183.0 |
+| **mapbox** | 18 | given GT | 95.8% (23/24) | 100.0% (24/24) | 2.9% (6/204) | 0/18 | 85.1 |
+| **pelias** | 18 | given GT | 84.3% (188/223) | 100.0% (223/223) | 33.3% (68/204) | 0/18 | 241.7 |
 
 - **sqlite Directional Cone Invariant (within ±55° of cardinal bearing):** **100.0%** (13/13 hits across 2 queries)
 - **txg_v2 Directional Cone Invariant (within ±55° of cardinal bearing):** **100.0%** (30/30 hits across 2 queries)
@@ -24,7 +24,7 @@
 ## Private `TXGO` Overlay Nearby Fusion
 
 - **Recall:** **100.0%** (40/40 expected sites across 8 hub×category queries)
-- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `29.4 ms`
+- **Invariants:** radius violations = `0`, distance-order violations = `0`, cold CLI p50 = `32.9 ms`
 
 ## Per-Case Breakdown
 

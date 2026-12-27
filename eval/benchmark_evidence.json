@@ -1,16 +1,20 @@
 {
-  "source": "6a0deb704aa114fffdd43d474e5a1621445e2297baa398ba5a66e3082be1f308",
+  "source": "b14d20e6fe09c7ec3fa12cf14f9675f68373e805f041e62d486e5be01dbab1a8",
   "lock": "64bfffe292b5ddda33591c168d964e2a9282cabe11c20fd494a37296e4675bb3",
-  "binary": "1a95535f8c49dbcae4af23d5239d653284f89583b3466d7c79d0c0ea20dbe70e",
+  "binary": "0710db0f24f900a614dfa94bfc8d651339e16f465741cc4d8aa7582e161c8f3b",
   "release": "b5030193217d4ae5b6a66c369c4db85e81ef038f7d83ac978035b9609ff876f6",
   "reports": {
-    "enrich_sidecars_report.md": "e9c623bc7405d6ba0f8cedc28d6aa704b0904d8f6c33ac60b53acd99b0361e64",
-    "global_blind_holdout_report.md": "0ec14edbcfddeb9c2afc7acad9215422ccab671755db6f4cabd9af3330e3ac83",
-    "global_reverse_autocomplete_report.md": "a07d28628a3684387098695e7f57a282c769d5bfc67e3d68ceb9311472171836",
-    "local_focus_report.md": "619e1cf40fa5b985ba3468e62cba76b29d456a6bfddd4bf0a8dc9253a3d4c485",
-    "nearby_report.md": "65c7a546eb48ae34c30d3f6da0c6875c2b46d5b18d4141e2d691b90429c8249c",
-    "third_party_global_holdout_report.md": "d5941597022240c192f8799e1f9cb28594126d94e6e01d527e5dbe8206b22e70",
-    "third_party_non_address_holdout_report.md": "0d87c163be500ff854e8df6c3381b78dcc21780fa7de107b331696120b8d3953",
-    "txg_messy_streets_report.md": "210048538219c533aeb343ea8394266a47546c13228bf233cdbfc81d79c9bf15"
+    "enrich_sidecars_report.md": "1831d498acbc5b4a13f90f25eac25c03371d763c6fd642bed24b31e9ae867f84",
+    "geocorpora_report.md": "06d1134a381cda95ef170d4850356c2eba8f6afd9123e88d07095f5c514a1fee",
+    "global_blind_holdout_report.md": "56063e4bb5ff0bf9d9e9093001b8f8d1a5f3c430f24a5648eb313b3b91123d98",
+    "global_reverse_autocomplete_report.md": "8a7063a83a354c6f174950d96876e69f26bb6212d60b07f8b9fbd62f77f17633",
+    "local_focus_report.md": "5ecde9fbfea2f065c57485c6e7c8fdc8a2943a63637b4b880503c0ff75701ca9",
+    "nearby_report.md": "4e6359e240cc5439d3209b24c3ec9467587cff387c1f356cf5d0c78a456318d6",
+    "pelias_acceptance_report.md": "1af15d9863e2ab41870a49d63cf7121cef195ba6dc5349cbcb268ec106493fa0",
+    "popular_places_report.md": "51f57abdd7d7b66c6b5ef7e0c6adbfbb13c5e56134e52aaed513c10c3a49a2d6",
+    "third_party_global_holdout_report.md": "9af54b75ee527b4e5ca7bc8bc5d9ca95f0f32f57d9562734deded5308c5a9904",
+    "third_party_non_address_holdout_report.md": "29d880ad58fb6fe5743d344963e67fabfb734f25c702338744ec971eccb794fc",
+    "toponym_corpora_report.md": "c082355866891a60f964ec760ad42d57a428eb7f284cf6d670f73d1eddfe3fce",
+    "txg_messy_streets_report.md": "beff5ac651eb7a05058b5e9c37c0316c24bce47c79f632b46fa7e5e4721a6093"
   }
 }

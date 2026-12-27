@@ -17,7 +17,9 @@ use super::fuzzy::{
     damerau_levenshtein_bounded, early_transposition_variants, find_neighbor_str_fences,
     fuzzy_find_in_sorted_rows_weighted, fuzzy_lookup_in_attr_blocks, is_fuzzy_eligible,
 };
-use super::helpers::{first_clause_break, is_iata_query, should_skip_long_span};
+use super::helpers::{
+    first_clause_break, is_iata_query, query_mentions_airport, should_skip_long_span,
+};
 use super::types::*;
 use crate::codec::BlockRef;
 use crate::format::*;
@@ -43,15 +45,6 @@ pub(super) struct RouterQuery<'a> {
     pub spans: &'a [SpanCandidate],
     pub clause_break_mask: u64,
     pub focus_pt: Option<(f64, f64)>,
-}
-
-struct AdminTiebreakCtx<'a> {
-    matched_key: &'a str,
-    ss: &'a ShardSet,
-    inline_top_shards: &'a [(u16, u8)],
-    is_standalone_span: bool,
-    shard_cnt: f64,
-    subspan_factor: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -217,7 +210,12 @@ pub(super) fn build_query_spans(
         };
 
         // 1a. 3-letter ASCII IATA airport code priority (`"lhr"` / `"bio airport"`).
-        if iata_q && sub.len == 1 && sub.start == 0 {
+        if iata_q
+            && sub.len == 1
+            && sub.start == 0
+            && (query_mentions_airport(tokens)
+                || expand_metro_and_territory_code(&sub.text).is_empty())
+        {
             push_lk(format!("{} airport", sub.text), 1.0, true, true);
         }
 
@@ -285,6 +283,25 @@ pub(super) fn build_query_spans(
         // 1e. Airport qualifier canonicalization.
         if sub.len >= 2 && no_digits_or_street {
             push_airport_span_lookups(&sub.text, &mut push_lk);
+        }
+
+        // 1f. Metro & territory code co-emission (`"nyc"` -> `"new york city"`, `"sf"` -> `"san francisco"`):
+        // emit on standalone 1-token queries, on trailing/post-comma non-lexical initialisms (`"..., NYC 10118"`),
+        // or on a sole standalone post-comma metro code (`"..., CHI"`), never on words inside multi-word names
+        // (`"São"` in `", São Paulo"` or `"par"` mid-phrase).
+        if sub.len == 1 {
+            let allow_metro_coemit = tokens.len() == 1
+                || (is_non_prefix_metro_code(&sub.text)
+                    && (sub.start + 1 == tokens.len()
+                        || (clause_break_mask != 0 && sub.start >= first_comma_tok)))
+                || (clause_break_mask != 0
+                    && sub.start == first_comma_tok
+                    && sub.start + 1 == tokens.len());
+            if allow_metro_coemit {
+                for &exp in expand_metro_and_territory_code(&sub.text) {
+                    push_lk(exp.to_string(), 1.0, true, true);
+                }
+            }
         }
 
         // 2. Lean pure-TEXSPACE input normalizations.
@@ -478,7 +495,7 @@ fn try_boot_fast_path(
             }
         }
         for h in hits {
-            if h.pop_q8 + 12 >= best.pop_q8 && !cands.contains(&h.shard_idx) {
+            if h.pop_q8.saturating_add(12) >= best.pop_q8 && !cands.contains(&h.shard_idx) {
                 let dup_border = cand_pts
                     .iter()
                     .any(|&(la, lo)| haversine_meters(h.lat, h.lon, la, lo) < 150_000.0);
@@ -654,6 +671,22 @@ fn max_exact_admin_pop(
     boot_pop.max(inline_pop).max(blk_pop)
 }
 
+#[inline]
+fn max_exact_span_admin_pop(
+    router: &RouterRoot,
+    sc: &SpanCandidate,
+    block_map: &AttrBlockMap,
+    admin_block_map: &AdminBlockMap,
+) -> u8 {
+    let mut best = max_exact_admin_pop(router, &sc.raw_norm, block_map, admin_block_map);
+    for (lk, _, is_exact, _) in &sc.lookups {
+        if *is_exact && lk != &sc.raw_norm && lookup_exact_row(router, lk, block_map).is_some() {
+            best = best.max(max_exact_admin_pop(router, lk, block_map, admin_block_map));
+        }
+    }
+    best
+}
+
 /// Binary-search the contiguous slice of boot-resident `top_admins` sharing `key`'s first char
 /// (`O(log N)`, zero allocations, 0 RTTs).
 fn boot_admin_prefix_slice<'a>(
@@ -732,17 +765,11 @@ fn is_obscure_post_comma_admin(
         .find_map(|(lk, _, _, _)| lookup_exact_row(rq.router, lk, block_map).map(|r| (lk.as_str(), r)))
     {
         None => (sc.len == 2, 0),
-        Some((lk, row)) => {
+        Some((_lk, row)) => {
             if row.shard_set.len() > 6 {
                 return (false, 255);
             }
-            let exact_pop = max_exact_admin_pop(rq.router, lk, block_map, admin_block_map).max(
-                if lk != sc.raw_norm.as_str() {
-                    max_exact_admin_pop(rq.router, &sc.raw_norm, block_map, admin_block_map)
-                } else {
-                    0
-                },
-            );
+            let exact_pop = max_exact_span_admin_pop(rq.router, sc, block_map, admin_block_map);
             if exact_pop >= 175 {
                 return (false, exact_pop);
             }
@@ -839,7 +866,7 @@ fn prefetch_fuzzy_router_blocks(
             .find_map(|(lk, _, _, _)| lookup_exact_set(router, lk, block_map));
         let has_uncovered_tok = (sc.mask & !exact_covered_mask) != 0;
         let exact_max_admin_pop: u8 = if sc.len == tokens.len() && is_admin_prominence_span(sc) {
-            max_exact_admin_pop(router, &sc.raw_norm, block_map, admin_block_map)
+            max_exact_span_admin_pop(router, sc, block_map, admin_block_map)
         } else {
             255
         };
@@ -978,23 +1005,15 @@ fn prefetch_fuzzy_router_blocks(
     Ok(missing.is_empty())
 }
 
-fn apply_admin_prominence_tiebreak(
+fn collect_admin_tiebreak_rows(
     router: &RouterRoot,
     admin_block_map: &AdminBlockMap,
-    tctx: &AdminTiebreakCtx<'_>,
-    accum: &mut RoutingAccum,
+    matched_key: &str,
+    ss: &ShardSet,
+    inline_top_shards: &[(u16, u8)],
+    best_by_shard: &mut BTreeMap<usize, (u8, u8, Option<(f64, f64)>)>,
 ) {
-    let AdminTiebreakCtx {
-        matched_key,
-        ss,
-        inline_top_shards,
-        is_standalone_span,
-        shard_cnt,
-        subspan_factor,
-    } = *tctx;
     let n = router.shards.len();
-    type BestShardMeta = (u8, u8, Option<(f64, f64)>);
-    let mut best_by_shard: BTreeMap<usize, BestShardMeta> = BTreeMap::new();
     let mut upsert = |r: &RouterAdminRow| {
         let sid = r.shard_idx as usize;
         if sid < n && ss.contains(r.shard_idx) {
@@ -1027,9 +1046,20 @@ fn apply_admin_prominence_tiebreak(
                 .or_insert((pop_u8, 3, None));
         }
     }
+}
+
+fn apply_admin_tiebreak_from_map(
+    router: &RouterRoot,
+    best_by_shard: BTreeMap<usize, (u8, u8, Option<(f64, f64)>)>,
+    is_standalone_span: bool,
+    shard_cnt: f64,
+    subspan_factor: f64,
+    accum: &mut RoutingAccum,
+) {
     if best_by_shard.is_empty() {
         return;
     }
+    type BestShardMeta = (u8, u8, Option<(f64, f64)>);
     let mut top: Vec<(usize, BestShardMeta)> = best_by_shard
         .iter()
         .map(|(&sid, &meta)| (sid, meta))
@@ -1169,7 +1199,7 @@ fn rescue_admin_typos(
             return 0;
         };
         let exact_max_pop =
-            max_exact_admin_pop(router, &full_sc.raw_norm, block_map, admin_block_map);
+            max_exact_span_admin_pop(router, full_sc, block_map, admin_block_map);
         if exact_max_pop >= 175 {
             return 0;
         }
@@ -1542,12 +1572,14 @@ fn select_final_shards(
             .then_with(|| a.0.cmp(&b.0))
     });
 
-    let is_dominant_standalone_admin = accum.standalone_center_sid.is_some_and(|csid| {
-        ranked.len() >= 2
-            && ranked[0].0 == csid
-            && ranked[0].1 >= ranked[1].1
-            && score_of(&ranked[0]) - score_of(&ranked[1]) >= 0.70
-    });
+    let is_dominant_standalone_admin = !accum.has_airport_probe.iter().any(|&b| b)
+        && !(tokens.len() == 1 && !expand_metro_and_territory_code(&tokens[0]).is_empty())
+        && accum.standalone_center_sid.is_some_and(|csid| {
+            ranked.len() >= 2
+                && ranked[0].0 == csid
+                && ranked[0].1 >= ranked[1].1
+                && score_of(&ranked[0]) - score_of(&ranked[1]) >= 0.70
+        });
     let any_postal_shard = ranked.iter().any(|&(i, _, _)| accum.has_postal[i]);
     let top_has_postal = ranked.first().is_some_and(|&(i, _, _)| accum.has_postal[i]);
     let runner_up_prom = ranked.get(1).is_some_and(|r1| {
@@ -1781,150 +1813,226 @@ fn accumulate_routed_spans(
                 && sc.raw_norm.bytes().any(|b| b.is_ascii_digit())
                 && is_international_postal_token(&sc.raw_norm.replace(' ', "")));
 
-        let exact_pair = sc.lookups.iter().find_map(|(lk, _, _, _)| {
-            lookup_exact_row(router, lk, block_map)
-                .map(|r| (r.shard_set, r.top_shards, lk.clone(), false))
-        });
-        let fuzzy_pair = if sc.len <= 3 {
-            lookup_fuzzy_attr(router, &sc.raw_norm, block_map).or_else(|| {
-                if sc.len <= 2 && exact_pair.is_none() {
-                    early_transposition_variants(&sc.raw_norm)
-                        .into_iter()
-                        .find_map(|tv| {
-                            lookup_exact_row(router, &tv, block_map)
-                                .map(|r| {
-                                    let cnt = r.shard_set.len() as u64;
-                                    (r.shard_set, r.top_shards, tv.clone(), 1usize, cnt)
-                                })
-                                .or_else(|| lookup_fuzzy_attr(router, &tv, block_map))
-                        })
-                } else {
-                    None
-                }
-            })
-        } else {
-            None
-        };
-        let resolved_pair: Option<ResolvedAttrHit> = match (exact_pair, fuzzy_pair) {
-            (Some((mut ess, _ets, _emk, _)), Some((fss, fts, fmk, 1, fw)))
-                if sc.len == tokens.len() && ess.len() <= 2 && fw >= 3 =>
-            {
-                ess.union_with(&fss);
-                Some((ess, fts, fmk, true))
+        let is_iata_first_tok = is_iata_query(tokens) && sc.len == 1 && sc.start == 0;
+        let iata_airport_key = is_iata_first_tok.then(|| format!("{} airport", sc.raw_norm));
+        let mut exact_hits: Vec<ResolvedAttrHit> = Vec::new();
+        let mut matched_primary_or_fb = false;
+        let mut seen_keys: Vec<String> = Vec::new();
+        for (lk, _, is_exact, is_coemit) in &sc.lookups {
+            if matched_primary_or_fb && !(*is_coemit && *is_exact) {
+                continue;
             }
-            (Some((ess, ets, emk, _)), _) => Some((ess, ets, emk, false)),
-            (None, Some((fss, fts, fmk, _, _))) if (sc.mask & !exact_covered_mask) != 0 => {
-                Some((fss, fts, fmk, true))
-            }
-            _ => None,
-        };
-        let Some((ss, inline_top_shards, matched_key, is_fuzzy_match)) = resolved_pair else {
-            continue;
-        };
-        let shard_cnt = ss.len().max(1) as f64;
-        let is_multi_admin_subspan =
-            sc.len == 1 && (sc.mask & multi_admin_phrase_mask) == sc.mask;
-        let subspan_factor = if (sc.len == 1 && (sc.mask & street_phrase_mask) == sc.mask)
-            || is_multi_admin_subspan
-        {
-            0.15
-        } else if is_fuzzy_match {
-            0.85
-        } else {
-            1.0
-        };
-        let is_exact_rare_long_phrase = !is_fuzzy_match
-            && sc.len >= 3
-            && shard_cnt <= 8.0
-            && (sc.len == tokens.len()
-                || (rq.clause_break_mask != 0
-                    && sc.start == 0
-                    && sc.len == first_clause_break(rq.clause_break_mask)));
-        let base_w = (sc.len as f64).min(2.0) / shard_cnt;
-        let full_phrase_bonus = if is_exact_rare_long_phrase {
-            4.5 / shard_cnt.sqrt()
-        } else {
-            0.0
-        };
-        let weight = if is_postal_sub {
-            base_w.max(0.55) * subspan_factor
-        } else {
-            base_w * subspan_factor + full_phrase_bonus
-        };
-        for bit in ss.iter() {
-            let bit = bit as usize;
-            if bit < n {
-                accum.masks[bit] |= sc.mask;
-                accum.weight[bit] += weight;
-                if is_exact_rare_long_phrase {
-                    accum.has_prom[bit] = true;
+            if let Some(r) = lookup_exact_row(router, lk, block_map) {
+                if seen_keys.contains(lk) {
+                    continue;
                 }
-                if is_postal_sub {
-                    accum.has_postal[bit] = true;
+                seen_keys.push(lk.clone());
+                let is_iata_ap_shortcircuit = iata_airport_key.as_deref() == Some(lk.as_str())
+                    && expand_metro_and_territory_code(&sc.raw_norm).is_empty();
+                if !*is_coemit || !*is_exact || is_iata_ap_shortcircuit {
+                    matched_primary_or_fb = true;
                 }
+                exact_hits.push((r.shard_set, r.top_shards, lk.clone(), false));
             }
         }
-        if is_admin_prominence_span(sc) {
-            for r in router.find_boot_admins(&matched_key) {
-                let sid = r.shard_idx as usize;
-                if sid < n && ss.contains(r.shard_idx) && r.pop_q8 >= 170 && matches!(r.layer, 3..=5)
-                {
-                    accum.push_hint_pt(sid, r.lat, r.lon);
+        let resolved_hits: Vec<ResolvedAttrHit> = if !exact_hits.is_empty() {
+            if exact_hits.len() == 1 && sc.len == tokens.len() && exact_hits[0].0.len() <= 2 {
+                let fuzzy_pair = lookup_fuzzy_attr(router, &sc.raw_norm, block_map).or_else(|| {
+                    if sc.len <= 2 {
+                        early_transposition_variants(&sc.raw_norm)
+                            .into_iter()
+                            .find_map(|tv| {
+                                lookup_exact_row(router, &tv, block_map)
+                                    .map(|r| {
+                                        let cnt = r.shard_set.len() as u64;
+                                        (r.shard_set, r.top_shards, tv.clone(), 1usize, cnt)
+                                    })
+                                    .or_else(|| lookup_fuzzy_attr(router, &tv, block_map))
+                            })
+                    } else {
+                        None
+                    }
+                });
+                if let Some((fss, fts, fmk, 1, fw)) = fuzzy_pair {
+                    if fw >= 3 {
+                        let (mut ess, _, _, _) = exact_hits.remove(0);
+                        ess.union_with(&fss);
+                        vec![(ess, fts, fmk, true)]
+                    } else {
+                        exact_hits
+                    }
+                } else {
+                    exact_hits
+                }
+            } else {
+                exact_hits
+            }
+        } else {
+            let fuzzy_pair = if sc.len <= 3 {
+                lookup_fuzzy_attr(router, &sc.raw_norm, block_map).or_else(|| {
+                    if sc.len <= 2 {
+                        early_transposition_variants(&sc.raw_norm)
+                            .into_iter()
+                            .find_map(|tv| {
+                                lookup_exact_row(router, &tv, block_map)
+                                    .map(|r| {
+                                        let cnt = r.shard_set.len() as u64;
+                                        (r.shard_set, r.top_shards, tv.clone(), 1usize, cnt)
+                                    })
+                                    .or_else(|| lookup_fuzzy_attr(router, &tv, block_map))
+                            })
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+            match fuzzy_pair {
+                Some((fss, fts, fmk, _, _)) if (sc.mask & !exact_covered_mask) != 0 => {
+                    vec![(fss, fts, fmk, true)]
+                }
+                _ => Vec::new(),
+            }
+        };
+        if resolved_hits.is_empty() {
+            continue;
+        }
+        let is_multi_admin_subspan =
+            sc.len == 1 && (sc.mask & multi_admin_phrase_mask) == sc.mask;
+        let mut best_w_by_shard: HashMap<usize, f64> = HashMap::new();
+        let mut union_shards = ShardSet::default();
+        let mut best_by_shard: BTreeMap<usize, (u8, u8, Option<(f64, f64)>)> = BTreeMap::new();
+        let mut any_non_fuzzy_subspan = false;
+        let mut max_subspan_factor = 0.0f64;
+
+        for (ss, inline_top_shards, matched_key, is_fuzzy_match) in &resolved_hits {
+            let shard_cnt = ss.len().max(1) as f64;
+            let subspan_factor = if (sc.len == 1 && (sc.mask & street_phrase_mask) == sc.mask)
+                || is_multi_admin_subspan
+            {
+                0.15
+            } else if *is_fuzzy_match {
+                0.85
+            } else {
+                1.0
+            };
+            let is_exact_rare_long_phrase = !*is_fuzzy_match
+                && sc.len >= 3
+                && shard_cnt <= 8.0
+                && (sc.len == tokens.len()
+                    || (rq.clause_break_mask != 0
+                        && sc.start == 0
+                        && sc.len == first_clause_break(rq.clause_break_mask)));
+            let base_w = (sc.len as f64).min(2.0) / shard_cnt;
+            let full_phrase_bonus = if is_exact_rare_long_phrase {
+                4.5 / shard_cnt.sqrt()
+            } else {
+                0.0
+            };
+            let weight = if is_postal_sub {
+                base_w.max(0.55) * subspan_factor
+            } else {
+                base_w * subspan_factor + full_phrase_bonus
+            };
+            let is_airport_key_hit = iata_airport_key
+                .as_deref()
+                .is_some_and(|ak| matched_key == ak);
+            for bit in ss.iter() {
+                let bit = bit as usize;
+                if bit < n {
+                    accum.masks[bit] |= sc.mask;
+                    best_w_by_shard
+                        .entry(bit)
+                        .and_modify(|w| *w = w.max(weight))
+                        .or_insert(weight);
+                    if is_exact_rare_long_phrase {
+                        accum.has_prom[bit] = true;
+                    }
+                    if is_postal_sub {
+                        accum.has_postal[bit] = true;
+                    }
+                    if is_airport_key_hit {
+                        accum.has_airport_probe[bit] = true;
+                    }
                 }
             }
-            for f in router.find_admin_prefix_blocks(&matched_key, 2) {
-                if let Some(rows) = admin_block_map.get(&f.block.offset) {
-                    for r in rows.iter() {
-                        if r.name_norm == matched_key
-                            && matches!(r.layer, 3..=5)
-                            && r.pop_q8 >= 165
-                        {
-                            let sid = r.shard_idx as usize;
-                            if sid < n && ss.contains(r.shard_idx) {
-                                accum.push_hint_pt(sid, r.lat, r.lon);
+            union_shards.union_with(ss);
+            if is_admin_prominence_span(sc) {
+                for r in router.find_boot_admins(matched_key) {
+                    let sid = r.shard_idx as usize;
+                    if sid < n
+                        && ss.contains(r.shard_idx)
+                        && r.pop_q8 >= 170
+                        && matches!(r.layer, 3..=5)
+                    {
+                        accum.push_hint_pt(sid, r.lat, r.lon);
+                    }
+                }
+                for f in router.find_admin_prefix_blocks(matched_key, 2) {
+                    if let Some(rows) = admin_block_map.get(&f.block.offset) {
+                        for r in rows.iter() {
+                            if r.name_norm == *matched_key
+                                && matches!(r.layer, 3..=5)
+                                && r.pop_q8 >= 165
+                            {
+                                let sid = r.shard_idx as usize;
+                                if sid < n && ss.contains(r.shard_idx) {
+                                    accum.push_hint_pt(sid, r.lat, r.lon);
+                                }
                             }
+                        }
+                    }
+                }
+                if !is_multi_admin_subspan {
+                    collect_admin_tiebreak_rows(
+                        router,
+                        admin_block_map,
+                        matched_key,
+                        ss,
+                        inline_top_shards,
+                        &mut best_by_shard,
+                    );
+                    any_non_fuzzy_subspan = true;
+                    max_subspan_factor = max_subspan_factor.max(subspan_factor);
+                }
+            } else if shard_cnt > 1.0
+                && is_postal_sub
+                && tokens.len() <= 2
+                && !inline_top_shards.is_empty()
+            {
+                for &(sid_u16, pop_u8) in inline_top_shards {
+                    let sid = sid_u16 as usize;
+                    if sid < n && ss.contains(sid_u16) {
+                        accum.postal_prom[sid] = accum.postal_prom[sid].max(pop_u8);
+                    }
+                }
+                let top_p = inline_top_shards.first().map(|&(_, p)| p).unwrap_or(0);
+                let tail_p = inline_top_shards.last().map(|&(_, p)| p).unwrap_or(0);
+                if tokens.len() == 1 || top_p > tail_p.saturating_add(4) || shard_cnt <= 6.0 {
+                    for &(sid_u16, pop_u8) in inline_top_shards {
+                        let sid = sid_u16 as usize;
+                        if sid < n && ss.contains(sid_u16) {
+                            let p = (pop_u8 as f64) / 255.0;
+                            let mult = if tokens.len() == 1 { 1.4 } else { 0.45 };
+                            accum.weight[sid] += p * p * 2.20 * mult * subspan_factor;
                         }
                     }
                 }
             }
         }
-        if shard_cnt > 1.0 && is_admin_prominence_span(sc) && !is_multi_admin_subspan {
-            apply_admin_prominence_tiebreak(
+        for (sid, w) in best_w_by_shard {
+            accum.weight[sid] += w;
+        }
+        if any_non_fuzzy_subspan && union_shards.len() > 1 {
+            apply_admin_tiebreak_from_map(
                 router,
-                admin_block_map,
-                &AdminTiebreakCtx {
-                    matched_key: &matched_key,
-                    ss: &ss,
-                    inline_top_shards: &inline_top_shards,
-                    is_standalone_span: sc.len == tokens.len(),
-                    shard_cnt,
-                    subspan_factor,
-                },
+                best_by_shard,
+                sc.len == tokens.len(),
+                union_shards.len() as f64,
+                max_subspan_factor,
                 accum,
             );
-        } else if shard_cnt > 1.0
-            && is_postal_sub
-            && tokens.len() <= 2
-            && !inline_top_shards.is_empty()
-        {
-            for &(sid_u16, pop_u8) in &inline_top_shards {
-                let sid = sid_u16 as usize;
-                if sid < n && ss.contains(sid_u16) {
-                    accum.postal_prom[sid] = accum.postal_prom[sid].max(pop_u8);
-                }
-            }
-            let top_p = inline_top_shards.first().map(|&(_, p)| p).unwrap_or(0);
-            let tail_p = inline_top_shards.last().map(|&(_, p)| p).unwrap_or(0);
-            if tokens.len() == 1 || top_p > tail_p.saturating_add(4) || shard_cnt <= 6.0 {
-                for &(sid_u16, pop_u8) in &inline_top_shards {
-                    let sid = sid_u16 as usize;
-                    if sid < n && ss.contains(sid_u16) {
-                        let p = (pop_u8 as f64) / 255.0;
-                        let mult = if tokens.len() == 1 { 1.4 } else { 0.45 };
-                        accum.weight[sid] += p * p * 2.20 * mult * subspan_factor;
-                    }
-                }
-            }
         }
     }
 }

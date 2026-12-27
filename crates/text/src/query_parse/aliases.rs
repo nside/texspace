@@ -397,6 +397,65 @@ pub fn pack_entity_aliases(layer: u8, norm: &str) -> Vec<String> {
     out
 }
 
+/// Official IATA Resolution 763 Multi-Airport Metropolitan Area Codes and unambiguous ISO/civic
+/// territory & metro abbreviations that do not collide with single-hub airport IATA codes or
+/// USPS/Canadian 2-letter state/province codes.
+pub fn expand_metro_and_territory_code(code: &str) -> &'static [&'static str] {
+    match code {
+        "nyc" => &["new york city"],
+        "tyo" => &["tokyo"],
+        "lon" => &["london"],
+        "par" => &["paris"],
+        "chi" => &["chicago"],
+        "was" => &["washington d c", "district of columbia"],
+        "yto" => &["toronto"],
+        "ymq" => &["montreal"],
+        "dtt" => &["detroit"],
+        "rom" => &["rome"],
+        "mil" => &["milan"],
+        "sto" => &["stockholm"],
+        "mow" => &["moscow"],
+        "bjs" => &["beijing"],
+        "sel" => &["seoul"],
+        "osa" => &["osaka"],
+        "sao" => &["sao paulo"],
+        "rio" => &["rio de janeiro"],
+        "bue" => &["buenos aires"],
+        "rek" => &["reykjavik"],
+        "buh" => &["bucharest"],
+        "izm" => &["izmir"],
+        "tci" => &["tenerife"],
+        "hk" => &["hong kong"],
+        "cdmx" => &["ciudad de mexico", "mexico city"],
+        "dc" => &["district of columbia", "washington d c"],
+        "sf" => &["san francisco"],
+        "hcmc" => &["ho chi minh city"],
+        "uae" => &["united arab emirates"],
+        _ => &[],
+    }
+}
+
+/// Names that may appear in formatted address labels or structured fields for a metro/territory
+/// code (broader than [`expand_metro_and_territory_code`] so `"New York"` matches `"NYC"` and
+/// `"Washington"` matches `"DC"` during label/component concordance without routing to states).
+pub fn metro_code_component_names(code: &str) -> &'static [&'static str] {
+    match code {
+        "nyc" => &["new york city", "new york"],
+        "dc" | "was" => &["district of columbia", "washington d c", "washington"],
+        _ => expand_metro_and_territory_code(code),
+    }
+}
+
+/// Non-lexical metro/territory codes whose target name does not start with `code` and that do not
+/// collide with common street-name prefixes (`"par*"`, `"mil*"`, `"sto*"`, `"sel*"`, `"mow*"`).
+#[inline]
+pub fn is_non_prefix_metro_code(code: &str) -> bool {
+    matches!(
+        code,
+        "nyc" | "tyo" | "yto" | "ymq" | "dtt" | "bjs" | "cdmx" | "hcmc" | "sf" | "hk" | "dc" | "uae"
+    )
+}
+
 /// Lean query-side input canonicalizations for pure TEXSPACE (`.txg`) lookup.
 ///
 /// Returns `(normalized_lookup, text_score, is_exact, is_coemit)`.

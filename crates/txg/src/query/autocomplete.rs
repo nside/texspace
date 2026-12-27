@@ -157,13 +157,23 @@ pub fn step_autocomplete(
         )));
     }
 
-    let prefix_variants = if street_prefix.len() >= 2 {
+    let mut prefix_variants = if street_prefix.len() >= 2 {
         expand_autocomplete_prefix_variants(&street_prefix)
     } else if !street_prefix.is_empty() {
         vec![street_prefix.clone()]
     } else {
         Vec::new()
     };
+    if leading_hn.is_none()
+        && comma_admin.is_none()
+        && (matches!(target, TxgTarget::SingleShard { .. }) || router_admin_results.is_empty())
+    {
+        for &exp in texspace_text::expand_metro_and_territory_code(&street_prefix) {
+            if !prefix_variants.iter().any(|v| v == exp) {
+                prefix_variants.push(exp.to_string());
+            }
+        }
+    }
 
     let pref_nodir = strip_directional_affix(&street_prefix);
     let mut ac = AutocompleteCtx {
@@ -425,6 +435,46 @@ fn collect_router_admin_prefix_rows(
             }
         }
     }
+    for &exp in texspace_text::expand_metro_and_territory_code(prefix) {
+        let mut found_macro = false;
+        for r in router.find_boot_admins(exp) {
+            if r.name_norm == exp && is_macro_admin_layer(r.layer) {
+                found_macro = true;
+                if (!admin_only || is_admin_or_subadmin_layer(r.layer))
+                    && seen_keys.insert((r.name_norm.clone(), r.shard_idx))
+                {
+                    out.push(r.clone());
+                }
+            }
+        }
+        if !found_macro {
+            for f in router
+                .find_hot_place_prefix_blocks(exp, 2)
+                .into_iter()
+                .chain(router.find_admin_prefix_blocks(exp, 1))
+            {
+                if !seen_blk_offs.insert(f.block.offset) {
+                    continue;
+                }
+                if let Some(rows) = cache.get_router_admin_block(
+                    router_path,
+                    router.compression,
+                    f.block,
+                    missing,
+                )? {
+                    for r in rows.iter() {
+                        if r.name_norm == exp
+                            && is_macro_admin_layer(r.layer)
+                            && (!admin_only || is_admin_or_subadmin_layer(r.layer))
+                            && seen_keys.insert((r.name_norm.clone(), r.shard_idx))
+                        {
+                            out.push(r.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -504,8 +554,15 @@ fn collect_router_admin_autocomplete(
                 }
             }
             let pop = (r.pop_q8 as f64) / 255.0;
-            let completeness =
-                (norm_pref.len() as f64 / r.name_norm.len().max(1) as f64).min(1.0);
+            let is_metro_code_hit = r.name_norm != norm_pref
+                && texspace_text::expand_metro_and_territory_code(&norm_pref)
+                    .contains(&r.name_norm.as_str())
+                && is_macro_admin_layer(r.layer);
+            let completeness = if is_metro_code_hit {
+                1.0
+            } else {
+                (norm_pref.len() as f64 / r.name_norm.len().max(1) as f64).min(1.0)
+            };
             let (comp_w, pop_w, poi_b) = if focus_pt.is_none() {
                 let pb = if matches!(r.layer, LAYER_CAMPUS | LAYER_LANDMARK) && pop >= 0.72 {
                     0.35
@@ -519,8 +576,19 @@ fn collect_router_admin_autocomplete(
             // On exact 3-letter ASCII IATA codes (e.g. "sfo", "lax", "jfk", "lhr"), boost major
             // global hub airports above local 3-letter prefix venues/shops, and demote obscure
             // ISO-3166-2 region codes whose display name does not even start with the typed prefix
-            // (e.g. Trinidad & Tobago's "San Fernando" under code "sfo").
-            let iata_adj = if is_3letter_ascii && r.name_norm == norm_pref {
+            // (e.g. Trinidad & Tobago's "San Fernando" under code "sfo"). Also elevate unambiguous
+            // non-prefix metro/territory codes (e.g. "nyc" -> New York, "sf" -> San Francisco).
+            let iata_adj = if (is_metro_code_hit
+                && texspace_text::is_non_prefix_metro_code(&norm_pref)
+                && pop >= 0.78)
+                || (is_3letter_ascii
+                    && r.name_norm == norm_pref
+                    && texspace_text::is_non_prefix_metro_code(&norm_pref)
+                    && r.layer == LAYER_LOCALITY
+                    && pop >= 0.82)
+            {
+                if focus_pt.is_some() { 2.2 } else { 0.65 }
+            } else if is_3letter_ascii && r.name_norm == norm_pref {
                 if r.layer == LAYER_CAMPUS && pop >= 0.78 && name_mentions_airport(&r.display_name)
                 {
                     if focus_pt.is_some() { 2.4 } else { 0.4 }
@@ -685,7 +753,10 @@ fn route_autocomplete_shards(
                 admin_matches.sort_by(|a, b| {
                     let a_in = bm.is_empty() || bm.contains(a.shard_idx);
                     let b_in = bm.is_empty() || bm.contains(b.shard_idx);
+                    let a_major_loc = has_leading_hn && a.layer == LAYER_LOCALITY && a.pop_q8 >= 210;
+                    let b_major_loc = has_leading_hn && b.layer == LAYER_LOCALITY && b.pop_q8 >= 210;
                     b_in.cmp(&a_in)
+                        .then_with(|| b_major_loc.cmp(&a_major_loc))
                         .then_with(|| b.pop_q8.cmp(&a.pop_q8))
                         .then_with(|| a.name_norm.len().cmp(&b.name_norm.len()))
                 });
@@ -1516,7 +1587,7 @@ fn score_autocomplete_candidates(
                     };
                     let label = format_address_label(&name, &comps);
                     if let Some(cp) = ctx_prefix {
-                        if !normalize_attribute(&label).contains(cp) {
+                        if !label_matches_ctx_prefix(&label, cp) {
                             continue;
                         }
                     }
@@ -1604,7 +1675,11 @@ fn score_autocomplete_candidates(
         for e in &s2.ents {
             {
                 let en = normalize_attribute(&e.name);
+                let is_metro_match = is_macro_admin_layer(e.layer)
+                    && texspace_text::metro_code_component_names(street_prefix)
+                        .contains(&en.as_str());
                 let name_matches_prefix = street_prefix.is_empty()
+                    || is_metro_match
                     || ac.prefix_variants.iter().any(|vp| {
                         en.starts_with(vp)
                             || strip_directional_affix(&en)
@@ -1649,11 +1724,13 @@ fn score_autocomplete_candidates(
                 );
                 let label = format_address_label(&e.name, &comps);
                 if let Some(cp) = ctx_prefix {
-                    if !normalize_attribute(&label).contains(cp) {
+                    if !label_matches_ctx_prefix(&label, cp) {
                         continue;
                     }
                 }
-                let completeness = if name_matches_prefix {
+                let completeness = if is_metro_match {
+                    1.0
+                } else if name_matches_prefix {
                     (street_prefix.len() as f64 / en.len().max(1) as f64).min(1.0)
                 } else {
                     0.25
@@ -1759,6 +1836,15 @@ fn score_autocomplete_candidates(
             }
         }
     }
+}
+
+#[inline]
+fn label_matches_ctx_prefix(label: &str, cp: &str) -> bool {
+    let norm_label = normalize_attribute(label);
+    norm_label.contains(cp)
+        || texspace_text::metro_code_component_names(cp)
+            .iter()
+            .any(|exp| norm_label.contains(exp))
 }
 
 fn shard_prominence(sd: &ShardCatalogEntry) -> f64 {

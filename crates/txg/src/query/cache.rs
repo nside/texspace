@@ -193,7 +193,7 @@ type PostPageLists = Vec<PostPairs>;
 
 /// O(1) normalized-name lookup index built lazily once per decoded macro admin table
 /// so bare place queries never O(N)-scan 100k+ macro rows with per-row NFKC normalization.
-pub(super) struct MacroAdminIndex {
+pub(crate) struct MacroAdminIndex {
     pub(super) exact: HashMap<String, Vec<usize>>,
     pub(super) high_pop: Vec<(usize, String)>,
 }
@@ -230,7 +230,7 @@ pub struct TxgCache {
     shard_addr_blocks: HashMap<BlockKey, (u64, Arc<Vec<TxgAddr>>)>,
     shard_admin_blocks: HashMap<BlockKey, Arc<Vec<TxgAdmin>>>,
     shard_admin_names: HashMap<BlockKey, Arc<Vec<TxgAdmin>>>,
-    shard_macro_indices: HashMap<usize, Arc<MacroAdminIndex>>,
+    shard_macro_indices: HashMap<usize, (Arc<Vec<TxgAdmin>>, Arc<MacroAdminIndex>)>,
     shard_rgeo_tiles: HashMap<BlockKey, (u64, Arc<RgeoTile>)>,
     shard_poi_tok_blocks: HashMap<BlockKey, (u64, Arc<Vec<PoiTokRow>>)>,
     tz_roots: HashMap<String, Arc<TzRoot>>,
@@ -899,8 +899,16 @@ impl TxgCache {
         macros: &Arc<Vec<TxgAdmin>>,
     ) -> Arc<MacroAdminIndex> {
         let ptr_key = Arc::as_ptr(macros) as usize;
-        if let Some(idx) = self.shard_macro_indices.get(&ptr_key) {
+        if let Some((_, idx)) = self.shard_macro_indices.get(&ptr_key) {
             return Arc::clone(idx);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = self.shared {
+            if let Some(idx) = sh.get_macro_index(ptr_key) {
+                self.shard_macro_indices
+                    .insert(ptr_key, (Arc::clone(macros), Arc::clone(&idx)));
+                return idx;
+            }
         }
         let mut exact: HashMap<String, Vec<usize>> = HashMap::with_capacity(macros.len());
         let mut high_pop: Vec<(usize, String)> = Vec::new();
@@ -915,7 +923,12 @@ impl TxgCache {
             exact.entry(norm).or_default().push(i);
         }
         let idx = Arc::new(MacroAdminIndex { exact, high_pop });
-        self.shard_macro_indices.insert(ptr_key, Arc::clone(&idx));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(ref sh) = self.shared {
+            sh.put_macro_index(ptr_key, Arc::clone(macros), Arc::clone(&idx));
+        }
+        self.shard_macro_indices
+            .insert(ptr_key, (Arc::clone(macros), Arc::clone(&idx)));
         idx
     }
 

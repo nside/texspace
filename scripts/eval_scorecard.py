@@ -156,6 +156,10 @@ def collect_reports(ed: Path, commit: str | None = None) -> tuple[str, dict[str,
     nearby = read_opt("nearby_report.md")
     local_foc = read_opt("local_focus_report.md")
     enrich = read_opt("enrich_sidecars_report.md")
+    pop_places = read_opt("popular_places_report.md")
+    geocorpora = read_opt("geocorpora_report.md")
+    toponym_corp = read_opt("toponym_corpora_report.md")
+    pelias_acc = read_opt("pelias_acceptance_report.md")
 
     # Extract metrics per engine for unified scorecard
     tp_addr_summary = parse_md_table(tp_addr, "## Overall Summary")
@@ -250,6 +254,39 @@ def collect_reports(ed: Path, commit: str | None = None) -> tuple[str, dict[str,
     # Offline Sidecars
     enrich_rows = parse_md_table(enrich, "## 1. IANA Timezone") + parse_md_table(enrich, "## 2. Serverless")
 
+    # Popular Place Shorthands, Metro Codes & Abbreviated Context
+    pop_summary = parse_md_table(pop_places, "## 1. Summary")
+    pop_slices = parse_md_table(pop_places, "## 2. Per-Slice Breakdown")
+    m_pop_overall = extract_provider_col(pop_summary, "Engine", "Top-1 Pass")
+    pop_slice_map: dict[str, float | None] = {}
+    for r in pop_slices:
+        sl = clean(r.get("Slice", "")).strip("`")
+        pop_slice_map[sl] = parse_pct(r.get("Top-1 Pass"))
+
+    # GeoCorpora (IJGIS 2018, MIT)
+    geo_rows = parse_md_table(geocorpora, "## 1. GeoCorpora Toponym Resolution Summary")
+    geo_map: dict[str, dict[str, float | None]] = {}
+    for r in geo_rows:
+        sl = clean(r.get("Slice", "")).strip("`")
+        geo_map[sl] = {
+            "acc25": parse_pct(r.get("Acc@25km")),
+            "acc161": parse_pct(r.get("Acc@161km")),
+        }
+
+    # ACL 2018 Toponym Corpora (LGL, GeoVirus, TR-News, WikToR)
+    topo_rows = parse_md_table(toponym_corp, "## 1. Per-Corpus Toponym Resolution")
+    topo_map: dict[str, float | None] = {}
+    for r in topo_rows:
+        cp = clean(r.get("Corpus", "")).strip("`")
+        topo_map[cp] = parse_pct(r.get("Acc@161km"))
+
+    # Pelias Acceptance-Tests Portable Subset (MIT)
+    pel_rows = parse_md_table(pelias_acc, "## 1. Summary")
+    pel_map: dict[str, float | None] = {}
+    for r in pel_rows:
+        sn = clean(r.get("Suite", "")).strip("`")
+        pel_map[sn] = parse_pct(r.get("Pass Rate"))
+
     # Assemble observed metric dictionary for texspace (.txg v4)
     observed: dict[str, float | None] = {
         "third_party_global_top1_pct": parse_pct(m_tp_addr.get("texspace_txg")),
@@ -310,6 +347,23 @@ def collect_reports(ed: Path, commit: str | None = None) -> tuple[str, dict[str,
         "sidecar_spatial_grids_pct": parse_pct(
             find_kv_row(enrich_rows, "Metric", "Spatial grid encodings", "Result")
         ),
+        "popular_places_overall_pct": parse_pct(m_pop_overall.get("texspace_txg")),
+        "popular_shorthand_search_pct": pop_slice_map.get("shorthand_search"),
+        "popular_world_metros_pct": pop_slice_map.get("world_metros_search"),
+        "popular_abbrev_context_pct": pop_slice_map.get("abbrev_context"),
+        "popular_shorthand_autocomplete_pct": pop_slice_map.get("shorthand_autocomplete"),
+        "popular_iata_hub_guard_pct": pop_slice_map.get("iata_hub_guard"),
+        "geocorpora_all_acc161_pct": geo_map.get("all_mentions", {}).get("acc161"),
+        "geocorpora_all_acc25_pct": geo_map.get("all_mentions", {}).get("acc25"),
+        "geocorpora_noncanonical_acc161_pct": geo_map.get("non_canonical", {}).get("acc161"),
+        "geocorpora_abbrev_le4_acc161_pct": geo_map.get("short_abbrev_le4", {}).get("acc161"),
+        "toponym_lgl_acc161_pct": topo_map.get("LGL"),
+        "toponym_geovirus_acc161_pct": topo_map.get("GeoVirus"),
+        "toponym_trnews_acc161_pct": topo_map.get("TR-News"),
+        "toponym_wiktor_acc161_pct": topo_map.get("WikToR"),
+        "pelias_portable_overall_pct": pel_map.get("overall_portable"),
+        "pelias_abbrev_admin_pct": pel_map.get("abbrev_and_admin"),
+        "pelias_autocomplete_pct": pel_map.get("autocomplete_portable"),
     }
     for sl, eng_map in na_slices.items():
         observed[f"non_address_slice_{sl}_pct"] = parse_pct(eng_map.get("texspace_txg"))
@@ -357,6 +411,11 @@ def collect_reports(ed: Path, commit: str | None = None) -> tuple[str, dict[str,
         row_line("**Nearby Search** — Third-Party Recall@15", m_nb_rec, "[nearby_report.md](nearby_report.md)"),
         row_line("**Viewport-Focused Local Geocoding** (84, Top-1)", m_loc_t1, "[local_focus_report.md](local_focus_report.md)"),
         row_line("↳ Ambiguous Streets / Homonyms / Chains", {k: f"{m_loc_st.get(k,'—')} / {m_loc_hm.get(k,'—')} / {m_loc_ch.get(k,'—')}" for k, _ in engines}, "[local_focus_report.md](local_focus_report.md)"),
+        row_line("**Popular Shorthands & Metro Codes** (97, Top-1)", m_pop_overall, "[popular_places_report.md](popular_places_report.md)"),
+        row_line("**GeoCorpora** (2,864 mentions, Acc@161km)", {"texspace_txg": fmt_val(observed.get("geocorpora_all_acc161_pct"), "%") if observed.get("geocorpora_all_acc161_pct") is not None else "—"}, "[geocorpora_report.md](geocorpora_report.md)"),
+        row_line("↳ GeoCorpora `<=4`-char Abbrevs (Acc@161km)", {"texspace_txg": fmt_val(observed.get("geocorpora_abbrev_le4_acc161_pct"), "%") if observed.get("geocorpora_abbrev_le4_acc161_pct") is not None else "—"}, "[geocorpora_report.md](geocorpora_report.md)"),
+        row_line("**Toponym Corpora** (LGL / GeoVirus / TR-News / WikToR)", {"texspace_txg": f"{fmt_val(topo_map.get('LGL'), '%')} / {fmt_val(topo_map.get('GeoVirus'), '%')} / {fmt_val(topo_map.get('TR-News'), '%')} / {fmt_val(topo_map.get('WikToR'), '%')}" if any(v is not None for v in topo_map.values()) else "—"}, "[toponym_corpora_report.md](toponym_corpora_report.md)"),
+        row_line("**Pelias Acceptance Portable** (overall / abbrev+admin)", {"texspace_txg": f"{fmt_val(pel_map.get('overall_portable'), '%')} / {fmt_val(pel_map.get('abbrev_and_admin'), '%')}" if pel_map else "—"}, "[pelias_acceptance_report.md](pelias_acceptance_report.md)"),
         "",
         "## Non-Address Holdout Per-Slice Breakdown (319 Queries)",
         "",

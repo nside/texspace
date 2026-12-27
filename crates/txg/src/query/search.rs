@@ -15,8 +15,9 @@ use texspace_text::{
 use super::cache::TxgCache;
 use super::fuzzy::{damerau_levenshtein_bounded, is_fuzzy_eligible};
 use super::helpers::{
-    SOURCE_CANONICAL, first_clause_break, interp_has_narrow_amr, is_iata_query,
-    is_skipped_broad_admin, query_mentions_airport,
+    SOURCE_CANONICAL, first_clause_break, interp_has_narrow_amr,
+    is_authoritative_major_macro_match, is_iata_query, is_skipped_broad_admin,
+    query_mentions_airport,
 };
 use super::house::{
     Interp, MatchedAmr, ShardInterpPlan, compute_interp_anchor, postcode_effective_radius_m,
@@ -79,6 +80,7 @@ pub(super) struct ShardScoreCtx<'a> {
     pub cross_shard_macro_admin_norms: &'a HashSet<&'a str>,
     pub cross_shard_major_macro_norms: &'a HashSet<&'a str>,
     pub has_cross_shard_major_iata: bool,
+    pub has_cross_shard_canonical_iata: bool,
     pub shard_major_city_norms: &'a HashSet<String>,
     pub shard_canonical_airports: &'a [(String, f64, f64)],
     pub shard_city_anchors: &'a [(f64, f64)],
@@ -512,7 +514,7 @@ fn load_search_macro_polys(
     let bare_place = tokens.len() <= 4
         && extract_unmapped_house_numbers(tokens, unit_mask).is_empty()
         && !attr_has_street_suffix(&q_norm)
-        && !is_iata_query(tokens)
+        && !query_mentions_airport(tokens)
         && q_norm.len() >= 3;
 
     let mut per_shard_matches: Vec<Vec<(u32, bool)>> = vec![Vec::new(); roots.len()];
@@ -533,7 +535,33 @@ fn load_search_macro_polys(
             if let Some(exact_idxs) = macro_idx.exact.get(&q_norm) {
                 matched_admins.extend(exact_idxs.iter().map(|&ai| (ai, true)));
             }
-            if is_fuzzy_eligible(&q_norm) {
+            for &exp in expand_metro_and_territory_code(&q_norm) {
+                if let Some(exact_idxs) = macro_idx.exact.get(exp) {
+                    matched_admins.extend(exact_idxs.iter().map(|&ai| (ai, true)));
+                }
+            }
+            if q_norm == "nyc" {
+                if let Some(exact_idxs) = macro_idx.exact.get("new york") {
+                    matched_admins.extend(
+                        exact_idxs
+                            .iter()
+                            .copied()
+                            .filter(|&ai| macros[ai].layer == LAYER_LOCALITY)
+                            .map(|ai| (ai, true)),
+                    );
+                }
+            } else if matches!(q_norm.as_str(), "dc" | "was") {
+                if let Some(exact_idxs) = macro_idx.exact.get("washington") {
+                    matched_admins.extend(
+                        exact_idxs
+                            .iter()
+                            .copied()
+                            .filter(|&ai| macros[ai].layer == LAYER_LOCALITY)
+                            .map(|ai| (ai, true)),
+                    );
+                }
+            }
+            if is_fuzzy_eligible(&q_norm) && !is_iata_query(tokens) {
                 for (ai, admin_norm) in &macro_idx.high_pop {
                     if admin_norm != &q_norm
                         && damerau_levenshtein_bounded(&q_norm, admin_norm, 1) == Some(1)
@@ -684,6 +712,7 @@ fn score_and_finalize_search(
     let meaningful_count = count_meaningful_tokens(tokens, unit_mask).max(1) as f64;
     let trimmed_low = trimmed.to_ascii_lowercase();
     let first_comma_tok = first_clause_break(clause_break_mask);
+    let q_norm = normalize_attribute(trimmed);
     let q_mentions_airport = query_mentions_airport(tokens);
     let q_is_iata = is_iata_query(tokens);
     let iata_airport_norm = q_is_iata.then(|| format!("{} airport", tokens[0]));
@@ -803,14 +832,15 @@ fn score_and_finalize_search(
                     }
                     if is_macro_admin_layer(e.layer) && pop >= 0.55 {
                         cross_shard_macro_admin_norms.insert(amr.row.norm.as_str());
+                        if amr.len == tokens.len() {
+                            cross_shard_macro_admin_norms.insert(q_norm.as_str());
+                        }
                     }
-                    if is_macro_admin_layer(e.layer)
-                        && normalize_attribute(&e.name) == amr.row.norm
-                        && (e.layer == LAYER_COUNTRY
-                            || (e.layer == LAYER_REGION && pop >= 0.72)
-                            || (e.layer == LAYER_LOCALITY && pop >= 0.78))
-                    {
+                    if is_authoritative_major_macro_match(e, &amr.row.norm, &q_norm) {
                         cross_shard_major_macro_norms.insert(amr.row.norm.as_str());
+                        if amr.len == tokens.len() {
+                            cross_shard_major_macro_norms.insert(q_norm.as_str());
+                        }
                     }
                     if q_is_iata
                         && e.source == SOURCE_CANONICAL
@@ -821,6 +851,8 @@ fn score_and_finalize_search(
                             || iata_airport_norm
                                 .as_deref()
                                 .is_some_and(|an| amr.row.norm == an))
+                        && (q_mentions_airport
+                            || expand_metro_and_territory_code(&q_norm).is_empty())
                     {
                         has_cross_shard_major_iata = true;
                     }
@@ -828,6 +860,10 @@ fn score_and_finalize_search(
             }
         }
     }
+    let code_is_major_macro = cross_shard_major_macro_norms.contains(q_norm.as_str())
+        || !expand_metro_and_territory_code(&q_norm).is_empty();
+    let has_cross_shard_canonical_iata =
+        q_is_iata && (q_mentions_airport || !code_is_major_macro || has_cross_shard_major_iata);
     for norm in &city_state_norms {
         if let Some(entry) = known_country_attrs.get_mut(norm) {
             entry.0 = false;
@@ -857,6 +893,17 @@ fn score_and_finalize_search(
                 && name_mentions_airport(&e.name)
             {
                 shard_canonical_airports.push((normalize_attribute(&e.name), e.lat, e.lon));
+            }
+        }
+        for tok in tokens {
+            if texspace_text::metro_code_component_names(tok)
+                .iter()
+                .any(|exp| shard_major_city_norms.contains(*exp))
+            {
+                shard_major_city_norms.insert(tok.clone());
+                for &exp in expand_metro_and_territory_code(tok) {
+                    shard_major_city_norms.insert(exp.to_string());
+                }
             }
         }
 
@@ -955,6 +1002,7 @@ fn score_and_finalize_search(
             cross_shard_macro_admin_norms: &cross_shard_macro_admin_norms,
             cross_shard_major_macro_norms: &cross_shard_major_macro_norms,
             has_cross_shard_major_iata,
+            has_cross_shard_canonical_iata,
             shard_major_city_norms: &shard_major_city_norms,
             shard_canonical_airports: &shard_canonical_airports,
             shard_city_anchors: &shard_city_anchors,
@@ -1070,7 +1118,9 @@ fn score_and_finalize_search(
         }
 
         // 2b. Standalone bare macro-admin fallback/elevation.
-        emit_bare_macro_admin_candidates(&sctx, &bare_place_admins[si], &mut candidates);
+        if !(q_is_iata && has_cross_shard_canonical_iata) {
+            emit_bare_macro_admin_candidates(&sctx, &bare_place_admins[si], &mut candidates);
+        }
 
         // 3. Locally rescued fuzzy street hits.
         emit_rescued_street_candidates(&sctx, &rescued_streets_by_shard[si], &mut candidates);

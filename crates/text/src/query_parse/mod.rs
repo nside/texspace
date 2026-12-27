@@ -11,7 +11,10 @@ mod street;
 
 use crate::{Subsequence, enumerate_subsequences, tokenize};
 
-pub use aliases::{pack_entity_aliases, txg_query_span_normalizations};
+pub use aliases::{
+    expand_metro_and_territory_code, is_non_prefix_metro_code, metro_code_component_names,
+    pack_entity_aliases, txg_query_span_normalizations,
+};
 pub use focus::{score_focus_entity_match, score_local_street_rescue};
 pub use house::{
     PostcodeConcordance, compact_postcode, count_meaningful_tokens,
@@ -447,5 +450,36 @@ mod tests {
         // Empty query / candidate must never panic and returns 0.0.
         assert_eq!(score_focus_entity_match(&[], "mission street", None), 0.0);
         assert_eq!(score_focus_entity_match(&q_exact, "", None), 0.0);
+    }
+
+    #[test]
+    fn metro_and_territory_codes_coemit_without_colliding_states_or_airports() {
+        assert_eq!(expand_metro_and_territory_code("nyc"), &["new york city"]);
+        assert_eq!(metro_code_component_names("nyc"), &["new york city", "new york"]);
+        assert_eq!(
+            expand_metro_and_territory_code("dc"),
+            &["district of columbia", "washington d c"]
+        );
+        assert_eq!(
+            metro_code_component_names("dc"),
+            &["district of columbia", "washington d c", "washington"]
+        );
+        assert_eq!(
+            expand_metro_and_territory_code("was"),
+            &["washington d c", "district of columbia"]
+        );
+        assert_eq!(expand_metro_and_territory_code("sf"), &["san francisco"]);
+        assert_eq!(expand_metro_and_territory_code("hk"), &["hong kong"]);
+        assert_eq!(expand_metro_and_territory_code("cdmx"), &["ciudad de mexico", "mexico city"]);
+        assert_eq!(expand_metro_and_territory_code("ymq"), &["montreal"]);
+        assert!(expand_metro_and_territory_code("la").is_empty());
+        assert!(expand_metro_and_territory_code("ca").is_empty());
+        assert!(expand_metro_and_territory_code("sfo").is_empty());
+        assert!(expand_metro_and_territory_code("lhr").is_empty());
+
+        assert!(is_non_prefix_metro_code("nyc"));
+        assert!(is_non_prefix_metro_code("sf"));
+        assert!(!is_non_prefix_metro_code("par"));
+        assert!(!is_non_prefix_metro_code("mil"));
     }
 }

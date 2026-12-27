@@ -20,8 +20,8 @@ use super::fuzzy::{
 };
 use super::helpers::{
     SOURCE_CANONICAL, collect_s2_fences_for_cells, first_clause_break, interp_has_narrow_amr,
-    is_iata_query, is_skipped_broad_admin, push_unique_fence, query_mentions_airport,
-    should_skip_long_span, span_crosses_clause_break, verified_interp_mask,
+    is_authoritative_major_macro_match, is_iata_query, is_skipped_broad_admin, push_unique_fence,
+    query_mentions_airport, should_skip_long_span, span_crosses_clause_break, verified_interp_mask,
 };
 use super::house::*;
 use super::router::SpanCandidate;
@@ -2126,12 +2126,8 @@ pub(super) fn stage_load_entities(
                     }
                     hids.iter().filter_map(|id| ent_map.get(id)).any(|e| {
                         let pop = e.popularity();
-                        let major_macro = is_macro_admin_layer(e.layer)
-                            && amr.row.norm == q_norm
-                            && normalize_attribute(&e.name) == q_norm
-                            && (e.layer == LAYER_COUNTRY
-                                || (e.layer == LAYER_REGION && pop >= 0.72)
-                                || (e.layer == LAYER_LOCALITY && pop >= 0.78));
+                        let major_macro = amr.len == qctx.tokens.len()
+                            && is_authoritative_major_macro_match(e, &amr.row.norm, &q_norm);
                         let major_iata = q_is_iata
                             && e.source == SOURCE_CANONICAL
                             && e.layer == LAYER_CAMPUS

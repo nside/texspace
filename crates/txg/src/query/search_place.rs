@@ -40,7 +40,9 @@ pub(super) fn emit_place_candidates(
     ictx: &InterpScoreCtx<'_>,
     candidates: &mut Vec<TxgHit>,
 ) {
-    let is_iata = is_iata_query(sctx.tokens);
+    let is_iata = is_iata_query(sctx.tokens)
+        && (sctx.has_cross_shard_canonical_iata || sctx.query_mentions_airport);
+    let q_norm = normalize_attribute(sctx.trimmed);
     let query_is_ascii = sctx.tokens.iter().all(|t| t.is_ascii());
     let is_standalone_bare_place = ictx.interp.amr_indices.len() == 1
         && ictx.unmapped_hns.is_empty()
@@ -312,6 +314,17 @@ pub(super) fn emit_place_candidates(
             ent_anchor_bonus,
             is_rural_broader_pc,
         );
+        let piecewise_macro_split_pen = if sctx.clause_break_mask == 0
+            && ictx.unmapped_hns.is_empty()
+            && sctx.tokens.len() >= 2
+            && ictx.interp.amr_indices.len() >= 2
+            && sctx.cross_shard_major_macro_norms.contains(q_norm.as_str())
+            && !is_admin_or_subadmin_layer(primary.layer)
+        {
+            -4.5
+        } else {
+            0.0
+        };
         let (score, mut confidence, rank_features) = score_candidate_with_features(&ScoreInputs {
             coverage,
             idf_sum: if flags.is_standalone_bare_place && !is_multiword_primary_poi {
@@ -332,7 +345,10 @@ pub(super) fn emit_place_candidates(
                 ictx.compactness
             },
             entity_prior,
-            precision_boost: cross_comma_thematic_pen + bogus_city_pen + canon_airport_adj,
+            precision_boost: cross_comma_thematic_pen
+                + bogus_city_pen
+                + canon_airport_adj
+                + piecewise_macro_split_pen,
             admin_agree,
             anchor_bonus: ent_anchor_bonus,
             avg_text_score: ictx.avg_text_score,
@@ -1040,15 +1056,31 @@ fn compute_intra_group_adjustments(
     {
         intra_adj -= 4.5;
     }
+    if !sctx.query_mentions_airport
+        && !sctx.has_cross_shard_canonical_iata
+        && sctx.tokens.len() == 1
+        && gctx.amr_norm.ends_with(" airport")
+        && e.source != SOURCE_CANONICAL
+    {
+        intra_adj -= 6.5;
+    }
     if ictx.non_broad_amrs <= 1
         && ictx.unmapped_hns.is_empty()
         && !sctx.is_intersection_query
-        && sctx.focus_pt.is_some()
-        && sctx.cross_shard_major_macro_norms.contains(gctx.amr_norm)
+        && !sctx.has_cross_shard_canonical_iata
+        && (sctx.focus_pt.is_some()
+            || (sctx.tokens.len() == 1
+                && !expand_metro_and_territory_code(sctx.tokens[0].as_str()).is_empty()))
+        && (sctx.cross_shard_major_macro_norms.contains(gctx.amr_norm)
+            || (sctx.tokens.len() == 1
+                && sctx.cross_shard_major_macro_norms.contains(sctx.tokens[0].as_str())))
         && ((e.layer == LAYER_VENUE && (en != gctx.amr_norm || e.popularity() < 0.65))
-            || (e.layer == LAYER_LANDMARK && en != gctx.amr_norm && e.popularity() < 0.65))
+            || (matches!(e.layer, LAYER_LANDMARK | LAYER_CAMPUS)
+                && (en != gctx.amr_norm || !gctx.amr.exact)
+                && e.popularity() < 0.78
+                && !(sctx.query_mentions_airport && name_mentions_airport(&e.name))))
     {
-        intra_adj -= 5.5;
+        intra_adj -= 9.5;
     }
     // Major canonical IATA airport guard: when a 3-letter IATA query resolves a globally notable
     // canonical airport (`pop >= 0.78`, e.g. SFO/LAX/AMS/SIN/SYD), prevent unrelated viewport-local

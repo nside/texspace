@@ -2,12 +2,16 @@
 
 use s2rst::s2::CellId;
 use texspace_spatial::{Footprint, haversine_meters};
-use texspace_text::query_parse::{attr_has_street_suffix, is_airport_keyword, is_airport_qualifier};
+use texspace_text::normalize_attribute;
+use texspace_text::query_parse::{
+    attr_has_street_suffix, expand_metro_and_territory_code, is_airport_keyword,
+    is_airport_qualifier,
+};
 
 use crate::format::{AttrPostings, AttrRow, TxgEntity};
 use super::house::{Interp, MatchedAmr};
 use super::rank::SOURCE_OVERTURE;
-use super::types::LAYER_VENUE;
+use super::types::{LAYER_COUNTRY, LAYER_LOCALITY, LAYER_REGION, LAYER_VENUE, is_macro_admin_layer};
 
 pub(super) const SOURCE_CANONICAL: u8 = 3;
 
@@ -41,6 +45,26 @@ pub(super) fn is_iata_query(tokens: &[String]) -> bool {
         .first()
         .is_some_and(|t| t.len() == 3 && t.bytes().all(|b| b.is_ascii_alphabetic()));
     first_is_iata && (tokens.len() == 1 || (tokens.len() == 2 && tokens[1] == "airport"))
+}
+
+/// True if `e` is an authoritative country, major region, or major city matched via its
+/// canonical name, a descriptive alias (`len >= 4`, or `len >= 3` for countries), or an explicit
+/// metro/territory code expansion of `q_norm`.
+#[inline]
+pub(super) fn is_authoritative_major_macro_match(
+    e: &TxgEntity,
+    amr_norm: &str,
+    q_norm: &str,
+) -> bool {
+    let pop = e.popularity();
+    is_macro_admin_layer(e.layer)
+        && (e.layer == LAYER_COUNTRY
+            || (e.layer == LAYER_REGION && pop >= 0.72)
+            || (e.layer == LAYER_LOCALITY && pop >= 0.78))
+        && (normalize_attribute(&e.name) == amr_norm
+            || amr_norm.contains(' ')
+            || (e.layer == LAYER_COUNTRY && amr_norm.len() >= 3)
+            || expand_metro_and_territory_code(q_norm).contains(&amr_norm))
 }
 
 /// True if any query token is an aviation facility keyword (`"airport"`, `"flughafen"`, ...).
