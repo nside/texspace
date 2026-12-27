@@ -1,4 +1,4 @@
-import { Texspace } from "/sdk/index.js?v=38";
+import { Texspace } from "/sdk/index.js?v=39";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v4";
 
@@ -369,7 +369,7 @@ async function initSandboxes() {
     const outEl = document.getElementById("sb-checkout-out");
     const inputEl = document.getElementById("sb-checkout-input");
     try {
-      await import("/sdk/element.js?v=38");
+      await import("/sdk/element.js?v=39");
       const syncTheme = () => {
         const t = document.documentElement.getAttribute("data-theme") || "dark";
         if (inputEl) inputEl.setAttribute("theme", t);
@@ -386,28 +386,16 @@ async function initSandboxes() {
       checkoutBox.querySelectorAll("[data-sb-checkout]").forEach((chip) => {
         chip.addEventListener("click", async () => {
           const sample = chip.dataset.sbCheckout;
-          if (!inputEl) return;
+          if (!inputEl || !sample) return;
           metaEl.textContent = `Verifying "${sample}"…`;
-          inputEl.value = sample;
+          const form = document.getElementById("sb-checkout-form");
+          if (form) {
+            form.querySelectorAll("input").forEach((el) => {
+              el.value = "";
+            });
+          }
           try {
-            const geo = await getClient();
-            const ver = await geo.verify(sample);
-            const comp = ver.components || {};
-            const form = document.getElementById("sb-checkout-form");
-            if (form) {
-              const setVal = (name, val) => {
-                const el = form.querySelector(`[name="${name}"]`);
-                if (el) el.value = val || "";
-              };
-              setVal("address2", comp.unit || "");
-              setVal("city", comp.locality || "");
-              setVal("state", comp.region || "");
-              setVal("zip", comp.postcode || "");
-              setVal("country", comp.country || "");
-            }
-            const conflicts = ver.conflicting_tokens?.length ? ` · conflicts: ${ver.conflicting_tokens.join(", ")}` : "";
-            metaEl.textContent = `${ver.deliverable ? "Deliverable" : "Needs review"} · ${ver.status}${conflicts} · ${fmtStats(ver)}`;
-            outEl.textContent = JSON.stringify(ver, null, 2);
+            await inputEl.query(sample, { selectFirst: true });
           } catch (err) {
             metaEl.textContent = "Error";
             outEl.textContent = String(err?.message || err);
@@ -426,10 +414,25 @@ async function initSandboxes() {
   const searchMeta = document.getElementById("sb-search-meta");
   const searchOut = document.getElementById("sb-search-out");
 
+  let searchFocus = null;
+  let searchFocusQuery = "";
+
+  function parseFocusPair(raw) {
+    if (!raw) return null;
+    const parts = raw.split(",").map((s) => Number(s.trim()));
+    return parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) ? parts : null;
+  }
+
   async function runSearchSandbox() {
     const q = searchInput.value.trim();
     if (!q) return;
     const mode = searchMode.value;
+    const focus =
+      searchFocus && q.toLowerCase() === searchFocusQuery.toLowerCase()
+        ? searchFocus
+        : mode === "autocomplete" && q.toLowerCase().startsWith("2750 mid")
+          ? [37.4419, -122.1430]
+          : null;
     searchBtn.disabled = true;
     searchMeta.textContent = "Searching…";
     try {
@@ -438,7 +441,7 @@ async function initSandboxes() {
         mode === "verify"
           ? await geo.verify(q)
           : mode === "autocomplete"
-            ? await geo.autocomplete(q, { limit: 4 })
+            ? await geo.autocomplete(q, { limit: 4, ...(focus ? { focus } : {}) })
             : await geo.search(q, { limit: 3 });
       searchMeta.textContent = fmtStats(res);
       searchOut.textContent = JSON.stringify(res, null, 2);
@@ -452,11 +455,19 @@ async function initSandboxes() {
 
   if (searchBtn) {
     searchBtn.addEventListener("click", runSearchSandbox);
+    searchInput.addEventListener("input", () => {
+      if (searchInput.value.trim().toLowerCase() !== searchFocusQuery.toLowerCase()) {
+        searchFocus = null;
+        searchFocusQuery = "";
+      }
+    });
     searchInput.addEventListener("keydown", (e) => e.key === "Enter" && runSearchSandbox());
     document.querySelectorAll("[data-sb-search]").forEach((chip) => {
       chip.addEventListener("click", () => {
         searchInput.value = chip.dataset.sbSearch;
         if (chip.dataset.sbMode) searchMode.value = chip.dataset.sbMode;
+        searchFocus = parseFocusPair(chip.dataset.sbFocus);
+        searchFocusQuery = searchFocus ? chip.dataset.sbSearch.trim() : "";
         runSearchSandbox();
       });
     });

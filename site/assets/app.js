@@ -534,7 +534,7 @@
     // Share release pinning, range validation and caching with the SDK.
     let txgTransport;
     async function fetchTxgRange(req) {
-      txgTransport ??= import('../sdk/index.js?v=38').then(({ createRangeTransport }) =>
+      txgTransport ??= import('../sdk/index.js?v=39').then(({ createRangeTransport }) =>
         createRangeTransport('https://shards.texspace.dev/txg/v4')
       );
       return (await txgTransport)(req);

@@ -1,6 +1,6 @@
 extension:
   name: texspace
-  description: Offline sub-2ms global geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookup directly in SQL
+  description: Offline vectorized global geocoding, address verification, reverse geocoding, GeoIP, and IANA timezone lookup directly in SQL
   version: 0.9.4
   language: Rust + C
   build: custom

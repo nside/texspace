@@ -340,7 +340,7 @@ sf.reverse(37.72047, -122.43765);</code></pre>
 
   <script src="/assets/theme.js?v=1"></script>
   <script type="module">
-    import { TexspaceOffline } from "/sdk/index.js?v=38";
+    import { TexspaceOffline } from "/sdk/index.js?v=39";
 
     const statusEl = document.getElementById("off-status");
     const msEl = document.getElementById("off-ms");
@@ -433,7 +433,9 @@ sf.reverse(37.72047, -122.43765);</code></pre>
       }
       catBody.innerHTML = shown.map((p) => {
         const mb = ((p.compressed_bytes || 0) / (1024 * 1024)).toFixed(1);
-        const cmd = `texspace pull --mobile world_base,${p.id} -o data/mobile`;
+        const cmd = p.id === "world_base"
+          ? "texspace pull --mobile world_base -o data/mobile"
+          : `texspace pull --mobile world_base,${p.id} -o data/mobile`;
         return `<tr>
           <td><code>${esc(p.id)}</code></td>
           <td>${esc(p.name)}</td>

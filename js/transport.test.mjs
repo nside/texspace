@@ -217,3 +217,27 @@ test("GeoIP is disabled unless the caller opts in", () => {
   assert.equal(getter.call({ hasAttribute: () => false }), false);
   assert.equal(getter.call({ hasAttribute: () => true, getAttribute: () => "auto" }), DEFAULT_GEOIP_URL);
 });
+
+test("httpRangeTransport enforces maxConcurrent limit across parallel reads", async () => {
+  let active = 0;
+  let peak = 0;
+  const read = httpRangeTransport(local, {
+    maxConcurrent: 3,
+    fetch: async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active -= 1;
+      return slice(206, "bytes 3-4/10", [3, 4]);
+    },
+  });
+  const results = await Promise.all(
+    Array.from({ length: 10 }, (_, i) => read({ ...req, path: `shards/s${i}.txg` }))
+  );
+  assert.equal(results.length, 10);
+  for (const buf of results) {
+    assert.deepEqual(buf, new Uint8Array([3, 4]));
+  }
+  assert.ok(peak <= 3, `expected peak concurrency <= 3, got ${peak}`);
+  assert.equal(peak, 3);
+});

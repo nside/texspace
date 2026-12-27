@@ -1,4 +1,4 @@
-import { Texspace } from "/sdk/index.js?v=38";
+import { Texspace } from "/sdk/index.js?v=39";
 
 const TXG_URL = "https://shards.texspace.dev/txg/v4";
 
@@ -959,7 +959,17 @@ function parseCsvSimple(text) {
     /^(address|query|full_address|text|location|street_address)$/i.test(h)
   );
   if (qColIdx >= 0 && lines.length > 1) {
-    return lines.slice(1).map((l) => splitRow(l)[qColIdx] || "").filter(Boolean);
+    const isLastCol = qColIdx === first.length - 1;
+    return lines
+      .slice(1)
+      .map((l) => {
+        const cols = splitRow(l);
+        if (isLastCol && cols.length > first.length) {
+          return cols.slice(qColIdx).filter(Boolean).join(", ");
+        }
+        return cols[qColIdx] || "";
+      })
+      .filter(Boolean);
   }
   return lines;
 }

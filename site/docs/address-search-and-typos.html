@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/assets/docs.css?v=4" />
   <script>(function(){try{var s=localStorage.getItem('texspace-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
 </head>
-<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=7">
+<body data-docs-url="/docs/address-search-and-typos" data-search-index="/assets/docs-search-index.json?v=8">
 
   <header class="site-header docs-header">
     <div class="wrap header-inner docs-header-inner">
@@ -115,7 +115,7 @@ console.log({
     <button type="button" class="sb-chip" data-sb-search="4865 Mision St, San Francisco, CA 94112" data-sb-mode="search">Typo: 4865 Mision St</button>
     <button type="button" class="sb-chip" data-sb-search="10 Dwoning Street, London" data-sb-mode="search">Transposition: 10 Dwoning St</button>
     <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Sacramento" data-sb-mode="verify">Verify wrong city (Sacramento)</button>
-    <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete">Autocomplete: 2750 Mid</button>
+    <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete" data-sb-focus="37.4419,-122.1430">Autocomplete: 2750 Mid</button>
   </div>
   <div class="sb-row">
     <select id="sb-search-mode" class="sb-select" aria-label="Query mode">
@@ -191,6 +191,6 @@ console.log(res.results[0].field_matches, res.results[0].field_conflicts);</code
   </div>
 
   <script src="/assets/theme.js?v=1"></script>
-  <script type="module" src="/assets/docs.js?v=14"></script>
+  <script type="module" src="/assets/docs.js?v=15"></script>
 </body>
 </html>

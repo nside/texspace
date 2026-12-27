@@ -3,22 +3,22 @@
  * Powered by pure-Rust WebAssembly + HTTP 206 Partial Content against static TXG v4 + tz.txg.
  */
 
-import { createRangeTransport } from "../sdk/index.js?v=38";
+import { createRangeTransport } from "../sdk/index.js?v=39";
 
 const TXG_BASE = "https://shards.texspace.dev/txg/v4";
 const WASM_JS_URL = new URL("../wasm/texspace_wasm.js?v=38", import.meta.url).href;
 const WASM_BIN_URL = new URL("../wasm/texspace_wasm_bg.wasm?v=38", import.meta.url).href;
 
 const SAMPLE_CSV = `name,address
-10 Downing Street,10 Downing Street, London, SW1A 2AA
-Mission District SF,4865 Mission St Apt 4B, San Francisco, CA 94112
-Palo Alto Midtown,2750 Middlefield Rd, Palo Alto, CA 94306
-Philly Parcel,1735 Market St, Philadelphia, PA 19103
-Phoenix Parcel,11350 W Civic Center Dr, Avondale, AZ 85323
+10 Downing Street,"10 Downing Street, London, SW1A 2AA"
+Mission District SF,"4865 Mission St Apt 4B, San Francisco, CA 94112"
+Palo Alto Midtown,"2750 Middlefield Rd, Palo Alto, CA 94306"
+Philly Parcel,"1735 Market St, Philadelphia, PA 19103"
+Phoenix Parcel,"11350 W Civic Center Dr, Avondale, AZ 85323"
 Montreal Postcode,H3B 2Y5
 Amsterdam Postcode,1012 JS
-Sao Paulo Paulista,Avenida Paulista 1578, São Paulo 01310-200
-Berlin Friedrichstr,Friedrichstraße 43, Berlin
+Sao Paulo Paulista,"Avenida Paulista 1578, São Paulo 01310-200"
+Berlin Friedrichstr,"Friedrichstraße 43, Berlin"
 Tokyo Shibuya Postcode,150-0001
 Montreal Airport,YUL
 Quebec City Airport,YQB
@@ -158,7 +158,13 @@ function parseInputTable(rawText) {
 
   const all = parseDelimited(trimmed, delim);
   const headers = all[0].map((h, i) => h.trim() || `col_${i + 1}`);
+  const lastIsAddr = headers.length > 0 && ADDR_COL_HINTS.test(headers[headers.length - 1]);
   const dataRows = all.slice(1).map((r) => {
+    if (r.length > headers.length && lastIsAddr) {
+      const head = r.slice(0, headers.length - 1);
+      const tail = r.slice(headers.length - 1).map((s) => s.trim()).filter(Boolean).join(", ");
+      return [...head, tail];
+    }
     const padded = r.slice(0, headers.length);
     while (padded.length < headers.length) padded.push("");
     return padded;

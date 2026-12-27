@@ -36,8 +36,8 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "14"
-SEARCH_INDEX_VER = "7"
+JS_DOCS_VER = "15"
+SEARCH_INDEX_VER = "8"
 
 BANNED_PREAMBLE_JARGON = [
     "TXGL",
@@ -386,7 +386,7 @@ def render_sandbox(kind: str) -> str:
     <button type="button" class="sb-chip" data-sb-search="4865 Mision St, San Francisco, CA 94112" data-sb-mode="search">Typo: 4865 Mision St</button>
     <button type="button" class="sb-chip" data-sb-search="10 Dwoning Street, London" data-sb-mode="search">Transposition: 10 Dwoning St</button>
     <button type="button" class="sb-chip" data-sb-search="4865 Mission St Apt 4B 94112 Sacramento" data-sb-mode="verify">Verify wrong city (Sacramento)</button>
-    <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete">Autocomplete: 2750 Mid</button>
+    <button type="button" class="sb-chip" data-sb-search="2750 Mid" data-sb-mode="autocomplete" data-sb-focus="37.4419,-122.1430">Autocomplete: 2750 Mid</button>
   </div>
   <div class="sb-row">
     <select id="sb-search-mode" class="sb-select" aria-label="Query mode">

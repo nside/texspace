@@ -100,6 +100,23 @@ export function httpRangeTransport(baseUrl, options = {}) {
   const baseOrigin = hasExtraHeaders
     ? new URL(baseUrl, globalThis.location?.href || "file:///").origin
     : null;
+  const rawMax = options.maxConcurrent ?? 16;
+  const maxConcurrent =
+    rawMax === Infinity ? Infinity : Math.max(1, Math.floor(Number(rawMax) || 16));
+  let activeFetches = 0;
+  const waitQueue = [];
+  const withConcurrencyLimit = async (fn) => {
+    if (activeFetches >= maxConcurrent) {
+      await new Promise((resolve) => waitQueue.push(resolve));
+    }
+    activeFetches += 1;
+    try {
+      return await fn();
+    } finally {
+      activeFetches -= 1;
+      if (waitQueue.length > 0) waitQueue.shift()();
+    }
+  };
   const transport = async (req) => {
     const url = resolve(req.path);
     const external = /^https?:\/\//i.test(req.path) && hasExtraHeaders && new URL(url).origin !== baseOrigin;
@@ -114,23 +131,25 @@ export function httpRangeTransport(baseUrl, options = {}) {
     if (options.cf) {
       init.cf = options.cf;
     }
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const resp = await fetchImpl(reqUrl, init);
-        const expected = expectedRangeLength(resp, req, useQueryRange);
-        const bytes = new Uint8Array(await resp.arrayBuffer());
-        if (bytes.length !== expected) {
-          throw new Error(`Invalid TXG Range size: received ${bytes.length}, expected ${expected}`);
+    return withConcurrencyLimit(async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const resp = await fetchImpl(reqUrl, init);
+          const expected = expectedRangeLength(resp, req, useQueryRange);
+          const bytes = new Uint8Array(await resp.arrayBuffer());
+          if (bytes.length !== expected) {
+            throw new Error(`Invalid TXG Range size: received ${bytes.length}, expected ${expected}`);
+          }
+          if (/\b(no-store|no-cache|private)\b/i.test(resp.headers.get("Cache-Control")) ||
+              resp.headers.has("Vary")) {
+            uncachedRanges.add(bytes);
+          }
+          return bytes;
+        } catch (err) {
+          if (attempt === 1) throw err;
         }
-        if (/\b(no-store|no-cache|private)\b/i.test(resp.headers.get("Cache-Control")) ||
-            resp.headers.has("Vary")) {
-          uncachedRanges.add(bytes);
-        }
-        return bytes;
-      } catch (err) {
-        if (attempt === 1) throw err;
       }
-    }
+    });
   };
   // A custom fetch function may attach credentials or select a private catalog.
   if (hasExtraHeaders || (options.fetch && options.fetch !== globalThis.fetch)) {

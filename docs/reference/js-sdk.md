@@ -40,6 +40,7 @@ const geo = await Texspace.open("https://shards.texspace.dev/txg/v4", {
   overlays: [],                 // static TXGO archive paths or absolute https:// URLs
   headers: {},                  // extra headers on archive-origin requests
   fetch: globalThis.fetch,      // custom fetch implementation
+  maxConcurrent: 16,            // cap simultaneous outbound HTTP 206 fetches
   transport: undefined,         // custom RangeTransport (overrides fetch)
   wasm: undefined,              // WebAssembly.Module | URL | Uint8Array | ArrayBuffer
   cf: undefined,                // optional Cloudflare Workers `fetch(..., { cf })`

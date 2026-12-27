@@ -358,6 +358,8 @@ export interface OpenOptions {
   releaseManifest?: boolean;
   /** Custom byte-range transport (overrides `fetch` and `baseUrl` networking). */
   transport?: RangeTransport;
+  /** Maximum concurrent in-flight HTTP Range `fetch` calls per transport (default: `16`). */
+  maxConcurrent?: number;
   /** Router filename relative to `baseUrl` (default: `"router.txg"`). */
   routerPath?: string;
   /** Pre-compiled `WebAssembly.Module`, URL, or `Uint8Array` for `texspace_wasm_bg.wasm` (useful in Cloudflare Workers or Node). */
@@ -467,7 +469,7 @@ export interface ReverseOptions {
 /** Create an HTTP `206 Partial Content` Range transport rooted at `baseUrl`. */
 export function httpRangeTransport(
   baseUrl: string,
-  options?: Pick<OpenOptions, "fetch" | "headers" | "cf" | "queryRange">
+  options?: Pick<OpenOptions, "fetch" | "headers" | "cf" | "queryRange" | "maxConcurrent">
 ): RangeTransport;
 
 /** Create the same release-aware, cached transport used by Texspace.open(). */
