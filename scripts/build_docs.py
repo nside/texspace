@@ -36,7 +36,8 @@ SITE_ORIGIN = "https://texspace.dev"
 CSS_STYLES_VER = "16"
 CSS_DOCS_VER = "4"
 JS_THEME_VER = "1"
-JS_DOCS_VER = "15"
+WASM_SDK_VER = "45"
+JS_DOCS_VER = WASM_SDK_VER
 SEARCH_INDEX_VER = "8"
 
 BANNED_PREAMBLE_JARGON = [
@@ -1557,6 +1558,64 @@ def run_checks() -> List[str]:
         if found_footer != expected_footer:
             errors.append(f"[Footer] site/{page_name} footer drift: {found_footer} != {expected_footer}")
 
+    # 9. Immutable Cache-Buster Sync Gate across HTML entrypoints, JS/SDK, warmer scripts & Pages CI
+    entry_re = re.compile(r'<script[^>]+src="[^"]*assets/(app|demo|batch|checkout|docs)\.js(?:\?v=(\d+))?"')
+    asset_re = re.compile(
+        r'(?:wasm/texspace_wasm(?:_bg)?\.(?:js|wasm)|sdk/(?:index|element|maplibre)\.js|(?:\./|\.\./)+(?:index|element|maplibre)\.js)(?:\?v=(\d+))?'
+    )
+    for html_path in sorted(SITE_DIR.rglob("*.html")):
+        rel_html = html_path.relative_to(REPO_ROOT).as_posix()
+        raw_html = html_path.read_text(encoding="utf-8")
+        for m in entry_re.finditer(raw_html):
+            ver = m.group(2)
+            if ver != WASM_SDK_VER:
+                errors.append(
+                    f"[Cache Buster] {rel_html} loads assets/{m.group(1)}.js with v={ver!r} (expected v={WASM_SDK_VER!r})"
+                )
+        # Inspect executable <link> and <script type="module"> tags only (skip code examples inside <pre>/<code>).
+        cleaned_html = re.sub(r"<(pre|code)\b[^>]*>.*?</\1>", "", raw_html, flags=re.S | re.I)
+        for m_tag in re.finditer(r'<(?:link\b[^>]+href="[^"]+"|script\b[^>]*type="module"[^>]*>.*?</script>)', cleaned_html, flags=re.S | re.I):
+            for m in asset_re.finditer(m_tag.group(0)):
+                ver = m.group(1)
+                if ver != WASM_SDK_VER:
+                    errors.append(
+                        f"[Cache Buster] {rel_html} references {m.group(0)!r} (expected ?v={WASM_SDK_VER})"
+                    )
+
+    checked_files: List[Path] = []
+    for folder in (SITE_DIR / "assets", SITE_DIR / "sdk"):
+        if folder.exists():
+            checked_files.extend(sorted(folder.rglob("*.js")))
+    for extra in (
+        REPO_ROOT / "scripts" / "warm_demos.mjs",
+        REPO_ROOT / "scripts" / "warm_demos_eu.sh",
+    ):
+        if extra.exists():
+            checked_files.append(extra)
+    for fpath in checked_files:
+        rel = fpath.relative_to(REPO_ROOT).as_posix()
+        txt = fpath.read_text(encoding="utf-8")
+        # Ignore comments so JSDoc usage examples do not trigger false positives.
+        for m in asset_re.finditer(txt):
+            line_start = txt.rfind("\n", 0, m.start()) + 1
+            line_prefix = txt[line_start:m.start()].lstrip()
+            if line_prefix.startswith(("//", "*", "/*", "#")) or "fileURLToPath(" in line_prefix:
+                continue
+            ver = m.group(1)
+            if ver != WASM_SDK_VER:
+                errors.append(
+                    f"[Cache Buster] {rel} references {m.group(0)!r} (expected ?v={WASM_SDK_VER})"
+                )
+
+    pages_yml = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+    if pages_yml.exists():
+        ptxt = pages_yml.read_text(encoding="utf-8")
+        for m in re.finditer(r'\?v=(\d+)', ptxt):
+            if m.group(1) != WASM_SDK_VER:
+                errors.append(
+                    f"[Cache Buster] .github/workflows/pages.yml uses ?v={m.group(1)} (expected ?v={WASM_SDK_VER})"
+                )
+
     return errors
 
 
@@ -1639,7 +1698,7 @@ def main() -> int:
             for e in errors:
                 print(f"  - {e}", file=sys.stderr)
             return 1
-        print("All 8 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage, Prototype JSON-LD/CSS, Top-Nav consistency).")
+        print("All 9 validation gates PASSED (MD links/anchors, HTML integrity, Theme tokens, Privacy, Jargon gate, Prototype coverage, Prototype JSON-LD/CSS, Top-Nav consistency, Immutable cache-busters).")
     return 0
 
 

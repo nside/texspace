@@ -491,8 +491,8 @@
     async function ensureWasmModule() {
       if (!wasmModPromise) {
         wasmModPromise = (async () => {
-          const modUrl = new URL('./wasm/texspace_wasm.js?v=41', window.location.href).href;
-          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=41', window.location.href).href;
+          const modUrl = new URL('./wasm/texspace_wasm.js?v=45', window.location.href).href;
+          const wasmUrl = new URL('./wasm/texspace_wasm_bg.wasm?v=45', window.location.href).href;
           const mod = await import(modUrl);
           await mod.default({ module_or_path: wasmUrl });
           return mod;
@@ -534,7 +534,7 @@
     // Share release pinning, range validation and caching with the SDK.
     let txgTransport;
     async function fetchTxgRange(req) {
-      txgTransport ??= import('../sdk/index.js?v=41').then(({ createRangeTransport }) =>
+      txgTransport ??= import('../sdk/index.js?v=45').then(({ createRangeTransport }) =>
         createRangeTransport('https://shards.texspace.dev/txg/v4')
       );
       return (await txgTransport)(req);
